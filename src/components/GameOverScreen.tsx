@@ -54,6 +54,9 @@ const resultClassicMode = typeof window !== 'undefined' && new URLSearchParams(w
 // クリア/撤退時の「持ち帰る装備を1つ選択」の枠を出さない(=未選択と同じ扱い・持ち帰りなし)。仕組み(takeHomeEquipment /
 // carriedEquip の台帳・キャラ選択画面の表示)は残してあるので、戻す時はこのフラグ1つ。
 const TAKE_HOME_EQUIP_ENABLED = false;
+// リザルトのページ送りの尺(index.css の .result-page-out-* / .result-page-in-* と揃える)。
+const RESULT_PAGE_OUT_MS = 170;
+const RESULT_PAGE_IN_MS = 340;
 
 interface GameOverScreenProps {
   stats: GameStats;
@@ -327,6 +330,44 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
   const ghostFeedbackTargetThisRun = useGameStore(s => s.ghostFeedbackTargetThisRun);
   const [ghostLiked, setGhostLiked] = useState(false);
   const ghostFeedbackSentRef = useRef(false);
+  // リザルトの2ページ構成(社長承認2026-11-28)。1ページ目=守護霊(このランの撃破を守護霊に学ばせるかを決める)、
+  // 2ページ目=結果(深度・スコア・ゴールド等+同行の年表・同行した守護霊)。
+  // 1ページ目を出すのは「討伐年表がある・守護霊を連れていない・保留の記録がある」ランだけ。それ以外はいきなり結果を出す(従来どおり)。
+  // 1ページ目の「反映させる/反映させない」は traitOptOut を決めて結果へ進むだけ。確定(settleAnd)は結果の閉じるボタンで今までどおり。
+  // 切り替えは「出る側が加速して抜ける → 入る側が減速して止まる」(index.css の result-page-*)。ローカル state のみ=毎フレームの購読なし。
+  const hasDecidePage = timeline.length > 0 && !ghostSummonedThisRun && hasPendingTraits;
+  const [resultPage, setResultPage] = useState<'ghost' | 'result'>(() => (hasDecidePage ? 'ghost' : 'result'));
+  const [traitDecided, setTraitDecided] = useState(false);
+  // 結果のページは初めて見せる時に組む(隠したまま組むと、熟練の棒の伸び・音や到達譜の掘り下がりが見えない所で終わってしまう)。
+  // 一度組んだら「戻る」で隠すだけ(行き来で演出をやり直さない)。
+  const [resultMounted, setResultMounted] = useState(!hasDecidePage);
+  const [pageAnim, setPageAnim] = useState<'' | 'out-fwd' | 'in-fwd' | 'out-back' | 'in-back'>('');
+  const pageTimersRef = useRef<number[]>([]);
+  useEffect(() => () => { pageTimersRef.current.forEach(t => window.clearTimeout(t)); }, []);
+  const goResultPage = (to: 'ghost' | 'result') => {
+    if (pageAnim || to === resultPage) return;
+    playSfx('ui-select');
+    const fwd = to === 'result';
+    setPageAnim(fwd ? 'out-fwd' : 'out-back');
+    pageTimersRef.current.push(window.setTimeout(() => {
+      setResultPage(to);
+      if (to === 'result') setResultMounted(true);
+      setPageAnim(fwd ? 'in-fwd' : 'in-back');
+      pageTimersRef.current.push(window.setTimeout(() => setPageAnim(''), RESULT_PAGE_IN_MS));
+    }, RESULT_PAGE_OUT_MS));
+  };
+  // 「反映させる」=traitOptOut false /「反映させない」=true。採用が全部外れたまま「反映させる」は、今までどおり反映なし(adopted 空)。
+  const decideTraits = (optOut: boolean) => {
+    if (pageAnim) return;
+    setTraitOptOut(optOut);
+    setTraitDecided(true);
+    goResultPage('result');
+  };
+  // そのページに付けるアニメの class(出ていく間は押せない=キー/パッドの候補からも外れる)。
+  const pageAnimClass = (pg: 'ghost' | 'result'): string => {
+    if (!pageAnim || resultPage !== pg) return '';
+    return ` result-page-${pageAnim}${pageAnim.startsWith('out') ? ' pointer-events-none' : ''}`;
+  };
   // リザルトを閉じる3操作(OK/もう一度プレイ/メニューに戻る)の合流点=commit/破棄の唯一の分岐点。
   // チェックなし(既定)=保留をcommit(従来どおりEMA反映・結果は旧実装とビット一致)/
   // チェックあり=全破棄。resetGame(次ラン開始)より前に呼ばれるのでbotTelemetryの分母も生きている。
@@ -601,20 +642,6 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
     }
   };
 
-  // スコア欄直下に置く小さなオプトアウト行(既定=オフ=反映する)。既存リザルトのトーン(bg-black/20・
-  // text-[11px])に合わせ、新規演出なし。classic/新レイアウト両方の分岐から同じものを差し込む。
-  const traitOptOutRow = hasPendingTraits ? (
-    <label className="mb-3 flex items-center gap-2 rounded-none bg-black/20 px-3 py-2 text-[11px] text-white/60 cursor-pointer select-none">
-      <input
-        type="checkbox"
-        checked={traitOptOut}
-        onChange={e => { playSfx('ui-select'); setTraitOptOut(e.target.checked); }}
-        className="h-4 w-4 shrink-0 accent-sky-400"
-      />
-      <span>今回のプレイを守護霊に反映しない</span>
-    </label>
-  ) : null;
-
   // BOT_AND_GHOST.md §2.13/§2.16 B: 撃破年表(撃破順のアイコン帯+1件ずつのカード)。
   // 撃破が無いラン(timeline空)はセクションごと出さない=従来のリザルトのまま。
   // 文言・並び・見た目は叩き台(実機で社長調整前提)。新規演出(強glow等)は使わない=負荷1/10。
@@ -622,7 +649,6 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
     <div className="mb-3 rounded-none bg-purple-400/5 px-3 py-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[10px] uppercase tracking-widest text-white/45">討伐年表</span>
-        <span className="text-[10px] text-white/40">チェックした撃破を守護霊へ記録</span>
       </div>
       <BossClearStrip cards={timeline} />
       <div className="mt-1 space-y-2">
@@ -632,6 +658,7 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
             card={card}
             checked={adoptedSlots.has(card.slotKey)}
             onToggle={toggleAdopt}
+            checkLabel="反映"
           />
         ))}
       </div>
@@ -695,13 +722,23 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
   };
 
   // 結果の名(縦持ち=左の列の頭/横長=2列の上の通しの行。同じ物を2か所に置き、片方だけ見せる)。
+  const resultTitleText = isBenchmark ? 'ベンチ結果' : won ? '任務達成' : withdraw ? '帰還' : '任務失敗';
   const resultTitle = (extra: string) => (
     <h2 className={`type-world text-2xl font-normal tracking-tight gt-emboss ${won || withdraw ? 'text-amber-300' : 'text-white'}${extra}`}>
-      {isBenchmark ? 'ベンチ結果' : won ? '任務達成' : withdraw ? '帰還' : '任務失敗'}
+      {resultTitleText}
     </h2>
   );
   // 到達譜(と見出し「〜に到達」)を出す回か。
   const reachShown = !resultClassicMode && !isBenchmark && !hideDepthReview;
+  // 1ページ目(守護霊)の見出しの上に置く結末の1行。2ページ目の見出し(結果の名)と「〜に到達」の区域名・到達譜の「今回 ◯m」を縮めただけ(新しい言い回しは作らない)。
+  // 到達譜を出さない回は、達成なら副題の場所名、それ以外は結果の名だけ。
+  const resultOutcomeLine = [
+    resultTitleText,
+    reachShown ? (labZoneName ?? AREA_ZONE_NAMES[stats.maxAreaReached]) : (won && stage ? stage.locationTitle : null),
+    reachShown ? `${Math.round(stats.maxDepthDist)}m` : null,
+  ].filter(Boolean).join('　');
+  // 2ページ目の「戻る」の脇に出す、1ページ目で選んだ結果(1語)。チェックが全部外れた「反映させる」は反映されないので「反映しない」。
+  const traitChoiceWord = traitOptOut || adoptedSlots.size === 0 ? '反映しない' : `反映する（${adoptedSlots.size}体）`;
 
   return (
     <div
@@ -709,11 +746,27 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
       // 旧: 外枠が min-h-screen(=100vh)。モバイルのブラウザUI(URLバー等)ぶん実表示より縦長になり、
       // 中央寄せの結果パネル下端(=ボタン)が画面外へはみ出していた。動的ビューポート(100dvh)へ。
       data-nav-screen="result" // メニュー操作の層(research/MENU_NAV.md)。回収資料/小烏丸の窓は data-nav-modal で手前に重なる
-      className="screen-in min-h-[calc(100dvh/var(--hud-s,1))] w-full flex items-center justify-center px-3"
+      // 2ページあるランは上詰め(1ページ目と2ページ目のパネルの上端を同じ位置に=切り替えで器が上下に跳ばない)。
+      className={`screen-in min-h-[calc(100dvh/var(--hud-s,1))] w-full flex justify-center px-3 ${hasDecidePage ? 'items-start py-3' : 'items-center'}`}
       style={{ background: 'rgba(11, 11, 18, 0.85)', backdropFilter: 'blur(18px)', WebkitBackdropFilter: 'blur(18px)' }}
     >
       {/* 続き下矢印+縁バウンス殺し(UI監査2026-08-29でNoBounceScrollerを展開。リザルトは最長画面) */}
-      <NoBounceScroller nav={{ 'data-nav-scroll': '' }} className="glass-panel command-panel max-h-[calc(100dvh/var(--hud-s,1)-24px)] w-full max-w-lg landscape:max-w-[880px] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y no-scrollbar rounded-none pb-[env(safe-area-inset-bottom)]">
+      {resultMounted && (
+      <NoBounceScroller nav={{ 'data-nav-scroll': '' }} className={`relative glass-panel command-panel max-h-[calc(100dvh/var(--hud-s,1)-24px)]${hasDecidePage ? ' portrait:min-h-[calc(100dvh/var(--hud-s,1)-24px)]' : ''} w-full max-w-lg landscape:max-w-[880px] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y no-scrollbar rounded-none pb-[env(safe-area-inset-bottom)]${resultPage === 'result' ? '' : ' hidden'}${pageAnimClass('result')}`}>
+        {/* 守護霊のページへ戻る(選び直し)。守護霊のページがあるランだけ。B/Esc もこれ。 */}
+        {hasDecidePage && (
+          <button
+            type="button"
+            data-nav-back
+            onClick={() => goResultPage('ghost')}
+            className="absolute left-0 top-0 z-10 flex min-h-[44px] min-w-[44px] items-center gap-1.5 pl-3.5 pr-3 text-[13px] tracking-wide text-white/75 active:text-white"
+          >
+            {/* 山括弧は記号文字ではなく枠線で描く(左上の2辺を45度回す) */}
+            <span aria-hidden="true" className="block h-[7px] w-[7px] -rotate-45 border-l-[1.5px] border-t-[1.5px] border-current" />
+            <span>戻る</span>
+            {traitDecided && <span className="ml-1 text-[10px] tracking-normal text-white/45">{traitChoiceWord}</span>}
+          </button>
+        )}
         {/* PC の横長(research/PC_SUPPORT.md): 1列のままだと 720px の高さで「獲得/所持」の行が下のボタンに隠れていた。
             横長の時だけ: 見出し(結果の名+「〜に到達」)を通しの行に置き、その下を2列に組む=左=到達譜/右=戦績・スコア・詳細・お金・ボタン。
             右のボタンは左の列の下端に揃える(列を同じ高さに伸ばし、ボタンを列の底へ)。縦持ちはこの包みが素通し(今どおりの1列)。 */}
@@ -722,7 +775,7 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
           {resultTitle('')}
           {reachShown && <div className="mt-2.5"><ResultReachHeadline dist={stats.maxDepthDist} rank={wallHighestRank} zoneIdx={stats.maxAreaReached} zoneNameOverride={labZoneName ?? undefined} /></div>}
         </div>
-        <div className="px-4 pt-5 pb-2 text-center landscape:pt-0 landscape:pb-4">
+        <div className={`px-4 ${hasDecidePage ? 'pt-11' : 'pt-5'} pb-2 text-center landscape:pt-0 landscape:pb-4`}>
           {resultTitle(' landscape:hidden')}
           {/* PACING_PUZZLE.md §6.19 M42 / STORY_UI_SPEC.md追補1-6: 「任務クリア」の直下に日時/場所名/
               ミッション名を表示(追補1-6の表示順どおり)。勝利時・ステージ情報が引けた時だけ。 */}
@@ -987,10 +1040,9 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
                 </div>
               </div>
               <MasteryResult commit={masteryCommit} debugRun={masteryDebugRun} />
-              {ghostTimelineSection}
+              {!hasDecidePage && ghostTimelineSection}
               {duoTimelineSection}
               {ghostAllySection}
-              {traitOptOutRow}
               {/* PACING_PUZZLE.md §5.17 M14: 到達譜=縦の深度メーター(壁4本の目盛り+今回バー+自己最深旗)。 */}
               {/* stage-7 は深さも大罪も動かない回なので丸ごと隠す(社長指示v0.25.2385・上の hideDepthReview 参照)。 */}
               {!isBenchmark && !hideDepthReview && (
@@ -1072,10 +1124,9 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
                 </div>
               </div>
               <MasteryResult commit={masteryCommit} debugRun={masteryDebugRun} />
-              {ghostTimelineSection}
+              {!hasDecidePage && ghostTimelineSection}
               {duoTimelineSection}
               {ghostAllySection}
-              {traitOptOutRow}
               {/* PACING_PUZZLE.md §5.19 M18②③: スコア内訳+残りの数字は「詳細▾」で開閉(既定は畳む)。 */}
               <button
                 type="button"
@@ -1310,6 +1361,48 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
         </div>
         </div>
       </NoBounceScroller>
+      )}
+      {/* 1ページ目: 守護霊。このランの撃破を守護霊に学ばせるかを決める。層を分ける(data-nav-screen を入れ子)=キー/パッドの候補はこのページの中だけ。 */}
+      {hasDecidePage && resultPage === 'ghost' && (
+        <NoBounceScroller
+          nav={{ 'data-nav-scroll': '', 'data-nav-screen': 'result-ghost' }}
+          className={`glass-panel command-panel max-h-[calc(100dvh/var(--hud-s,1)-24px)] portrait:h-[calc(100dvh/var(--hud-s,1)-24px)] w-full max-w-lg landscape:max-w-[600px] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y no-scrollbar rounded-none pb-[env(safe-area-inset-bottom)]${pageAnimClass('ghost')}`}
+        >
+          <div className="flex min-h-full flex-col px-4 pt-6 pb-4">
+            <div className="mb-4 text-center">
+              <p className="mb-2 text-[11px] tracking-wide text-white/50">{resultOutcomeLine}</p>
+              <h2 className="type-world text-lg font-normal tracking-tight text-white/95 gt-emboss">{/* 幅が足りない時は句の切れ目で折る(「守護/霊」で割らない) */}<span className="inline-block">この撃破を</span><span className="inline-block">守護霊に学ばせるか</span></h2>
+              <div className="mx-auto mt-1.5 h-px w-28" style={{ background: 'linear-gradient(90deg, transparent, rgba(196, 160, 255, 0.7), transparent)' }} />
+            </div>
+            {ghostTimelineSection}
+            <div className="sticky bottom-0 -mx-4 mt-auto px-4 pt-3 pb-1" style={{ background: 'linear-gradient(to top, rgba(11,11,18,0.97) 72%, rgba(11,11,18,0))' }}>
+              <div data-nav-group="result-ghost-decide" data-nav-kind="row" className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-nav-default
+                  onClick={() => decideTraits(false)}
+                  className={`relative w-full py-3 rounded-none text-sm font-semibold text-white transition-opacity duration-200 ease-out${traitDecided && traitOptOut ? ' opacity-[0.55]' : ''}`}
+                  style={{
+                    background: 'linear-gradient(180deg, rgba(167, 139, 250, 0.95), rgba(124, 58, 237, 0.95))',
+                    boxShadow: '0 8px 24px rgba(124, 58, 237, 0.35)'
+                  }}
+                >
+                  <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-[3px] bg-[#a78bfa] shadow-[1px_0_0_rgba(11,11,18,0.85)] transition-opacity duration-200 ease-out ${traitDecided && !traitOptOut ? 'opacity-100' : 'opacity-0'}`} />
+                  反映させる
+                </button>
+                <button
+                  type="button"
+                  onClick={() => decideTraits(true)}
+                  className={`relative w-full py-3 rounded-none text-sm font-semibold text-white/90 bg-purple-400/10 transition-opacity duration-200 ease-out${traitDecided && !traitOptOut ? ' opacity-[0.55]' : ''}`}
+                >
+                  <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-[3px] bg-[#a78bfa] shadow-[1px_0_0_rgba(11,11,18,0.85)] transition-opacity duration-200 ease-out ${traitDecided && traitOptOut ? 'opacity-100' : 'opacity-0'}`} />
+                  反映させない
+                </button>
+              </div>
+            </div>
+          </div>
+        </NoBounceScroller>
+      )}
       {/* PACING_PUZZLE.md §6.17 M40 / STORY_UI_SPEC.md 5章: 「回収資料を見る」の一覧→本文モーダル。
           既存リザルトと同じトーン(glass-panel・金色明朝見出し)。強glow等の新規演出は使わない(負荷1/10)。
           一覧/本文どちらの「閉じる」も回収資料フロー全体を閉じてリザルトへ戻す(§5「閉じるとリザルト

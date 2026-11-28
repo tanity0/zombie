@@ -132,6 +132,7 @@ const FixedAiLeaders: React.FC<{
 /**
  * 撃破1件のカード(年表の1コマ)。
  * - `checked` を渡した時だけ「守護霊へ採用」チェックを出す(リザルト・既定ONは呼び出し側)。
+ *   チェックの脇の語は `checkLabel`(既定「採用」)。リザルトは「反映」を渡す(ボタン「反映させる/させない」と動詞を揃える)。
  * - `onAllyTap` を渡した時だけ同行者の**名前をタップ**できる(討伐記録一覧→ビルドのポップアップ)。
  * - `allyFull` を渡すと同行者のフルカードをこのカードの下に出す(リザルト用途)。
  * - `duo`(§2.17 同行枠): 評価数値(被弾/分・カウンター成功率)は計測由来のため**行ごと出さない**
@@ -146,7 +147,8 @@ export const BossClearCardRow: React.FC<{
   duo?: boolean;
   showFixedAiLeaders?: boolean;
   fixedGhostStats?: Record<string, FixedGhostStat>;
-}> = ({ card, checked, onToggle, onAllyTap, duo, showFixedAiLeaders, fixedGhostStats }) => {
+  checkLabel?: string;
+}> = ({ card, checked, onToggle, onAllyTap, duo, showFixedAiLeaders, fixedGhostStats, checkLabel = '採用' }) => {
   const icon = bossIconSrc(card.bossType, card.stageId);
   return (
     <div className="rounded-none bg-black/25 px-3 py-2.5">
@@ -177,9 +179,10 @@ export const BossClearCardRow: React.FC<{
               type="checkbox"
               checked={checked}
               onChange={e => onToggle(card.slotKey, e.target.checked)}
-              className="h-4 w-4 accent-sky-400"
+              tabIndex={0} // キー/パッドの選択の対象に入れる(menuNav の候補は tabindex 付きの物・リザルト2ページ目)
+              className="ghost-adopt-check"
             />
-            採用
+            {checkLabel}
           </label>
         )}
       </div>

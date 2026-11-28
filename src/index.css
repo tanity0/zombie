@@ -519,6 +519,39 @@ html .ds-top .ds-top-big { font-family: "Rajdhani", var(--uf-jp), sans-serif !im
   .screen-in { animation: none; }
 }
 
+/* === リザルトのページ送り(GameOverScreen・1ページ目⇄守護霊のページ) ===
+   出る側は加速して抜け(ease-in)、入る側は勢いを残して滑り込み減速して止まる(ease-out)=慣性。
+   尺は GameOverScreen.tsx の RESULT_PAGE_OUT_MS / RESULT_PAGE_IN_MS と揃える。 */
+@keyframes result-page-out-fwd  { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-56px); } }
+@keyframes result-page-out-back { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(56px); } }
+@keyframes result-page-in-fwd   { from { opacity: 0; transform: translateX(84px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes result-page-in-back  { from { opacity: 0; transform: translateX(-84px); } to { opacity: 1; transform: translateX(0); } }
+.result-page-out-fwd  { animation: result-page-out-fwd 170ms cubic-bezier(0.55, 0, 0.9, 0.4) forwards; }
+.result-page-out-back { animation: result-page-out-back 170ms cubic-bezier(0.55, 0, 0.9, 0.4) forwards; }
+.result-page-in-fwd   { animation: result-page-in-fwd 340ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+.result-page-in-back  { animation: result-page-in-back 340ms cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+
+/* 撃破カードの「反映」チェック(GhostRecordCards の BossClearCardRow。チェックはリザルトでしか出ない)。
+   ブラウザ標準の水色をやめ、1px・白40%の四角/入ると紫の塗り+細い白のレ点。押せる範囲は外側の label(語ごと)のまま。 */
+.ghost-adopt-check {
+  -webkit-appearance: none;
+  appearance: none;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 0;
+  background: transparent no-repeat center / 12px 12px;
+  cursor: pointer;
+  transition: background-color 160ms ease-out, border-color 160ms ease-out;
+}
+.ghost-adopt-check:checked {
+  border-color: #a78bfa;
+  background-color: #a78bfa;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.4 6.3 4.9 8.7 9.7 3.4' fill='none' stroke='%23fff' stroke-width='1.4' stroke-linecap='square'/%3E%3C/svg%3E");
+}
+
 /* === キャラ選択: 立ち絵が下からスッと上がる(選択切替で key 再マウント=都度再生) === */
 @keyframes portrait-rise {
   from { opacity: 0; transform: translateY(8%); }
