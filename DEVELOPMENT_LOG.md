@@ -1,5 +1,9 @@
 # Development Log
 
+## v0.25.5952 — ロール選択の装備表記「ハチェット」→「ダガー」【2026-11-30 00:07】
+- 社長指摘「ロール選択の時とナイフ系列の名前が揃ってない」。ヘビーガンナー/スカベンジャーの初期近接は hatchet-t2(武器表の名前=ダガー)なのに、ロール選択の gear が「ハチェット」だった。campaign.ts の2行を「ダガー」へ(data の表記どおり)。ほかの2ロール(ナイフ/ファイティングナイフ)と銃名は一致を確認。
+- src/data テスト通過。自己点検: 憲法第4条・第5条に抵触なし(表記のみ)。
+
 ## v0.25.5951 — 洞窟(M0)#9 退場&救出・#10 単独の終盤ダンジョンを実装=M0が最後までクリアできる【2026-11-30 00:05】
 - 発注書(TUTORIAL_STAGE.md「★M0 #9・#10 実装仕様」+監査2巡の反映)どおり実装(Opus サブエージェント)。進行は純関数 utils/m0Finale.ts(#9=14段・#10=段階×入力)+ store 反映 utils/m0FinaleTick.ts。#9 は useGameLoop の早期 return で世界停止(台本の跳びは既存 groundJumpStep)・入力ロック(isInputLockedBy に m0Cutscene)。world 側に m0LeftLimitX(全員)/m0DungeonRightX(プレイヤーだけ)。描画は pixiScene.syncM0Finale(quest-futari・soldier-fallen-0・座標端末は仮の Graphics)、暗転は GameHUD の幕。
 - 受け入れ条件9つを充足(被弾/撃破の両枝で #9→#10→gameWon をテストとヘッドレス通しで確認・跳びの赤い予告は溜めの頭→着地で消え切る・30秒は gameTime でポップアップ中停止・帯→800ms→m0-rank・武器箱は40回ともフレアガンのみ・本編の査定/年表/wallMeta 不変)。ハンター出現時に弾倉1つ補充・以後ジュンの回復無効・ammo ビート撤去・松明は#10冒頭。STORY_M0_M3.md に洞窟の終盤(グレン・ミラ)を追記。
