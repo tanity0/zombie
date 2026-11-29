@@ -2334,7 +2334,8 @@ export const KATANA_RANGE_BY_LEVEL = [
 ] as const;
 // TODO(刀): 仮値。斬撃間隔・ダメージは未確定。
 export const KATANA_SLASH_INTERVAL_MS = 600;
-export const KATANA_DAMAGE_BY_LEVEL = [0, 10, 12, 14] as const;
+// 社長指示2026-11-29「刀も揃える」: 格闘・鞭の土台(BRAWLER/WHIP_BASE_DAMAGE_BY_LEVEL)と同じ 20/28/38 へ(旧 10/12/14)。
+export const KATANA_DAMAGE_BY_LEVEL = [0, 20, 28, 38] as const;
 // クリ率はレベル制(確定仕様): Lv1 10% / Lv2 20% / Lv3 30%。
 export const KATANA_CRIT_CHANCE_BY_LEVEL = [0, 0.10, 0.20, 0.30] as const;
 export const KATANA_DASH_DAMAGE_MULT = 3; // 一閃 = 刀オート斬撃の3倍(仕様確定値)
