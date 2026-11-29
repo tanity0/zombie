@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   useGameStore, BOSS_CRIT_DAMAGE_MULT, counterReplyDamage, counterAcceptMsOf, COUNTER_ACCEPT_MS,
-  isKatanaMode, hasMurasame, katanaLevel, katanaRange, KATANA_RANGE_BY_LEVEL, subWeaponBlockedByKatana,
+  isKatanaMode, hasMurasame, katanaLevel, katanaRange, KATANA_RANGE_BY_LEVEL, MURASAME_RANGE_MULT, subWeaponBlockedByKatana,
 } from '../store/gameStore';
 import { snapshotPlayerBuild, buildPseudoPlayer, buildHasLoadout } from './playerBuild';
 import { resolveGhostBuild, ghostActorPlayer, clearGhostBuildCache, ghostBuildFor, actorBuildFor } from './ghostBuild';
@@ -201,7 +201,8 @@ describe('刀/ワイヤー(裁定2): ビルドのサブウェポンが守護霊�
     expect(isKatanaMode(katana.player)).toBe(true);
     const mura = resolveGhostBuild(snapshotPlayerBuild(withSubs(['murasame'])), freshPlayer());
     expect(isKatanaMode(mura.player)).toBe(true);
-    expect(hasMurasame(mura.player)).toBe(true); // 村雨=CD無し連発の分岐がそのまま効く
+    expect(hasMurasame(mura.player)).toBe(true); // 村雨=射程×MURASAME_RANGE_MULT の分岐がそのまま効く
+    expect(katanaRange(mura.player)).toBe(KATANA_RANGE_BY_LEVEL[3] * MURASAME_RANGE_MULT); // 守護霊の小烏丸も刀Lv3の1.2倍
   });
 
   it('刀レベル別リーチが「そのビルドを着たプレイヤー」と一致する(値の複製をしていない)', () => {

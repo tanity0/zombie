@@ -97,13 +97,18 @@ describe('項目5: 一閃(triggerKatanaDash)を守護霊が同じ状態機械で
     expect(useGameStore.getState().triggerKatanaDash(1, 0, GID)).toBe(false);
   });
 
-  it('村雨(CD無し)は硬直明けだけで撃てる=CD終了が一閃終了と同時', () => {
+  it('村雨(小烏丸)も刀と同じく一閃のクールダウン有り(社長指示2026-11-29)=CD中は硬直が明けても撃てない', () => {
     place(snap(['murasame']));
     const t0 = Date.now();
-    useGameStore.getState().triggerKatanaDash(1, 0, GID);
+    expect(useGameStore.getState().triggerKatanaDash(1, 0, GID)).toBe(true);
     const d = gDash();
-    expect(d.katanaDashCooldownEnd).toBeLessThan(t0 + KATANA_DASH_MS + KATANA_DASH_COOLDOWN_MS);
-    expect(d.katanaDashCooldownEnd).toBeGreaterThanOrEqual(t0 + KATANA_DASH_MS);
+    expect(d.katanaDashCooldownEnd).toBeGreaterThanOrEqual(t0 + KATANA_DASH_MS + KATANA_DASH_COOLDOWN_MS);
+    // 硬直が明けたことにしても、CD が残っていれば撃てない
+    useGameStore.setState(s => ({
+      summons: s.summons.map(x => x.id === GID
+        ? { ...x, ghostDash: { ...dashStateOf(x.ghostDash), katanaDashUntil: 0, katanaRecoveryUntil: 0 } } : x),
+    }));
+    expect(useGameStore.getState().triggerKatanaDash(1, 0, GID)).toBe(false);
   });
 
   it('ロコモーション上書きが有効になる(=移動の主語がゴーストに乗る)', () => {

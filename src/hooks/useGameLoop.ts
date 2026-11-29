@@ -14593,7 +14593,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 // 刀モードの近接=**一閃(triggerKatanaDash)**。距離154px/180ms/×3/着地硬直200ms/
                 // 経路判定/斬撃弧/血/ダメージ数字/気絶敵へのフィニッシュ一閃は、すべてプレイヤーと同じ
                 // triggerKatanaDash → performKatanaStrike が出す(守護霊用の実装は書かない=裁定2)。
-                // 村雨(CD無し連発)も hasMurasame の同じ分岐がそのまま効く。
+                // 村雨(一閃のクールダウンは刀と同じ)も同じ経路がそのまま効く。
                 const btcx = boundBoss.x + boundBoss.width / 2;
                 const bccy = boundBoss.y + boundBoss.height / 2;
                 const gmcx = resolved.x + ghostNow.width / 2, gmcy = resolved.y + ghostNow.height / 2;

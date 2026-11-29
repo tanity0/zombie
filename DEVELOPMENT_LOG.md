@@ -1,5 +1,13 @@
 # Development Log
 
+## v0.25.5957 — パニッシャーの切り離し・小烏丸の仕様変更(一閃とカウンターにCD・射程×1.2)【2026-11-30 02:05】
+- 社長「パニッシャーも切り離し」「小烏丸、仕様変える。一閃のクールダウンは通常通り有りにする。オート斬撃の射程を1.2倍に」「カウンターも、CD有り」。「赤い円、体感は変えない」=跳びの予告は今の形のまま。
+- パニッシャー: punisherBaseDamage(p)=格闘中 brawlerSwingBaseDamage/刀・小烏丸 KATANA_DAMAGE_BY_LEVEL×strikerMeleeMult/鞭 whipBaseDamage×strikerMeleeMult/ナイフは従来。段の倍率・熟練度は不変。守護霊の巻き込みは従来どおり本人のビルドで計算(持ち主の記録は別案件)。
+- 小烏丸: 一閃のクールダウン=刀と同じ(KATANA_DASH_COOLDOWN_MS)。カウンターのクールダウンも刀と同じ(旧=無CD・一閃でも延長しなかった→居合一閃だけ延長しない)。射程 MURASAME_RANGE_MULT=1.2(katanaRange・katanaReach を使う全所=オートの狙い・物を壊す円・近接半径・射程の絵・距離減衰・フィニッシュ波及)。守護霊・固定の守護霊(無銘)も同じ経路。プレイヤー向けの説明文に今の性能の記述は無かった(変更なし)。
+- 調べ(社長質問「一閃の出始めでカウンター取れたっけ?」): 一閃そのものは窓を開けない。旧の小烏丸だけ、同じ指離しで通常の振りの窓が開き走りの間も弾けた。v0.25.5957 で小烏丸のカウンターにCDが付いたので、刀と同じく取れない(一閃の前のタップで開いた窓が300ms以内なら走りの間も有効なのは両方とも同じ)。
+- 新規テスト punisherMurasame.store.test(9件)・ghostKatanaWire/ghostBuild 更新。store/utils テスト 11659 本通過・typecheck・eslint エラー0。実装は Opus サブエージェント+設計チャット(カウンターCD)。
+- 自己点検: 憲法第4条・第5条に抵触なし。
+
 ## v0.25.5956 — 格闘・鞭の会心率を近接武器から切り離す(Lvで 10/20/30%)【2026-11-30 01:33】
 - 社長指示「会心率は切り離し」。BRAWLER_CRIT_CHANCE_BY_LEVEL / WHIP_CRIT_CHANCE_BY_LEVEL = [0,0.10,0.20,0.30](刀と同値・別定数)。格闘=triggerCounter の bs の時だけ、鞭=performWhipStrike の会心の基礎を差し替え(ナイフの critChance 5〜25% を見ない)。ほかの加算(player.critChance・罠・弁慶・ナイフマスター・鞭の段の上乗せ等)とソフトキャップは不変。
 - whipCombo.store.test の段の会心のテストを、基礎=鞭のLvの値に合わせて直した。store/utils テスト通過・typecheck・eslint エラー0。

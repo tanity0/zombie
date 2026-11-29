@@ -2488,16 +2488,19 @@ export const enemyDeathLabel = (type: string): string => {
 };
 
 export const hasKatana = (player: Player): boolean => player.subWeapons.includes('katana');
-// 村雨(むらさめ): 刀Lv3の上位。弾の打ち返し・一閃のクールダウンが無く連発可能。
-// 刀身シルバー。それ以外の仕様(オート斬撃・一閃3倍・斬・銃/ナイフ無効など)は
+// 村雨(むらさめ): 刀Lv3の上位。弾の打ち返し(カウンター)はクールダウン無しで連発可能。
+// ★一閃は刀と同じくクールダウン有り(KATANA_DASH_COOLDOWN_MS)・オート斬撃の射程は刀Lv3の MURASAME_RANGE_MULT 倍(社長指示2026-11-29「小烏丸、仕様変える」)。
+// 刀身シルバー。それ以外の仕様(一閃3倍・斬・銃/ナイフ無効など)は
 // 刀と同じ。村雨を持つ間も刀本体は所持したまま(ステータスは刀Lv3基準)。
 export const hasMurasame = (player: Player): boolean => player.subWeapons.includes('murasame');
 // 「刀モード」= 刀 または 村雨 を装備している。各所の hasKatana 判定はこれに揃える。
 export const isKatanaMode = (player: Player): boolean => hasKatana(player) || hasMurasame(player);
 export const katanaLevel = (player: Player): number =>
   Math.max(1, Math.min(3, player.subWeaponLevels['katana'] ?? (hasMurasame(player) ? 3 : 1)));
+/** 小烏丸のオート斬撃の射程の倍率(刀Lv3の射程に掛ける・社長指示2026-11-29)。katanaRange → katanaReach を通る所(オートの狙い・振りで物を壊す円・射程の円)が全部伸びる。 */
+export const MURASAME_RANGE_MULT = 1.2;
 export const katanaRange = (player: Player): number =>
-  KATANA_RANGE_BY_LEVEL[katanaLevel(player)];
+  KATANA_RANGE_BY_LEVEL[katanaLevel(player)] * (hasMurasame(player) ? MURASAME_RANGE_MULT : 1);
 /** 刀の届く距離(オート斬撃の狙い・振りで物を壊す円)。ハンティングが溜まっていれば同じ量だけ伸びる(huntingReachBonus)。 */
 export const katanaReach = (player: Player): number => katanaRange(player) + huntingReachBonus(player);
 // 刀装備中に併用を許可するサブウェポン(許可制)。
@@ -6165,6 +6168,20 @@ export const meleeSwingBaseDamage = (melee: Weapon | undefined, player: Player):
  */
 export const brawlerSwingBaseDamage = (player: Player): number =>
   BR.brawlerBaseDamage(brawlerLevel(player)) * strikerMeleeMult(player) * (player.equipBonus?.damageMult ?? 1);
+/**
+ * パニッシャーの巻き込みのダメージの土台(段の倍率・熟練度を掛ける前・社長指示2026-11-29「パニッシャーも切り離し」)。
+ * 旧式「近接武器の damage(既定6) × strikerMeleeMult」の「近接武器の damage」の1項だけを、今使っている型の土台へ替える:
+ *  格闘=brawlerSwingBaseDamage(ストライカー×1.5・装備の damageMult 込み=格闘の振りと同じ土台)/
+ *  刀・小烏丸=KATANA_DAMAGE_BY_LEVEL × strikerMeleeMult / 鞭=whipBaseDamage × strikerMeleeMult / それ以外(ナイフ)=従来のまま。
+ * 型の判定は格闘(刀と排他・刀優先の isBrawlerMode)→刀→鞭(刀・格闘の間は isWhipMode が偽)→ナイフ。
+ */
+export const punisherBaseDamage = (player: Player): number => {
+  if (isBrawlerMode(player)) return brawlerSwingBaseDamage(player);
+  if (isKatanaMode(player)) return KATANA_DAMAGE_BY_LEVEL[katanaLevel(player)] * strikerMeleeMult(player);
+  if (isWhipMode(player)) return whipBaseDamage(player) * strikerMeleeMult(player);
+  const melee = player.weapons.find(w => w.isMelee);
+  return (melee?.damage ?? 6) * strikerMeleeMult(player);
+};
 
 /**
  * カウンター反撃(パリィ成立)のダメージ(唯一の式・v0.25.2514で6箇所の同型コードから抽出=値は不変)。
@@ -16026,9 +16043,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         const k = get().performKatanaStrike(ret.targetIds, KATANA_DASH_DAMAGE_MULT, true, undefined, retMult * warlordIssenMult(get().player));
         return { swung: true, hit: k.hit, finish: k.finish, killed: k.killed };
       }
-      // 村雨は打ち返し(カウンター)もクールダウン無しで連発可能。刀は通常CD。
+      // 小烏丸も刀と同じくカウンターにクールダウン有り(社長指示2026-11-29「カウンターも、CD有り」・旧=小烏丸は無CD)。
       // タイムキーパー覚醒(Lv3・v0.25.3300): 近接CD-10%。
-      const counterCd = hasMurasame(player) ? now : swingAt + (counterWindowMs + COUNTER_COOLDOWN) * meleeCooldownMult(player);
+      const counterCd = swingAt + (counterWindowMs + COUNTER_COOLDOWN) * meleeCooldownMult(player);
       set(state => ({
         player: {
           ...state.player,
@@ -19097,16 +19114,15 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!isKatanaMode(player) || isPaused) return false;
     if (ghostId === undefined && isPvpIncapacitated(get().player.pvpPosture, get().gameTime)) return false; // ★SAME_ARENA §9: 紫/daze中
     // 発動中(移動中)〜着地後の硬直中は新しい一閃を出せない = モーション
-    // キャンセル不可 + 後隙。村雨でも共通(連発は硬直0.2sぶん間隔が空く)。
+    // キャンセル不可 + 後隙。村雨でも共通。
     // ★燕返し(research/KATANA_TSUBAME.md §1)は一閃の着地の硬直の中から出る=硬直・CDの門を通さない(追加の消費なし=CDも足さない)。
     // 守護霊も同じ(社長裁定2026-11-22「守護霊にも燕返し」)。
     const tb = tsubame;
     // ★居合一閃(research/KATANA_TSUBAME.md §5-5 の 5): カウンターのご褒美=一閃のクールダウンも止めの門(硬直)も通さず、CDも足さない。プレイヤー本人だけ。
     const ia = ghostId === undefined && !tb ? iai : undefined;
     if (!tb && !ia && now < player.katanaRecoveryUntil) return false;
-    // 村雨はクールダウン無し(硬直のみ)。刀はさらにクールダウン中は発動しない。
-    const mura = hasMurasame(player);
-    if (!tb && !ia && !mura && now < player.katanaDashCooldownEnd) return false;
+    // クールダウン中は発動しない(★小烏丸も刀と同じく一閃のクールダウン有り・社長指示2026-11-29)。
+    if (!tb && !ia && now < player.katanaDashCooldownEnd) return false;
     // ★ハンティング(utils/huntingSequence): 溜まっていれば一閃の走る距離が伸びる(同じ速さで長く走る)。守護霊も自分の溜まりで同じ(社長裁定2026-11-22)。
     // この一連でもう一閃を出していたら、これは新しい一閃=前の一連で使い切る(伸ばさない)。
     if (!tb && player.huntingSequence === 'katana' && player.huntingSeqIssen) setActorHunting(ghostId, HUNTING_CONSUME_PATCH);
@@ -19131,8 +19147,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // 新: 始点と向きだけを焼き、**着地した実位置**まで(=実際に通った経路)で取り直す。
     //  ⇒ 新しい数字を足さずに **KATANA_DASH_MS(180ms)がそのまま前隙**になる。
     // ※ダメージ適用が着地後なのは従来どおり(下の setTimeout。ヒットストップが移動窓を食う対策)。
-    // 村雨はクールダウン無し: ダッシュ終了時刻をそのままCD終了にして実質0に。
-    const cooldownEnd = tb || ia ? player.katanaDashCooldownEnd : mura ? now + KATANA_DASH_MS : now + KATANA_DASH_MS + KATANA_DASH_COOLDOWN_MS; // 居合一閃は CD を使わない(§5-5 の 5)
+    // ★小烏丸も刀と同じクールダウン(社長指示2026-11-29「小烏丸、仕様変える」)。
+    const cooldownEnd = tb || ia ? player.katanaDashCooldownEnd : now + KATANA_DASH_MS + KATANA_DASH_COOLDOWN_MS; // 居合一閃は CD を使わない(§5-5 の 5)
     // 状態機械そのもの(距離/所要時間/硬直/CD)は主語によらず同じ1組を書く。
     const dashPatch: Partial<DashLocomotionState> = {
       katanaDashUntil: now + dashMs,
@@ -19154,9 +19170,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         player: {
           ...state.player,
           ...dashPatch,
-          // 刀はカウンターも一閃クールダウンに依存する。村雨はカウンターも無CD
-          // なので延長しない(連発可)。
-          counterCooldownEnd: mura || ia
+          // 刀・小烏丸はカウンターも一閃クールダウンに依存する(社長指示2026-11-29 で小烏丸も刀と同じ)。居合一閃だけ延長しない。
+          counterCooldownEnd: ia
             ? state.player.counterCooldownEnd
             : Math.max(state.player.counterCooldownEnd, cooldownEnd),
           // ★燕返し(research/KATANA_TSUBAME.md §1・社長指示2026-11-22「燕返しは、一閃から移動しない…しゃがみ体勢で止まってる。(無敵ではない)」):
@@ -26016,9 +26031,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       const bombPunishActive = updatedEnemies.some(e =>
         (e.bombPunishUntil !== undefined && now < e.bombPunishUntil) || e.punisherPendingAt !== undefined);
       if (punisherLv || bombPunishActive) {
-        const melee = player.weapons.find(w => w.isMelee);
         const punisherDmgMult = [0.5, 0.5, 0.7, 0.9][punisherLv]; // 未所持(ボムカウンター覚醒経由)はLv1相当の50%
-        punisherDmg = Math.max(1, Math.round((melee?.damage ?? 6) * strikerMeleeMult(player) * punisherDmgMult
+        // ★土台は今使っている近接の型の土台(punisherBaseDamage・社長指示2026-11-29「パニッシャーも切り離し」)。
+        punisherDmg = Math.max(1, Math.round(punisherBaseDamage(player) * punisherDmgMult
           * masteryMultOf(player, 'loadout'))); // 熟練度: パニッシャー(スキル)=loadout
         // 二拍目の発火(v0.25.3299): 一拍の遅延を消化した被害者へ、ダメージ(punisherHits)+
         // 継承ノックバックを適用する。
