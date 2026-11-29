@@ -2338,6 +2338,9 @@ export const KATANA_SLASH_INTERVAL_MS = 600;
 export const KATANA_DAMAGE_BY_LEVEL = [0, 20, 28, 38] as const;
 // クリ率はレベル制(確定仕様): Lv1 10% / Lv2 20% / Lv3 30%。
 export const KATANA_CRIT_CHANCE_BY_LEVEL = [0, 0.10, 0.20, 0.30] as const;
+// 社長指示2026-11-29「会心率は切り離し」: 格闘・鞭の会心率も近接武器(ナイフ系)の critChance ではなく、自身のLvで決める(刀と同値)。
+export const BRAWLER_CRIT_CHANCE_BY_LEVEL = [0, 0.10, 0.20, 0.30] as const;
+export const WHIP_CRIT_CHANCE_BY_LEVEL = [0, 0.10, 0.20, 0.30] as const;
 export const KATANA_DASH_DAMAGE_MULT = 3; // 一閃 = 刀オート斬撃の3倍(仕様確定値)
 // 侍の甲冑(社長指示2026-11-02): 武将セット(特殊3点)を揃えると立ち絵が侍の甲冑になる。小烏丸(murasame)無し=青、有り=赤。
 //  - 青: 刀の自動斬撃のダメージ ×1.5
@@ -16189,7 +16192,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const slasherSeedOn = hasSkill(player, 'slasher') && !retaliateOne
       && (!bs || (bs.combo !== undefined && /^s[1-5]$/.test(bs.combo.move)));
     const slasherSeeds: SlasherFollowupHit[] = [];
-    const meleeCritChance = melee?.critChance ?? 0;
+    const meleeCritChance = bs ? BRAWLER_CRIT_CHANCE_BY_LEVEL[brawlerLevel(player)] : (melee?.critChance ?? 0); // 格闘はLvで決める(近接武器と切り離し)
     // 訓練(M0)の封印と台本(社長指示v0.25.2293)。**このスイング開始時点で固定**する
     // (敵ごとのループの中で判定すると、1スイングで複数体に当たった時に「3発目」が壊れる)。
     //  - `m0CritLocked` = クリティカルはまだ教わっていない → 確率クリを一切出さない。
@@ -18151,7 +18154,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!player) return { hit: false, finish: false, killed: 0, hits: 0 };
 
     const gun = getActiveGun(player);
-    const meleeWeapon = player.weapons.find(w => w.isMelee);
     const meleeBase = whipBaseDamage(player);     // 鞭の素ダメージ=鞭のLvの土台(近接武器の damage は見ない・社長指示2026-11-29)。鞭は通常0.25倍
     // 敵への打撃だけ縮地(§32)の連鎖の上乗せを掛ける(ワープ斬撃以外は ×1)。救難信号・死神の波及は meleeBase のまま。
     // ★大車輪の上がり(swingRamp・振り回しのぶつかりだけ・未指定=1)は敵への打撃だけに掛ける(救難信号・死神の波及は meleeBase のまま)。
@@ -18160,7 +18162,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // 熟練度(research/MASTERY.md v2.1 A-9): 鞭=whip(近接の素ダメを借りるが近接武器の熟練度は掛けない)。strikeBase には掛けない(式の側で1回)。
     const whipMm = masteryMultOf(player, 'whip');
     const whipMasteryHits: MasteryDirectHit[] = [];
-    const meleeCritChance = meleeWeapon?.critChance ?? 0;
+    const meleeCritChance = WHIP_CRIT_CHANCE_BY_LEVEL[whipLevel(player)]; // 鞭はLvで決める(近接武器と切り離し・社長指示2026-11-29)
     // ハリケーン発動中の吸引半径内にいる敵は「巻き込み中」とみなし、鞭を通常倍率(1.0)で当てる。
     const hurricaneR2 = hurricane ? hurricane.radius * hurricane.radius : 0;
     const inHurricane = (ecx: number, ecy: number) =>

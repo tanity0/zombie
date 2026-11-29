@@ -2,7 +2,7 @@
 // 気絶の敵を攻撃すると掴めて、爆撃と共にKILL。(ボスはさっきの叩きつけ)」)をストアを動かして固める。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useGameStore } from './gameStore';
-import { WHIP_COUNTER_COOLDOWN_MS } from './gameStore';
+import { WHIP_COUNTER_COOLDOWN_MS, WHIP_CRIT_CHANCE_BY_LEVEL, whipLevel } from './gameStore';
 import type { Enemy, EnemyType, Projectile } from '../types/game';
 import { spawnEnemyAt } from '../utils/enemyUtils';
 import { WHIP_COMBO_INTERVAL_MS, WHIP_COMBO_RESET_MS, WHIP_COMBO_CRIT_BONUS, WHIP_COMBO_FINISH_RECOVERY_MS } from '../utils/whipCombo';
@@ -96,9 +96,9 @@ describe('3連撃: 段が進む・0.5秒の間隔・戻る', () => {
 
 describe('段の会心率と押し', () => {
   it('2段目・3段目は会心率が上がる(1段目は今のまま)', () => {
-    // 近接の会心の基礎を0にして、乱数を上乗せ(2段目 +15%)の内側に置く: 1段目は会心にならず(気絶しない)、2段目・3段目は会心=気絶。
-    useGameStore.setState(s => ({ player: { ...s.player, weapons: s.player.weapons.map(w => (w.isMelee ? { ...w, critChance: 0 } : w)) } }));
-    rnd = WHIP_COMBO_CRIT_BONUS[1] * 0.5;
+    // 鞭の会心の基礎=鞭のLvの値(近接武器と切り離し・2026-11-29)。乱数を基礎+上乗せ(2段目)の内側に置く: 1段目は会心にならず(気絶しない)、2段目・3段目は会心=気絶。
+    const critBase = WHIP_CRIT_CHANCE_BY_LEVEL[whipLevel(st().player)];
+    rnd = critBase + WHIP_COMBO_CRIT_BONUS[1] * 0.5;
     const stunnedAfter = () => (en('z')?.stunUntil ?? 0) > st().gameTime;
     resetZ();
     tap();
@@ -110,7 +110,7 @@ describe('段の会心率と押し', () => {
     expect(st().player.whipComboStage).toBe(2);
     expect(stunnedAfter()).toBe(true);
     run(WHIP_COMBO_INTERVAL_MS);
-    rnd = (WHIP_COMBO_CRIT_BONUS[1] + WHIP_COMBO_CRIT_BONUS[2]) / 2; // 3段目(+30%)だけが会心になる乱数
+    rnd = critBase + (WHIP_COMBO_CRIT_BONUS[1] + WHIP_COMBO_CRIT_BONUS[2]) / 2; // 3段目(+30%)だけが会心になる乱数
     resetZ();
     tap();
     expect(st().player.whipComboStage).toBe(3);
