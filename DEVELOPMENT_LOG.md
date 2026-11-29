@@ -1,5 +1,10 @@
 # Development Log
 
+## v0.25.5958 — 小烏丸の一閃でカウンターの窓が開く【2026-11-30 02:25】
+- 社長指示「小烏丸は一閃でもカウンターの窓が既存の時間だけ開く」。triggerKatanaDash(プレイヤー本人)で、小烏丸かつ燕返し・居合一閃でない時に counterWindowStart=now / counterWindowEnd=now+counterAcceptMsOf(既存の受付時間・強化で延びる)。刀は開かない。カウンターのCD(v0.25.5957)はそのまま。守護霊の小烏丸は対象外(守護霊のカウンターは別経路)。
+- テスト: punisherMurasame.store に「小烏丸は一閃で窓が開く・刀は開かない」、meleeSwingCommit の台帳に1行。store/utils 通過・typecheck・eslint エラー0。
+- 自己点検: 憲法第4条・第5条に抵触なし。
+
 ## v0.25.5957 — パニッシャーの切り離し・小烏丸の仕様変更(一閃とカウンターにCD・射程×1.2)【2026-11-30 02:05】
 - 社長「パニッシャーも切り離し」「小烏丸、仕様変える。一閃のクールダウンは通常通り有りにする。オート斬撃の射程を1.2倍に」「カウンターも、CD有り」。「赤い円、体感は変えない」=跳びの予告は今の形のまま。
 - パニッシャー: punisherBaseDamage(p)=格闘中 brawlerSwingBaseDamage/刀・小烏丸 KATANA_DAMAGE_BY_LEVEL×strikerMeleeMult/鞭 whipBaseDamage×strikerMeleeMult/ナイフは従来。段の倍率・熟練度は不変。守護霊の巻き込みは従来どおり本人のビルドで計算(持ち主の記録は別案件)。

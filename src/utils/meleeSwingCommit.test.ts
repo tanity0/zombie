@@ -124,6 +124,10 @@ const WRITE_SITES: readonly WriteSite[] = [
   { field: 'counterWindowEnd', where: 'ナイフ(通常近接スイープ)', stamped: true },
   { field: 'katanaDashUntil', where: '刀/村雨のスワイプ一閃(triggerKatanaDash)', stamped: true },
   {
+    field: 'counterWindowEnd', where: '小烏丸の一閃でカウンターの窓を開く(triggerKatanaDash・社長指示2026-11-29)', stamped: false,
+    why: '同じ set の katanaDashUntil 側で一閃として1回打刻する(窓を足すだけ)',
+  },
+  {
     field: 'counterWindowEnd', where: '居合一閃で居合の構えの窓を閉じる(tryKatanaIaiCounter・research/KATANA_TSUBAME.md §5-5)', stamped: false,
     why: '閉じる側=振っていない(続けて呼ぶ triggerKatanaDash が一閃として打刻する)',
   },

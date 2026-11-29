@@ -19174,6 +19174,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           counterCooldownEnd: ia
             ? state.player.counterCooldownEnd
             : Math.max(state.player.counterCooldownEnd, cooldownEnd),
+          // 小烏丸は一閃でもカウンターの窓が既存の時間だけ開く(社長指示2026-11-29)。燕返し・居合一閃は除く。
+          ...(hasMurasame(state.player) && !tb && !ia
+            ? { counterWindowStart: now, counterWindowEnd: now + counterAcceptMsOf(state.player) }
+            : {}),
           // ★燕返し(research/KATANA_TSUBAME.md §1・社長指示2026-11-22「燕返しは、一閃から移動しない…しゃがみ体勢で止まってる。(無敵ではない)」):
           // 体は一閃で着いた位置に留まってしゃがむ(走っていた時間と同じだけ)。無敵は付けない=しゃがんでいる間はふつうに被弾する。
           // しゃがんだ瞬間に足を止める(一閃の着地の滑りの残りもここで止める=燕返しの間は位置が変わらない)。

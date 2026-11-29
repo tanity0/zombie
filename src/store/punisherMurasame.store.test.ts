@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   useGameStore, PUNISHER_TWO_BEAT_MS, punisherBaseDamage, brawlerSwingBaseDamage, whipBaseDamage, strikerMeleeMult,
   KATANA_DAMAGE_BY_LEVEL, KATANA_RANGE_BY_LEVEL, MURASAME_RANGE_MULT, katanaRange, katanaReach, huntingReachBonus,
-  KATANA_DASH_MS, KATANA_DASH_COOLDOWN_MS,
+  KATANA_DASH_MS, KATANA_DASH_COOLDOWN_MS, isCounterActive, counterAcceptMsOf,
 } from './gameStore';
 import { masteryMultOf } from '../utils/mastery';
 import { spawnEnemyAtWithTier } from '../utils/enemyUtils';
@@ -122,6 +122,15 @@ describe('小烏丸: 一閃もカウンターもクールダウンは刀と同�
     expect(st().triggerKatanaDash(1, 0)).toBe(false);
     now = st().player.katanaDashCooldownEnd + 1;
     expect(st().triggerKatanaDash(1, 0)).toBe(true);
+  });
+  it('小烏丸: 一閃でもカウンターの窓が既存の時間だけ開く(刀は開かない・社長指示2026-11-29)', () => {
+    setupDash(['murasame']);
+    st().triggerKatanaDash(1, 0);
+    expect(isCounterActive(st().player, now)).toBe(true);
+    expect(st().player.counterWindowEnd - now).toBe(counterAcceptMsOf(st().player));
+    setupDash(['katana']);
+    st().triggerKatanaDash(1, 0);
+    expect(isCounterActive(st().player, now)).toBe(false);
   });
   it('小烏丸: 一閃でカウンターのクールダウンも延びる(刀と同じ・社長指示2026-11-29「カウンターも、CD有り」)', () => {
     setupDash(['murasame']);
