@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.5935', items: ['リザルトから次の深さまでの残りの距離を外した']},
   { version: '0.25.5934', items: ['リザルトは二枚に分かれた。先に倒したボスを守護霊に学ばせるかを決め、次の頁で深さとスコアを見る','戻れば守護霊に反映するかを選び直せる']},
   { version: '0.25.5933', items: ['グレンが変身した後、カメラがプレイヤーへ戻らず、そのままボスの姿を映して名乗りへつながる']},
   { version: '0.25.5932', items: ['ゲーム内容の変更はありません']},

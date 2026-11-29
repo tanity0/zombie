@@ -30,7 +30,7 @@ import { buildRunTimeline, buildDuoRunTimeline } from '../utils/ghostAlbum';
 import { duoClearsThisRun } from '../utils/duoRecords';
 import { BossClearCardRow, BossClearStrip, GhostAllyCard } from './GhostRecordCards';
 import {
-  wallAchievementHeadline, metersToNextWall, rankLabel,
+  wallAchievementHeadline, rankLabel,
 } from '../utils/wallProgress';
 import DirectorResult from './DirectorResult';
 import { commitMasteryRun, getLastMasteryCommit, type MasteryCommitResult } from '../utils/mastery';
@@ -558,7 +558,6 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
     ? wallAchievementHeadline(stats.maxAreaReached, wallHighestRank).replace(AREA_ZONE_NAMES[stats.maxAreaReached] ?? '', labZoneName)
     : wallAchievementHeadline(stats.maxAreaReached, wallHighestRank);
   const wallSelfBestUpdated = stats.maxDepthDist > 0 && stats.maxDepthDist >= wallMeta.selfDeepestDist;
-  const wallMetersToNext = metersToNextWall(stats.maxDepthDist);
   const wallMeterPct = (d: number) => Math.max(0, Math.min(100, (d / WALL_METER_SCALE_MAX) * 100));
   // 社長指示(v0.25.2385): **ステージ7のリザルトでは「深さのレビュー」と「罪の達成」を出さない。**
   // stage-7 は物語の最終戦(グレン)で、深さを掘る回でも大罪の段を上げる回でもない。
@@ -824,14 +823,7 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
               {!isBenchmark && !won && !withdraw && deathCause && <KillerLine deathCause={deathCause} />}
               {/* PACING_PUZZLE.md §5.17 M14: 惜しさ(死亡時のみ・燃料)。数字だけ1回明滅・派手にしない。 */}
               {/* 「◯◯まであと1昇格」は同語反復(R7以外なら常に真)なので撤去(社長指示v0.25.2342)。距離だけ残す。 */}
-              {!isBenchmark && !hideDepthReview && !won && !withdraw && labZoneName && (
-                <p className="mt-1 text-[11px] text-white/60">次の深さ 解析不可</p>
-              )}
-              {!isBenchmark && !hideDepthReview && !won && !withdraw && !labZoneName && wallMetersToNext !== null && (
-                <p className="mt-1 text-[11px] text-white/60">
-                  次の壁 {AREA_ZONE_NAMES[stats.maxAreaReached + 1]} まで あと約<span className="font-semibold text-white/90" style={{ animation: 'wall-tantalize-flicker 1.6s ease-out 1' }}>{wallMetersToNext}</span>m
-                </p>
-              )}
+              {/* 「次の深さ/次の壁 まで あと」は削除(社長指示2026-11-29)。 */}
               {!isBenchmark && namedFoeResult && (
                 <p className="mt-1 text-[12px] font-semibold text-amber-300">
                   宿敵 {namedFoeResult.name}：{namedFoeResult.defeated ? '討伐' : '取り逃がし'}
@@ -857,7 +849,6 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
                   pois={reachPois}
                   namedFoe={namedFoeResult}
                   zoneNameOverride={labZoneName ?? undefined}
-                  nextDepthUnknown={!!labZoneName}
                 />
               )}
               {!isBenchmark && !won && !withdraw && deathCause && <KillerLine deathCause={deathCause} />}

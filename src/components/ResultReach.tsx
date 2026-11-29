@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { strata, depthFrac, buildCores, rankRungs, nextGoal, digProgress, CUTAWAY_MAX } from '../utils/resultReach';
+import { strata, depthFrac, buildCores, rankRungs, digProgress, CUTAWAY_MAX } from '../utils/resultReach';
 import { wallAchievementHeadline } from '../utils/wallProgress';
 import { clampRank } from '../utils/rankAssessor';
 import type { RunCore } from '../data/progress';
@@ -37,8 +37,6 @@ interface ResultReachProps {
   namedFoe?: { name: string; defeated: boolean } | null;
   /** ステージ2(研究所): 区域名を全部この名前に揃える(社長指示2026-10-20「すべて未確認汚染エリアにしておいて」)。 */
   zoneNameOverride?: string;
-  /** ステージ2(研究所): 「次の深さ」を測れない(社長指示2026-10-20「次の深さ の表示は 解析不可」)。 */
-  nextDepthUnknown?: boolean;
   /** PC の横長のリザルト: 見出し(「〜に到達」)を2列の上の通しの行へ出す(ResultReachHeadline)=ここでは横長の時だけ隠し、上の余白も詰める。縦持ちは今どおり。 */
   splitHeadline?: boolean;
 }
@@ -91,7 +89,7 @@ const POI_MARK: Record<PoiPin['kind'], { icon: string; color: string }> = {
 };
 
 const ResultReach: React.FC<ResultReachProps> = ({
-  dist, rank, bestRank, zoneIdx, end, at, history, pois = [], namedFoe, zoneNameOverride, nextDepthUnknown, splitHeadline,
+  dist, rank, bestRank, zoneIdx, end, at, history, pois = [], namedFoe, zoneNameOverride, splitHeadline,
 }) => {
   // マウント後に一度だけ「掘り下がる」(0→実値へCSS transition・1回きり)。
   const [dug, setDug] = useState(false);
@@ -115,7 +113,6 @@ const ResultReach: React.FC<ResultReachProps> = ({
   const bands = zoneNameOverride ? strata().map(b => ({ ...b, name: zoneNameOverride })) : strata();
   const cores = buildCores(history, { dist, rank, end, at });
   const ranks = rankRungs(rank, bestRank);
-  const goal = nextGoal(dist, rank);
   const deepest = cores.find(c => c.isDeepest);
   // 壁の幅。竪坑が少ないうちは**画面いっぱい(minWidth:100%)まで地層を伸ばし**、坑は右端から並べる。
   // 「初回は右寄りに立ち、増えるたび左へ押されていく」(社長指示v0.25.2335)= 左側は手つかずの岩のまま。
@@ -298,39 +295,17 @@ const ResultReach: React.FC<ResultReachProps> = ({
         <span>R{cur} {ranks[cur - 1]?.name}</span>
       </div>
 
-      {/* ================= 次の一手 ================= */}
+      {/* 次の一手: 「次の深さ まで あと◯m」は削除(社長指示2026-11-29「次の深さまで後 ってやつ削除」)。宿敵の行だけ残す。 */}
+      {namedFoe && (
       <div className="mt-2.5 border-l-2 border-amber-300/60 bg-amber-400/[0.06] px-2.5 py-2 text-left">
-        {nextDepthUnknown ? (
-          <p className="text-[11px] leading-snug">
-            <span className="text-white/45">次の深さ</span>{' '}
-            <span className="font-semibold text-sky-200">解析不可</span>
-          </p>
-        ) : goal.maxedOut ? (
-          <p className="text-[12px] font-semibold text-amber-100">最も深い区域まで到達した</p>
-        ) : (
-          <div className="space-y-0.5 text-[11px] leading-snug text-white/70">
-            {goal.meters !== null && goal.zoneName && (
-              <p>
-                <span className="text-white/45">次の深さ</span>{' '}
-                <span className="font-semibold text-sky-200">{goal.zoneName}</span>{' '}
-                <span className="text-white/45">まで あと</span>{' '}
-                <span className="font-semibold tabular-nums text-white/95" style={{ animation: 'wall-tantalize-flicker 1.6s ease-out 1' }}>
-                  {goal.meters}
-                </span>
-                <span className="text-white/45">m</span>
-              </p>
-            )}
-          </div>
-        )}
-        {namedFoe && (
-          <p className="mt-1 border-t border-white/10 pt-1 text-[11px]">
+          <p className="text-[11px]">
             <span className="text-white/45">宿敵 {namedFoe.name}</span>{' '}
             <span className={`font-semibold ${namedFoe.defeated ? 'text-amber-300' : 'text-rose-300'}`}>
               {namedFoe.defeated ? '討伐' : '取り逃がし'}
             </span>
           </p>
-        )}
       </div>
+      )}
     </div>
   );
 };
