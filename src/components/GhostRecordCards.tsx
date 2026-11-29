@@ -10,7 +10,7 @@ import { AvatarSprite } from './AvatarSprite';
 import TapWord from './TapWord';
 import React from 'react';
 import type { BossClearCard, ClearTrend } from '../utils/ghostAlbum';
-import { formatClearTime, formatPerMin, formatPerfScore, formatRatePercent, trendHigherBetter, trendLowerBetter } from '../utils/ghostAlbum';
+import { formatClearTime, formatPerMin, formatPerfScore, formatPerfScoreDiff, formatRatePercent, perfScoreDiff, trendHigherBetter, trendLowerBetter } from '../utils/ghostAlbum';
 import type { GhostAllySnapshot } from '../utils/playerBuild';
 import { bossIconSrc } from '../utils/bossIcon';
 import { enemyDeathLabel, subWeaponDisplayName } from '../store/gameStore';
@@ -42,13 +42,18 @@ const bossCardLabel = (card: Pick<BossClearCard, 'bossType' | 'stageId'>): strin
 /** 比較行(今回 vs 現在の記録)。best が無い(初記録/一覧表示)ときは今回の値だけを出す。 */
 const MetricRow: React.FC<{
   label: string; value: string; best?: string | null; trend: ClearTrend;
-}> = ({ label, value, best, trend }) => {
+  /** 値のすぐ横に添える差(リザルトの評点だけ)。上がった=緑/下がった=赤。 */
+  diff?: number | null;
+}> = ({ label, value, best, trend, diff }) => {
   const t = TREND_STYLE[trend];
   return (
     <div className="flex items-baseline justify-between gap-2 text-[11px] tabular-nums">
       <span className="text-white/45">{label}</span>
       <span className="flex items-baseline gap-1.5">
         <span className="font-semibold text-white/90">{value}</span>
+        {diff != null && (
+          <span className={`font-semibold ${diff > 0 ? 'text-emerald-300' : diff < 0 ? 'text-rose-300' : 'text-white/45'}`}>{formatPerfScoreDiff(diff)}</span>
+        )}
         {best != null && (
           <span className={`text-[10px] ${t.cls}`}>{t.mark}<span className="text-white/40"> 記録 {best}</span></span>
         )}
@@ -132,9 +137,10 @@ const FixedAiLeaders: React.FC<{
 /**
  * 撃破1件のカード(年表の1コマ)。
  * - `checked` を渡した時だけ「守護霊へ採用」チェックを出す(リザルト・既定ONは呼び出し側)。
- *   チェックの脇の語は `checkLabel`(既定「採用」)。リザルトは「反映」を渡す(ボタン「反映させる/させない」と動詞を揃える)。
+ *   チェックの脇の語は `checkLabel`(既定「採用」)。リザルトは「反映」を渡す(守護霊のページの「〜守護霊へ反映する」と動詞を揃える)。
  * - `onAllyTap` を渡した時だけ同行者の**名前をタップ**できる(討伐記録一覧→ビルドのポップアップ)。
  * - `allyFull` を渡すと同行者のフルカードをこのカードの下に出す(リザルト用途)。
+ * - `showScoreDiff`(リザルトの守護霊ページだけ): 評点の値の横に、反映前の保存記録(card.best)との差を出す。初記録は出さない。
  * - `duo`(§2.17 同行枠): 評価数値(被弾/分・カウンター成功率)は計測由来のため**行ごと出さない**
  *   (撃破タイムのみ)。同行者は名前+クラス絵で常に表示(onAllyTapが無くても出す)。採用チェックは
  *   呼び出し側が渡さない(写し不可)前提。
@@ -148,7 +154,8 @@ export const BossClearCardRow: React.FC<{
   showFixedAiLeaders?: boolean;
   fixedGhostStats?: Record<string, FixedGhostStat>;
   checkLabel?: string;
-}> = ({ card, checked, onToggle, onAllyTap, duo, showFixedAiLeaders, fixedGhostStats, checkLabel = '採用' }) => {
+  showScoreDiff?: boolean;
+}> = ({ card, checked, onToggle, onAllyTap, duo, showFixedAiLeaders, fixedGhostStats, checkLabel = '採用', showScoreDiff }) => {
   const icon = bossIconSrc(card.bossType, card.stageId);
   return (
     <div className="rounded-none bg-black/25 px-3 py-2.5">
@@ -202,6 +209,7 @@ export const BossClearCardRow: React.FC<{
               label="評点" value={formatPerfScore(card.perfScore)}
               best={card.best ? formatPerfScore(card.best.perfScore) : null}
               trend={card.best ? trendHigherBetter(card.perfScore, card.best.perfScore) : 'first'}
+              diff={showScoreDiff ? perfScoreDiff(card) : null}
             />
             <MetricRow
               label="被弾/分" value={formatPerMin(card.hitsPerMin)}

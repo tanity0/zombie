@@ -232,3 +232,20 @@ export const formatPerMin = (v: number | null | undefined): string =>
  */
 export const formatPerfScore = (v: number | null | undefined): string =>
   v === null || v === undefined || !Number.isFinite(v) ? '？？？' : String(Math.round(v));
+
+/**
+ * リザルトの守護霊ページ(社長決定2026-11-29「評点の差の1行」): このカードの評点と、**このランを反映する前の保存記録**
+ * (同じボス枠=`card.best`)の評点の差。表示と同じ丸め(整数)どうしで引く=見えている2つの数字の差と必ず一致する。
+ * 保存記録が無い(初記録)/どちらかの評点が付いていない時は null=差を出さない。
+ */
+export const perfScoreDiff = (card: Pick<BossClearCard, 'perfScore' | 'best'>): number | null => {
+  const now = card.perfScore;
+  const prev = card.best?.perfScore;
+  if (now === null || now === undefined || !Number.isFinite(now)) return null;
+  if (prev === null || prev === undefined || !Number.isFinite(prev)) return null;
+  return Math.round(now) - Math.round(prev);
+};
+
+/** 評点の差の表示。上がった=「+470」/下がった=「−150」(全角幅のマイナス記号 U+2212)/同じ=「±0」。 */
+export const formatPerfScoreDiff = (d: number): string =>
+  d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '±0';

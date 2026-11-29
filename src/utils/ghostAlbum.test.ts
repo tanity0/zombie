@@ -5,6 +5,7 @@ import {
   parseBossSlotKey, trendLowerBetter, trendHigherBetter,
   buildRunTimeline, buildAlbumCards, buildDuoRunTimeline, buildDuoAlbumCards,
   formatClearTime, formatPerMin, formatRatePercent, formatPerfScore,
+  perfScoreDiff, formatPerfScoreDiff,
 } from './ghostAlbum';
 import { bossStyleSlotKey, type BossStyleSlot, type PendingBossClearView, type PlayerProfile } from './playerTraits';
 import type { DuoAlbum, DuoRunClearView } from './duoRecords';
@@ -200,5 +201,29 @@ describe('ghostAlbum: 評点の表示(formatPerfScore)', () => {
     expect(formatPerfScore(undefined)).toBe('？？？');
     expect(formatPerfScore(NaN)).toBe('？？？');
     expect(formatPerMin(null)).toBe('—'); // 未計測は従来どおり「—」=意味が違うので記号も分ける
+  });
+});
+
+describe('ghostAlbum: 評点の差(リザルトの守護霊ページ)', () => {
+  it('反映前の保存記録との差を、表示と同じ丸めで出す', () => {
+    const [up] = buildRunTimeline([clear({ perfScore: 1920.4 })], profileWith({ thor: slot({ perfScore: 1450.4 }) }));
+    expect(perfScoreDiff(up)).toBe(470);
+    const [dn] = buildRunTimeline([clear({ perfScore: 1310 })], profileWith({ thor: slot({ perfScore: 1460 }) }));
+    expect(perfScoreDiff(dn)).toBe(-150);
+    // 179.6→180 と 100.4→100 の差は、見えている数字どうしの差=80
+    expect(perfScoreDiff({ perfScore: 179.6, best: { clearTimeMs: null, hitsPerMin: null, counterChance: null, retaliateRate: null, perfScore: 100.4 } })).toBe(80);
+  });
+  it('保存記録が無い(初記録)/評点が付いていない時は出さない', () => {
+    const [first] = buildRunTimeline([clear({ perfScore: 1920 })], profileWith({}));
+    expect(perfScoreDiff(first)).toBeNull();
+    const [noPrevScore] = buildRunTimeline([clear({ perfScore: 1920 })], profileWith({ thor: slot({ perfScore: undefined }) }));
+    expect(perfScoreDiff(noPrevScore)).toBeNull();
+    const [noNowScore] = buildRunTimeline([clear({ perfScore: null })], profileWith({ thor: slot({ perfScore: 1000 }) }));
+    expect(perfScoreDiff(noNowScore)).toBeNull();
+  });
+  it('表示は +・−(U+2212)・±0', () => {
+    expect(formatPerfScoreDiff(470)).toBe('+470');
+    expect(formatPerfScoreDiff(-150)).toBe('\u2212150');
+    expect(formatPerfScoreDiff(0)).toBe('±0');
   });
 });
