@@ -5,11 +5,12 @@ import {
   shouldShowMoveTutorial, M0_MOVE_TUTORIAL_AT_MS, nextM0Beat, m0AdvanceLimit, M0_BEATS, M0_PRACTICE_COUNT, type M0Beat,
   nextM0DrillPopup, M0_CRIT_POPUP_DELAY_MS, M0_MELEE_DRILL_HITS,
   m0CounterSlowCue, m0CounterSlowScale, M0_COUNTER_SLOW_LEAD_MS, M0_COUNTER_SLOW_SCALE, M0_COUNTER_SLOW_IN_MS, M0_COUNTER_SLOW_HOLD_MS, M0_COUNTER_SLOW_TOTAL_MS,
-  m0LevelUpGemValue, m0TorchLayout, m0TorchNear, M0_TORCH_COUNT, M0_TORCH_TUTORIAL_NEAR_PX,
+  m0LevelUpGemValue, m0TorchNear, M0_TORCH_TUTORIAL_NEAR_PX,
 } from './m0Tutorial';
 import { AREA_THRESHOLDS_BASE } from './enemyUtils'; // 訓練ステージは世界の距離スケール(v0.25.4293)の対象外=素の境界に載る
 import { TUTORIAL_MOVE_X_MIN_PX, TUTORIAL_MOVE_Y_LIMIT_PX, COUNTER_WINDOW, COUNTER_COOLDOWN, M0_FORCED_CRIT_AT_HIT, CRIT_DAMAGE_MULT, xpGainMultFor } from '../store/gameStore';
 import { TUTORIALS, getTutorial, tutorialChain } from '../data/tutorials';
+import { m0DungeonTorchLayout, M0_DUNGEON_TORCH_COUNT, M0_DUNGEON_START_X, M0_DUNGEON_RIGHT_X } from './m0Finale';
 
 const OPEN = { shownThisRun: false, popupOpen: false, menuOpen: false };
 
@@ -62,7 +63,8 @@ describe('台帳の体裁(全チュートリアル共通)', () => {
   // 'merchant'(スタート地点の武器商人のサークルに初めて入った時): 同じく手本は後日(映像枠=mediaPending)。
   // 'bounty'(賞金首が初めて現れた時): 同じく手本は後日(映像枠=mediaPending)。
   // 'm0-torch'(洞窟の逃げ道の松明・社長指示2026-11-29「手本の動画は無しでよい」)。
-  const AWAITING_SAMPLE: string[] = ['m0-torch', 'detour-poi', 'stage1-guide', 'base-capture', 'base-use', 'mode-bar', 'mutant-tier', 'guardian', 'merchant', 'bounty', 'hit-retaliation', 'escort-kick', 'fast-travel', 'escort-follow', 'brawler-moves'];
+  // 'm0-rank' / 'm0-subweapon'(#10 の終盤ダンジョン・同じく手本は後日)。
+  const AWAITING_SAMPLE: string[] = ['m0-torch', 'm0-rank', 'm0-subweapon', 'detour-poi', 'stage1-guide', 'base-capture', 'base-use', 'mode-bar', 'mutant-tier', 'guardian', 'merchant', 'bounty', 'hit-retaliation', 'escort-kick', 'fast-travel', 'escort-follow', 'brawler-moves'];
   it('全件に手本(img)が付いている(手本待ちの明示列挙を除く)', () => {
     for (const t of TUTORIALS) {
       if (AWAITING_SAMPLE.includes(t.id)) continue;
@@ -119,11 +121,11 @@ describe('nextM0Beat(教習ビートの発火)', () => {
   it('順に進めば定義順に出る', () => {
     const fired = new Set<M0Beat>();
     const order: M0Beat[] = [];
-    for (const [playerX, playerLevel] of [[800, 1], [1000, 1], [1150, 1], [1300, 2], [1500, 2], [3000, 2], [3160, 2]]) {
+    for (const [playerX, playerLevel] of [[800, 1], [1000, 1], [1150, 1], [1300, 2], [1500, 2], [3000, 2]]) {
       const beat = nextM0Beat(beatGate({ playerX, playerLevel, fired }));
       if (beat) { order.push(beat.id); fired.add(beat.id); }
     }
-    expect(order).toEqual(['shoot', 'melee', 'counter', 'levelup', 'area', 'hunter', 'ammo']);
+    expect(order).toEqual(['shoot', 'melee', 'counter', 'levelup', 'area', 'hunter']);
   });
 
   it('ポップアップ/メニューが開いている間は出さない(重ねない)', () => {
@@ -143,7 +145,7 @@ describe('nextM0Beat(教習ビートの発火)', () => {
       if (!beat) break;
       order.push(beat.id); fired.add(beat.id);
     }
-    expect(order).toEqual(['shoot', 'melee', 'counter', 'levelup', 'area', 'hunter', 'ammo']);
+    expect(order).toEqual(['shoot', 'melee', 'counter', 'levelup', 'area', 'hunter']);
   });
 
   // 戦闘の教習(射撃/近接/カウンター)は、それぞれ自分の関門と自分の練習を持つ(畳み掛けない・社長指摘v0.25.2314)。
@@ -328,7 +330,7 @@ describe('m0AdvanceLimit(関門=ここより先へ進めない前線)', () => {
   // 壁が外れている間に先へ走られても、順序が壊れないこと(鎖=requires で塞いである)。
   it('壁が無い状態で最奥へ走っても、前のビートが済むまで先のビートは出ない', () => {
     const fired = new Set<M0Beat>(['shoot']);           // 近接がまだ
-    for (const id of ['area', 'hunter', 'ammo'] as const) {
+    for (const id of ['area', 'hunter'] as const) {
       const b = M0_BEATS.find(x => x.id === id)!;
       expect(b.requires, id).toBeDefined();
     }
@@ -372,24 +374,12 @@ describe('m0AdvanceLimit(関門=ここより先へ進めない前線)', () => {
   });
 });
 
-// 社長指示v0.25.2319: 弾を拾う教習(id:'ammo')に来るまで、ランダムな弾薬ドロップは出さない。
-// 偶然の拾得で弾が増えると「弾が尽きたから近接へ切り替える」という台本の筋が壊れるため、
-// 解禁は必ずこのビートに紐づける(=台本の順序そのものを不変条件として固定する)。
-describe('M0 弾薬ドロップの解禁(社長指示v0.25.2319)', () => {
-  it("解禁ビートは 'ammo' ただ1つ", () => {
-    const unlockers = M0_BEATS.filter(b => b.unlock === 'ammo');
-    expect(unlockers.map(b => b.id)).toEqual(['ammo']);
-  });
-
-  it('射撃・近接の教習は弾薬解禁より前にある(弾が尽きる筋を偶然に壊されない)', () => {
-    const idx = (id: M0Beat) => M0_BEATS.findIndex(b => b.id === id);
-    const ammoIdx = idx('ammo');
-    expect(ammoIdx).toBeGreaterThan(-1);
-    for (const before of ['shoot', 'melee', 'counter'] as M0Beat[]) {
-      const i = idx(before);
-      if (i === -1) continue; // 台本から消えた要素は不問(存在する時だけ順序を縛る)
-      expect(i, `${before} は ammo より前`).toBeLessThan(ammoIdx);
-    }
+// 社長指示v0.25.2319: ランダムな弾薬ドロップは「弾が尽きたから近接へ」の筋の後まで封印。
+// 2026-11-29(整合監査2巡目): 解禁は教習ビートではなく #10 の松明を置いた瞬間(utils/m0FinaleTick)=どのビートも解かない。
+describe('M0 弾薬ドロップの解禁(社長指示v0.25.2319 / 2026-11-29)', () => {
+  it('教習ビートは弾薬ドロップを解かない(松明=#10 へ移した)', () => {
+    expect(M0_BEATS.some(b => (b.unlock as string | undefined) === 'ammo')).toBe(false);
+    expect(M0_BEATS.some(b => (b.id as string) === 'ammo')).toBe(false);
   });
 });
 
@@ -481,27 +471,22 @@ describe('m0LevelUpGemValue(成長の結晶)', () => {
   });
 });
 
-// 社長指示2026-11-29: 逃げ道に松明を並べ、最初の1本が近づいたら説明。
-describe('逃げ道の松明', () => {
-  it('弾薬のビートで松明を置き、説明は松明が近づいてから(本文は台帳の m0-torch)', () => {
-    const ammo = M0_BEATS.find(b => b.id === 'ammo')!;
-    expect(ammo.tutorial).toBe('m0-torch');
-    expect(ammo.popupNearTorch).toBe(true);
-    expect(getTutorial('m0-torch')).toBeTruthy();
+// 社長指示2026-11-29: 松明は #10 の冒頭(開始位置から3本・間隔150=右の壁の内側)。最初の1本が近づいたら説明。
+describe('#10 の松明', () => {
+  it('開始位置から3本・間隔150で、右の壁(4200)の内側。縦は可動域の内側', () => {
+    const ts = m0DungeonTorchLayout(M0_DUNGEON_START_X, 0);
+    expect(ts.length).toBe(M0_DUNGEON_TORCH_COUNT);
+    expect(ts.map(t => t.footX)).toEqual([3750, 3900, 4050]);
+    for (const t of ts) {
+      expect(t.footX).toBeLessThan(M0_DUNGEON_RIGHT_X);
+      expect(Math.abs(t.footY)).toBeLessThan(TUTORIAL_MOVE_Y_LIMIT_PX);
+    }
   });
-  it('進む向きに、間隔を空けて3〜4本。縦は可動域の内側', () => {
-    const ts = m0TorchLayout(3160, 0);
-    expect(ts.length).toBe(M0_TORCH_COUNT);
-    expect(M0_TORCH_COUNT).toBeGreaterThanOrEqual(3);
-    expect(M0_TORCH_COUNT).toBeLessThanOrEqual(4);
-    expect(ts[0].footX).toBeGreaterThan(3160);
-    for (let i = 1; i < ts.length; i++) expect(ts[i].footX - ts[i - 1].footX).toBeGreaterThanOrEqual(200);
-    for (const t of ts) expect(Math.abs(t.footY)).toBeLessThan(TUTORIAL_MOVE_Y_LIMIT_PX);
-  });
-  it('置いた瞬間は説明を出さず、近づいたら出す', () => {
-    const ts = m0TorchLayout(3160, 0);
-    expect(m0TorchNear(3160, 0, ts)).toBe(false);
+  it('近づいたら説明(本文は台帳の m0-torch)', () => {
+    const ts = m0DungeonTorchLayout(M0_DUNGEON_START_X, 0);
+    expect(m0TorchNear(ts[0].footX - M0_TORCH_TUTORIAL_NEAR_PX - 50, ts[0].footY, ts)).toBe(false);
     expect(m0TorchNear(ts[0].footX - M0_TORCH_TUTORIAL_NEAR_PX + 1, ts[0].footY, ts)).toBe(true);
+    expect(getTutorial('m0-torch')).toBeTruthy();
   });
   it('松明の説明は、壊せること・弾薬とスクラップ・武器商人で交換、を言う', () => {
     const body = getTutorial('m0-torch')!.lines.join('');

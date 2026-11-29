@@ -24,6 +24,7 @@ import './hudPulse.css';
 import { subWeaponIconName } from '../data/subWeaponIcons'; // P15: 副武装の名前の札はレベルが上がった瞬間だけ出る
 import { comboMilestoneCrossed, comboMilestoneAmp } from '../utils/comboMilestone';
 import DirectorLine from './DirectorLine';
+import { M0_CS_FADE_MS } from '../utils/m0Finale';
 import { getSelectedStageId } from '../data/progress';
 import { getEventQuestConfig } from '../utils/eventQuest';
 import { loop1ObjectiveText } from '../utils/stage1FirstLoop';
@@ -179,6 +180,8 @@ const GameHUD: React.FC = () => {
   const eventBannerUntil = useGameStore(state => state.eventBannerUntil);
   // ★v0.25.3743: EX(フィル戦)勝利の黒フェード(boolean購読=1回だけ変化・毎フレーム再描画なし)。
   const exOutroFading = useGameStore(state => state.exOutroFading);
+  // 訓練(M0)#9 の暗転の幕(EX の exOutroFading と同じ型)。値は 'out'/'in'/null の3つ=切り替わりの数回だけ再描画。
+  const m0Fade = useGameStore(state => state.m0Fade);
   // ステージ4のジュンが倒れていく寄り〜変身〜紹介が明けるまで(research/JUN_ESCORT.md): HUD をカットインと同じ暗さへ落とし、
   // 無関係なイベントの帯(救難信号受信 等)も隠す。boolean 購読=切り替わりの2回だけ再描画。
   const junHudDim = useGameStore(state => state.junDeparture?.phase === 'collapsing' || state.junDeparture?.phase === 'vanishing' || state.junTransformRealAt > 0);
@@ -236,6 +239,17 @@ const GameHUD: React.FC = () => {
           style={{ animation: 'exOutroFadeIn 1.1s ease-in forwards' }}
         >
           <style>{'@keyframes exOutroFadeIn{from{opacity:0}to{opacity:1}}'}</style>
+        </div>
+      )}
+      {/* 訓練(M0)#9 退場&救出の暗転(TUTORIAL_STAGE.md「★M0 #9・#10 実装仕様」)。加減速つき(ease-in-out・慣性MUST)。
+          key で向きごとに付け直す='out'→'in' で幕が真っ暗から明け始める。長さは台本の段階と同じ1本(M0_CS_FADE_MS)。 */}
+      {m0Fade && (
+        <div
+          key={m0Fade}
+          className="absolute inset-0 z-[90] bg-black"
+          style={{ animation: `${m0Fade === 'out' ? 'm0CsFadeOut' : 'm0CsFadeIn'} ${M0_CS_FADE_MS}ms ease-in-out forwards` }}
+        >
+          <style>{'@keyframes m0CsFadeOut{from{opacity:0}to{opacity:1}}@keyframes m0CsFadeIn{from{opacity:1}to{opacity:0}}'}</style>
         </div>
       )}
       {/* Acquisition popup — shows for 5s after picking up notable items. */}

@@ -386,7 +386,7 @@ const resolveMove = (nx: number, ny: number, e: Enemy): { x: number; y: number }
     farBackdrop: st0.farBackdrop,
     labTheme: st0.stageTheme === 'lab' && !st0.indoorMode,
     corridorMode: st0.corridorMode,
-    m0AdvanceLimitX: st0.m0AdvanceLimitX,
+    m0AdvanceLimitX: st0.m0AdvanceLimitX, m0LeftLimitX: st0.m0LeftLimitX,
     corridorRunInActive: st0.corridorRunInActive,
   };
   return clampRectToPlayableArea(collided.x, collided.y, e.width, e.height, ctx);
@@ -1960,7 +1960,7 @@ const tickMaiko = (
       const st0 = useGameStore.getState();
       const ctx: PlayableAreaCtx = {
         farBackdrop: st0.farBackdrop, labTheme: st0.stageTheme === 'lab' && !st0.indoorMode,
-        corridorMode: st0.corridorMode, m0AdvanceLimitX: st0.m0AdvanceLimitX,
+        corridorMode: st0.corridorMode, m0AdvanceLimitX: st0.m0AdvanceLimitX, m0LeftLimitX: st0.m0LeftLimitX,
         corridorRunInActive: st0.corridorRunInActive,
       };
       const clamped = clampRectToPlayableArea(raw.x - bounty.width / 2, raw.y - bounty.height / 2, bounty.width, bounty.height, ctx);
@@ -1993,7 +1993,7 @@ const tickMaiko = (
       const st0 = useGameStore.getState();
       const ctx: PlayableAreaCtx = {
         farBackdrop: st0.farBackdrop, labTheme: st0.stageTheme === 'lab' && !st0.indoorMode,
-        corridorMode: st0.corridorMode, m0AdvanceLimitX: st0.m0AdvanceLimitX,
+        corridorMode: st0.corridorMode, m0AdvanceLimitX: st0.m0AdvanceLimitX, m0LeftLimitX: st0.m0LeftLimitX,
         corridorRunInActive: st0.corridorRunInActive,
       };
       const clamped = clampRectToPlayableArea(raw.x - bounty.width / 2, raw.y - bounty.height / 2, bounty.width, bounty.height, ctx);

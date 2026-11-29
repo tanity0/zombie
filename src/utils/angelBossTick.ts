@@ -622,7 +622,7 @@ const applyPatch = (id: string, patch: Partial<Enemy>): void => {
         farBackdrop: st0.farBackdrop,
         labTheme: st0.stageTheme === 'lab' && !st0.indoorMode,
         corridorMode: st0.corridorMode,
-        m0AdvanceLimitX: st0.m0AdvanceLimitX,
+        m0AdvanceLimitX: st0.m0AdvanceLimitX, m0LeftLimitX: st0.m0LeftLimitX,
         corridorRunInActive: st0.corridorRunInActive,
         exStage: st0.corridorMode && isExStageRun(), // §10-20#6: EXだけ広間の横幅拡大を受ける
       };
@@ -2998,7 +2998,7 @@ export const runAcrasielTick = (
   const remaining = (boss.bossStateUntil ?? 0) - now;
   const area: PlayableAreaCtx = {
     farBackdrop: store.farBackdrop, labTheme: store.stageTheme === 'lab' && !store.indoorMode,
-    corridorMode: store.corridorMode, m0AdvanceLimitX: store.m0AdvanceLimitX,
+    corridorMode: store.corridorMode, m0AdvanceLimitX: store.m0AdvanceLimitX, m0LeftLimitX: store.m0LeftLimitX,
     corridorRunInActive: store.corridorRunInActive, exStage: store.corridorMode && isExStageRun(),
   };
   const homeX = boss.homeX ?? cx, homeY = boss.homeY ?? cy;

@@ -511,8 +511,9 @@ export const getsDeathAttention = (t: EnemyType): boolean => isBossType(t) && !i
 // との整合=劇的死亡を出す、という結論自体は不変)。
 // ★`lab-zombie-3`(研究所レベル3)も pumpkin と同じく討伐イベントごと除外(社長「はい」2026-10-10。
 //   「研究所のレベル3は強個体であって、ボスではない」→強個体の区分仕様=パンプキンと同じ死に方に揃える)。
+// 訓練(M0)#9 の台本のハンター(m0NoReward)は撃破の演出(崩壊・討伐の帯・年表)を出さない=暗転へそのまま入る。
 export const getsDramaticDeath = (enemy: Enemy): boolean =>
-  !!enemy.isNamed || !!enemy.questTarget || (isBossType(enemy.type) && !isPumpkinTier(enemy.type) && enemy.type !== 'lab-zombie-3');
+  !enemy.m0NoReward && (!!enemy.isNamed || !!enemy.questTarget || (isBossType(enemy.type) && !isPumpkinTier(enemy.type) && enemy.type !== 'lab-zombie-3'));
 
 // KILL吹き飛び(死体・SKILL_BUILD_REDESIGN.md §26): この個体が「死体」(corpseUntil付き)か。
 // これが唯一の判定=AI/攻撃/照準/被弾/対象選定の全経路がこの1関数で除外する(§26-2)。

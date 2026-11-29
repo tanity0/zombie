@@ -593,7 +593,7 @@ export const runIdolTick = (
       farBackdrop: st0.farBackdrop,
       labTheme: st0.stageTheme === 'lab' && !st0.indoorMode,
       corridorMode: st0.corridorMode,
-      m0AdvanceLimitX: st0.m0AdvanceLimitX,
+      m0AdvanceLimitX: st0.m0AdvanceLimitX, m0LeftLimitX: st0.m0LeftLimitX,
       corridorRunInActive: st0.corridorRunInActive,
     };
   };

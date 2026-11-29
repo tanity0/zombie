@@ -1487,6 +1487,14 @@ export interface Enemy {
   hunterFleeing?: boolean;
   // ハンター変異体: 検知済み(プレイヤーを視界に捉えた=被監視 or 追跡中)。true の間だけ方角矢印を出す。
   hunterAlerted?: boolean;
+  // 訓練(M0)の台本の敵(TUTORIAL_STAGE.md「★M0 #9・#10 実装仕様」): 倒しても報酬(経験値・落とし物)も
+  // 撃破の演出(崩壊・帯・年表)も出さない。#9 のハンターに付ける(撃破の枝でも報酬を出さない)。
+  m0NoReward?: boolean;
+  // 訓練(M0)#9 の台本の跳び(グレッグへ/フレアへ)。溜めを始めた時刻(gameTime)と狙いの中心。
+  // 予告の円(pixiScene)は溜めの頭から出し、着地の瞬間に消え切る(赤い予告の掟②③)。自律の跳びには付かない。
+  m0JumpStartAt?: number;
+  m0JumpAimX?: number;
+  m0JumpAimY?: number;
   // ハンター変異体: 索敵中(dormant)の徘徊ウェイポイント状態(src/utils/hunterWander.ts参照)。
   hunterWanderTargetX?: number;
   hunterWanderTargetY?: number;
@@ -3210,6 +3218,9 @@ export interface Pickup {
   // 使わない)。生成時に発生源が分かる箇所でだけ付ける最小の変更(pickupの発生元をここ以外から
   // 逆引きする手段が無いため)。未設定=計測対象外(現状すべての 'strap' 生成箇所にタグ済み)。
   scrapSource?: 'kill' | 'box' | 'poi' | 'levelup' | 'other';
+  // 訓練(M0)#10 の台本の武器箱(TUTORIAL_STAGE.md「★M0 #9・#10 実装仕様」): 中身は印のサブウェポンで固定。
+  // 金箱への化け・銃の抽選・鉄くずのばらまきを通さない(addPickup / collectPickup が読む)。
+  m0SubWeapon?: 'flare-gun';
 }
 
 export interface BreakableProp {

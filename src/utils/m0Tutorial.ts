@@ -36,7 +36,9 @@ export const shouldShowMoveTutorial = (gate: M0TutorialGate): boolean =>
 //   3000     = デンジャー入場 … ハンター出現(既存の凶悪ハンターと同じ境界)
 // ---------------------------------------------------------------------------
 
-export type M0Beat = 'shoot' | 'melee' | 'counter' | 'levelup' | 'area' | 'hunter' | 'ammo';
+// 2026-11-29(整合監査2巡目): 旧 'ammo'(x=3160 の松明)は教習ビートの列から外した。松明は #10 の終盤ダンジョンの冒頭
+// (ジュンの無線の直後・utils/m0Finale の m0DungeonStep)へ移り、弾薬ドロップの封印もそこで解く。
+export type M0Beat = 'shoot' | 'melee' | 'counter' | 'levelup' | 'area' | 'hunter';
 
 /** 教習1本あたりに倒させる数(社長指示v0.25.2300「3体ずつくらい」)。1体ずつ順番に出す。 */
 export const M0_PRACTICE_COUNT = 3;
@@ -61,11 +63,6 @@ export interface M0BeatDef {
    * ビートを分けないのは、分けると「敵が湧く前に次の説明待ち」になるため。
    */
   drillPopups?: { crit: TutorialId };
-  /**
-   * 説明を**最初の松明が近づいた時**まで後回しにする(社長指示2026-11-29「松明のチュートリアル」)。
-   * ビート(松明の配置・弾薬の解禁)は位置で始め、説明だけを `m0TorchNear` が成立した時に出す。
-   */
-  popupNearTorch?: boolean;
   /**
    * カウンター教習: **最初の1発だけ**、弾が届く直前に短いスローを入れる(社長確定2026-11-29 #4)。
    * 判定は `m0CounterSlowCue`、倍率の形は `m0CounterSlowScale`(入りも抜けも加減速=慣性MUST)。
@@ -98,10 +95,9 @@ export interface M0BeatDef {
   callouts?: readonly { speaker: string; text: string }[];
   /**
    * このビートで解禁する要素(社長指示v0.25.2293「解禁されるまで封印」)。
-   * 'ammo' は**ランダムな弾薬ドロップの解禁**(社長指示v0.25.2319)。弾を拾う教習(id:'ammo')より前に
-   * 偶然の拾得で弾が増えてしまうと、「弾が尽きたから近接に切り替える」という台本の筋が崩れるため。
+   * ランダムな弾薬ドロップの解禁(社長指示v0.25.2319)はビートではなく #10 の松明を置いた瞬間(utils/m0FinaleTick)。
    */
-  unlock?: 'melee' | 'ammo';
+  unlock?: 'melee';
   /**
    * このビートを行う場所(px)。ここに**歩いて到達するまで発火しない**うえ、
    * **未発火の間はここより先へ進めない**(透明壁)。社長指示v0.25.2297
@@ -198,16 +194,11 @@ export const M0_BEATS: readonly M0BeatDef[] = [
   // requires: 戦闘中は壁が外れるため、練習の途中で先へ走って区域の説明だけ先に見てしまわないよう鎖でつなぐ。
   { id: 'area', tutorial: 'm0-area', atX: 1500, requires: 'levelup' },
   // デンジャー入場=ハンター出現(社長指示v0.25.2287)。湧かせるのは useGameLoop 側(専用の配置)。
-  // グレッグの通信(社長確定2026-11-29 #7)。
+  // グレッグの通信(社長確定2026-11-29 #7)。出た瞬間に弾倉1つ分を補い、被弾 or 撃破で #9(utils/m0Finale)へ。
   {
     id: 'hunter', tutorial: 'm0-hunter', atX: 3000, requires: 'area',
     callouts: [{ speaker: 'グレッグ', text: 'やばいのが来た！走りながら撃て！' }],
   },
-  // 逃げ道に**松明を並べる**(社長指示2026-11-29: 弾薬を直に置くのをやめ、壊すと必ず弾薬とスクラップが落ちる松明にする)。
-  // 説明(松明は壊せる・弾薬とスクラップが落ちる・スクラップは武器商人で物資と交換できる)は、最初の松明が近づいた時に出す。
-  // ここで初めてランダムな弾薬ドロップが解禁される(社長指示v0.25.2319)。これより前は
-  // 近接キル/銃キルの抽選ドロップもエアドロップも出さない=「弾が尽きる」台本を偶然が壊さない。
-  { id: 'ammo', tutorial: 'm0-torch', atX: 3160, requires: 'hunter', unlock: 'ammo', popupNearTorch: true },
 ];
 
 export interface M0BeatGate {
@@ -349,19 +340,8 @@ export const m0LevelUpGemValue = (experience: number, toNext: number, gainMult: 
 export const M0_LEVELUP_GEM_AHEAD_PX = 110;
 
 // ---------------------------------------------------------------------------
-// 逃げ道の松明(社長指示2026-11-29「弾薬を直に置かず、壊すと弾薬とスクラップが必ず落ちる松明を逃げ道に並べる」)。
+// 松明の説明(社長指示2026-11-29「松明のチュートリアル」)。松明そのものは #10 の冒頭(utils/m0Finale.m0DungeonTorchLayout)。
 // ---------------------------------------------------------------------------
-/** 何本並べるか / 最初の1本までの距離 / 間隔(px)。縦は可動域(±100)の内側で互い違い。 */
-export const M0_TORCH_COUNT = 4;
-export const M0_TORCH_FIRST_AHEAD_PX = 260;
-export const M0_TORCH_SPACING_PX = 300;
-export const M0_TORCH_Y_OFFSETS: readonly number[] = [-30, 40, -45, 25];
-/** 松明の足元の並び。fromX=置いた瞬間のプレイヤーの中心x、baseY=プレイヤーの中心y。 */
-export const m0TorchLayout = (fromX: number, baseY: number): { footX: number; footY: number }[] =>
-  Array.from({ length: M0_TORCH_COUNT }, (_, i) => ({
-    footX: fromX + M0_TORCH_FIRST_AHEAD_PX + i * M0_TORCH_SPACING_PX,
-    footY: baseY + M0_TORCH_Y_OFFSETS[i % M0_TORCH_Y_OFFSETS.length],
-  }));
 /** 松明の説明を出す距離(px・プレイヤー中心から松明の足元まで)。画面の中ほどに入った頃。 */
 export const M0_TORCH_TUTORIAL_NEAR_PX = 220;
 /** 最初の松明が近づいたか(説明を出す合図)。 */

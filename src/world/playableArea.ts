@@ -33,6 +33,16 @@ export interface PlayableAreaCtx {
   corridorMode: boolean;
   m0AdvanceLimitX: number | null;
   corridorRunInActive: boolean;
+  /**
+   * 訓練(M0)#10 の終盤ダンジョンの**左の透明壁**(中心xの下限・TUTORIAL_STAGE.md「★M0 #9・#10 実装仕様」)。
+   * プレイヤー・敵・落とし物の全部に効く(判定は world に置く掟)。省略/null=無し(従来と1ビットも変わらない)。
+   */
+  m0LeftLimitX?: number | null;
+  /**
+   * 訓練(M0)#10 の**右の透明壁**(中心xの上限・武器箱が出るまで)。**プレイヤーの移動クランプにだけ渡すこと**
+   * (敵は右の画面外から湧いて入ってくる=整合監査2巡目)。省略/null=無し。
+   */
+  m0DungeonRightX?: number | null;
   // PACING_PUZZLE.md §10-20#2/#5〜#7: EX(stage-ex1)専用の拡張。省略時(undefined)は既存のM6挙動と
   // 1バイトも変わらない(exStage/exBarrierはEX関連の呼び出し側だけが明示的に立てる)。
   /** trueならEXの北端絶対クランプ(EX_NORTH_LIMIT_Y)+広間(スリィエル/フィル)の横クランプ拡幅が有効。
@@ -96,6 +106,9 @@ export const clampRectToPlayableArea = (
       const wasBeyond = prevX !== undefined && prevX > wall + M0_ADVANCE_EDGE_EPS;
       if (!wasBeyond) nx = Math.min(wall, nx);
     }
+    // 訓練(M0)#10: 終盤ダンジョンの左右の壁(左=全員 / 右=プレイヤーだけ・呼び手が渡し分ける)。
+    if (ctx.m0LeftLimitX != null) nx = Math.max(ctx.m0LeftLimitX - w / 2, nx);
+    if (ctx.m0DungeonRightX != null) nx = Math.min(ctx.m0DungeonRightX - w / 2, nx);
   }
   // ステージ2(研究所・横長廊下): 上下固定。プレイヤー中心yを±LAB_CORRIDOR_Y_LIMIT_PXに数値クランプ。
   // Xは無制限。

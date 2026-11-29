@@ -19,6 +19,7 @@ import { isAvatarUnlocked, unlockAvatar, avatarRewardOnKenkiKill } from '../util
 import { snapGlowRadius, GLOW_R_L, GLOW_R_M, GLOW_R_S, GLOW_R_XL, GLOW_R_XS, GLOW_R_XXL } from '../utils/glowTiers';
 import type { SfxKey } from '../audio/audioManager';
 import { AWAKEN_CUTIN_MS } from '../utils/awakenCutin'; // SKILL_BUILD_REDESIGN.md §24
+import type { M0CutsceneView, M0DungeonState } from '../utils/m0Finale';
 import { generateEquipmentChoices, generateSkillUpgradeChoices, generateReplacementSkillOption, STAT_CARD_HP, STAT_CARD_ATK, m0LevelUpOptions } from '../utils/upgradeUtils';
 import { canAcquireRunSkill, rerollPrice, MAX_BANISH_PER_RUN, MAX_CARRY_SKILLS, type RunSkillDraftInput } from '../utils/runSkillDraft';
 import { shouldEmitThrottled } from '../utils/emitThrottle';
@@ -1242,7 +1243,7 @@ const stepEscortKick = (get: () => GameState, set: (p: Partial<GameState> | ((s:
   const half = ESCORT_BODY_SIZE / 2;
   const areaCtx: PlayableAreaCtx = {
     farBackdrop: st.farBackdrop, labTheme: false,
-    corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX, corridorRunInActive: st.corridorRunInActive,
+    corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX, m0LeftLimitX: st.m0LeftLimitX, corridorRunInActive: st.corridorRunInActive,
   };
   const c = clampRectToPlayableArea(kp.x - half, kp.y - ESCORT_BODY_SIZE, ESCORT_BODY_SIZE, ESCORT_BODY_SIZE, areaCtx, pair.escort.x - half);
   const landAt = now + ESCORT_KICK_CROUCH_MS + ESCORT_KICK_JUMP_MS;
@@ -4263,7 +4264,7 @@ const tickWhipSwingImpl = (get: () => GameState, set: WhipSet, owner: WhipOwner 
     if (!brawlerRectFree(get, pos.x, pos.y, e.width, e.height, true)) {
       // 下限まで縮めても居られない=行ける帯へ寄せる(帯の外へ出さない)。
       pos = clampRectToPlayableArea(pos.x, pos.y, e.width, e.height, {
-        farBackdrop: st.farBackdrop, labTheme: st.stageTheme === 'lab', corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX,
+        farBackdrop: st.farBackdrop, labTheme: st.stageTheme === 'lab', corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX, m0LeftLimitX: st.m0LeftLimitX,
         corridorRunInActive: st.corridorRunInActive, exStage: st.corridorMode && isExStageRun(), exPlayerBarrier: st.exBarrier,
       }, e.x);
     }
@@ -6015,7 +6016,9 @@ export const isInputLocked = (): boolean => {
 };
 /** isInputLocked の、居合一閃の溜めを含まない部分(護衛の蹴りの中止など、プレイヤーの入力ではない判定が読む)。 */
 const isInputLockedBy = (s: GameState): boolean =>
-  s.isPaused || s.player.health <= 0 || s.corridorRunInActive || s.farBackdrop === 'ending' || isGameTimeStopped() || s.deliveryLocked;
+  s.isPaused || s.player.health <= 0 || s.corridorRunInActive || s.farBackdrop === 'ending' || isGameTimeStopped() || s.deliveryLocked
+  // 訓練(M0)#9 のカットシーン中は操作を受け付けない(全編 操作不可・TUTORIAL_STAGE.md「★M0 #9・#10 実装仕様」)。
+  || s.m0Cutscene !== null;
 
 // 松明ドロップ率/内訳のしきい値は pityDirector.ts の BASE_DROP_TUNING(0.42/0.5/0.75/0.9)へ移動
 // (ピンチ救済が無い時はその既定値=従来と完全一致)。
@@ -7436,7 +7439,7 @@ const brawlerSecretSpot = (get: () => GameState, cx: number, cy: number): { x: n
   const p = st.player;
   const labTheme = st.stageTheme === 'lab';
   const clamped = clampRectToPlayableArea(cx - p.width / 2, cy - p.height / 2, p.width, p.height, {
-    farBackdrop: st.farBackdrop, labTheme, corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX,
+    farBackdrop: st.farBackdrop, labTheme, corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX, m0LeftLimitX: st.m0LeftLimitX,
     corridorRunInActive: st.corridorRunInActive, exStage: st.corridorMode && isExStageRun(), exPlayerBarrier: st.exBarrier,
   });
   const rect = { x: clamped.x, y: clamped.y, width: p.width, height: p.height };
@@ -8141,7 +8144,7 @@ const brawlerRectFree = (get: () => GameState, x: number, y: number, w: number, 
   const st = get();
   const labTheme = st.stageTheme === 'lab';
   const clamped = clampRectToPlayableArea(x, y, w, h, {
-    farBackdrop: st.farBackdrop, labTheme, corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX,
+    farBackdrop: st.farBackdrop, labTheme, corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX, m0LeftLimitX: st.m0LeftLimitX,
     corridorRunInActive: st.corridorRunInActive, exStage: st.corridorMode && isExStageRun(), exPlayerBarrier: st.exBarrier,
   });
   if (Math.abs(clamped.x - x) > 0.5 || Math.abs(clamped.y - y) > 0.5) return false; // 帯の縁
@@ -8534,7 +8537,7 @@ const brawlerSuplexMoveTo = (get: () => GameState, set: (fn: (s: GameState) => P
   const st = get();
   const ctx: PlayableAreaCtx = {
     farBackdrop: st.farBackdrop, labTheme: st.stageTheme === 'lab',
-    corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX, corridorRunInActive: st.corridorRunInActive,
+    corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX, m0LeftLimitX: st.m0LeftLimitX, corridorRunInActive: st.corridorRunInActive,
   };
   let to: { x: number; y: number } | null = null;
   for (let k = 0; k <= 10 && !to; k++) {
@@ -12282,6 +12285,20 @@ interface GameState {
   // 開幕の会話中に区域境界(1500)へ着いてしまうと、会話とエリア移動の演出が重なる
   // (社長指示v0.25.2294「まず会話中にエリア移動に到達しない様に、手前で制限」)。
   m0AdvanceLimitX: number | null;
+  /**
+   * 訓練(M0)#9 退場&救出のカットシーン(TUTORIAL_STAGE.md「★M0 #9・#10 実装仕様」)。立っている間だけ非 null。
+   * 立っている間は入力を捨て(isInputLocked)、世界を止める(useGameLoop が早期 return して台本だけ進める)。
+   * 段階の進みは純関数 `utils/m0Finale.m0CutsceneNext`、配線は `utils/m0FinaleTick`、描画は pixiScene(読むだけ)。
+   */
+  m0Cutscene: M0CutsceneView | null;
+  /** 訓練(M0)の暗転の幕(GameHUD が購読・EX の exOutroFading と同じ型)。'out'=暗くなる/暗いまま 'in'=明ける。 */
+  m0Fade: 'out' | 'in' | null;
+  /** 訓練(M0)#10 終盤ダンジョンの進行(立っている間は既存の M0 の毎フレーム処理を止める)。 */
+  m0Dungeon: M0DungeonState | null;
+  /** 訓練(M0)#10 の左の透明壁(world の PlayableAreaCtx.m0LeftLimitX・全員に効く)。 */
+  m0LeftLimitX: number | null;
+  /** 訓練(M0)#10 の右の透明壁(プレイヤーの移動にだけ効く・武器箱が出るまで)。 */
+  m0DungeonRightX: number | null;
   // ゲーム画面のキャプチャ提供者(PixiStageが登録)。ゲーム内では未使用(v0.25.1839でポップアップの
   // ライブ撮影を廃止)。手本GIF収録・デバッグ用ツールとして温存(ヘッドレス収録が st.captureFrame() を叩く)。
   captureFrame: (() => string | null) | null;
@@ -13518,7 +13535,7 @@ export const shieldPlayableCtx = (): PlayableAreaCtx => {
     farBackdrop: s.farBackdrop,
     labTheme: s.stageTheme === 'lab' && !s.indoorMode,
     corridorMode: s.corridorMode,
-    m0AdvanceLimitX: s.m0AdvanceLimitX,
+    m0AdvanceLimitX: s.m0AdvanceLimitX, m0LeftLimitX: s.m0LeftLimitX,
     corridorRunInActive: s.corridorRunInActive,
     exStage: s.corridorMode && isExStageRun(),
   };
@@ -13925,6 +13942,11 @@ export const useGameStore = create<GameState>((set, get) => ({
   m0MeleeHits: 0,
   m0CritDrill: false,
   m0AdvanceLimitX: null,
+  m0Cutscene: null,
+  m0Fade: null,
+  m0Dungeon: null,
+  m0LeftLimitX: null,
+  m0DungeonRightX: null,
   captureFrame: null,
   introDialogueActive: false,
   introDialogueStartedAt: 0,
@@ -14382,7 +14404,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             farBackdrop: get().farBackdrop,
             labTheme,
             corridorMode: state.corridorMode,
-            m0AdvanceLimitX: get().m0AdvanceLimitX,
+            m0AdvanceLimitX: get().m0AdvanceLimitX, m0LeftLimitX: get().m0LeftLimitX,
+            m0DungeonRightX: get().m0DungeonRightX, // 訓練(M0)#10 の右の壁=プレイヤーの移動にだけ渡す
             corridorRunInActive: state.corridorRunInActive,
             exStage: state.corridorMode && isExStageRun(),
             exPlayerBarrier: state.exBarrier,
@@ -18990,7 +19013,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       const half = ESCORT_BODY_SIZE / 2;
       const ctx: PlayableAreaCtx = {
         farBackdrop: st.farBackdrop, labTheme: st.stageTheme === 'lab',
-        corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX, corridorRunInActive: st.corridorRunInActive,
+        corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX, m0LeftLimitX: st.m0LeftLimitX, corridorRunInActive: st.corridorRunInActive,
       };
       const c = clampRectToPlayableArea(next.slideToX - half, next.slideToY - ESCORT_BODY_SIZE, ESCORT_BODY_SIZE, ESCORT_BODY_SIZE, ctx, esc.x - half);
       next = { ...next, slideToX: c.x + half, slideToY: c.y + ESCORT_BODY_SIZE };
@@ -22384,7 +22407,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           const hctx: PlayableAreaCtx = {
             farBackdrop: state.farBackdrop, labTheme,
             corridorMode: state.corridorMode,
-            m0AdvanceLimitX: state.m0AdvanceLimitX,
+            m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX,
             corridorRunInActive: state.corridorRunInActive,
           };
           const hp = clampRectToPlayableArea(hm.x, hm.y, enemy.width, enemy.height, hctx, enemy.x);
@@ -22440,7 +22463,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             const wx = tz.fromX + (ddx / ddl) * dd, wy = tz.fromY + (ddy / ddl) * dd;
             const flCtx: PlayableAreaCtx = {
               farBackdrop: state.farBackdrop, labTheme, corridorMode: state.corridorMode,
-              m0AdvanceLimitX: state.m0AdvanceLimitX, corridorRunInActive: state.corridorRunInActive,
+              m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX, corridorRunInActive: state.corridorRunInActive,
             };
             const r = clampRectToPlayableArea(wx, wy, enemy.width, enemy.height, flCtx, enemy.x);
             if (gameTime >= tz.endAt) {
@@ -22537,7 +22560,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           const kbCtx: PlayableAreaCtx = {
             farBackdrop: state.farBackdrop, labTheme,
             corridorMode: state.corridorMode,
-            m0AdvanceLimitX: state.m0AdvanceLimitX,
+            m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX,
             corridorRunInActive: state.corridorRunInActive,
           };
           const kbPlaced = clampRectToPlayableArea(
@@ -24907,7 +24930,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           const warpCtx: PlayableAreaCtx = {
             farBackdrop: state.farBackdrop, labTheme,
             corridorMode: state.corridorMode,
-            m0AdvanceLimitX: state.m0AdvanceLimitX,
+            m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX,
             corridorRunInActive: state.corridorRunInActive,
           };
           const inArea = clampRectToPlayableArea(
@@ -24934,7 +24957,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           const lbCtx: PlayableAreaCtx = {
             farBackdrop: state.farBackdrop, labTheme,
             corridorMode: state.corridorMode,
-            m0AdvanceLimitX: state.m0AdvanceLimitX,
+            m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX,
             corridorRunInActive: state.corridorRunInActive,
           };
           // ★着地点(=攻撃先)は**発火時にクランプ済みの点を焼く**(C-3-a2/3)。以後取り直さない=
@@ -25040,7 +25063,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             const ctx: PlayableAreaCtx = {
               farBackdrop: state.farBackdrop, labTheme,
               corridorMode: state.corridorMode,
-              m0AdvanceLimitX: state.m0AdvanceLimitX,
+              m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX,
               corridorRunInActive: state.corridorRunInActive,
             };
             return clampRectToPlayableArea(moved.x, moved.y, enemy.width, enemy.height, ctx, enemy.x);
@@ -25301,7 +25324,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             const ctx: PlayableAreaCtx = {
               farBackdrop: state.farBackdrop, labTheme,
               corridorMode: state.corridorMode,
-              m0AdvanceLimitX: state.m0AdvanceLimitX,
+              m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX,
               corridorRunInActive: state.corridorRunInActive,
             };
             return clampRectToPlayableArea(moved.x, moved.y, enemy.width, enemy.height, ctx, enemy.x);
@@ -25425,7 +25448,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             const ctx: PlayableAreaCtx = {
               farBackdrop: state.farBackdrop, labTheme,
               corridorMode: state.corridorMode,
-              m0AdvanceLimitX: state.m0AdvanceLimitX,
+              m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX,
               corridorRunInActive: state.corridorRunInActive,
             };
             return clampRectToPlayableArea(moved.x, moved.y, enemy.width, enemy.height, ctx, enemy.x);
@@ -25726,7 +25749,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             const ctx: PlayableAreaCtx = {
               farBackdrop: state.farBackdrop, labTheme,
               corridorMode: state.corridorMode,
-              m0AdvanceLimitX: state.m0AdvanceLimitX,
+              m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX,
               corridorRunInActive: state.corridorRunInActive,
             };
             return clampRectToPlayableArea(moved.x, moved.y, enemy.width, enemy.height, ctx, enemy.x);
@@ -25826,7 +25849,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             const ctx: PlayableAreaCtx = {
               farBackdrop: state.farBackdrop, labTheme,
               corridorMode: state.corridorMode,
-              m0AdvanceLimitX: state.m0AdvanceLimitX,
+              m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX,
               corridorRunInActive: state.corridorRunInActive,
             };
             return clampRectToPlayableArea(moved.x, moved.y, enemy.width, enemy.height, ctx, enemy.x);
@@ -26670,7 +26693,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const walled = resolveShieldWalls({ x: w.x - half, y: w.y - ESCORT_BODY_SIZE, width: ESCORT_BODY_SIZE, height: ESCORT_BODY_SIZE });
     const ctx: PlayableAreaCtx = {
       farBackdrop: s.farBackdrop, labTheme: false, corridorMode: s.corridorMode,
-      m0AdvanceLimitX: s.m0AdvanceLimitX, corridorRunInActive: s.corridorRunInActive,
+      m0AdvanceLimitX: s.m0AdvanceLimitX, m0LeftLimitX: s.m0LeftLimitX, corridorRunInActive: s.corridorRunInActive,
     };
     const c = clampRectToPlayableArea(walled.x, walled.y, ESCORT_BODY_SIZE, ESCORT_BODY_SIZE, ctx, jd.x - half);
     const nx = c.x + half, ny = c.y + ESCORT_BODY_SIZE;
@@ -27441,7 +27464,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       // **スポーン時に5%で金箱(bounty-chest)へ変化**させる=フィールドで金色に見える。
       // 全スポーン経路の合流点=ここで一度だけ抽選。屋内(研究所)は武器の出ない固定箱なので対象外。
       // 賞金首討伐の確定ドロップは従来どおり直接 bounty-chest を積む(この抽選は通らない)。
-      if (pickup.type === 'weapon-crate' && !state.indoorMode && Math.random() < GOLD_CRATE_RATE) {
+      // 訓練(M0)#10 の台本の箱(m0SubWeapon)は化けない(中身はフレアガン固定・TUTORIAL_STAGE.md「★M0 #9・#10 実装仕様」)。
+      if (pickup.type === 'weapon-crate' && !pickup.m0SubWeapon && !state.indoorMode && Math.random() < GOLD_CRATE_RATE) {
         pickup = { ...pickup, type: 'bounty-chest' };
       }
       const scattered = pickupWithDropScatter(pickup);
@@ -27460,7 +27484,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             farBackdrop: state.farBackdrop,
             labTheme,
             corridorMode: state.corridorMode,
-            m0AdvanceLimitX: state.m0AdvanceLimitX,
+            m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX,
             corridorRunInActive: state.corridorRunInActive,
             exStage: state.corridorMode && isExStageRun(),
           })
@@ -27503,6 +27527,9 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   dropEnemyXp: (enemy, x, y, idPrefix, value) => {
+    // 訓練(M0): 台本のハンター(#9・撃破の枝)は何も落とさない/終盤ダンジョン(#10)の中は経験値を入れない
+    // (3択が見せ場に割り込まないため・TUTORIAL_STAGE.md「★M0 #9・#10 実装仕様」)。全ての撃破経路がここを通る。
+    if (enemy.m0NoReward || get().m0Dungeon !== null) return;
     // research/MUTANT_HERO.md: 英雄は倒れても何も落とさない(社長「倒された時は、一旦保留で無し」)。全ての撃破経路がここを通る。
     if (isMutantHero(enemy.type)) return;
     // research/LIBERTY_HORDE.md §5: 補充されたバット男は何も落とさない(社長裁定)。旗手は★未決 #2「旗手の報酬」の裁定まで落とさない。
@@ -27520,6 +27547,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   dropEnemyCurrency: (enemy, x, y) => {
+    if (enemy.m0NoReward) return; // 訓練(M0)#9 の台本のハンター: 撃破の報酬は出さない(上と同じ)
     if (isMutantHero(enemy.type)) return; // research/MUTANT_HERO.md: 英雄は何も落とさない(上と同じ)
     if (enemy.hordeRefill || isLibertyBearer(enemy.type)) return; // research/LIBERTY_HORDE.md §5(上と同じ)
     if (isMutantAstro(enemy.type) || isMutantWraith(enemy.type)) return; // research/ASTRONAUT_HORDE.md・WRAITH_MUTANT.md(上と同じ)
@@ -27725,6 +27753,20 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (pickup.weaponKey) get().grantWeapon(pickup.weaponKey);
         break;
       case 'weapon-crate':
+        // 訓練(M0)#10 の台本の箱: 銃の抽選・鉄くずのばらまきを通さず、印のサブウェポンを Lv1・待ち時間0 で足すだけ。
+        // ここで初めてサブウェポンの封印(M0 は出撃時にサブ0)が解ける。
+        if (pickup.m0SubWeapon) {
+          const key = pickup.m0SubWeapon;
+          set(state => ({
+            player: {
+              ...state.player,
+              subWeapons: state.player.subWeapons.includes(key) ? state.player.subWeapons : [...state.player.subWeapons, key],
+              subWeaponLevels: { ...state.player.subWeaponLevels, [key]: Math.max(1, state.player.subWeaponLevels[key] ?? 0) },
+              subWeaponCooldowns: { ...state.player.subWeaponCooldowns, [key]: 0 },
+            },
+          }));
+          break;
+        }
         if (get().indoorMode) {
           // 研究所の武器庫: 武器は出さず、トレジャー+スクラップのみ。
           get().addPickup({
@@ -28464,7 +28506,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // 置けるか=addPickup の着地の寄せ(行ける帯+壁・木・建物の外)と同じ物差し。寄せで動いたら「中だった」とみなして採らない。
     const standable = (x: number, y: number): { x: number; y: number } | null => {
       const c = clampRectToPlayableArea(x, y, PICKUP_HIT_SIZE, PICKUP_HIT_SIZE, {
-        farBackdrop: st.farBackdrop, labTheme, corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX,
+        farBackdrop: st.farBackdrop, labTheme, corridorMode: st.corridorMode, m0AdvanceLimitX: st.m0AdvanceLimitX, m0LeftLimitX: st.m0LeftLimitX,
         corridorRunInActive: st.corridorRunInActive, exStage: st.corridorMode && isExStageRun(),
       });
       const rect = { x: c.x, y: c.y, width: PICKUP_HIT_SIZE, height: PICKUP_HIT_SIZE };
@@ -28971,7 +29013,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       // 帯の判定はプレイヤーの移動と同じ純関数(world/playableArea)。
       const areaCtx: PlayableAreaCtx = {
         farBackdrop: state.farBackdrop, labTheme: state.stageTheme === 'lab' && !state.indoorMode, corridorMode: state.corridorMode,
-        m0AdvanceLimitX: state.m0AdvanceLimitX, corridorRunInActive: state.corridorRunInActive, exStage: state.corridorMode && isExStageRun(),
+        m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX, corridorRunInActive: state.corridorRunInActive, exStage: state.corridorMode && isExStageRun(),
       };
       const fits = (cx: number, cy: number): boolean => isCircleInPlayableArea(cx, cy, radius, areaCtx);
       const blocked = (cx: number, cy: number): boolean => overlaps(cx, cy) || !fits(cx, cy);
@@ -29521,7 +29563,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       // research/ESCORT_TARGETED.md: 軍人の時計(倒れる/起こす/滑り)・台詞の場面(洋館の通路の4人も同じ)。
       const corridorAreaCtx: PlayableAreaCtx = {
         farBackdrop: state.farBackdrop, labTheme: false,
-        corridorMode: state.corridorMode, m0AdvanceLimitX: state.m0AdvanceLimitX, corridorRunInActive: state.corridorRunInActive,
+        corridorMode: state.corridorMode, m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX, corridorRunInActive: state.corridorRunInActive,
       };
       const corridorSceneEvents: { id: string; kind: EscortScene; silent?: boolean }[] = [];
       const corridorLandEvents: { x: number; y: number }[] = []; // 倒れ込みが地面に着いた瞬間(砂埃)
@@ -29707,7 +29749,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // research/ESCORT_TARGETED.md: 軍人の時計(倒れる/起こす/滑り)・台詞の場面・「ボスの赤い予告が自分に掛かった」の検出。
     const escortAreaCtx: PlayableAreaCtx = {
       farBackdrop: state.farBackdrop, labTheme: false, // ラボはこの関数の冒頭で除外済み(軍人は居ない)
-      corridorMode: state.corridorMode, m0AdvanceLimitX: state.m0AdvanceLimitX, corridorRunInActive: state.corridorRunInActive,
+      corridorMode: state.corridorMode, m0AdvanceLimitX: state.m0AdvanceLimitX, m0LeftLimitX: state.m0LeftLimitX, corridorRunInActive: state.corridorRunInActive,
     };
     const escortSceneEvents: { id: string; kind: EscortScene; silent?: boolean }[] = [];
     const escortLandEvents: { x: number; y: number }[] = []; // 倒れ込みが地面に着いた瞬間(砂埃)
@@ -31717,6 +31759,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         m0MeleeHits: 0,
         m0CritDrill: false,
         m0AdvanceLimitX: farBackdrop === 'tutorial' ? M0_CONVO_ADVANCE_LIMIT_X : null,
+        m0Cutscene: null,
+        m0Fade: null,
+        m0Dungeon: null,
+        m0LeftLimitX: null,
+        m0DungeonRightX: null,
         gameReturned: false,
         exOutroFading: false, // ★v0.25.3743: EX勝利フェードの残留防止(次ランで黒画面のままになる事故)
         meleeFinishComboCount: 0,

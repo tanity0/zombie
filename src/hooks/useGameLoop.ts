@@ -28,7 +28,9 @@ import { shouldShowRetaliationTutorial, reopenRetaliationWindowAfterTutorial } f
 import type { HitRetaliationWindow } from '../utils/hitRetaliation';
 // §6.24-UX(POI-UX): 寄り道POIの入手トースト/解放帯の文言(通信の文言は store 側が引く)。
 import { poiUnlockBandText, POI_BAND_MS, POI_SKILL_NOTE, POI_LABEL } from '../utils/detourPoiUx';
-import { shouldShowMoveTutorial, M0_MOVE_TUTORIAL_AT_MS, nextM0Beat, m0AdvanceLimit, M0_PRACTICE_COUNT, nextM0DrillPopup, m0CounterSlowCue, m0CounterSlowScale, M0_COUNTER_SLOW_TOTAL_MS, m0LevelUpGemValue, M0_LEVELUP_GEM_AHEAD_PX, m0TorchLayout, m0TorchNear, type M0Beat, type M0BeatDef } from '../utils/m0Tutorial';
+import { shouldShowMoveTutorial, M0_MOVE_TUTORIAL_AT_MS, nextM0Beat, m0AdvanceLimit, M0_PRACTICE_COUNT, nextM0DrillPopup, m0CounterSlowCue, m0CounterSlowScale, M0_COUNTER_SLOW_TOTAL_MS, m0LevelUpGemValue, M0_LEVELUP_GEM_AHEAD_PX, M0_BEATS, type M0Beat, type M0BeatDef } from '../utils/m0Tutorial';
+import { shouldStartM0Cutscene } from '../utils/m0Finale';
+import { beginM0Cutscene, runM0CutsceneTick, runM0DungeonTick } from '../utils/m0FinaleTick';
 import {
   GLEN_FINAL_LINE, GLEN_ROAR_LINE, isGlenBossSpawnReady, shouldPlayGlenTransform, glenTransformBossBox, glenTransformExtraHoldMs,
   glenTransformDueEvents, glenCloseRoar, GLEN_TRANSFORM_EVENTS, GLEN_TF_BURST_AT_MS, GLEN_TF_ZOOM_IN, GLEN_TF_CHEST_K, GLEN_TF_CHEST_DX,
@@ -1768,8 +1770,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
   const m0DrillRef = useRef<{ crit: TutorialId; critLandedAt: number | null; critShown: boolean } | null>(null);
   // カウンター教習の初回スロー(社長確定2026-11-29 #4)。armed=最初の1発を待っている / startAt=入った実時刻(0=まだ)。
   const m0SlowRef = useRef<{ armed: boolean; startAt: number }>({ armed: false, startAt: 0 });
-  // 最初の松明が近づくまで預かっている説明(社長指示2026-11-29「松明のチュートリアル」)。
-  const m0TorchPopupRef = useRef<TutorialId | null>(null);
+  // 訓練(M0)#9 の発火の見張り(TUTORIAL_STAGE.md「★M0 #9・#10 実装仕様」): ハンターを出したか / 出した後に被弾したか / #9 を始めたか。
+  const m0HunterWatchRef = useRef<{ spawned: boolean; hit: boolean; started: boolean }>({ spawned: false, hit: false, started: false });
   const whipHitFxRef = useRef(0);    // 鞭命中SE
   const whipSwingFxRef = useRef(0);  // 鞭振りSE
   const anchorPlantFxRef = useRef(0); // アンカー打ち込みSE(地面)
@@ -3219,6 +3221,24 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
       // (ストップ→揺れの順)。通常は tick末(下)で同じフレームに解決する(v0.25.4285 クリエイティブ監査6: SEと同じフレームに)。
       useGameStore.getState().flushImpacts();
 
+      // ★訓練(M0)#9 退場&救出のカットシーン(TUTORIAL_STAGE.md「★M0 #9・#10 実装仕様」): 世界を止めて台本だけを進める。
+      // 敵の自律AI・自動射撃・随行の射撃・被弾・湧き・カメラの追従はこの間1つも走らない(=この早期 return)。
+      // 台本の跳び・走り・台詞・幕は utils/m0FinaleTick が進める。時計(gameTime)は実時間で進める(台詞の尺・跳びの時刻)。
+      // ポップアップ/メニュー/裏に回った間は止める(下の通常の流れと同じ条件)。
+      {
+        const csSt = useGameStore.getState();
+        if (csSt.m0Cutscene && !csSt.isPaused && !csSt.backgrounded && !csSt.gameWon) {
+          const csDt = baseDeltaTime * 1000;
+          const csNow = csSt.gameTime + csDt;
+          setGameTime(csNow, csSt.realGameTime + csDt);
+          useGameStore.getState().updateNpcDialogue(csNow);
+          updateEffects(baseDeltaTime);
+          runM0CutsceneTick(csNow, csDt);
+          frameRef.current = requestAnimationFrame(gameLoop);
+          return;
+        }
+      }
+
       // ★納品ロック(二人組クエストv2 §2-8)中は**世界を止める**(社長報告2026-09-13「ゴールイベントの会話中、動けないまま
       // 敵に攻撃され続ける。ゴールなので時間を止めるべき」)。旧: 入力と被弾だけ塞いで敵は動き続けていた(被弾は棄却されるが
       // 殴られ続ける絵になり、死んだように見えた)。ここでは敵・弾・床・湧きの一切を進めず、**会話の時計(gameTime)だけ実時間で
@@ -3850,7 +3870,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           m0ZoneRef.current = -1;       // 区域の追跡も新ランで初期化
           m0DrillRef.current = null;
           m0SlowRef.current = { armed: false, startAt: 0 };
-          m0TorchPopupRef.current = null;
+          m0HunterWatchRef.current = { spawned: false, hit: false, started: false };
           // ハンター変異体イベントも新ランで全リセット(回数/CD/状態機械/優勢判定の履歴)。
           hunterPatrolRef.current = { warpOutAt: null, warpTo: null, toNear: false, speed: 0 };
           hunterRef.current = { phase: 'idle', patrolReadyAt: 0, eventsThisRun: 0, nextEligibleAt: HUNTER_START_MS, spawnAt: 0, detectStartAt: 0, chaseStartAt: 0, reinforced: 0, primaryId: '', vicious: false, viciousRearmAt: 0, viciousPendingAt: 0, noticed: false, retreatLeadInAt: 0 };
@@ -4434,7 +4454,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               farBackdrop: useGameStore.getState().farBackdrop,
               labTheme,
               corridorMode: useGameStore.getState().corridorMode,
-              m0AdvanceLimitX: useGameStore.getState().m0AdvanceLimitX,
+              m0AdvanceLimitX: useGameStore.getState().m0AdvanceLimitX, m0LeftLimitX: useGameStore.getState().m0LeftLimitX,
               corridorRunInActive: useGameStore.getState().corridorRunInActive,
               exStage: useGameStore.getState().corridorMode && isExStageRun(),
             });
@@ -4543,7 +4563,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               farBackdrop: useGameStore.getState().farBackdrop,
               labTheme,
               corridorMode: useGameStore.getState().corridorMode,
-              m0AdvanceLimitX: useGameStore.getState().m0AdvanceLimitX,
+              m0AdvanceLimitX: useGameStore.getState().m0AdvanceLimitX, m0LeftLimitX: useGameStore.getState().m0LeftLimitX,
               corridorRunInActive: useGameStore.getState().corridorRunInActive,
               exStage: useGameStore.getState().corridorMode && isExStageRun(), // §10-20#7: フィル広間の横幅拡大
             });
@@ -6044,7 +6064,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             farBackdrop: useGameStore.getState().farBackdrop,
             labTheme,
             corridorMode: useGameStore.getState().corridorMode,
-            m0AdvanceLimitX: useGameStore.getState().m0AdvanceLimitX,
+            m0AdvanceLimitX: useGameStore.getState().m0AdvanceLimitX, m0LeftLimitX: useGameStore.getState().m0LeftLimitX,
             corridorRunInActive: useGameStore.getState().corridorRunInActive,
           });
           bountyE.x = bClamped.x; bountyE.y = bClamped.y;
@@ -6592,9 +6612,18 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           //  - **ハンター以降も止めない**。ハンターのジャンプ攻撃は一撃が重く、そこで死ぬと台本が
           //    最初からやり直しになる(社長報告「ハンターのジャンプ攻撃でゲームオーバーになっちゃう」)。
           //  - 「1秒後」は**被弾を見せてから**救うため。即全快だと何が起きたか分からない。
+          //  - **ハンター出現後は回復しない**(整合監査2巡目: #9 の発火の被弾で「治療します！」が積まれないように)。
+          //    出現後の被弾は #9 の発火として見張るだけ(m0HunterWatchRef)。#10 にはジュンがいない=回復も台詞も無し。
+          // 訓練(M0)#9・#10 の間は、以下の既存の M0 の毎フレーム処理(前進壁の書き直し・回復・練習の補充・
+          // 「生きている敵=台本の敵」前提の教習ビート)を全部止める(整合監査2巡目)。#10 の進行は runM0DungeonTick だけ。
+          const m0Finale = st.m0Dungeon !== null || st.m0Cutscene !== null;
+          if (st.m0Dungeon) runM0DungeonTick(newGameTime, deltaTime * 1000, showTutorialOnce);
+          if (!m0Finale) {
           {
             if (m0PrevHpRef.current < 0) m0PrevHpRef.current = st.player.health;
-            else if (st.player.health < m0PrevHpRef.current && m0HealAtRef.current === 0) {
+            else if (st.player.health < m0PrevHpRef.current && m0HunterWatchRef.current.spawned) {
+              m0HunterWatchRef.current.hit = true; // ハンター出現後の被弾=#9 の発火(回復は積まない)
+            } else if (st.player.health < m0PrevHpRef.current && m0HealAtRef.current === 0) {
               m0HealAtRef.current = newGameTime + M0_MEDIC_HEAL_DELAY_MS;
               st.tryNpcLine('ジュン', 'm0-heal', '治療します！', 4000);
             }
@@ -6712,14 +6741,6 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             }
           }
 
-          // 松明の説明(社長指示2026-11-29): 最初の松明が近づいたら出す(全部壊されていたらその場で出す)。
-          if (m0TorchPopupRef.current && st.tutorialPopup === null) {
-            const torches = st.breakableProps.filter(p => p.m0Scripted);
-            if (torches.length === 0 || m0TorchNear(st.player.x + st.player.width / 2, st.player.y + st.player.height / 2, torches)) {
-              showTutorialOnce(m0TorchPopupRef.current);
-              m0TorchPopupRef.current = null;
-            }
-          }
 
           // 教習ビート(TUTORIAL_STAGE.md「M0 チュートリアル進行案」・社長裁定v0.25.2286〜2291)。
           // 一本道で戻れないので「xを通過したら発火」で順序が保証される。判定は純関数 `nextM0Beat`。
@@ -6752,10 +6773,6 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               // 解禁(社長指示v0.25.2293「解禁されるまで封印」)。近接はこのビートで初めて振れるようになる。
               if (beat.unlock === 'melee') {
                 useGameStore.setState(s2 => ({ m0Unlocked: { ...s2.m0Unlocked, melee: true } }));
-              }
-              // 弾を拾う教習に来て初めて、ランダムな弾薬ドロップを解禁する(社長指示v0.25.2319)。
-              if (beat.unlock === 'ammo') {
-                useGameStore.setState(s2 => ({ m0Unlocked: { ...s2.m0Unlocked, ammo: true } }));
               }
               // クリティカル演習の入切。教習が変わるたびに**ヒット数を0へ戻す**=「3発ごと」が
               // 前の教習から持ち越されない(持ち越すと次の教習の1発目でいきなりクリが出る)。
@@ -6812,28 +6829,44 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 h.fixed = true;   // 屋外リサイクル/カリングの対象外=イベント側で寿命を持つ
                 h.vx = 0; h.vy = 0;
                 h.hunterAlerted = true;
+                // 訓練(M0)#9: 撃破の枝でも報酬(経験値・落とし物)と撃破の演出を出さない(暗転へそのまま入る)。
+                h.m0NoReward = true;
                 addEnemy(h);
-              }
-              if (beat.id === 'ammo') {
-                // 逃げ道(進む向き)に松明を間隔を空けて並べる(社長指示2026-11-29「弾薬を直に置かず松明にする」)。
-                // 壊すと弾薬とスクラップが必ず落ちる(m0Scripted=store の dropBreakablePropLoot が抽選を通さない)。
-                // 弾種はその時に構えている銃に合わせる(クラスによって違うため決め打ちにしない)。
-                const torches = m0TorchLayout(pcx, pcy).map((t, i) => {
-                  const rect = torchRect({ footX: t.footX, footY: t.footY, scale: 1 });
-                  return {
-                    id: `m0-torch-${newGameTime}-${i}`,
-                    x: rect.x, y: rect.y, width: rect.width, height: rect.height,
-                    footX: t.footX, footY: t.footY, scale: 1,
-                    health: 12, maxHealth: 12, type: 'torch' as const, lastHit: 0, m0Scripted: true as const,
-                  };
+                m0HunterWatchRef.current = { spawned: true, hit: false, started: false };
+                // 射撃の教習で弾は0にしてある。出た瞬間に、構えている銃へ弾倉1つ分を補う
+                // (グレッグ「走りながら撃て！」と噛み合わせる・撃破の枝も成り立つ=整合監査2巡目)。
+                useGameStore.setState(s2 => {
+                  const held = s2.player.weapons.find(w => w.id === s2.player.activeWeaponId && !w.isMelee && w.ammoType)
+                    ?? s2.player.weapons.find(w => !w.isMelee && w.ammoType);
+                  if (!held) return {};
+                  return { player: { ...s2.player, weapons: s2.player.weapons.map(w => (w.id === held.id ? { ...w, magazine: Math.max(w.magazine ?? 0, effectiveMagSize(w, s2.player)) } : w)) } };
                 });
-                useGameStore.setState(s2 => ({ breakableProps: [...s2.breakableProps, ...torches] }));
               }
-              // 説明を後回しにするビート(松明)は、ここでは出さない=最初の松明が近づいてから出す。
-              if (beat.popupNearTorch) m0TorchPopupRef.current = beat.tutorial;
-              else showTutorialOnce(beat.tutorial);
+              showTutorialOnce(beat.tutorial);
             }
           }
+
+          // 訓練(M0)#9 の発火(TUTORIAL_STAGE.md「★M0 #9・#10 実装仕様」): ハンター出現後、被弾1回 または ハンター撃破 の早い方。
+          // 突入のフレームで片付ける: まだ出ていないビートを全部「済み」に/台詞・壁イベント・銘打ちの予約・練習の残り・
+          // 後回しの説明・回復の予約を空に。体力はそのまま(カットシーン明けに全快)。以後の進行は m0FinaleTick。
+          {
+            const w = m0HunterWatchRef.current;
+            if (shouldStartM0Cutscene({
+              hunterSpawned: w.spawned, started: w.started, hitSinceHunter: w.hit,
+              hunterAlive: useGameStore.getState().enemies.some(e => e.type === 'hunter'),
+            })) {
+              w.started = true;
+              for (const b of M0_BEATS) m0BeatsFiredRef.current.add(b.id);
+              m0PendingRef.current = null;
+              m0WaveRef.current = null;
+              m0WallHoldRef.current = null;
+              m0DrillRef.current = null;
+              m0HealAtRef.current = 0;
+              m0SlowRef.current = { armed: false, startAt: 0 };
+              beginM0Cutscene(newGameTime);
+            }
+          }
+          } // !m0Finale
           // 左壁(スタートから−100px)に突っ込んでいる間、軍人が窘める(社長指示v0.25.1829
           // 「軍人NPCが『そっちじゃないぞ。』という」)。カテゴリCD6秒=押し続けても連発しない。
           {
@@ -10063,7 +10096,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             const hE = spawnEnemyAt('mutant-hero', hx0 - 55, hy0 - 30, newGameTime);
             const hClamped = clampRectToPlayableArea(hE.x, hE.y, hE.width, hE.height, {
               farBackdrop: st0.farBackdrop, labTheme, corridorMode: st0.corridorMode,
-              m0AdvanceLimitX: st0.m0AdvanceLimitX, corridorRunInActive: st0.corridorRunInActive,
+              m0AdvanceLimitX: st0.m0AdvanceLimitX, m0LeftLimitX: st0.m0LeftLimitX, corridorRunInActive: st0.corridorRunInActive,
             });
             hE.x = hClamped.x; hE.y = hClamped.y;
             // 社長指示2026-10-05: 体力は固定の上限20000・出てくる時は半分の10000(ステージ・時刻で変えない)。
@@ -10343,7 +10376,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               farBackdrop: useGameStore.getState().farBackdrop,
               labTheme,
               corridorMode: useGameStore.getState().corridorMode,
-              m0AdvanceLimitX: useGameStore.getState().m0AdvanceLimitX,
+              m0AdvanceLimitX: useGameStore.getState().m0AdvanceLimitX, m0LeftLimitX: useGameStore.getState().m0LeftLimitX,
               corridorRunInActive: useGameStore.getState().corridorRunInActive,
             });
             gpE.x = gpClamped.x; gpE.y = gpClamped.y;
@@ -10383,7 +10416,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               farBackdrop: scSt.farBackdrop,
               labTheme,
               corridorMode: scSt.corridorMode,
-              m0AdvanceLimitX: scSt.m0AdvanceLimitX,
+              m0AdvanceLimitX: scSt.m0AdvanceLimitX, m0LeftLimitX: scSt.m0LeftLimitX,
               corridorRunInActive: scSt.corridorRunInActive,
             });
             // 色(強個体の印)の抽選を通さない=いつも素の雑魚('none')。
@@ -10548,7 +10581,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 farBackdrop: useGameStore.getState().farBackdrop,
                 labTheme,
                 corridorMode: useGameStore.getState().corridorMode,
-                m0AdvanceLimitX: useGameStore.getState().m0AdvanceLimitX,
+                m0AdvanceLimitX: useGameStore.getState().m0AdvanceLimitX, m0LeftLimitX: useGameStore.getState().m0LeftLimitX,
                 corridorRunInActive: useGameStore.getState().corridorRunInActive,
               });
               vsE.x = vsClamped.x; vsE.y = vsClamped.y;
@@ -14226,7 +14259,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 farBackdrop: useGameStore.getState().farBackdrop,
                 labTheme,
                 corridorMode: useGameStore.getState().corridorMode,
-                m0AdvanceLimitX: useGameStore.getState().m0AdvanceLimitX,
+                m0AdvanceLimitX: useGameStore.getState().m0AdvanceLimitX, m0LeftLimitX: useGameStore.getState().m0LeftLimitX,
                 corridorRunInActive: useGameStore.getState().corridorRunInActive,
               }, ghostNow.x);
               const resolved = { x: gPlaced.x, y: gPlaced.y };

@@ -13,7 +13,7 @@ const placeAt = (e: Enemy, cx: number, cy: number): { x: number; y: number } => 
     farBackdrop: st.farBackdrop,
     labTheme: st.stageTheme === 'lab' && !st.indoorMode,
     corridorMode: st.corridorMode,
-    m0AdvanceLimitX: st.m0AdvanceLimitX,
+    m0AdvanceLimitX: st.m0AdvanceLimitX, m0LeftLimitX: st.m0LeftLimitX,
     corridorRunInActive: st.corridorRunInActive,
   });
 };

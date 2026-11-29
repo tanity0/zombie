@@ -68,7 +68,7 @@ import {
 import { AREA_THRESHOLDS, AREA_ZONE_NAMES_EN, activeAreaThresholds } from '../utils/enemyUtils';
 import {
   corpseSquashNow, // ★死体の潰れ(描画のみ・尺と形の出どころはsim側の純関数)
-  useGameStore, groundJumpAirMsRaw, LAB_CORRIDOR_Y_LIMIT_PX, TUTORIAL_MOVE_Y_LIMIT_PX, CORRIDOR_RUNIN_DIST, TUTORIAL_MEDIC_INDEX, huntingMeleeRadius, hasMurasame, MERCHANT_TALK_DWELL_MS, SHAKE_MS, SHAKE_GLOBAL_MULT, BOSS_CORPSE_CRUMBLE_MS, CAMERA_IDLE_ZOOM_MAG, CAMERA_IDLE_ZOOM_TAU, CAMERA_MOVE_ZOOM_MAG, CAMERA_MOVE_ZOOM_TAU, CAMERA_INTRO_ZOOM_MAG, COUNTER_ACCEPT_MS, SCREAMER_WINDUP_MS, katanaRange, MELEE_RADIUS, HURRICANE_DURATION_MS_BY_LEVEL, PLAYER_INTRO_MS, PLAYER_INTRO_HELI_FRAC, playerIntroOffset, playerIntroScale, playerIntroDescent, PUMPKIN_CROUCH_MS, pumpkinRecoverMs, PUMPKIN_EXPLOSION_RADIUS, DRILLER_THRUST_WINDUP_MS, DRILLER_THRUST_ACTIVE_MS, DRILLER_THRUST_RECOVER_MS, DRILLER_THRUST_HALF_WIDTH, LOGGER_SWEEP_WINDUP_MS, LOGGER_SWEEP_ACTIVE_MS, LOGGER_SWEEP_RECOVER_MS, LOGGER_SWEEP_HALF_WIDTH, GIANT_JUMP_RADIUS, GLEN_TRIJUMP_RADIUS, GLEN_TRIJUMP_WINDUP_MS, GLEN_TRIJUMP_AIR_MS, GIANT_DASH_WINDUP_MS, GIANT_QUAD_DASH_WINDUP_MS, WEREWOLF_WINDUP_MS, SKADI_ICE_RADIUS, SKADI_BLADE_SPEED, SKADI_BLADE_HIT, SKADI_BLADE_LIFE_MS, RETURN_CIRCLE_HOLD_MS, CORRIDOR_RETURN_HOLD_MS, CORRIDOR_GOAL_FADE_MS, BASE_CAPTURE_HOLD_MS, ENEMY_ATTACK_SPEED_MULT, HUNTER_JUMP_SPEED_MULT, HUNTER_VISION_RANGE, HUNTER_LEAVE_FADE_MS, PLAYER_HITBOX, RESCUE_ALLY_FLYIN_MS, RESCUE_ALLY_ARRIVE_HOLD_MS, RESCUE_ALLY_ATTACK_MS, RESCUE_ALLY_POST_HOLD_MS, RESCUE_ALLY_CROUCH_MS, RESCUE_ALLY_FLYOUT_MS, RESCUE_ALLY_HOP_PX, THROWN_BAG_FLIGHT_MS,
+  useGameStore, groundJumpAirMsRaw, LAB_CORRIDOR_Y_LIMIT_PX, TUTORIAL_MOVE_Y_LIMIT_PX, CORRIDOR_RUNIN_DIST, TUTORIAL_MEDIC_INDEX, TUTORIAL_SOLDIER_INDEX, huntingMeleeRadius, hasMurasame, MERCHANT_TALK_DWELL_MS, SHAKE_MS, SHAKE_GLOBAL_MULT, BOSS_CORPSE_CRUMBLE_MS, CAMERA_IDLE_ZOOM_MAG, CAMERA_IDLE_ZOOM_TAU, CAMERA_MOVE_ZOOM_MAG, CAMERA_MOVE_ZOOM_TAU, CAMERA_INTRO_ZOOM_MAG, COUNTER_ACCEPT_MS, SCREAMER_WINDUP_MS, katanaRange, MELEE_RADIUS, HURRICANE_DURATION_MS_BY_LEVEL, PLAYER_INTRO_MS, PLAYER_INTRO_HELI_FRAC, playerIntroOffset, playerIntroScale, playerIntroDescent, PUMPKIN_CROUCH_MS, pumpkinRecoverMs, PUMPKIN_EXPLOSION_RADIUS, DRILLER_THRUST_WINDUP_MS, DRILLER_THRUST_ACTIVE_MS, DRILLER_THRUST_RECOVER_MS, DRILLER_THRUST_HALF_WIDTH, LOGGER_SWEEP_WINDUP_MS, LOGGER_SWEEP_ACTIVE_MS, LOGGER_SWEEP_RECOVER_MS, LOGGER_SWEEP_HALF_WIDTH, GIANT_JUMP_RADIUS, GLEN_TRIJUMP_RADIUS, GLEN_TRIJUMP_WINDUP_MS, GLEN_TRIJUMP_AIR_MS, GIANT_DASH_WINDUP_MS, GIANT_QUAD_DASH_WINDUP_MS, WEREWOLF_WINDUP_MS, SKADI_ICE_RADIUS, SKADI_BLADE_SPEED, SKADI_BLADE_HIT, SKADI_BLADE_LIFE_MS, RETURN_CIRCLE_HOLD_MS, CORRIDOR_RETURN_HOLD_MS, CORRIDOR_GOAL_FADE_MS, BASE_CAPTURE_HOLD_MS, ENEMY_ATTACK_SPEED_MULT, HUNTER_JUMP_SPEED_MULT, HUNTER_VISION_RANGE, HUNTER_LEAVE_FADE_MS, PLAYER_HITBOX, RESCUE_ALLY_FLYIN_MS, RESCUE_ALLY_ARRIVE_HOLD_MS, RESCUE_ALLY_ATTACK_MS, RESCUE_ALLY_POST_HOLD_MS, RESCUE_ALLY_CROUCH_MS, RESCUE_ALLY_FLYOUT_MS, RESCUE_ALLY_HOP_PX, THROWN_BAG_FLIGHT_MS,
   airMoveFor,
   GIANT_SCRIPT_ENABLED, GIANT_STOMP_RADIUS, GIANT_STOMP_WINDUP_MS,
   GIANT_STOMP_HOP_MS, GIANT_STOMP_HOP_PX, GIANT_STOMP_SHAKE_PX, GIANT_SWEEP_HALF_WIDTH, GIANT_SWEEP_WINDUP_MS, GIANT_SWEEP_ACTIVE_MS, GIANT_JUMP_WINDUP_MS, GIANT_JUMP_AIR_MS, PUMPKIN_JUMP_MS,
@@ -304,6 +304,7 @@ import {
   type SupportSniperNpcState,
 } from '../utils/supportSniper';
 import type { FlareGunFlare } from '../utils/flareGun';
+import { m0JumpTelegraphProgress, m0CsGregFallK, m0CsDuoX, M0_TERMINAL_X, M0_TERMINAL_Y, M0_TERMINAL_REACH_PX, type M0CutsceneView } from '../utils/m0Finale';
 // UNIQUE_WEAPONS.md §19: 金環(gold-ring)。位置/ease/レーザー方向は純関数(goldRing.ts)を読むだけ
 // (状態そのものはuseGameLoopが書く。CLAUDE.md「PixiJSは描くだけ」)。
 import { type GoldRing, goldRingCurrentPos } from '../utils/goldRing';
@@ -14994,6 +14995,9 @@ export class PixiScene {
     } else if (this.endingFallenSprites.size > 0) {
       this.drawEndingFallenSoldiers(0, -1, -1, now); // 空区間=mark-and-sweepで全プルーン(farBackdropが変わった時の後始末)
     }
+    // 訓練(M0)#9 の二人組・倒れたグレッグ / #10 の座標端末(描くだけ・store を読むだけ)。
+    this.syncM0Finale(s.farBackdrop === 'tutorial' ? s.m0Cutscene : null, s.farBackdrop === 'tutorial' && s.m0LeftLimitX !== null,
+      s.m0Dungeon?.phase ?? null, s.escorts, now, s.gameTime);
     // ★realNow を渡す(v0.25.3168): 崩壊は**ヒットストップ中**に見せる演出なので、凍る `now` を
     // 渡すと死体自身の揺れ(sin)と明滅が**固定値**になり「揺れて崩れる」(v0.25.3072)が死ぬ。
     this.syncBossCorpse(s.bossCorpse, realNow);
@@ -20356,6 +20360,23 @@ export class PixiScene {
       // research/CREATIVE_AUDIT_2026-09-11.md #25(b): この関数は複数の区分(強個体/終端/ボス級)を
       // 同じループで扱うため、pulse/style は**敵ごと**に引く(以前は関数の先頭で1回だけ=全員同じ呼吸)。
       // research/BRAWLER_PHANTOM.md §15: 拳鬼の跳びかかり=ハンターの跳びの流用(同じ予告・同じ円・同じ時間)。
+      // ★訓練(M0)#9 の台本の跳び(グレッグへ/フレアへ・utils/m0FinaleTick): 狙いは溜めの頭で決まっているので、
+      //   予告は**溜めの頭から**出し、**着地の瞬間に消え切る**(赤い予告の掟②③)。溜め+滞空を1本の流れで流す
+      //   (位相の形は下の自律の跳びと同じ drawSweepCircleFill)。誰にも当たらない場面だが、見た目の文法は同じに揃える。
+      if (e.m0JumpStartAt !== undefined && e.m0JumpAimX !== undefined && e.m0JumpAimY !== undefined
+        && (e.aiPhase === 'crouch' || e.aiPhase === 'jump')) {
+        const tgStyle = telegraphStyleFor(e.type);
+        const pulse = 0.5 + 0.5 * Math.sin(now / tgStyle.pulseMs);
+        const airMs = groundJumpAirMsRaw('hunter') / ENEMY_ATTACK_SPEED_MULT; // 判定(utils/groundJump)と同じ1本
+        const landAt = e.aiPhase === 'jump' ? (e.aiPhaseUntil ?? gameTime) : (e.aiPhaseUntil ?? gameTime) + airMs;
+        const mProg = m0JumpTelegraphProgress(gameTime, e.m0JumpStartAt, landAt);
+        const tx = e.m0JumpAimX, ty = e.m0JumpAimY;
+        const R = PUMPKIN_EXPLOSION_RADIUS;
+        const mFillA = telFillA(1, pulse) * TELEGRAPH_FILL_MULT;
+        const mMask = this.drawSweepCircleFill(g, tx, ty, R, mProg, 0xff2a2a, mFillA, tgStyle);
+        if (pf) projCircle(g, pf, tx, ty, R, undefined, { width: 2, color: 0xff3b3b, alpha: telStrokeA(1, pulse) * mMask }); else g.circle(tx, ty, R).stroke({ width: 2, color: 0xff3b3b, alpha: telStrokeA(1, pulse) * mMask });
+        continue;
+      }
       const jStyle = groundJumpStyleOf(e);
       if (e.aiPhase === 'jump' && jStyle !== null) {
         const tgStyle = telegraphStyleFor(e.type);
@@ -41368,7 +41389,10 @@ export class PixiScene {
         // 位置と見切れだけ=歪みではない。切る行数は沈みの量に比例(起き上がりで同じ曲線で戻る)。
         if (sinkWorld > 0.4) sp.texture = this.escortSunkTexture(tex, Math.round(sinkWorld / Math.max(0.01, sc * walkSqY)));
         // 登場演出中はヘリ離陸タイミングでフェードイン(プレイヤーと同期)。上下左右の4人がこれに該当。
-        sp.alpha = baseAlpha * pose.alphaMul * junAlpha;
+        // 訓練(M0)#9: グレッグが倒れる=立ち絵を薄くして、倒れの絵(syncM0Finale)へ重ねて替える(加減速つき)。
+        const m0cs = useGameStore.getState().m0Cutscene;
+        const m0Stand = m0cs?.gregFallAt != null && esc.soldierIndex === TUTORIAL_SOLDIER_INDEX ? 1 - m0CsGregFallK(gameTime - m0cs.gregFallAt) : 1;
+        sp.alpha = baseAlpha * pose.alphaMul * junAlpha * m0Stand;
         sp.visible = sp.alpha > 0;
         escScale = sc;
       } else sp.visible = false;
@@ -42021,6 +42045,79 @@ export class PixiScene {
     for (const [id, sp] of this.endingBombBoomSprites) {
       if (!seen.has(id)) { sp.destroy(); this.endingBombBoomSprites.delete(id); }
     }
+  }
+
+  // ================================================================================================
+  // 訓練(M0)の終盤(TUTORIAL_STAGE.md「★M0 #9・#10 実装仕様」)。描くだけ(位置・時刻は store の m0Cutscene / m0Dungeon)。
+  //  - 二人組(グレン・ミラ)=quest-futari の1枚。右の画面外から少しだけ入り、走りの段で右へ抜ける(utils/m0Finale.m0CsDuoX)。
+  //  - グレッグの倒れ=npc/soldier-fallen-0 を立ち絵(drawEscorts が薄くする)へ重ね、少し沈みながら濃くする(加減速つき)。
+  //  - 座標端末=光る端末の仮の絵(既存の端末の絵が無いため)。足元に触れる範囲の淡い輪。到達後は明るく脈打つ。
+  // ================================================================================================
+  private m0DuoSprite: Sprite | null = null;
+  private m0GregFallSprite: Sprite | null = null;
+  private m0TerminalGfx: Graphics | null = null;
+  private syncM0Finale(
+    cs: M0CutsceneView | null, terminalOn: boolean, dungeonPhase: string | null,
+    escorts: EscortSoldier[], now: number, gameTime: number,
+  ) {
+    // 二人組
+    const duo = cs?.duo ?? null;
+    const duoTex = duo ? getTexture('quest-futari') : null;
+    if (duo && duoTex) {
+      if (!this.m0DuoSprite) { this.m0DuoSprite = new Sprite(); this.m0DuoSprite.anchor.set(0.5, 1); this.L.actorLayer.addChild(this.m0DuoSprite); }
+      const sp = this.m0DuoSprite;
+      sp.texture = duoTex;
+      const sc = (EVENT_NPC_TARGET_HEIGHT * this.depthScale(duo.y)) / duoTex.height;
+      sp.scale.set(sc, sc);
+      sp.position.set(Math.round(m0CsDuoX(duo, gameTime)), Math.round(duo.y));
+      sp.zIndex = duo.y;
+      sp.alpha = this.horizonActorAlpha(duo.y);
+      sp.visible = sp.alpha > 0.003;
+    } else if (this.m0DuoSprite) this.m0DuoSprite.visible = false;
+    // 倒れたグレッグ
+    const greg = cs?.gregFallAt != null ? escorts.find(e => e.soldierIndex === TUTORIAL_SOLDIER_INDEX) : undefined;
+    const fallTex = greg ? getTexture('npc/soldier-fallen-0') : null;
+    if (cs && greg && fallTex && cs.gregFallAt != null) {
+      if (!this.m0GregFallSprite) { this.m0GregFallSprite = new Sprite(); this.m0GregFallSprite.anchor.set(0.5, 1); this.L.actorLayer.addChild(this.m0GregFallSprite); }
+      const sp = this.m0GregFallSprite;
+      const k = m0CsGregFallK(gameTime - cs.gregFallAt);
+      sp.texture = fallTex;
+      const sc = this.humanNpcScale(fallTex.width, fallTex.height, greg.y) * ENDING_FALLEN_SCALE;
+      sp.scale.set(greg.face < 0 ? -sc : sc, sc);
+      sp.position.set(Math.round(greg.x), Math.round(greg.y - 8 * (1 - k))); // 少し上から地面へ沈む(位置だけ)
+      sp.zIndex = greg.y - 0.5;
+      sp.alpha = k * this.horizonActorAlpha(greg.y);
+      sp.visible = sp.alpha > 0.003;
+    } else if (this.m0GregFallSprite) this.m0GregFallSprite.visible = false;
+    // 座標端末(仮の絵)
+    if (terminalOn) {
+      if (!this.m0TerminalGfx) { this.m0TerminalGfx = new Graphics(); this.L.actorLayer.addChild(this.m0TerminalGfx); }
+      const g = this.m0TerminalGfx;
+      g.clear();
+      const reached = dungeonPhase === 'report' || dungeonPhase === 'done';
+      const d = this.depthScale(M0_TERMINAL_Y);
+      const x = M0_TERMINAL_X, y = M0_TERMINAL_Y;
+      // 呼吸(2つの周期を混ぜて機械的にしない)。到達後は速く強く。
+      const br = 0.5 + 0.5 * (Math.sin(now / (reached ? 160 : 620)) * 0.7 + Math.sin(now / 410 + 1.3) * 0.3);
+      // 足元の輪(触れる範囲の目安・判定はシミュ側の M0_TERMINAL_REACH_PX)。
+      g.ellipse(x, y, M0_TERMINAL_REACH_PX, M0_TERMINAL_REACH_PX * 0.42).fill({ color: 0x5fe3d0, alpha: 0.06 + 0.06 * br });
+      g.ellipse(x, y, M0_TERMINAL_REACH_PX, M0_TERMINAL_REACH_PX * 0.42).stroke({ width: 1.5, color: 0x8ff5e6, alpha: 0.22 + 0.25 * br });
+      // 影
+      g.ellipse(x, y, 20 * d, 6 * d).fill({ color: 0x000000, alpha: 0.35 });
+      // 支柱と筐体(暗い金属)
+      g.rect(x - 4 * d, y - 34 * d, 8 * d, 34 * d).fill({ color: 0x2a2f36 });
+      g.rect(x - 15 * d, y - 58 * d, 30 * d, 26 * d).fill({ color: 0x3a414b });
+      g.rect(x - 15 * d, y - 58 * d, 30 * d, 26 * d).stroke({ width: 1, color: 0x111418 });
+      // 画面(光る)
+      g.rect(x - 11 * d, y - 54 * d, 22 * d, 15 * d).fill({ color: reached ? 0xd8fff8 : 0x63e6d2, alpha: 0.75 + 0.25 * br });
+      // 画面の光の滲み(派手さの絵=判定なし)
+      g.circle(x, y - 46 * d, (22 + 10 * br) * d).fill({ color: 0x7ff0df, alpha: (reached ? 0.22 : 0.1) * (0.6 + 0.4 * br) });
+      // 小さな点滅灯
+      g.circle(x + 11 * d, y - 61 * d, 2 * d).fill({ color: 0xff6a55, alpha: 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now / 280)) });
+      g.zIndex = y;
+      g.alpha = this.horizonActorAlpha(y);
+      g.visible = true;
+    } else if (this.m0TerminalGfx) this.m0TerminalGfx.visible = false;
   }
 
   // 倒れ兵士(§8・監査A-9)。ワールド固定配置(fallenSoldiersInRangeが純関数で位置を返す)。
