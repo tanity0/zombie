@@ -333,7 +333,7 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
   // リザルトの2ページ構成(社長承認2026-11-28)。1ページ目=守護霊(このランの撃破を守護霊に学ばせるかを決める)、
   // 2ページ目=結果(深度・スコア・ゴールド等+同行の年表・同行した守護霊)。
   // 1ページ目を出すのは「討伐年表がある・守護霊を連れていない・保留の記録がある」ランだけ。それ以外はいきなり結果を出す(従来どおり)。
-  // 1ページ目の「反映させる/反映させない」は traitOptOut を決めて結果へ進むだけ。確定(settleAnd)は結果の閉じるボタンで今までどおり。
+  // 1ページ目のボタン(「この内容で反映させる」/全部外すと「反映させない」)は traitOptOut を決めて結果へ進むだけ。確定(settleAnd)は結果の閉じるボタンで今までどおり。
   // 切り替えは「出る側が加速して抜ける → 入る側が減速して止まる」(index.css の result-page-*)。ローカル state のみ=毎フレームの購読なし。
   const hasDecidePage = timeline.length > 0 && !ghostSummonedThisRun && hasPendingTraits;
   const [resultPage, setResultPage] = useState<'ghost' | 'result'>(() => (hasDecidePage ? 'ghost' : 'result'));
@@ -356,7 +356,8 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
       pageTimersRef.current.push(window.setTimeout(() => setPageAnim(''), RESULT_PAGE_IN_MS));
     }, RESULT_PAGE_OUT_MS));
   };
-  // 「反映させる」=traitOptOut false /「反映させない」=true。採用が全部外れたまま「反映させる」は、今までどおり反映なし(adopted 空)。
+  // 1ページ目のボタンは1つ。チェックが1つ以上=traitOptOut false で進む / 全部外れている=「反映させない」= true で進む。
+  const noneAdopted = adoptedSlots.size === 0;
   const decideTraits = (optOut: boolean) => {
     if (pageAnim) return;
     setTraitOptOut(optOut);
@@ -736,7 +737,7 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
     reachShown ? (labZoneName ?? AREA_ZONE_NAMES[stats.maxAreaReached]) : (won && stage ? stage.locationTitle : null),
     reachShown ? `${Math.round(stats.maxDepthDist)}m` : null,
   ].filter(Boolean).join('　');
-  // 2ページ目の「戻る」の脇に出す、1ページ目で選んだ結果(1語)。チェックが全部外れた「反映させる」は反映されないので「反映しない」。
+  // 2ページ目の「戻る」の脇に出す、1ページ目で選んだ結果(1語)。チェックが全部外れていれば(ボタンは「反映させない」)「反映しない」。
   const traitChoiceWord = traitOptOut || adoptedSlots.size === 0 ? '反映しない' : `反映する（${adoptedSlots.size}体）`;
 
   return (
@@ -1367,29 +1368,27 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
             </div>
             {ghostTimelineSection}
             <div className="sticky bottom-0 -mx-4 mt-auto px-4 pt-3 pb-1" style={{ background: 'linear-gradient(to top, rgba(11,11,18,0.97) 72%, rgba(11,11,18,0))' }}>
-              <div data-nav-group="result-ghost-decide" data-nav-kind="row" className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  data-nav-default
-                  onClick={() => decideTraits(false)}
-                  className={`relative w-full py-3 rounded-none text-sm font-semibold text-white transition-opacity duration-200 ease-out${traitDecided && traitOptOut ? ' opacity-[0.55]' : ''}`}
+              {/* 決める操作は1つ(社長決定2026-11-29)。チェックが1つでも入っていれば「この内容で反映させる」、
+                  全部外れていれば同じボタンが「反映させない」に変わる。文字と地の色は 180ms のクロスフェード(ease)で入れ替える
+                  (2枚重ねて不透明度だけ動かす=幅も位置も動かない)。 */}
+              <button
+                type="button"
+                data-nav-default
+                onClick={() => decideTraits(noneAdopted)}
+                className={`relative grid w-full place-items-center py-3 rounded-none text-sm font-semibold transition-colors duration-[180ms] ease-in-out ${noneAdopted ? 'text-white/90' : 'text-white'}`}
+              >
+                <span aria-hidden="true" className={`absolute inset-0 bg-purple-400/10 transition-opacity duration-[180ms] ease-in-out ${noneAdopted ? 'opacity-100' : 'opacity-0'}`} />
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-0 transition-opacity duration-[180ms] ease-in-out ${noneAdopted ? 'opacity-0' : 'opacity-100'}`}
                   style={{
                     background: 'linear-gradient(180deg, rgba(167, 139, 250, 0.95), rgba(124, 58, 237, 0.95))',
                     boxShadow: '0 8px 24px rgba(124, 58, 237, 0.35)'
                   }}
-                >
-                  <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-[3px] bg-[#a78bfa] shadow-[1px_0_0_rgba(11,11,18,0.85)] transition-opacity duration-200 ease-out ${traitDecided && !traitOptOut ? 'opacity-100' : 'opacity-0'}`} />
-                  反映させる
-                </button>
-                <button
-                  type="button"
-                  onClick={() => decideTraits(true)}
-                  className={`relative w-full py-3 rounded-none text-sm font-semibold text-white/90 bg-purple-400/10 transition-opacity duration-200 ease-out${traitDecided && !traitOptOut ? ' opacity-[0.55]' : ''}`}
-                >
-                  <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-[3px] bg-[#a78bfa] shadow-[1px_0_0_rgba(11,11,18,0.85)] transition-opacity duration-200 ease-out ${traitDecided && traitOptOut ? 'opacity-100' : 'opacity-0'}`} />
-                  反映させない
-                </button>
-              </div>
+                />
+                <span className={`relative [grid-area:1/1] transition-opacity duration-[180ms] ease-in-out ${noneAdopted ? 'opacity-0' : 'opacity-100'}`} aria-hidden={noneAdopted}>この内容で反映させる</span>
+                <span className={`relative [grid-area:1/1] transition-opacity duration-[180ms] ease-in-out ${noneAdopted ? 'opacity-100' : 'opacity-0'}`} aria-hidden={!noneAdopted}>反映させない</span>
+              </button>
             </div>
           </div>
         </NoBounceScroller>

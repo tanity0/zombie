@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.5938', items: ['守護霊に学ばせる頁のボタンは一つに。チェックを全部外すと、その場で反映させないに変わる']},
   { version: '0.25.5937', items: ['資料室の変異体の記録の言葉を整えた。馬乗りの跨る物の姿が浮かびやすくなった']},
   { version: '0.25.5936', items: ['資料室のグレンの記録の結びを、物語の言葉に合わせて書き直した']},
   { version: '0.25.5935', items: ['リザルトから次の深さまでの残りの距離を外した']},
