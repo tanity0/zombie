@@ -49,7 +49,7 @@ import { GLOW_R_M, GLOW_R_S } from './glowTiers';
 import { brawlerMobHitStage, brawlerMobHitStomp, brawlerMobHitKick, brawlerMobKbForPlayer, type BrawlerMobHit } from './brawlerMobEquiv';
 
 /** 格闘のレベル(技ポイントの上限の段)。記録のサブのレベル(無ければ1)。 */
-const brawlerLevelOf = (e: Enemy): number => Math.max(1, Math.min(3, e.phantomBuild?.subWeaponLevels?.brawler ?? 1));
+export const phantomBrawlerLevelOf = (e: Enemy): number => Math.max(1, Math.min(3, e.phantomBuild?.subWeaponLevels?.brawler ?? 1));
 /**
  * ストライカーの素手 ×1.5(gameStore.strikerMeleeMult の格闘の枝と同じ決まり=ストライカー職で格闘中)。
  * 疑似プレイヤーは格闘を外して作るので strikerMeleeMult は弾切れの判定へ落ちる=ここで同じ決まりを当てる
@@ -144,7 +144,7 @@ export interface PhantomBrawlerCtx {
   deltaTime: number;
   rand: () => number;
   patch: Partial<Enemy>;
-  /** 素ダメージ(phantomMeleeDamage=記録の近接×装備・スキル×育成)。 */
+  /** 素ダメージ(phantomBrawlerDamage=格闘のLvの土台×装備・スキル×育成。近接武器の damage は見ない)。 */
   baseDamage: number;
   /** 当たった後の解決(phantomTick.landPhantomMeleeOnPlayer を束ねた物)。 */
   land: (bcx: number, bcy: number, mult: number, o: {
@@ -221,7 +221,7 @@ const stepMove = (c: PhantomBrawlerCtx): void => {
   if (p1 >= 1) c.rt.move = null;
 };
 
-const pointCapOf = (e: Enemy): number => BR.brawlerPointCap(brawlerLevelOf(e));
+const pointCapOf = (e: Enemy): number => BR.brawlerPointCap(phantomBrawlerLevelOf(e));
 const discountOf = (actor: Player) => (kind: BrawlerTechKind): number => brawlerTimeKeeperDiscount(kind, skillLevel(actor, 'time-keeper'));
 
 /**

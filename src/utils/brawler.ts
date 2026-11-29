@@ -167,6 +167,16 @@ export const BRAWLER_POINT_CAP_BY_LEVEL = [0, 5, 10, 20] as const;
 export const brawlerPointCap = (level: number): number =>
   BRAWLER_POINT_CAP_BY_LEVEL[Math.max(1, Math.min(3, Math.round(level)))];
 
+/**
+ * ★格闘の素ダメージの土台(社長指示2026-11-29「ナイフの影響の外にしよう。そもそも表示上ナイフを装備してないのだから。」)。
+ * 刀(KATANA_DAMAGE_BY_LEVEL)と同じく**格闘自身のLv**で決まる=装備している近接武器(ナイフ系)の damage は見ない。
+ * 添字=格闘のLv(1〜3)。0 は使わない。上に掛かる倍率(ストライカー×1.5・装備の damageMult・熟練度・強化・コンボ・技の倍率)は呼び手のまま。
+ */
+export const BRAWLER_BASE_DAMAGE_BY_LEVEL: readonly number[] = [0, 20, 28, 38];
+/** 格闘のLv → 素ダメージの土台(Lvは1〜3へ丸める)。 */
+export const brawlerBaseDamage = (level: number): number =>
+  BRAWLER_BASE_DAMAGE_BY_LEVEL[Math.max(1, Math.min(3, Math.round(level)))];
+
 // 細かい数値(§2・§3・§7)
 export let BRAWLER_CHAIN_RESET_MS = 400; // ×BRAWLER_TEMPO(係数1.0の値)   // 最後に当ててから押さなければ1段目へ(§2-4)
 export let BRAWLER_WHIFF_BUFFER_MS = 150; // ×BRAWLER_TEMPO(係数1.0の値)  // 空振りの段は戻りの終わり 150ms 前から先行入力を受ける(§2-1)

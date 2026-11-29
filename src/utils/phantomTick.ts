@@ -107,11 +107,11 @@ import { isTrapDebuffed, trapMoveMult, TRAP_ROOT_CRIT_BONUS } from './trapDebuff
 import { critDecayOnHit } from './critDecay'; // ★§13-3e クリ減衰(SAME_ARENA対称)
 import {
   createPhantomBrawlerRuntime, stepPhantomBrawler, phantomBrawlerCancelled, phantomBrawlerHoldClock, phantomBrawlerBossState,
-  phantomBrawlerCancelPrep, type PhantomBrawlerRuntime,
+  phantomBrawlerCancelPrep, phantomBrawlerLevelOf, type PhantomBrawlerRuntime,
 } from './phantomBrawlerTick'; // research/BRAWLER_PHANTOM.md: 格闘の幻影(拳鬼)の格闘
 import { phantomBrawlerHolding } from './phantomBrawlerAi';
 import { kenkiRetreating, kenkiRetreatDirNow, kenkiRetreatStop, kenkiLeverOf } from './kenkiRetreat'; // 拳鬼の後ろへ下がる歩きとレバー(§16-10)
-import { isBrawlerBusy, brawlerCounterInterrupt } from './brawler';
+import { isBrawlerBusy, brawlerCounterInterrupt, brawlerBaseDamage } from './brawler';
 import { applyPhantomCounterMaster } from './actorCounterMaster'; // カウンターマスター(幻影自身の帳簿へ)
 
 /** 制御対象の型(判定の出どころを1箇所に)。 */
@@ -244,6 +244,15 @@ export const phantomMeleeDamage = (growthAtkMult = 1, phantomId?: string): numbe
   const recorded = phantomId !== undefined ? actorMeleeFor(phantomId) : undefined;
   const key = PLAYER_PROFILES[phantomClassId()]?.meleeKey; // ★O-5: 同上
   const base = recorded?.damage ?? ((key ? createWeapon(key).damage : null) ?? GP_T.melee.damage);
+  return phantomBaseTimesMults(base, growthAtkMult, phantomId);
+};
+/**
+ * ★格闘の幻影(孫悟空)の素ダメージ(社長指示2026-11-29「ナイフの影響の外にしよう」)。phantomMeleeDamage の「近接武器の damage」の1項だけを
+ * 格闘自身のLvの土台(BRAWLER_BASE_DAMAGE_BY_LEVEL)へ替えたもの。倍率(記録のスキル/装備・育成)は同じ。Lv=記録の格闘のLv(phantomBrawlerLevelOf)。
+ */
+export const phantomBrawlerDamage = (growthAtkMult: number, phantomId: string, brawlerLv: number): number =>
+  phantomBaseTimesMults(brawlerBaseDamage(brawlerLv), growthAtkMult, phantomId);
+const phantomBaseTimesMults = (base: number, growthAtkMult: number, phantomId: string | undefined): number => {
   // ★SAME_ARENA O-2: 記録どおりのスキル/装備の倍率を乗せる(主語=幻影の疑似Player)。
   // `phantomId` 未指定 or ビルド無し=倍率1で従来と1bit同じ。※クリ倍率はこの関数では掛けない
   // ——v0.25.3970(裁定①)で近接クリが新設されたが、抽選と倍率は swingPhantomMelee 側が掛ける
@@ -1473,9 +1482,9 @@ export const runPhantomTick = (
       rt: s.brawler, player, projectiles: st0.projectiles, actor,
       profile: getPhantomIdentity()?.profile ?? strongestGuardian().profile,
       t: newGameTime, nowMs, deltaTime, rand, patch,
-      baseDamage: phantomMeleeDamage(s.growthAtkMult, phantom.id),
+      baseDamage: phantomBrawlerDamage(s.growthAtkMult, phantom.id, phantomBrawlerLevelOf(phantom)),
       land: (ox, oy, mult, o) => landPhantomMeleeOnPlayer(ox, oy, useGameStore.getState().player, sfx, patch, phantom.id,
-        phantomMeleeDamage(s.growthAtkMult, phantom.id), { mult, moveKey: o.moveKey, sourceLabel: o.sourceLabel, knockback: o.knockback, onCountered: o.onCountered, area: o.area }),
+        phantomBrawlerDamage(s.growthAtkMult, phantom.id, phantomBrawlerLevelOf(phantom)), { mult, moveKey: o.moveKey, sourceLabel: o.sourceLabel, knockback: o.knockback, onCountered: o.onCountered, area: o.area }),
       resolveMove: (nx, ny) => resolveMove(nx, ny, phantom),
       // 縮地のきっかけ=カウンター成立(近接の窓・構えの受け=gpParriedAt / 弾の打ち返し=gpBulletParriedAt)。research/BRAWLER_PHANTOM.md §14。
       counterAt: Math.max(phantom.gpParriedAt ?? -Infinity, phantom.gpBulletParriedAt ?? -Infinity, patch.gpParriedAt ?? -Infinity, patch.gpBulletParriedAt ?? -Infinity),

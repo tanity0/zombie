@@ -1,5 +1,15 @@
 # Development Log
 
+## v0.25.5953 — 格闘・鞭のダメージの土台を近接武器から切り離す(自身のLvで 20/28/38)【2026-11-30 00:26】
+- 社長「ナイフの影響の外にしよう。そもそも表示上ナイフを装備してないのだから」→「はい」(格闘 Lv1 20/Lv2 28/Lv3 38)→「鞭も外す」(同値で別定数)。
+- 格闘: brawler.BRAWLER_BASE_DAMAGE_BY_LEVEL + gameStore.brawlerSwingBaseDamage(土台×strikerMeleeMult×装備damageMult)。段・技・秘奥義・格闘中のフィニッシュ/処刑・気功・投げの爆撃・スープレックスの爆発・掌底の破壊を差し替え。孫悟空は phantomTick.phantomBrawlerDamage(記録の格闘Lv=台帳3→常に38)。守護霊は格闘を使わない(withoutBrawler)ので経路なし。
+- 鞭: WHIP_BASE_DAMAGE_BY_LEVEL(別定数・同値)+ whipBaseDamage。performWhipStrike の meleeBase と投げの着弾(whipThrowBlastBase)。守護霊の鞭も同じ式。鞭固有の倍率(0.25 等)は不変。
+- 比較(他の倍率なし): 格闘Lv1の気功 ダガー25.2→36 / 対変異体90→36。鞭Lv1の振り ダガー3.5→5 / 対変異体12.5→5。**孫悟空の格闘の土台 33→57(敵が強くなる)**。
+- 未決(社長へ): パニッシャーは格闘・鞭の最中もナイフの damage のまま / 格闘・鞭の会心率は今も近接武器の critChance。
+- ついで: masterySites.test の既存の赤(v0.25.5930 の守護霊の鞭の2口に印が無い・総数68→69)を、印 `// mastery: none` と件数の更新で直した。
+- 新規テスト brawlerWhipBaseDamage.store.test(9件)・phantomBuildApplied の期待値更新。typecheck・eslint エラー0。実装は Opus サブエージェント。
+- 自己点検: 憲法第4条・第5条に抵触なし(格闘・鞭のダメージ式のみ)。
+
 ## v0.25.5952 — ロール選択の装備表記「ハチェット」→「ダガー」【2026-11-30 00:07】
 - 社長指摘「ロール選択の時とナイフ系列の名前が揃ってない」。ヘビーガンナー/スカベンジャーの初期近接は hatchet-t2(武器表の名前=ダガー)なのに、ロール選択の gear が「ハチェット」だった。campaign.ts の2行を「ダガー」へ(data の表記どおり)。ほかの2ロール(ナイフ/ファイティングナイフ)と銃名は一致を確認。
 - src/data テスト通過。自己点検: 憲法第4条・第5条に抵触なし(表記のみ)。

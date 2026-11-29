@@ -2558,6 +2558,12 @@ export const subWeaponBlockedByKatana = (player: Player, key: SubWeaponKey): boo
 // ---------------------------------------------------------------------------
 export const WHIP_KNOCKBACK_SPEED = 600;          // 従来値を維持(KNOCKBACK_SPEED 200×3 相当・仕様アンカー)
 export const WHIP_DAMAGE_MULT = 0.25;                            // TODO(鞭): 低/最小ダメージ
+/**
+ * ★鞭の素ダメージの土台(社長指示2026-11-29「鞭も外す」)。格闘と同じく**鞭自身のLv**で決まる=装備している近接武器(ナイフ系)の damage は見ない。
+ * 添字=鞭のLv(1〜3)。値は格闘(BRAWLER_BASE_DAMAGE_BY_LEVEL)と同じだが、後で別々に調整できるよう別の名前で持つ。
+ * 上に掛かる鞭固有の倍率(WHIP_DAMAGE_MULT=0.25・投げの WHIP_THROW_DAMAGE_MULT 等)はそのまま。
+ */
+export const WHIP_BASE_DAMAGE_BY_LEVEL: readonly number[] = [0, 20, 28, 38];
 export const WHIP_HIT_HALF_WIDTH = 60;                           // カプセル半幅(=振り方向に直交するx軸判定。進行方向yに対しxを半分=従来120の半分)
 export const WHIP_LENGTH_BY_LEVEL = [0, 150, 150, 150] as const; // 進行方向の射程。鞭の判定はレベルで変えない(全Lv共通150)
 // 鞭の描画(lash表示)時間。従来220msの倍。描画延長分だけクールダウンも後ろへずらす。
@@ -2616,6 +2622,8 @@ const playerFacingHoldActive = (player: Player, nowMs: number): boolean =>
 export const KNIFE_COUNTER_COOLDOWN_MS = COUNTER_WINDOW + COUNTER_COOLDOWN;
 export const whipLevel = (player: Player): number =>
   Math.max(1, Math.min(3, player.subWeaponLevels['whip'] ?? 1));
+/** 鞭の素ダメージの土台(鞭のLvから・近接武器の damage は見ない)。今までの「近接武器の damage(既定6)」の1項の置き換え。 */
+export const whipBaseDamage = (player: Player): number => WHIP_BASE_DAMAGE_BY_LEVEL[whipLevel(player)];
 /** 鞭の届く長さ(振りの線の長さ)。ハンティングが溜まっていれば同じ量だけ伸びる(huntingReachBonus)。幅(WHIP_HIT_HALF_WIDTH)は変えない。 */
 export const whipReach = (player: Player): number => WHIP_LENGTH_BY_LEVEL[whipLevel(player)] + huntingReachBonus(player);
 /** 次の鞭の振りの長さ(=whipReach。鞭の一連は1振り=振るたびに溜まりを使い切る・絡め取った時は回す半径と投げの距離に乗る=research/WHIP_FOLLOWUP.md §8-7)。 */
@@ -3841,11 +3849,10 @@ const startWhipSwing = (get: () => GameState, set: WhipSet, enemyId: string, ux:
 
 /** 着弾の爆発の威力(距離0の満額)=鞭の1撃目の WHIP_THROW_DAMAGE_MULT 倍(1撃目と同じ掛け算・§6)。クリ・処刑・スキャンの印は掛けない(爆発の規約)。投げた本人だけは呼び手が selfMult を掛ける。 */
 const whipThrowBlastBase = (st: GameState, cx: number, cy: number, p: Player = st.player, isGhost = false): number => {
-  const melee = p.weapons.find(w => w.isMelee);
   const h = st.hurricane;
   const inHurricane = !!h && Date.now() < h.endsAt && (cx - h.rootX) ** 2 + (cy - h.rootY) ** 2 <= h.radius * h.radius;
   // 守護霊=鞭の打撃(performWhipStrike の isGhost)と同じ線: 縮地の上乗せ・近接コンボの計数は持たない。
-  return (melee?.damage ?? 6) * (isGhost ? 1 : (p.shukuchiStrikeMult ?? 1)) * WHIP_THROW_DAMAGE_MULT * (inHurricane ? 1 : WHIP_DAMAGE_MULT)
+  return whipBaseDamage(p) * (isGhost ? 1 : (p.shukuchiStrikeMult ?? 1)) * WHIP_THROW_DAMAGE_MULT * (inHurricane ? 1 : WHIP_DAMAGE_MULT)
     * skillOutgoingDamageMult(p) * skillBloodAwakenDamageMult(p)
     * skillMeleeComboMult(p, st.gameTime, isGhost ? 0 : st.meleeFinishComboCount, isGhost ? 0 : st.meleeFinishComboUntil) * masteryMultOf(p, 'whip');
 };
@@ -3865,7 +3872,7 @@ const whipThrowExplode = (get: () => GameState, cx: number, cy: number, selfId: 
   const base = whipThrowBlastBase(st, cx, cy, p, isGhost);
   // 熟練度・処刑の数え・多段のバフはプレイヤー本人だけ(守護霊の鞭の打撃と同じ線)。
   const hurt = (id: string, dmg: number): boolean => (isGhost
-    ? get().damageEnemy(id, dmg, true, false, false, 'other')
+    ? get().damageEnemy(id, dmg, true, false, false, 'other') // mastery: none(守護霊の鞭=本人ではない・熟練度は貯めない)
     : withMastery('whip', () => get().damageEnemy(id, dmg, true, false, false, 'other')));
   const walls = meleeWallsAround(get, cx, cy, radius);
   const targets = st.enemies
@@ -4152,7 +4159,7 @@ const whipShieldEraseShots = (get: () => GameState, set: WhipSet, body: WhipBox,
     try {
       dead = owner === null
         ? withMastery('whip', () => get().damageEnemy(e.id, dmg, false, false, false, 'other'))
-        : get().damageEnemy(e.id, dmg, false, false, false, 'other'); // 守護霊の盾は熟練度を貯めない
+        : get().damageEnemy(e.id, dmg, false, false, false, 'other'); // mastery: none(守護霊の盾は熟練度を貯めない)
     } finally { whipShieldHit = prevHit; }
     get().spawnDamageNumber(bx, by, dmg, false, { enemyId: e.id });
     if (dead) get().dropEnemyXp(e, e.x + e.width / 2, e.y + e.height / 2, `pickup-xp-whipshield-${Date.now()}-${e.id}`);
@@ -6133,6 +6140,13 @@ export const meleeHitCritChance = (
  */
 export const meleeSwingBaseDamage = (melee: Weapon | undefined, player: Player): number =>
   (melee?.damage ?? 6) * strikerMeleeMult(player) * (player.equipBonus?.damageMult ?? 1);
+/**
+ * 格闘の素ダメージ(唯一の式・社長指示2026-11-29「ナイフの影響の外にしよう」)。meleeSwingBaseDamage の「近接武器の damage」の1項だけを
+ * 格闘自身のLvの土台(BRAWLER_BASE_DAMAGE_BY_LEVEL=Lv1 20 / Lv2 28 / Lv3 38)へ替えたもの。ストライカー×1.5・装備の damageMult はそのまま。
+ * 格闘の段・技・秘奥義・会心のフィニッシュ・気功/投げ/スープレックスの爆発・格闘で物を壊す時は全部これを通す。
+ */
+export const brawlerSwingBaseDamage = (player: Player): number =>
+  BR.brawlerBaseDamage(brawlerLevel(player)) * strikerMeleeMult(player) * (player.equipBonus?.damageMult ?? 1);
 
 /**
  * カウンター反撃(パリィ成立)のダメージ(唯一の式・v0.25.2514で6箇所の同型コードから抽出=値は不変)。
@@ -6540,8 +6554,7 @@ const whipBodyBreakProps = (get: () => GameState, x0: number, y0: number, x1: nu
   whipBreakProps(get, whipBodyPropHits(props, x0, y0, x1, y1, w, h));
 };
 const brawlerPalmBreakProps = (get: () => GameState, palm: { x0: number; y0: number; ux: number; uy: number; travel: number }, p: Player): void => {
-  const melee = p.weapons.find(w => w.isMelee);
-  const dmg = meleeSwingBaseDamage(melee, p) * BR.brawlerStageSpec(5).mult * 2.5;
+  const dmg = brawlerSwingBaseDamage(p) * BR.brawlerStageSpec(5).mult * 2.5;
   let palmPropSfx = false;
   for (const prop of get().breakableProps) {
     if (prop.type === 'uv-bar') continue;
@@ -8281,8 +8294,7 @@ const explodeBrawlerAirThrow = (get: () => GameState, x: number, y: number): voi
   const p = st.player;
   const exMult = skillExplosionMult(p);
   const radius = BR.BRAWLER_THROW_BLAST_RADIUS * exMult * heavyGunnerExplosionMult(p, st.gameTime);
-  const melee = p.weapons.find(w => w.isMelee);
-  const base = meleeSwingBaseDamage(melee, p) * BR.BRAWLER_KIKO_MULT * BR.BRAWLER_THROW_BLAST_MULT * exMult * skillOutgoingDamageMult(p)
+  const base = brawlerSwingBaseDamage(p) * BR.BRAWLER_KIKO_MULT * BR.BRAWLER_THROW_BLAST_MULT * exMult * skillOutgoingDamageMult(p)
     * BRS.brawlerSpeedDamageMult(playerMoveStatMult(p, st.gameTime)) * brawlerKikoGunMult(p, st.gameTime) * skillBloodAwakenDamageMult(p) * masteryMultOf(p, 'brawler');
   const ids = BR.brawlerCircleTargets(st.enemies, x, y, radius);
   const hitIds: string[] = [];
@@ -8563,8 +8575,7 @@ const explodeBrawlerSuplex = (get: () => GameState, set: (fn: (s: GameState) => 
   const now = Date.now();
   const exMult = skillExplosionMult(p);
   const radius = BR.BRAWLER_SUPLEX_BLAST_RADIUS * exMult * heavyGunnerExplosionMult(p, st.gameTime);
-  const melee = p.weapons.find(w => w.isMelee);
-  const base = meleeSwingBaseDamage(melee, p) * BR.BRAWLER_SUPLEX_MULT * exMult * skillOutgoingDamageMult(p)
+  const base = brawlerSwingBaseDamage(p) * BR.BRAWLER_SUPLEX_MULT * exMult * skillOutgoingDamageMult(p)
     * BRS.brawlerSpeedDamageMult(playerMoveStatMult(p, st.gameTime)) * skillBloodAwakenDamageMult(p) * masteryMultOf(p, 'brawler');
   const inCircle = BR.brawlerCircleTargets(st.enemies, x, y, radius).filter(id => id !== slammed.id);
   const ids = [slammed.id, ...inCircle];
@@ -9024,8 +9035,7 @@ const explodeBrawlerKiko = (
   const p = st.player;
   const exMult = skillExplosionMult(p);
   const radius = BR.BRAWLER_KIKO_RADIUS * exMult * heavyGunnerExplosionMult(p, st.gameTime);
-  const melee = p.weapons.find(w => w.isMelee);
-  const base = meleeSwingBaseDamage(melee, p) * BR.BRAWLER_KIKO_MULT * exMult * skillOutgoingDamageMult(p)
+  const base = brawlerSwingBaseDamage(p) * BR.BRAWLER_KIKO_MULT * exMult * skillOutgoingDamageMult(p)
     * BRS.brawlerSpeedDamageMult(playerMoveStatMult(p, st.gameTime)) // 足の速さの能力値(§16-D)
     * brawlerKikoGunMult(p, st.gameTime) // ★気功は銃の攻撃力に依存(§16-E)
     * skillBloodAwakenDamageMult(p) // 血の覚醒の×1.5も銃と同じく乗る(社長承認2026-11-09)
@@ -15885,7 +15895,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // 縮地(§32): ワープ斬撃の連鎖の上乗せ(2発目から+20%ずつ)。ワープ斬撃以外では 1。
     // 振りの素ダメージ(キャラ固有: ストライカー弾切れ時×1.5 / 装備ダメージ倍率)。振りから出る**他のもの**(ブーメラン・物壊し・
     // 設置物・死神の波及・救難信号)はこちら。敵への斬撃だけ、縮地(§32)の連鎖の上乗せを掛けた meleeDamage を使う。
-    const swingBaseDamage = meleeSwingBaseDamage(melee, player);
+    // ★格闘の当たり(bs)は格闘自身のLvの土台(brawlerSwingBaseDamage)=装備している近接武器の damage を見ない(社長指示2026-11-29)。
+    const swingBaseDamage = bs ? brawlerSwingBaseDamage(player) : meleeSwingBaseDamage(melee, player);
     const meleeDamage = swingBaseDamage * (player.shukuchiStrikeMult ?? 1) * (bs ? BRS.brawlerSpeedDamageMult(playerMoveStatMult(player, gameTime)) : 1); // ワープ斬撃以外は ×1 / 格闘は足の速さの能力値をそのまま掛ける(§16-D)
     // ★処刑(気絶敵フィニッシュ/ボス5×/強個体3×)は skillOutgoingDamageMult を通らない経路なので、
     // 永続育成の攻撃力(research/GROWTH.md v4・社長裁定Q1)は**素ダメージへ前掛け**して渡す。
@@ -18126,7 +18137,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const gun = getActiveGun(player);
     const meleeWeapon = player.weapons.find(w => w.isMelee);
-    const meleeBase = meleeWeapon?.damage ?? 6;     // 近接の素ダメージ。鞭は通常0.25倍
+    const meleeBase = whipBaseDamage(player);     // 鞭の素ダメージ=鞭のLvの土台(近接武器の damage は見ない・社長指示2026-11-29)。鞭は通常0.25倍
     // 敵への打撃だけ縮地(§32)の連鎖の上乗せを掛ける(ワープ斬撃以外は ×1)。救難信号・死神の波及は meleeBase のまま。
     // ★大車輪の上がり(swingRamp・振り回しのぶつかりだけ・未指定=1)は敵への打撃だけに掛ける(救難信号・死神の波及は meleeBase のまま)。
     const swingRamp = opts?.swingRamp ?? 1;

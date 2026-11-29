@@ -8,13 +8,14 @@ import { FIXED_GUARDIANS } from '../data/fixedGuardians';
 import { setPhantomIdentity } from './phantomIdentity';
 import { guardianPhantomHealth } from '../config/bossHealth';
 import {
-  phantomMeleeDamage, phantomMoveSpeed, phantomAtkMults, actorGunFor, actorMeleeFor, runPhantomTick, createPhantomTickState, NOOP_PHANTOM_SFX,
+  phantomMeleeDamage, phantomBrawlerDamage, phantomMoveSpeed, phantomAtkMults, actorGunFor, actorMeleeFor, runPhantomTick, createPhantomTickState, NOOP_PHANTOM_SFX,
 } from './phantomTick';
-import { phantomBrawlerStrikerMult } from './phantomBrawlerTick';
+import { phantomBrawlerStrikerMult, phantomBrawlerLevelOf } from './phantomBrawlerTick';
 import { brawlerSpeedDamageMult, brawlerTimeKeeperDiscount } from './brawlerSkills';
 import { brawlerTechCost, brawlerPointCap, brawlerStageSpec } from './brawler';
 import { effectiveReloadMs, effectiveMagSize } from './weaponUtils';
 import { snapshotPlayerBuild } from './playerBuild';
+import { clearGhostBuildCache } from './ghostBuild';
 import { aggregateEquipBonus } from '../data/equipment';
 import { PVP_DAMAGE_SCALE } from './phantomScript';
 import { setTreesDisabled } from '../world/trees';
@@ -91,10 +92,12 @@ describe('幻影の装備・スキルが効く(実行時の値)', () => {
     expect(phantomMoveSpeed(bare, GT)).toBeCloseTo(BASE_SPEED, 5);
   });
 
-  it('拳鬼の与ダメージ: ナイフ22×武将の小手1.5 × ストライカーの素手1.5 × 足の速さ1.25 × 段の倍率 × 対人0.2(1回だけ)', () => {
+  it('拳鬼の与ダメージ: 格闘Lv3の土台38(ナイフの22は見ない)×武将の小手1.5 × ストライカーの素手1.5 × 足の速さ1.25 × 段の倍率 × 対人0.2(1回だけ)', () => {
     const e = place(uniquePhantomSpec('brawler').profile, 'brawler', 40);
     const a = combatActorPlayer(e.id)!;
-    expect(phantomMeleeDamage(1, e.id)).toBeCloseTo(22 * 1.5, 5);
+    expect(phantomMeleeDamage(1, e.id)).toBeCloseTo(22 * 1.5, 5); // 普通の近接(格闘以外)は記録のナイフのまま
+    expect(phantomBrawlerLevelOf(e)).toBe(3);
+    expect(phantomBrawlerDamage(1, e.id, phantomBrawlerLevelOf(e))).toBeCloseTo(38 * 1.5, 5); // 格闘=格闘のLvの土台(社長指示2026-11-29)
     expect(phantomBrawlerStrikerMult(a.characterClass)).toBe(1.5);
     expect(brawlerSpeedDamageMult(playerMoveStatMult(a, GT))).toBeCloseTo(1.25, 5);
     // 実際に当たった1発目(会心なし)の削り=1段目の式どおり
@@ -109,8 +112,20 @@ describe('幻影の装備・スキルが効く(実行時の値)', () => {
       if (now < hp) drops.push(hp - now);
       hp = now;
     }
-    const stage1 = 22 * 1.5 * 1.5 * 1.25 * brawlerStageSpec(1).mult * PVP_DAMAGE_SCALE;
+    const stage1 = 38 * 1.5 * 1.5 * 1.25 * brawlerStageSpec(1).mult * PVP_DAMAGE_SCALE;
     expect(drops[0]).toBeCloseTo(stage1, 1);
+  });
+
+  it('拳鬼の格闘の土台は記録のナイフの種類で変わらない(普通の近接はナイフどおり)', () => {
+    const e = place(uniquePhantomSpec('brawler').profile, 'brawler', 40);
+    const lv = phantomBrawlerLevelOf(e);
+    const brA = phantomBrawlerDamage(1, e.id, lv);
+    const knA = phantomMeleeDamage(1, e.id);
+    useGameStore.setState(st => ({ enemies: st.enemies.map(x => (x.id === e.id ? { ...x, phantomBuild: { ...x.phantomBuild!, meleeKey: 'anti-mutant-knife-t5' } } : x)) }));
+    clearGhostBuildCache(); // 武器は id ごとに覚えている=記録を替えたので作り直させる
+    expect(phantomMeleeDamage(1, e.id)).not.toBeCloseTo(knA, 5); // ナイフを替えた事が効いている
+    expect(phantomBrawlerDamage(1, e.id, lv)).toBeCloseTo(brA, 9);
+    expect([1, 2, 3].map(l => phantomBrawlerDamage(1, e.id, l) / phantomBrawlerDamage(1, e.id, 1))).toEqual([1, 28 / 20, 38 / 20]);
   });
 
   it('会心: 近接=武器+本体(プレイヤーの近接と同じ式・装備のクリは銃だけ)/銃=武器+本体+装備のクリ', () => {
