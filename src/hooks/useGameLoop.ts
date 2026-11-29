@@ -4316,10 +4316,10 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             // (形態1討伐〜形態2出現の約5.2秒は盤上のgiantbatが0になるため)。
             const alive = sbs.enemies.some(e => e.type === 'giantbat') || sbs.glenForm2SpawnAt != null;
             if (!alive) {
-              // 撃破後・共通/サブ3本完了分岐(統合正本M7撃破後・指示書4.8)。グレン「……」は削除しない。
+              // 撃破後・共通/サブ3本完了分岐(統合正本M7撃破後・指示書4.8)。末尾のグレン「……」は社長指示2026-11-29で削除。
               const lines: { name: string; text: string }[] = [{ name: 'ミラ', text: 'ありがとう……ありがとう……' }];
               if (subsAllCompletedFromMeta()) {
-                lines.push({ name: 'ミラ', text: 'グレンの薬を託すよ' }, { name: 'グレン', text: '……' });
+                lines.push({ name: 'ミラ', text: 'グレンの薬を託すよ' });
               }
               // 撃破の時点で通信欄に前の会話が残っていても、ミラの会話を最後まで見せてから勝利へ進む
               // (決め打ちの予約時刻だと前の会話の分だけ後ろへずれて途中で切れていた)。
