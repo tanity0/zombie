@@ -9,10 +9,12 @@ export function decideLevelUpIntro(args: {
   now: number;
   deliveryLocked: boolean;
   optionCount: number;
+  /** チュートリアルの説明が出ている(訓練M0の「成長」の説明を読んでから3択を開く・2026-11-29)。省略=false。 */
+  popupOpen?: boolean;
 }): LevelUpIntroDecision {
-  const { introUntil, now, deliveryLocked, optionCount } = args;
+  const { introUntil, now, deliveryLocked, optionCount, popupOpen = false } = args;
   if (introUntil <= 0) return 'idle';
   if (optionCount <= 0) return 'drop'; // 空の選択肢では開かない(待ちを残すと毎フレーム同じ判定になるだけ)
-  if (now < introUntil || deliveryLocked) return 'wait'; // 演出中/納品ロック中は保留(従来どおり)
+  if (now < introUntil || deliveryLocked || popupOpen) return 'wait'; // 演出中/納品ロック中/説明を読んでいる間は保留
   return 'open';
 }

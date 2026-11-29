@@ -37,3 +37,35 @@ describe('resetGame: 前ランの LEVEL UP 演出の待ちを持ち越さない'
     expect(st.showUpgradeMenu).toBe(false);
   });
 });
+
+// 訓練(M0)の成長(TUTORIAL_STAGE.md「★M0 の全体構成」#5・2026-11-29): 説明を読んでから3択を開く。
+describe('チュートリアルの説明が出ている間は開かない', () => {
+  it('popupOpen=true なら wait、閉じれば open', () => {
+    const base = { introUntil: 1000, now: 2000, deliveryLocked: false, optionCount: 3 };
+    expect(decideLevelUpIntro({ ...base, popupOpen: true })).toBe('wait');
+    expect(decideLevelUpIntro({ ...base, popupOpen: false })).toBe('open');
+    expect(decideLevelUpIntro(base)).toBe('open'); // 省略=従来どおり
+  });
+});
+
+describe('訓練(M0)のレベルアップは決まった3択を出す', () => {
+  beforeEach(() => {
+    useGameStore.getState().resetGame('assault');
+    useGameStore.setState({ farBackdrop: 'tutorial' });
+  });
+  it('体力・攻撃力・ランナーの3枚が並び、スクラップの自動付与はしない', () => {
+    const before = useGameStore.getState().player.straps;
+    useGameStore.getState().levelUp();
+    const st = useGameStore.getState();
+    expect(st.player.level).toBe(2);
+    expect(st.upgradeOptions.map(o => o.id)).toEqual(['stat-hp', 'stat-atk', 'skill-new-runner']);
+    expect(st.levelUpIntroUntil).toBeGreaterThan(0); // 本編と同じく演出の後に開く
+    expect(st.player.straps).toBe(before);
+  });
+  it('ランナーを選ぶとスキルとして付く', () => {
+    useGameStore.getState().levelUp();
+    const runner = useGameStore.getState().upgradeOptions.find(o => o.skillKey === 'runner')!;
+    useGameStore.getState().selectUpgrade(runner);
+    expect(useGameStore.getState().player.skills).toContain('runner');
+  });
+});

@@ -3231,6 +3231,11 @@ export interface BreakableProp {
   // EGG_FUSE_MS後に爆発し、爆発範囲内の卵を連鎖アームする。undefined=未アーム。
   // 近接で割れば従来どおり無害解除(damageBreakablePropが除去=爆発しない)。
   armedAt?: number;
+  /**
+   * 訓練(M0)の逃げ道に台本が置いた松明(社長指示2026-11-29)。壊すと**弾薬とスクラップが必ず落ちる**
+   * (抽選に任せない)。区域の生成(syncBreakableProps)で作り直されないよう、壊されるまで残す。
+   */
+  m0Scripted?: true;
 }
 
 export type BreakablePropType = 'torch' | 'mine' | 'uv-bar';

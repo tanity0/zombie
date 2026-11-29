@@ -560,16 +560,17 @@ describe('headless simulation invariants', () => {
     expect(s.timeSlowUntil).toBeLessThanOrEqual(Date.now());
   });
 
-  it('SKILL_BUILD_REDESIGN.md §16-4/§17-1点5: M0(訓練)はレベルアップメニューを出さず自動でスクラップを付与する', () => {
+  // 旧(SKILL_BUILD_REDESIGN.md §16-4/§17-1点5)=メニューを出さずスクラップ+50を自動付与、は
+  // TUTORIAL_STAGE.md「★M0 の全体構成」#5(社長確定2026-11-29「分かりやすい3択」)で置き換えた。
+  it('M0(訓練)のレベルアップは決まった分かりやすい3択を出し、スクラップは自動付与しない', () => {
     useGameStore.getState().resetGame('warrior');
     useGameStore.setState({ farBackdrop: 'tutorial', levelUpIntroUntil: 0, showUpgradeMenu: false, upgradeOptions: [] });
     const strapsBefore = useGameStore.getState().player.straps;
     useGameStore.getState().levelUp();
     const s = useGameStore.getState();
-    expect(s.showUpgradeMenu).toBe(false); // メニューは開かない(無演出)
-    expect(s.levelUpIntroUntil).toBe(0);   // 新しいintroもスケジュールしない
-    expect(s.upgradeOptions).toEqual([]);  // スキル専業3択は生成しない
-    expect(s.player.straps).toBe(strapsBefore + 50);
+    expect(s.levelUpIntroUntil).toBeGreaterThan(0); // 本編と同じく演出の後にメニューが開く
+    expect(s.upgradeOptions.map(o => o.id)).toEqual(['stat-hp', 'stat-atk', 'skill-new-runner']);
+    expect(s.player.straps).toBe(strapsBefore);
   });
 
   it('pullGacha updates pity/dupe state sequentially and keeps invariants', () => {

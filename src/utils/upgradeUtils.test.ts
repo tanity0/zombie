@@ -57,7 +57,7 @@ describe('generateEquipmentChoices(§16-2/§18-1: 特殊装備混入の撤去・
 
 // research/LEVEL_GROWTH.md §11 代替a(社長裁定2026-09-13「a」): スキル候補が枯れて3枚に足りない時だけ
 // 「体力 +10 / 攻撃力 +6%」のカードで空き枠を埋める。候補が足りている時は1枚も出ない。
-import { generateSkillUpgradeChoices, statOption, statBadge } from './upgradeUtils';
+import { generateSkillUpgradeChoices, statOption, statBadge, m0LevelUpOptions, M0_LEVELUP_SPEED_SKILL } from './upgradeUtils';
 import { CONSUMABLE_KEYS } from '../data/consumables';
 import { SKILLS } from '../data/campaign';
 import type { RunSkillDraftInput } from './runSkillDraft';
@@ -89,5 +89,19 @@ describe('generateSkillUpgradeChoices: 候補が枯れた時のステータス�
     expect(statBadge('hp')).toBe('+10');
     expect(statBadge('atk')).toBe('+6%');
     expect(statOption('hp').statKind).toBe('hp');
+  });
+});
+
+// 訓練(M0)の3択(2026-11-29 #5): 既存のカードだけで「体力・攻撃・移動の速さ」。
+describe('m0LevelUpOptions', () => {
+  it('体力・攻撃力・移動の速さ(ランナー)の3枚で、毎回同じ', () => {
+    const a = m0LevelUpOptions();
+    expect(a.map(o => o.id)).toEqual(['stat-hp', 'stat-atk', 'skill-new-runner']);
+    expect(a[0]).toEqual(statOption('hp'));
+    expect(a[1]).toEqual(statOption('atk'));
+    expect(a[2].name).toBe(SKILLS[M0_LEVELUP_SPEED_SKILL].name);
+    expect(a[2].skillCardKind).toBe('new');
+    expect(a[2].skillLv).toBe(1);
+    expect(m0LevelUpOptions()).toEqual(a);
   });
 });

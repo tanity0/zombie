@@ -28,7 +28,7 @@ import { shouldShowRetaliationTutorial, reopenRetaliationWindowAfterTutorial } f
 import type { HitRetaliationWindow } from '../utils/hitRetaliation';
 // §6.24-UX(POI-UX): 寄り道POIの入手トースト/解放帯の文言(通信の文言は store 側が引く)。
 import { poiUnlockBandText, POI_BAND_MS, POI_SKILL_NOTE, POI_LABEL } from '../utils/detourPoiUx';
-import { shouldShowMoveTutorial, M0_MOVE_TUTORIAL_AT_MS, nextM0Beat, m0AdvanceLimit, M0_PRACTICE_COUNT, type M0Beat, type M0BeatDef } from '../utils/m0Tutorial';
+import { shouldShowMoveTutorial, M0_MOVE_TUTORIAL_AT_MS, nextM0Beat, m0AdvanceLimit, M0_PRACTICE_COUNT, nextM0DrillPopup, m0CounterSlowCue, m0CounterSlowScale, M0_COUNTER_SLOW_TOTAL_MS, m0LevelUpGemValue, M0_LEVELUP_GEM_AHEAD_PX, m0TorchLayout, m0TorchNear, type M0Beat, type M0BeatDef } from '../utils/m0Tutorial';
 import {
   GLEN_FINAL_LINE, GLEN_ROAR_LINE, isGlenBossSpawnReady, shouldPlayGlenTransform, glenTransformBossBox, glenTransformExtraHoldMs,
   glenTransformDueEvents, glenCloseRoar, GLEN_TRANSFORM_EVENTS, GLEN_TF_BURST_AT_MS, GLEN_TF_ZOOM_IN, GLEN_TF_CHEST_K, GLEN_TF_CHEST_DX,
@@ -107,6 +107,7 @@ import {
   TUTORIAL_MOVE_Y_LIMIT_PX,
   M0_FORCED_CRIT_AT_HIT,
   M0_CONVO_ADVANCE_LIMIT_X,
+  xpGainMultFor,
   GIANT_SCRIPT_ENABLED,
   GLEN_SCRIPT_ENABLED, getGlenSimTrail, // v0.25.3028: パーツ破壊爆発(門番+sim軌跡の読み取り)
   SPAWN_CLAMP_ENABLED,
@@ -957,7 +958,6 @@ const M0_HUNTER_AHEAD_PX = 360;            // ハンターをプレイヤーの�
 const M0_SHOOT_ROUNDS = 5;                 // 射撃教習で持たせる弾数(敵HPをこの弾数ちょうどに合わせる)
 const M0_MEDIC_HEAL_DELAY_MS = 1000;       // 被弾から衛生兵の回復までの間(社長指示v0.25.2302「1秒後には回復」)
 const M0_AREA_CEREMONY_DELAY_MS = 800;     // 区域の説明を閉じてから銘打ちを出すまでの一拍(社長指示v0.25.2305)
-const M0_AMMO_AHEAD_PX = 140;              // 弾薬を何px先に置くか(追われながら通りがかりに拾える距離)
 const HUNTER_MAX_PER_RUN = Infinity;       // 1出撃あたりの上限なし(CD長めで何度でも)
 const HUNTER_RESPAWN_CD_MIN_MS = 150000;   // 再出現CD最短(150秒=2.5分。長め)
 const HUNTER_RESPAWN_CD_SPAN_MS = 90000;   // +0〜90秒(=150〜240秒)
@@ -1764,10 +1764,12 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
   const m0WallHoldRef = useRef<{ zone: number; at: number } | null>(null);
   // 直前フレームの区域index(-1=未初期化)。増えた=区域を越えた、で銘打ちを予約する。
   const m0ZoneRef = useRef(-1);
-  // 今の教習中にクリティカルが出たか(演習の1回目を見せてから説明するための合図)。ビート開始でリセット。
-  const m0CritLandedRef = useRef(false);
-  // 説明を後回しにしているビート(クリ教習)。最初のクリが出てから delayMs 後に出す。
-  const m0LatePopupRef = useRef<{ id: TutorialId; delayMs: number; at: number } | null>(null);
+  // 近接の教習の続きの説明(クリティカル → フィニッシュ・社長確定2026-11-29 #3)。判定は純関数 `nextM0DrillPopup`。
+  const m0DrillRef = useRef<{ crit: TutorialId; finish: TutorialId; critLandedAt: number | null; critShown: boolean; finishShown: boolean } | null>(null);
+  // カウンター教習の初回スロー(社長確定2026-11-29 #4)。armed=最初の1発を待っている / startAt=入った実時刻(0=まだ)。
+  const m0SlowRef = useRef<{ armed: boolean; startAt: number }>({ armed: false, startAt: 0 });
+  // 最初の松明が近づくまで預かっている説明(社長指示2026-11-29「松明のチュートリアル」)。
+  const m0TorchPopupRef = useRef<TutorialId | null>(null);
   const whipHitFxRef = useRef(0);    // 鞭命中SE
   const whipSwingFxRef = useRef(0);  // 鞭振りSE
   const anchorPlantFxRef = useRef(0); // アンカー打ち込みSE(地面)
@@ -3843,8 +3845,9 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           m0WaveRef.current = null;            // 練習の残りも新ランでリセット
           m0WallHoldRef.current = null; // 銘打ちの予約も新ランでリセット
           m0ZoneRef.current = -1;       // 区域の追跡も新ランで初期化
-          m0CritLandedRef.current = false;
-          m0LatePopupRef.current = null;
+          m0DrillRef.current = null;
+          m0SlowRef.current = { armed: false, startAt: 0 };
+          m0TorchPopupRef.current = null;
           // ハンター変異体イベントも新ランで全リセット(回数/CD/状態機械/優勢判定の履歴)。
           hunterPatrolRef.current = { warpOutAt: null, warpTo: null, toNear: false, speed: 0 };
           hunterRef.current = { phase: 'idle', patrolReadyAt: 0, eventsThisRun: 0, nextEligibleAt: HUNTER_START_MS, spawnAt: 0, detectStartAt: 0, chaseStartAt: 0, reinforced: 0, primaryId: '', vicious: false, viciousRearmAt: 0, viciousPendingAt: 0, noticed: false, retreatLeadInAt: 0 };
@@ -6558,8 +6561,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             const p = useGameStore.getState().player;
             const e = spawnEnemyAt(spawn.type, cx + spawn.dx, cy + spawn.dy, newGameTime);
             if (spawn.meleeHits) {
-              // 「**近接◯発で落ちる**」体力を台本側で作る。近接教習は2発(=3発目のクリに届かせない)、
-              // クリ/キル教習は4発(=3発目でクリが出て、その後に仕留められる)。
+              // 「**近接◯発で落ちる**」体力を台本側で作る。近接の教習は、3発目のクリで崩れても落ちず、
+              // 崩れた所をフィニッシュで仕留める量(M0_MELEE_DRILL_HITS)。
               const mw = p.weapons.find(w => w.isMelee);
               e.health = e.maxHealth = Math.max(1, mw?.damage ?? 20) * spawn.meleeHits;
             } else if (spawn.type === 'zombie') {
@@ -6650,16 +6653,70 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             }
           }
 
-          // 演習中に強制クリが出たか(近接ヒット数が3の倍数へ到達=その一撃がクリだった)。
-          if (st.m0CritDrill && st.m0MeleeHits > 0 && st.m0MeleeHits % M0_FORCED_CRIT_AT_HIT === 0) {
-            m0CritLandedRef.current = true;
-          }
-          // 後回しにしていた説明(クリ教習)を、最初のクリの**演出が出てから**出す。
+          // 近接の教習の続き(社長確定2026-11-29 #3): 同じ相手を殴り続ける途中で、
+          // クリの演出が出切ったらクリの説明 → 相手が崩れている所でフィニッシュの説明。
           {
-            const late = m0LatePopupRef.current;
-            if (late && m0CritLandedRef.current && st.tutorialPopup === null) {
-              if (late.at === 0) late.at = newGameTime + late.delayMs;
-              else if (newGameTime >= late.at) { showTutorialOnce(late.id); m0LatePopupRef.current = null; }
+            const drill = m0DrillRef.current;
+            if (drill) {
+              // 演習中に強制クリが出たか(近接ヒット数が3の倍数へ到達=その一撃がクリだった)。最初の1回の時刻を覚える。
+              if (drill.critLandedAt === null && st.m0CritDrill && st.m0MeleeHits > 0 && st.m0MeleeHits % M0_FORCED_CRIT_AT_HIT === 0) {
+                drill.critLandedAt = newGameTime;
+              }
+              const step = nextM0DrillPopup({
+                critLandedAt: drill.critLandedAt, critShown: drill.critShown, finishShown: drill.finishShown,
+                targetStunned: st.enemies.some(e => e.stunUntil !== undefined && newGameTime < e.stunUntil),
+                popupOpen: st.tutorialPopup !== null, nowMs: newGameTime,
+              });
+              if (step === 'crit') { drill.critShown = true; showTutorialOnce(drill.crit); }
+              else if (step === 'finish') { drill.finishShown = true; showTutorialOnce(drill.finish); }
+              if (drill.finishShown || (st.enemies.length === 0 && (m0WaveRef.current?.remaining ?? 0) <= 0)) m0DrillRef.current = null;
+            }
+          }
+
+          // カウンター教習の初回スロー(社長確定2026-11-29 #4): **最初の1発だけ**、弾が届く直前に短く落とす。
+          // 倍率は純関数 `m0CounterSlowScale`(入りも抜けも加減速=慣性MUST)。store の時間スロー(computeTimeSlowScale)へ
+          // 毎フレーム「今の倍率を保持」の形で書く(入りの加減速は既存の triggerTimeSlow に無いため。labBaitTick と同じ書き方)。
+          {
+            const slow = m0SlowRef.current;
+            if (slow.armed && slow.startAt === 0 && st.tutorialPopup === null) {
+              const pcx = st.player.x + st.player.width / 2;
+              const pcy = st.player.y + st.player.height / 2;
+              const shots = st.projectiles.filter(p => p.hostile).map(p => ({
+                x: p.x + p.width / 2, y: p.y + p.height / 2, dirX: p.direction.x, dirY: p.direction.y, speed: p.speed,
+              }));
+              if (m0CounterSlowCue(shots, pcx, pcy)) slow.startAt = Date.now();
+            }
+            if (slow.armed && slow.startAt > 0) {
+              const now = Date.now();
+              const elapsed = now - slow.startAt;
+              if (elapsed >= M0_COUNTER_SLOW_TOTAL_MS) slow.armed = false; // 1回きり
+              else useGameStore.setState({ timeSlowStart: now, timeSlowUntil: now + 100, timeSlowScale: m0CounterSlowScale(elapsed), timeSlowHoldMs: 100 });
+            }
+          }
+
+          // 成長: 台本で必ず1回上げる(社長確定2026-11-29 #5)。カウンターの練習が片付いても Lv2 に届いていなければ、
+          // 足りない分の結晶を進む向きに1つ置く(拾われずに消えたら置き直す)。
+          if (m0BeatsFiredRef.current.has('counter') && !m0BeatsFiredRef.current.has('levelup')
+            && st.player.level < 2 && st.enemies.length === 0 && (m0WaveRef.current?.remaining ?? 0) <= 0
+            && !st.tutorialPopup && !st.showUpgradeMenu && st.levelUpIntroUntil === 0
+            && !st.pickups.some(p => p.id.startsWith('m0-gem-'))) {
+            const value = m0LevelUpGemValue(st.player.experience, st.player.experienceToNextLevel, xpGainMultFor(true));
+            if (value > 0) {
+              st.addPickup({
+                id: `m0-gem-${newGameTime}`,
+                x: st.player.x + st.player.width / 2 + M0_LEVELUP_GEM_AHEAD_PX - 8,
+                y: st.player.y + st.player.height / 2 - 8,
+                type: 'experience', value,
+              });
+            }
+          }
+
+          // 松明の説明(社長指示2026-11-29): 最初の松明が近づいたら出す(全部壊されていたらその場で出す)。
+          if (m0TorchPopupRef.current && st.tutorialPopup === null) {
+            const torches = st.breakableProps.filter(p => p.m0Scripted);
+            if (torches.length === 0 || m0TorchNear(st.player.x + st.player.width / 2, st.player.y + st.player.height / 2, torches)) {
+              showTutorialOnce(m0TorchPopupRef.current);
+              m0TorchPopupRef.current = null;
             }
           }
 
@@ -6702,7 +6759,10 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               // クリティカル演習の入切。教習が変わるたびに**ヒット数を0へ戻す**=「3発ごと」が
               // 前の教習から持ち越されない(持ち越すと次の教習の1発目でいきなりクリが出る)。
               useGameStore.setState({ m0CritDrill: beat.critDrill === true, m0MeleeHits: 0 });
-              m0CritLandedRef.current = false;
+              m0DrillRef.current = beat.drillPopups
+                ? { ...beat.drillPopups, critLandedAt: null, critShown: false, finishShown: false }
+                : null;
+              if (beat.counterSlow) m0SlowRef.current = { armed: true, startAt: 0 };
               // 掛け声(左上の通信)。**説明より先に、なぜ今それが要るのかを言う**。キュー直積みで順番を保証。
               if (beat.callouts?.length) {
                 useGameStore.setState(s2 => ({
@@ -6754,21 +6814,22 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 addEnemy(h);
               }
               if (beat.id === 'ammo') {
-                // 追われながら拾わせる弾薬を1つだけ置く(社長指示v0.25.2286「5で弾補充」)。
-                // 弾種は構えている銃に合わせる(クラスによって違うため決め打ちにしない)。
-                const gun = st.player.weapons.find(w => !w.isMelee && w.ammoType);
-                const at = gun?.ammoType;
-                if (at === 'handgun' || at === 'shotgun' || at === 'rifle') {
-                  st.addPickup({
-                    id: `m0-ammo-${newGameTime}`,
-                    x: pcx + M0_AMMO_AHEAD_PX, y: pcy - 8,
-                    type: `ammo-${at}` as `ammo-${AmmoType}`, // v0.25.3999: 4種への嘘つきキャストを是正(glauncher弾が型検査をすり抜けて描画欠けしていた)
-                    value: 0,
-                  });
-                }
+                // 逃げ道(進む向き)に松明を間隔を空けて並べる(社長指示2026-11-29「弾薬を直に置かず松明にする」)。
+                // 壊すと弾薬とスクラップが必ず落ちる(m0Scripted=store の dropBreakablePropLoot が抽選を通さない)。
+                // 弾種はその時に構えている銃に合わせる(クラスによって違うため決め打ちにしない)。
+                const torches = m0TorchLayout(pcx, pcy).map((t, i) => {
+                  const rect = torchRect({ footX: t.footX, footY: t.footY, scale: 1 });
+                  return {
+                    id: `m0-torch-${newGameTime}-${i}`,
+                    x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+                    footX: t.footX, footY: t.footY, scale: 1,
+                    health: 12, maxHealth: 12, type: 'torch' as const, lastHit: 0, m0Scripted: true as const,
+                  };
+                });
+                useGameStore.setState(s2 => ({ breakableProps: [...s2.breakableProps, ...torches] }));
               }
-              // 説明を後回しにするビート(クリ教習)は、ここでは出さない=**先に演出を見せる**。
-              if (beat.popupAfterCrit) m0LatePopupRef.current = { id: beat.tutorial, delayMs: beat.delayMs ?? 700, at: 0 };
+              // 説明を後回しにするビート(松明)は、ここでは出さない=最初の松明が近づいてから出す。
+              if (beat.popupNearTorch) m0TorchPopupRef.current = beat.tutorial;
               else showTutorialOnce(beat.tutorial);
             }
           }
@@ -19607,6 +19668,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           const decision = decideLevelUpIntro({
             introUntil: lu.levelUpIntroUntil, now: Date.now(),
             deliveryLocked: lu.deliveryLocked, optionCount: lu.upgradeOptions.length,
+            popupOpen: lu.tutorialPopup !== null,
           });
           if (decision === 'open') {
             useGameStore.setState({ showUpgradeMenu: true, isPaused: true, pauseReason: 'upgrade', levelUpIntroUntil: 0 });

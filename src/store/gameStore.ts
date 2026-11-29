@@ -19,7 +19,7 @@ import { isAvatarUnlocked, unlockAvatar, avatarRewardOnKenkiKill } from '../util
 import { snapGlowRadius, GLOW_R_L, GLOW_R_M, GLOW_R_S, GLOW_R_XL, GLOW_R_XS, GLOW_R_XXL } from '../utils/glowTiers';
 import type { SfxKey } from '../audio/audioManager';
 import { AWAKEN_CUTIN_MS } from '../utils/awakenCutin'; // SKILL_BUILD_REDESIGN.md §24
-import { generateEquipmentChoices, generateSkillUpgradeChoices, generateReplacementSkillOption, SCRAP_REWARD as LEVELUP_SCRAP_REWARD, STAT_CARD_HP, STAT_CARD_ATK } from '../utils/upgradeUtils';
+import { generateEquipmentChoices, generateSkillUpgradeChoices, generateReplacementSkillOption, STAT_CARD_HP, STAT_CARD_ATK, m0LevelUpOptions } from '../utils/upgradeUtils';
 import { canAcquireRunSkill, rerollPrice, MAX_BANISH_PER_RUN, MAX_CARRY_SKILLS, type RunSkillDraftInput } from '../utils/runSkillDraft';
 import { shouldEmitThrottled } from '../utils/emitThrottle';
 import { airHopEase01, airHopEaseD01 } from '../utils/airHop';
@@ -20088,9 +20088,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   levelUp: () => {
-    // SKILL_BUILD_REDESIGN.md §16-4/§17-1点5: M0(訓練)はスキル提示が成立しない(§2-4)ため、
-    // 装備カードも廃止した後のスキル専業3択は必ず空になる。メニュー自体を出さず、自動で
-    // スクラップ+50相当を付与する(無演出=下のFX/telemetryも呼ばない)。
+    // 訓練(M0)は抽選のスキル3択を出さず、**決まった分かりやすい3択**(体力・攻撃力・ランナー)を出す
+    // (TUTORIAL_STAGE.md「★M0 の全体構成」#5・社長確定2026-11-29。旧=SKILL_BUILD_REDESIGN.md §16-4 の
+    // 「メニューを出さずスクラップ+50を自動付与」は、説明文の「三つから選ぶ」と食い違っていたので撤去)。
+    // 演出(スロー・リング・光)・提示の数え方は本編と同じ道を通る。
     const isTutorialStage = get().farBackdrop === 'tutorial';
     set(state => {
       const { player } = state;
@@ -20125,20 +20126,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       // Update max level in stats if needed
       const newMaxLevel = Math.max(state.gameStats.maxLevel, newLevel);
 
-      if (isTutorialStage) {
-        return {
-          player: {
-            ...player,
-            level: newLevel,
-            experienceToNextLevel: newExpToNextLevel,
-            experience: Math.max(0, player.experience - player.experienceToNextLevel),
-            straps: player.straps + LEVELUP_SCRAP_REWARD,
-          },
-          enemies: shovedEnemies,
-          gameStats: { ...state.gameStats, maxLevel: newMaxLevel },
-        };
-      }
-
       // SKILL_BUILD_REDESIGN.md §12-1: レベルアップ=スキル専業3択(新規∪Lv+1)+常設スクラップ+50。
       // 装備カードは出さない(装備は商人=B2)。
       const draftInput: RunSkillDraftInput = {
@@ -20154,7 +20141,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         glauncherOwned: player.weapons.some(w => !w.isMelee && w.category === 'glauncher'), // v0.25.3441: bomberの発動源に数える
         activeConsumables: activeConsumableKeys(player, state.gameTime), // §23-2条件1/条件3
       };
-      const upgradeOptions = generateSkillUpgradeChoices(draftInput, 3, Math.random, RAIL_KIND, RAIL_MULT);
+      const upgradeOptions = isTutorialStage ? m0LevelUpOptions() : generateSkillUpgradeChoices(draftInput, 3, Math.random, RAIL_KIND, RAIL_MULT);
 
       // No automatic ammo resupply on level-up — ammo is managed entirely
       // through reserves/reloads and scarce pickups. Level-ups grant upgrades.
@@ -20176,12 +20163,6 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       };
     });
-    if (isTutorialStage) {
-      // §16-4/§17-1点5: 無演出。メニューを出していないのでtelemetryの「提示」にも数えない
-      // (自動付与は選択行動ではないため)。スクラップ収支だけ流路別に記録する。
-      recordScrapIncome('levelup', LEVELUP_SCRAP_REWARD);
-      return;
-    }
     // SKILL_BUILD_REDESIGN.md §15-1(B0発注文)の2: レベルアップ提示回数(ボス開始チェストの3連続も
     // levelUp()を3回通るので、この1箇所で自然に3回とも数えられる=§11-1 A-5の設計どおり)。
     recordUpgradeOffered();
@@ -28015,6 +27996,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (p.type !== 'mine' || added.has(p.id) || state.destroyedBreakableProps[p.id]) continue;
         if (p.footX >= rx0 && p.footX <= rx1 && p.footY >= ry0 && p.footY <= ry1) next.push(p);
       }
+      // 訓練(M0)の台本の松明は、区域の生成に無い物なので壊されるまでそのまま残す(社長指示2026-11-29)。
+      for (const p of state.breakableProps) {
+        if (p.m0Scripted && !added.has(p.id) && !state.destroyedBreakableProps[p.id]) next.push(p);
+      }
       // ★寿命と同時上限(社長指示2026-10-16・A6): 期限切れの動的卵/上限超過ぶんは**自爆**(踏んだ時と同じアーム→1.5秒で爆発)。
       //   アーム済みは触らない。絵・連鎖・SEは既存の起爆経路がそのまま担う(world/mines.ts の注記)。
       const gt = state.gameTime;
@@ -28069,6 +28054,22 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
     });
 
+    // 訓練(M0)の逃げ道の松明(社長指示2026-11-29): スクラップ(上)に加えて**弾薬を必ず**落とす。抽選は通さない。
+    // 弾種は構えている銃(弾倉の無い銃なら弾を持つ最初の銃)。台本の供給なので m0Unlocked.ammo は見ない。
+    if (prop.m0Scripted) {
+      const pl = get().player;
+      const active = getActiveGun(pl);
+      const at = (active && !active.noAmmo ? active.ammoType : undefined) ?? ammoBearingGuns(pl).map(w => w.ammoType).find((t): t is AmmoType => !!t);
+      if (at) {
+        get().addPickup({
+          id: `pickup-torch-ammo-${prop.id}`,
+          x: prop.footX - 8, y: prop.footY - 16,
+          type: `ammo-${at}` as `ammo-${AmmoType}`,
+          value: 0,
+        });
+      }
+      return;
+    }
     // 難易度⑥(ピンチ救済): ピンチが続いている時だけ、ドロップ率と内訳(回復/爆弾寄り)を
     // pityDirector のしきい値へずらす。pity=0 の時は従来定数と完全一致(挙動不変)。
     // 出る場所は従来どおり松明のみ(場所は台本=固定・中身だけ調整、社長指示)。
