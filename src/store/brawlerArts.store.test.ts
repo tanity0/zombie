@@ -206,7 +206,7 @@ describe('§36-1・§36-2 孫悟空を倒す(ストア)', () => {
     useGameStore.setState({ enemies: [e] });
     useGameStore.getState().damageEnemy(e.id, 999999);
   };
-  it('Lv2 を格闘で倒す: Lv3 へ・金の帯「格闘技 体得 ― 踵落とし」・リザルトの1行・年表(討伐と体得)', () => {
+  it('Lv2 を格闘で倒す: Lv3 へ・金の帯「格闘技 体得 ― 踵落とし」・リザルトの1行・年表(討伐だけ。体得は載せない=社長指示2026-11-29)', () => {
     saveKenkiLevel(2);
     kill(2);
     expect(loadKenkiLevel()).toBe(3);
@@ -215,9 +215,9 @@ describe('§36-1・§36-2 孫悟空を倒す(ストア)', () => {
     expect(useGameStore.getState().brawlerArtsLearnedThisRun).toEqual(['踵落とし']);
     const labels = loadChronicle().map(e => e.label);
     expect(labels.some(l => l.endsWith('弼馬温を討伐'))).toBe(true);
-    expect(labels.some(l => l.endsWith('格闘技『踵落とし』を体得'))).toBe(true);
+    expect(labels.some(l => l.endsWith('格闘技『踵落とし』を体得'))).toBe(false);
   });
-  it('Lv1 を格闘で倒す: Lv2 へ・金の帯「格闘技 体得 ― 抉り打ち」・リザルトの1行・年表(討伐と体得)', () => {
+  it('Lv1 を格闘で倒す: Lv2 へ・金の帯「格闘技 体得 ― 抉り打ち」・リザルトの1行・年表(討伐だけ。体得は載せない=社長指示2026-11-29)', () => {
     kill(1);
     expect(loadKenkiLevel()).toBe(2);
     expect(useGameStore.getState().wallBandText).toBe('格闘技 体得 ― 抉り打ち');
@@ -225,7 +225,7 @@ describe('§36-1・§36-2 孫悟空を倒す(ストア)', () => {
     expect(useGameStore.getState().brawlerArtsLearnedThisRun).toEqual(['抉り打ち']);
     const labels = loadChronicle().map(e => e.label);
     expect(labels.some(l => l.endsWith('孫悟空を討伐'))).toBe(true);
-    expect(labels.some(l => l.endsWith('格闘技『抉り打ち』を体得'))).toBe(true);
+    expect(labels.some(l => l.endsWith('格闘技『抉り打ち』を体得'))).toBe(false);
   });
   it('Lv1 を格闘なしで倒しても抉り打ちは体得しない', () => {
     kill(1, false);

@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.5943', items: ['歴史年表に、格闘技を体得した行は載らなくなった。孫悟空の討伐の行だけが残る']},
   { version: '0.25.5942', items: ['軍人の短い一言の言い切りをそろえた']},
   { version: '0.25.5941', items: ['指定座標地点でグレンを倒した後の会話から、グレンの沈黙の一言を外した']},
   { version: '0.25.5940', items: ['ステージ三の報告と資料室の衛生兵の記録を、北部でジュンが部隊と行動する本編に合わせて書き直した']},

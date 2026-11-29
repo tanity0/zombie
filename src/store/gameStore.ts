@@ -602,7 +602,7 @@ import { planPracticeFacilities } from '../utils/practiceFacilities'; // 練習�
 import { punisherLiftPatch, punisherFlyerStopPatch } from '../utils/punisherImpact'; // パニッシャーの衝突の止め+小さな浮き
 import { killSlashNeckPosition } from '../utils/killSlashFx'; // KILL時の首元斬撃(fx/kill-slash・社長指示2026-09-16)
 import { heroBodyWallRect } from '../utils/heroScript'; // research/MUTANT_HERO.md: 英雄の体の壁(葉モジュール=循環しない)
-import { isBrawlerArtLearned, kenkiLevelLine, loadKenkiLevel, saveKenkiLevel, kenkiLevelAfterKill, kenkiKillCounts, brawlerArtLearnedOnKill, BRAWLER_ART_NAME, kenkiChronicleKillDetail, kenkiChronicleKillPhrase, brawlerArtChronicleDetail, brawlerArtChroniclePhrase, type KenkiLevel, type BrawlerArt } from '../utils/kenkiLevel'; // ★孫悟空のレベルと格闘技の体得(research/BRAWLER.md §36)
+import { isBrawlerArtLearned, kenkiLevelLine, loadKenkiLevel, saveKenkiLevel, kenkiLevelAfterKill, kenkiKillCounts, brawlerArtLearnedOnKill, BRAWLER_ART_NAME, kenkiChronicleKillDetail, kenkiChronicleKillPhrase, type KenkiLevel, type BrawlerArt } from '../utils/kenkiLevel'; // ★孫悟空のレベルと格闘技の体得(research/BRAWLER.md §36)
 import type { ThirdPartyShape } from '../utils/thirdPartyShape'; // 依存ゼロの葉(heroBlast は gameStore を読むので、そこから型を引くと循環する)
 
 // research/MUTANT_HERO.md §4-2: 「今プレイヤーにしか当たっていない技」を守護霊と英雄にも当てる入口。
@@ -8523,7 +8523,7 @@ const noteKenkiDefeated = (get: () => GameState, enemy: Enemy): void => {
   const name = BRAWLER_ART_NAME[art];
   get().triggerWallBand(`格闘技 体得 ― ${name}`, 'gold', 3200);
   useGameStore.setState(s => ({ brawlerArtsLearnedThisRun: [...s.brawlerArtsLearnedThisRun, name] }));
-  recordChronicleGlobalFirst(getSelectedStageId(), 'feat', brawlerArtChronicleDetail(art), brawlerArtChroniclePhrase(art), true);
+  // 年表への「格闘技『…』を体得」は載せない(社長指示2026-11-29「討伐とタイミングが同じなので要らない」)。帯とリザルトの行は残す。
 };
 /**
  * ★スープレックスの叩きつけで相手を着地点へ移す(research/BRAWLER.md §34-12・社長指示2026-11-20)。(mx,my)=今の位置から着地点までのずれ。
