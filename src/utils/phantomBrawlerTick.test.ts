@@ -808,3 +808,14 @@ describe('孫悟空のコンボ倍率', () => {
     });
   });
 });
+
+describe('孫悟空の格闘の土台のLv(社長指示2026-11-29)', () => {
+  it('段1〜2=Lv1 / 段3〜4=Lv2 / 段5=Lv3', async () => {
+    const { kenkiBrawlerDamageLevel, phantomBrawlerDamageLevelOf } = await import('./phantomBrawlerTick');
+    expect([1, 2, 3, 4, 5].map(kenkiBrawlerDamageLevel)).toEqual([1, 1, 2, 2, 3]);
+    const e = { kenkiLv: 1, phantomBuild: { subWeaponLevels: { brawler: 3 } } } as unknown as Parameters<typeof phantomBrawlerDamageLevelOf>[0];
+    expect(phantomBrawlerDamageLevelOf(e)).toBe(1);
+    const noKenki = { phantomBuild: { subWeaponLevels: { brawler: 3 } } } as unknown as Parameters<typeof phantomBrawlerDamageLevelOf>[0];
+    expect(phantomBrawlerDamageLevelOf(noKenki)).toBe(3);
+  });
+});

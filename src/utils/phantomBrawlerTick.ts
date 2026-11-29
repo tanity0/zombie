@@ -51,6 +51,13 @@ import { brawlerMobHitStage, brawlerMobHitStomp, brawlerMobHitKick, brawlerMobKb
 /** 格闘のレベル(技ポイントの上限の段)。記録のサブのレベル(無ければ1)。 */
 export const phantomBrawlerLevelOf = (e: Enemy): number => Math.max(1, Math.min(3, e.phantomBuild?.subWeaponLevels?.brawler ?? 1));
 /**
+ * 格闘のダメージの土台に使うLv(社長指示2026-11-29「孫悟空 はい」)。孫悟空(kenkiLv を持つ)は自分の段で決める:
+ * 段1〜2=格闘Lv1 / 段3〜4=Lv2 / 段5=Lv3。それ以外は記録の格闘のLv(phantomBrawlerLevelOf)。技ポイントの上限には使わない。
+ */
+export const kenkiBrawlerDamageLevel = (kenkiLv: number): number => (kenkiLv >= 5 ? 3 : kenkiLv >= 3 ? 2 : 1);
+export const phantomBrawlerDamageLevelOf = (e: Enemy): number =>
+  e.kenkiLv !== undefined ? kenkiBrawlerDamageLevel(e.kenkiLv) : phantomBrawlerLevelOf(e);
+/**
  * ストライカーの素手 ×1.5(gameStore.strikerMeleeMult の格闘の枝と同じ決まり=ストライカー職で格闘中)。
  * 疑似プレイヤーは格闘を外して作るので strikerMeleeMult は弾切れの判定へ落ちる=ここで同じ決まりを当てる
  * (research/BRAWLER_PHANTOM.md §5-3 の案1)。

@@ -1,5 +1,10 @@
 # Development Log
 
+## v0.25.5959 — 孫悟空の格闘の土台のLvを段に合わせる【2026-11-30 02:45】
+- 社長「孫悟空 はい」(推薦: 段1〜2=格闘Lv1・段3〜4=Lv2・段5=Lv3)。phantomBrawlerTick に kenkiBrawlerDamageLevel/phantomBrawlerDamageLevelOf を足し、phantomTick の phantomBrawlerDamage(土台)だけがこれを読む。技ポイントの上限は従来の phantomBrawlerLevelOf(記録のLv)のまま。土台は段1〜2=20/段3〜4=28/段5=38(v0.25.5953 は常に38だった)。
+- 金箱の調査(社長「2%の時点でほぼ合わない、実際もっと出てる」): 抽選の重複・補正・つまみは無し。確定の出どころ(賞金首の討伐=必ず1個・ステージ7開始・EX2個・練習の開始)+武器箱の2%が1ラン13回前後(1個以上の確率≈23%)で、1ラン≈1.2〜1.4個。対処は社長の答え待ち(推薦=ランダムを0.5%)。
+- テスト追加(phantomBrawlerTick.test)。関連 208 本通過・typecheck・eslint エラー0。自己点検: 憲法第4条・第5条に抵触なし。
+
 ## v0.25.5958 — 小烏丸の一閃でカウンターの窓が開く【2026-11-30 02:25】
 - 社長指示「小烏丸は一閃でもカウンターの窓が既存の時間だけ開く」。triggerKatanaDash(プレイヤー本人)で、小烏丸かつ燕返し・居合一閃でない時に counterWindowStart=now / counterWindowEnd=now+counterAcceptMsOf(既存の受付時間・強化で延びる)。刀は開かない。カウンターのCD(v0.25.5957)はそのまま。守護霊の小烏丸は対象外(守護霊のカウンターは別経路)。
 - テスト: punisherMurasame.store に「小烏丸は一閃で窓が開く・刀は開かない」、meleeSwingCommit の台帳に1行。store/utils 通過・typecheck・eslint エラー0。

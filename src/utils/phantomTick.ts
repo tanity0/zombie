@@ -107,7 +107,7 @@ import { isTrapDebuffed, trapMoveMult, TRAP_ROOT_CRIT_BONUS } from './trapDebuff
 import { critDecayOnHit } from './critDecay'; // ★§13-3e クリ減衰(SAME_ARENA対称)
 import {
   createPhantomBrawlerRuntime, stepPhantomBrawler, phantomBrawlerCancelled, phantomBrawlerHoldClock, phantomBrawlerBossState,
-  phantomBrawlerCancelPrep, phantomBrawlerLevelOf, type PhantomBrawlerRuntime,
+  phantomBrawlerCancelPrep, phantomBrawlerDamageLevelOf, type PhantomBrawlerRuntime,
 } from './phantomBrawlerTick'; // research/BRAWLER_PHANTOM.md: 格闘の幻影(拳鬼)の格闘
 import { phantomBrawlerHolding } from './phantomBrawlerAi';
 import { kenkiRetreating, kenkiRetreatDirNow, kenkiRetreatStop, kenkiLeverOf } from './kenkiRetreat'; // 拳鬼の後ろへ下がる歩きとレバー(§16-10)
@@ -1482,9 +1482,9 @@ export const runPhantomTick = (
       rt: s.brawler, player, projectiles: st0.projectiles, actor,
       profile: getPhantomIdentity()?.profile ?? strongestGuardian().profile,
       t: newGameTime, nowMs, deltaTime, rand, patch,
-      baseDamage: phantomBrawlerDamage(s.growthAtkMult, phantom.id, phantomBrawlerLevelOf(phantom)),
+      baseDamage: phantomBrawlerDamage(s.growthAtkMult, phantom.id, phantomBrawlerDamageLevelOf(phantom)),
       land: (ox, oy, mult, o) => landPhantomMeleeOnPlayer(ox, oy, useGameStore.getState().player, sfx, patch, phantom.id,
-        phantomBrawlerDamage(s.growthAtkMult, phantom.id, phantomBrawlerLevelOf(phantom)), { mult, moveKey: o.moveKey, sourceLabel: o.sourceLabel, knockback: o.knockback, onCountered: o.onCountered, area: o.area }),
+        phantomBrawlerDamage(s.growthAtkMult, phantom.id, phantomBrawlerDamageLevelOf(phantom)), { mult, moveKey: o.moveKey, sourceLabel: o.sourceLabel, knockback: o.knockback, onCountered: o.onCountered, area: o.area }),
       resolveMove: (nx, ny) => resolveMove(nx, ny, phantom),
       // 縮地のきっかけ=カウンター成立(近接の窓・構えの受け=gpParriedAt / 弾の打ち返し=gpBulletParriedAt)。research/BRAWLER_PHANTOM.md §14。
       counterAt: Math.max(phantom.gpParriedAt ?? -Infinity, phantom.gpBulletParriedAt ?? -Infinity, patch.gpParriedAt ?? -Infinity, patch.gpBulletParriedAt ?? -Infinity),
