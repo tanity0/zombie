@@ -36,7 +36,7 @@ import {
 } from '../utils/glenIntro';
 import { dialogueBacklogMs, startStoryBossOutro, stepStoryBossOutro, type StoryBossOutro } from '../utils/storyBossOutro';
 import { loadSeenForGate, markTutorialSeen } from '../utils/tutorialArchive';
-import { getTutorial, type TutorialId } from '../data/tutorials';
+import { tutorialChain, type TutorialId } from '../data/tutorials';
 import { JUN_TRANSFORM_SCENE_LINES } from '../data/junEscortLines';
 import { LAB_VISION_RANGE } from '../utils/labStealth';
 import { LAB_CORRIDOR_Y_LIMIT_PX } from '../world/labWalls';
@@ -1765,7 +1765,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
   // 直前フレームの区域index(-1=未初期化)。増えた=区域を越えた、で銘打ちを予約する。
   const m0ZoneRef = useRef(-1);
   // 近接の教習の続きの説明(クリティカル → フィニッシュ・社長確定2026-11-29 #3)。判定は純関数 `nextM0DrillPopup`。
-  const m0DrillRef = useRef<{ crit: TutorialId; finish: TutorialId; critLandedAt: number | null; critShown: boolean; finishShown: boolean } | null>(null);
+  const m0DrillRef = useRef<{ crit: TutorialId; critLandedAt: number | null; critShown: boolean } | null>(null);
   // カウンター教習の初回スロー(社長確定2026-11-29 #4)。armed=最初の1発を待っている / startAt=入った実時刻(0=まだ)。
   const m0SlowRef = useRef<{ armed: boolean; startAt: number }>({ armed: false, startAt: 0 });
   // 最初の松明が近づくまで預かっている説明(社長指示2026-11-29「松明のチュートリアル」)。
@@ -1972,12 +1972,15 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
     //   チュートリアルがテスト出撃のせいで「見た」ことになり、二度と出なくなる。
     // 全チュートリアル(phill/scout/stage1-guide/move/M0の各拍)はこの1関数を通るので、ここが唯一の関所。
     if (BOSS_TEST_RUN || isPracticeRun()) return;
-    const entry = getTutorial(id);
+    const chain = tutorialChain(id); // 先頭=その説明、以降=台帳の next でつながった続きのページ
+    const entry = chain[0];
     if (!entry) return;
-    seenTutorials().add(id);
-    markTutorialSeen(id);
+    // 続きのページも同じポップアップで見せるので、全ページを既読にする(資料室ではそれぞれ単独で読み返せる)。
+    for (const e of chain) { seenTutorials().add(e.id); markTutorialSeen(e.id); }
+    const page = (e: typeof entry) => ({ title: e.title, lines: e.lines, pcLines: e.pcLines, padLines: e.padLines, art: e.art, img: e.img });
     useGameStore.getState().showTutorialPopup({
-      title: entry.title, lines: entry.lines, pcLines: entry.pcLines, padLines: entry.padLines, art: entry.art, img: entry.img, slides: entry.slides,
+      ...page(entry), slides: entry.slides,
+      ...(chain.length > 1 ? { pages: chain.map(page) } : {}),
     });
   }, [seenTutorials]);
   // PACING_PUZZLE.md §5.17 M14: 深さの壁「予告(この先——{区域名})」を壁ごとにラン1回だけ出すためのフラグ。
@@ -6654,7 +6657,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           }
 
           // 近接の教習の続き(社長確定2026-11-29 #3): 同じ相手を殴り続ける途中で、
-          // クリの演出が出切ったらクリの説明 → 相手が崩れている所でフィニッシュの説明。
+          // クリの演出が出切ったらクリの説明(2ページ目=フィニッシュの説明・台帳の next)。
           {
             const drill = m0DrillRef.current;
             if (drill) {
@@ -6663,13 +6666,11 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 drill.critLandedAt = newGameTime;
               }
               const step = nextM0DrillPopup({
-                critLandedAt: drill.critLandedAt, critShown: drill.critShown, finishShown: drill.finishShown,
-                targetStunned: st.enemies.some(e => e.stunUntil !== undefined && newGameTime < e.stunUntil),
+                critLandedAt: drill.critLandedAt, critShown: drill.critShown,
                 popupOpen: st.tutorialPopup !== null, nowMs: newGameTime,
               });
               if (step === 'crit') { drill.critShown = true; showTutorialOnce(drill.crit); }
-              else if (step === 'finish') { drill.finishShown = true; showTutorialOnce(drill.finish); }
-              if (drill.finishShown || (st.enemies.length === 0 && (m0WaveRef.current?.remaining ?? 0) <= 0)) m0DrillRef.current = null;
+              if (drill.critShown || (st.enemies.length === 0 && (m0WaveRef.current?.remaining ?? 0) <= 0)) m0DrillRef.current = null;
             }
           }
 
@@ -6760,7 +6761,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               // 前の教習から持ち越されない(持ち越すと次の教習の1発目でいきなりクリが出る)。
               useGameStore.setState({ m0CritDrill: beat.critDrill === true, m0MeleeHits: 0 });
               m0DrillRef.current = beat.drillPopups
-                ? { ...beat.drillPopups, critLandedAt: null, critShown: false, finishShown: false }
+                ? { ...beat.drillPopups, critLandedAt: null, critShown: false }
                 : null;
               if (beat.counterSlow) m0SlowRef.current = { armed: true, startAt: 0 };
               // 掛け声(左上の通信)。**説明より先に、なぜ今それが要るのかを言う**。キュー直積みで順番を保証。

@@ -53,19 +53,19 @@ describe('訓練(M0)のレベルアップは決まった3択を出す', () => {
     useGameStore.getState().resetGame('assault');
     useGameStore.setState({ farBackdrop: 'tutorial' });
   });
-  it('体力・攻撃力・ランナーの3枚が並び、スクラップの自動付与はしない', () => {
+  it('スラッシャー・アタックシューター・吸血の3枚が並び、スクラップの自動付与はしない', () => {
     const before = useGameStore.getState().player.straps;
     useGameStore.getState().levelUp();
     const st = useGameStore.getState();
     expect(st.player.level).toBe(2);
-    expect(st.upgradeOptions.map(o => o.id)).toEqual(['stat-hp', 'stat-atk', 'skill-new-runner']);
+    expect(st.upgradeOptions.map(o => o.id)).toEqual(['skill-new-slasher', 'skill-new-attack-shooter', 'skill-new-vampire']);
     expect(st.levelUpIntroUntil).toBeGreaterThan(0); // 本編と同じく演出の後に開く
     expect(st.player.straps).toBe(before);
   });
-  it('ランナーを選ぶとスキルとして付く', () => {
+  it.each(['slasher', 'attack-shooter', 'vampire'] as const)('%s を選ぶとスキルとして付く', key => {
     useGameStore.getState().levelUp();
-    const runner = useGameStore.getState().upgradeOptions.find(o => o.skillKey === 'runner')!;
-    useGameStore.getState().selectUpgrade(runner);
-    expect(useGameStore.getState().player.skills).toContain('runner');
+    const card = useGameStore.getState().upgradeOptions.find(o => o.skillKey === key)!;
+    useGameStore.getState().selectUpgrade(card);
+    expect(useGameStore.getState().player.skills).toContain(key);
   });
 });

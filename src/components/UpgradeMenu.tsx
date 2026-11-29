@@ -114,6 +114,10 @@ const UpgradeMenu: React.FC = () => {
   // メニュー表示中(ポーズ中でgameTimeが進まない)は変わらない)。
   const activeConsumables = useGameStore(s => activeConsumableCount(s.player, s.gameTime));
   const isSkillDraft = upgradeOptions.some(o => o.type === 'skill');
+  // 訓練(M0)の3択は固定の3枚(utils/upgradeUtils.m0LevelUpOptions)。除外・リロールで入れ替わると固定が崩れるので、M0では出さない。
+  // 本編(M0以外)は今までどおり(真偽値1つだけを購読=React再描画規律)。
+  const fixedDraft = useGameStore(s => s.farBackdrop === 'tutorial');
+  const showReroll = isSkillDraft && !fixedDraft;
   const rerollCost = rerollPrice(rerollsUsedThisRun);
   const canReroll = straps >= rerollCost;
   const canBanish = vanishedCount < MAX_BANISH_PER_RUN;
@@ -202,14 +206,14 @@ const UpgradeMenu: React.FC = () => {
               <span className="lvup-foot block">{isNew ? slotsLeft(remaining) : ''}</span>
             </span>
           </button>
-          <button
+          {!fixedDraft && <button
             type="button"
             disabled={!canBanish}
             onClick={pick(() => { if (canBanish) { playSfx('ui-select'); banishSkillFromRun(skillKey); } })}
             className="lvup-ban"
           >
             <span>除外</span>
-          </button>
+          </button>}
         </>
       );
     }
@@ -323,7 +327,7 @@ const UpgradeMenu: React.FC = () => {
             })}
           </div>
         </NoBounceScroller>
-        {(layout.fillers.length > 0 || isSkillDraft) && (
+        {(layout.fillers.length > 0 || showReroll) && (
           <div className="lvup-tail" style={{ '--lvup-tail': `${Math.max(0, lastLandMs - 200)}ms` } as React.CSSProperties}>
             {layout.fillers.map(upgrade => (
               <button key={upgrade.id} type="button" onClick={() => handleSelect(upgrade)} className="lvup-filler">
@@ -332,7 +336,7 @@ const UpgradeMenu: React.FC = () => {
               </button>
             ))}
             {/* SKILL_BUILD_REDESIGN.md §16-10 ★C: リロール(有料・全引き直し)。スキル専業画面でのみ出す。 */}
-            {isSkillDraft && (
+            {showReroll && (
               <button
                 type="button"
                 disabled={!canReroll}

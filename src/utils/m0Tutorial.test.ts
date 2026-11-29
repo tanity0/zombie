@@ -9,7 +9,7 @@ import {
 } from './m0Tutorial';
 import { AREA_THRESHOLDS_BASE } from './enemyUtils'; // 訓練ステージは世界の距離スケール(v0.25.4293)の対象外=素の境界に載る
 import { TUTORIAL_MOVE_X_MIN_PX, TUTORIAL_MOVE_Y_LIMIT_PX, COUNTER_WINDOW, COUNTER_COOLDOWN, M0_FORCED_CRIT_AT_HIT, CRIT_DAMAGE_MULT, xpGainMultFor } from '../store/gameStore';
-import { TUTORIALS, getTutorial } from '../data/tutorials';
+import { TUTORIALS, getTutorial, tutorialChain } from '../data/tutorials';
 
 const OPEN = { shownThisRun: false, popupOpen: false, menuOpen: false };
 
@@ -172,7 +172,7 @@ describe('nextM0Beat(教習ビートの発火)', () => {
     const melee = M0_BEATS.find(b => b.id === 'melee')!;
     expect(melee.spawn!.count).toBe(1);
     expect(melee.critDrill).toBe(true);
-    expect(melee.drillPopups).toEqual({ crit: 'm0-crit', finish: 'm0-finish' });
+    expect(melee.drillPopups).toEqual({ crit: 'm0-crit' });
     expect(melee.spawn!.meleeHits).toBe(M0_MELEE_DRILL_HITS);
     // 通常の当たり2発+クリ1発(×CRIT_DAMAGE_MULT)では落ちない。
     expect(M0_MELEE_DRILL_HITS).toBeGreaterThan((M0_FORCED_CRIT_AT_HIT - 1) + CRIT_DAMAGE_MULT);
@@ -394,31 +394,38 @@ describe('M0 弾薬ドロップの解禁(社長指示v0.25.2319)', () => {
 });
 
 // 社長確定2026-11-29 #3: 近接の教習の続き(クリティカル → フィニッシュ)。
+// 社長指示2026-11-29「クリティカルを2カードにする(良くある2ページ目)で、フィニッシュも説明」:
+// フィニッシュの説明はクリの説明の2ページ目(台帳の next)=別のポップアップとしては出さない。
 describe('nextM0DrillPopup(近接の教習の続きの説明)', () => {
-  const base = { critLandedAt: null as number | null, critShown: false, finishShown: false, targetStunned: false, popupOpen: false, nowMs: 0 };
+  const base = { critLandedAt: null as number | null, critShown: false, popupOpen: false, nowMs: 0 };
   it('クリが出るまでは何も出さない', () => {
     expect(nextM0DrillPopup({ ...base, nowMs: 99999 })).toBeNull();
   });
   it('クリの演出が出切るまで待ってからクリの説明', () => {
-    expect(nextM0DrillPopup({ ...base, critLandedAt: 1000, targetStunned: true, nowMs: 1000 + M0_CRIT_POPUP_DELAY_MS - 1 })).toBeNull();
-    expect(nextM0DrillPopup({ ...base, critLandedAt: 1000, targetStunned: true, nowMs: 1000 + M0_CRIT_POPUP_DELAY_MS })).toBe('crit');
+    expect(nextM0DrillPopup({ ...base, critLandedAt: 1000, nowMs: 1000 + M0_CRIT_POPUP_DELAY_MS - 1 })).toBeNull();
+    expect(nextM0DrillPopup({ ...base, critLandedAt: 1000, nowMs: 1000 + M0_CRIT_POPUP_DELAY_MS })).toBe('crit');
   });
-  it('クリの説明の後、相手が崩れている所でフィニッシュの説明', () => {
-    expect(nextM0DrillPopup({ ...base, critLandedAt: 1000, critShown: true, targetStunned: true, nowMs: 3000 })).toBe('finish');
-  });
-  it('崩れが解けていたら、次に崩れるまでフィニッシュの説明を待つ', () => {
-    expect(nextM0DrillPopup({ ...base, critLandedAt: 1000, critShown: true, targetStunned: false, nowMs: 3000 })).toBeNull();
-  });
-  it('フィニッシュより先にクリの説明(順序は固定)・どちらも1回だけ', () => {
-    expect(nextM0DrillPopup({ ...base, critLandedAt: 1000, targetStunned: true, nowMs: 1000 })).toBeNull();
-    expect(nextM0DrillPopup({ ...base, critLandedAt: 1000, critShown: true, finishShown: true, targetStunned: true, nowMs: 9000 })).toBeNull();
+  it('クリの説明は1回だけ・その後にフィニッシュを別のポップアップで出さない', () => {
+    expect(nextM0DrillPopup({ ...base, critLandedAt: 1000, critShown: true, nowMs: 9000 })).toBeNull();
   });
   it('別の説明が開いている間は出さない', () => {
     expect(nextM0DrillPopup({ ...base, critLandedAt: 0, popupOpen: true, nowMs: 9000 })).toBeNull();
   });
-  it('説明の本文が台帳にある', () => {
-    expect(getTutorial('m0-crit')).toBeTruthy();
-    expect(getTutorial('m0-finish')).toBeTruthy();
+  it('クリの説明の2ページ目がフィニッシュの説明', () => {
+    expect(tutorialChain('m0-crit').map(e => e.id)).toEqual(['m0-crit', 'm0-finish']);
+    expect(getTutorial('m0-finish')!.next).toBeUndefined();
+  });
+  it('台帳の next はどれも実在し、たどると止まる(輪にならない)', () => {
+    for (const t of TUTORIALS) {
+      if (t.next === undefined) continue;
+      expect(getTutorial(t.next), t.id).toBeTruthy();
+      expect(t.slides, `${t.id}: 横スライド式と続きのページは混ぜない`).toBeUndefined();
+      const ids = tutorialChain(t.id).map(e => e.id);
+      expect(new Set(ids).size).toBe(ids.length);
+    }
+  });
+  it('2ページ目の1行目は1ページ目の言い直しにならない', () => {
+    expect(getTutorial('m0-finish')!.lines[0]).toBe('崩れている間に、もう一度近接攻撃を当てよう。');
   });
 });
 

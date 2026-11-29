@@ -130,16 +130,13 @@ const cardToUpgradeOption = (card: DraftedCard): UpgradeOption => {
 
 /**
  * 訓練(M0)のレベルアップの3択(TUTORIAL_STAGE.md「★M0 の全体構成」#5・社長確定2026-11-29「分かりやすい3択」)。
- * 初めての人に分かる「体力・攻撃・移動の速さ」に絞り、**既存のカードだけ**で組む(新しいカードは作らない):
- *   体力=底報酬カード stat-hp / 攻撃=底報酬カード stat-atk / 移動の速さ=スキル「ランナー」の新規取得カード。
+ * 2026-11-29 社長承認で差し替え: スラッシャー / アタックシューター / 吸血(いずれも初期所持のスキル)の**新規取得カード**。
  * 抽選はしない=毎出撃同じ3枚(教習なので、毎回同じ選択肢で迷わせない)。常設スクラップの4枚目は付けない。
+ * 除外・リロールのボタンは M0 では出さない(UpgradeMenu・押すと固定の3枚が崩れるため)。
  */
-export const M0_LEVELUP_SPEED_SKILL: SkillKey = 'runner';
-export const m0LevelUpOptions = (): UpgradeOption[] => [
-  statOption('hp'),
-  statOption('atk'),
-  cardToUpgradeOption({ key: M0_LEVELUP_SPEED_SKILL, cardKind: 'new', rarity: SKILLS[M0_LEVELUP_SPEED_SKILL].rarity, fromLevel: 0, toLevel: 1 }),
-];
+export const M0_LEVELUP_SKILLS: readonly SkillKey[] = ['slasher', 'attack-shooter', 'vampire'];
+export const m0LevelUpOptions = (): UpgradeOption[] =>
+  M0_LEVELUP_SKILLS.map(key => cardToUpgradeOption({ key, cardKind: 'new', rarity: SKILLS[key].rarity, fromLevel: 0, toLevel: 1 }));
 
 /** レベルアップのスキル/消費カード3択+常設スクラップ+50を生成する(§16-9点6: 3枚未満の提示を許容し、
  * 埋め合わせの複製スクラップカードは作らない=常設4枚目1枚だけを追加する)。 */

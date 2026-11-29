@@ -53,6 +53,11 @@ export interface TutorialEntry {
   art?: 'move';      // インラインSVGの挿絵(TutorialPopup が解釈)
   img?: string;      // 事前収録の手本画像/GIF(public/ 以下の相対パス)
   slides?: TutorialSlide[]; // 複数ページを横スライドで見せる場合だけ指定
+  /**
+   * 説明の続き(2ページ目)。指すと、この説明のポップアップの次のページとして出る(別のポップアップにはしない)。
+   * 既読は両方の id に付く=資料室の「操作記録」ではそれぞれ単独で読み返せる。並びは `tutorialChain`。
+   */
+  next?: TutorialId;
   where: string;     // 資料室の一覧に出す出典(どこで出たか)
   /** マウス・キーボードで遊んでいる時の本文(research/PC_SUPPORT.md §11-6)。無ければ lines。スマホは常に lines。 */
   pcLines?: string[];
@@ -246,13 +251,15 @@ export const TUTORIALS: TutorialEntry[] = [
     // 近接の手本の流用で、クリティカル固有の見せ場(金の数字・体勢崩しの黄輪)が入っていなかった。
     // 決まる瞬間は setpts で2.6倍スローにしてある(社長指示v0.25.2266の流儀)。
     img: 'tutorial/m0-crit.mp4',
+    // 2ページ目=近接フィニッシュ(社長指示2026-11-29「クリティカルを2カードにする(良くある2ページ目)で、フィニッシュも説明」)。
+    next: 'm0-finish',
     where: '洞窟地帯',
   },
   {
     id: 'm0-finish',
     title: '近接フィニッシュ',
     lines: [
-      '敵が体勢を崩した。今のうちに、もう一度近接攻撃を当てよう。',
+      '崩れている間に、もう一度近接攻撃を当てよう。',
       '体勢を崩した敵なら、体力が残っていてもその一撃で倒せる。',
       'ただし、一撃では倒れない強い敵もいる。'
     ],
@@ -592,6 +599,22 @@ TUTORIALS.push(
 
 export const getTutorial = (id: TutorialId): TutorialEntry | undefined =>
   TUTORIALS.find(t => t.id === id);
+
+/**
+ * その説明のポップアップに並ぶページ(先頭=その説明、以降は `next` をたどった続き)。
+ * 輪になっていても同じ説明を2度は並べない。台帳に無い id は空。
+ */
+export const tutorialChain = (id: TutorialId): TutorialEntry[] => {
+  const out: TutorialEntry[] = [];
+  let cur: TutorialId | undefined = id;
+  while (cur !== undefined && !out.some(e => e.id === cur)) {
+    const e = getTutorial(cur);
+    if (!e) break;
+    out.push(e);
+    cur = e.next;
+  }
+  return out;
+};
 
 // 手本アセットが動画か(mp4/webm)。GIF/PNGはそのまま <img> で出す。
 // 長い手本(20秒級)はGIFだと数MBになるのでmp4を置けるようにした(v0.25.2262)。

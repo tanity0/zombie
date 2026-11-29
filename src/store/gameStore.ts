@@ -11927,6 +11927,17 @@ interface TutorialPopupPayload {
   art?: 'move';
   img?: string;
   slides?: TutorialSlide[];
+  /** 説明の続き(台帳の next)をつないだページ。2ページ以上の時だけ入る。先頭は上の title/lines と同じ説明。 */
+  pages?: TutorialPopupPage[];
+}
+/** 続きのページの1枚(本文は操作の種類ごとに TutorialPopup が選ぶ)。 */
+export interface TutorialPopupPage {
+  title: string;
+  lines: string[];
+  pcLines?: string[];
+  padLines?: string[];
+  art?: 'move';
+  img?: string;
 }
 
 /**

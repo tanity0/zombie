@@ -569,7 +569,7 @@ describe('headless simulation invariants', () => {
     useGameStore.getState().levelUp();
     const s = useGameStore.getState();
     expect(s.levelUpIntroUntil).toBeGreaterThan(0); // 本編と同じく演出の後にメニューが開く
-    expect(s.upgradeOptions.map(o => o.id)).toEqual(['stat-hp', 'stat-atk', 'skill-new-runner']);
+    expect(s.upgradeOptions.map(o => o.id)).toEqual(['skill-new-slasher', 'skill-new-attack-shooter', 'skill-new-vampire']);
     expect(s.player.straps).toBe(strapsBefore);
   });
 

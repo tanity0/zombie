@@ -8,6 +8,7 @@ import { tutorialLinesFor } from '../data/tutorials';
 import React, { useEffect, useRef, useState } from 'react';
 import { useGameStore } from '../store/gameStore';
 import type { TutorialSlide } from '../data/tutorials';
+import type { TutorialPopupPage } from '../store/gameStore';
 import TutorialMedia from './TutorialMedia';
 import { Ff7rButton } from './ff7r';
 
@@ -67,6 +68,99 @@ const SlideMedia: React.FC<{ slide: TutorialSlide }> = ({ slide }) => {
   );
 };
 
+// ── 続きのページ(台帳の next でつないだ説明・社長指示2026-11-29「クリティカルを2カードにする(良くある2ページ目)」) ──
+// 1枚ずつ出し、送る時は「今のページが少し横へ流れて消える(加速)→次のページが反対側から流れて止まる(減速)」で入れ替える(慣性MUST)。
+// 流れる幅は小さく(全幅を滑らせるカルーセルではない)=読んでいた所から目が離れない。
+const PAGE_SHIFT_PX = 26;
+const PAGE_OUT_MS = 150;
+const PAGE_IN_MS = 240;
+const PAGE_KEYFRAMES = `
+@keyframes tp-page-out-next { from { opacity: 1; transform: translate3d(0,0,0) } to { opacity: 0; transform: translate3d(-${PAGE_SHIFT_PX}px,0,0) } }
+@keyframes tp-page-in-next  { from { opacity: 0; transform: translate3d(${PAGE_SHIFT_PX}px,0,0) } to { opacity: 1; transform: translate3d(0,0,0) } }
+@keyframes tp-page-out-prev { from { opacity: 1; transform: translate3d(0,0,0) } to { opacity: 0; transform: translate3d(${PAGE_SHIFT_PX}px,0,0) } }
+@keyframes tp-page-in-prev  { from { opacity: 0; transform: translate3d(-${PAGE_SHIFT_PX}px,0,0) } to { opacity: 1; transform: translate3d(0,0,0) } }
+`;
+type PageTurn = { phase: 'out' | 'in'; dir: 1 | -1; to: number } | null;
+
+const ChainPages: React.FC<{ pages: TutorialPopupPage[]; onClose: () => void }> = ({ pages, onClose }) => {
+  const playDevice = usePlayDevice();
+  const padKind = usePadKindActive() || 'xbox';
+  const [page, setPage] = useState(0);
+  const [turn, setTurn] = useState<PageTurn>(null);
+  const touchStartX = useRef<number | null>(null);
+  const last = page === pages.length - 1;
+
+  const go = (to: number) => {
+    if (turn || to === page || to < 0 || to > pages.length - 1) return; // 入れ替えの途中は受け付けない(二重送り防止)
+    setTurn({ phase: 'out', dir: to > page ? 1 : -1, to });
+  };
+  const onAnimationEnd = () => {
+    if (!turn) return;
+    if (turn.phase === 'out') { setPage(turn.to); setTurn({ ...turn, phase: 'in' }); }
+    else setTurn(null);
+  };
+  const finishSwipe = (endX: number) => {
+    const startX = touchStartX.current;
+    touchStartX.current = null;
+    if (startX === null || Math.abs(endX - startX) < 42) return;
+    go(endX < startX ? page + 1 : page - 1);
+  };
+  const animation = turn
+    ? `tp-page-${turn.phase}-${turn.dir > 0 ? 'next' : 'prev'} ${turn.phase === 'out' ? PAGE_OUT_MS : PAGE_IN_MS}ms ${turn.phase === 'out' ? 'cubic-bezier(0.55,0,1,0.45)' : 'cubic-bezier(0,0.55,0.45,1)'} both`
+    : undefined;
+
+  return (
+    <div className="relative flex max-h-[calc(100svh/var(--hud-s,1)-40px)] w-full max-w-sm flex-col overflow-hidden" style={PANEL_STYLE}>
+      <style>{PAGE_KEYFRAMES}</style>
+      <span className="pointer-events-none absolute right-5 top-[22px] text-[10px] tabular-nums tracking-[0.12em] text-white/35" aria-label={`${pages.length}ページ中${page + 1}ページ目`}>
+        {page + 1} / {pages.length}
+      </span>
+      <div
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain touch-pan-y"
+        onTouchStart={event => { touchStartX.current = event.touches[0]?.clientX ?? null; }}
+        onTouchEnd={event => finishSwipe(event.changedTouches[0]?.clientX ?? 0)}
+      >
+        {/* 全ページを同じ升に重ねて置き、今のページだけを見せる=枠の高さは一番長いページで決まり、送っても枠が跳ねない。 */}
+        <div className="grid">
+          {pages.map((pg, i) => {
+            const shown = i === page;
+            return (
+              <article
+                key={i}
+                className={`col-start-1 row-start-1 px-5 pb-3 pt-5 text-white/85 ${shown ? '' : 'invisible'}`}
+                style={{ fontFamily: '"Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif', animation: shown ? animation : undefined }}
+                onAnimationEnd={shown ? onAnimationEnd : undefined}
+                aria-hidden={shown ? undefined : true}
+                aria-live={shown ? 'polite' : undefined}
+              >
+                <h2 className="pr-10 text-[15px] font-bold tracking-[0.14em] text-white gt-emboss">{pg.title}</h2>
+                <SlideMedia slide={{ title: pg.title, lines: [], art: pg.art, img: pg.img }} />
+                <div className="mt-4 space-y-2 text-[12.5px] leading-[1.75] text-white/80">
+                  {tutorialLinesFor(pg, playDevice, padKind).map((line, li) => <p key={li}>{line}</p>)}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2 px-4 pb-4 pt-2">
+        {page > 0
+          ? <Ff7rButton onClick={() => go(page - 1)} className="w-full opacity-70" ariaLabel="前のページ" navBack>戻る</Ff7rButton>
+          : <div aria-hidden="true" />}
+        <Ff7rButton
+          onClick={() => { if (last) onClose(); else go(page + 1); }}
+          className="w-full"
+          ariaLabel={last ? 'チュートリアルを閉じる' : '次のページ'}
+          emphasis
+          navDefault
+        >
+          {last ? 'OK' : '次へ'}
+        </Ff7rButton>
+      </div>
+    </div>
+  );
+};
+
 const TutorialPopup: React.FC = () => {
   const popup = useGameStore(s => s.tutorialPopup); // ポップアップ本体のみ購読(開閉時だけ再描画)
   const playDevice = usePlayDevice(); // PC は今手にある物の言葉で(research/PC_SUPPORT.md §11-6)
@@ -77,6 +171,13 @@ const TutorialPopup: React.FC = () => {
 
   useEffect(() => { setPage(0); }, [popup]);
   if (!popup) return null;
+  if (popup.pages && popup.pages.length > 1) {
+    return (
+      <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 px-6 py-8">
+        <ChainPages key={popup.pages.map(p => p.title).join('|')} pages={popup.pages} onClose={close} />
+      </div>
+    );
+  }
 
   const slides: TutorialSlide[] = popup.slides?.length
     ? popup.slides

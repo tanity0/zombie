@@ -56,10 +56,11 @@ export interface M0BeatDef {
   /**
    * 近接の教習の**続きの説明**(TUTORIAL_STAGE.md「★M0 の全体構成」#3・社長確定2026-11-29)。
    * 近接・クリティカル・フィニッシュを**1体の相手で一続き**に教える。ビート自体は近接の説明で始まり、
-   * 同じ相手を殴り続ける途中で、クリティカルの説明 → フィニッシュの説明を順に差し込む
-   * (判定は純関数 `nextM0DrillPopup`)。ビートを分けないのは、分けると「敵が湧く前に次の説明待ち」になるため。
+   * 同じ相手を殴り続ける途中で、クリティカルの説明を差し込む(判定は純関数 `nextM0DrillPopup`)。
+   * フィニッシュの説明はクリティカルの説明の2ページ目(台帳の `next`)=別のポップアップにはしない(社長指示2026-11-29)。
+   * ビートを分けないのは、分けると「敵が湧く前に次の説明待ち」になるため。
    */
-  drillPopups?: { crit: TutorialId; finish: TutorialId };
+  drillPopups?: { crit: TutorialId };
   /**
    * 説明を**最初の松明が近づいた時**まで後回しにする(社長指示2026-11-29「松明のチュートリアル」)。
    * ビート(松明の配置・弾薬の解禁)は位置で始め、説明だけを `m0TorchNear` が成立した時に出す。
@@ -172,7 +173,7 @@ export const M0_BEATS: readonly M0BeatDef[] = [
     id: 'melee', tutorial: 'm0-melee', afterEnemyCleared: true, requires: 'shoot', gateX: 1000,
     spawn: { type: 'skeleton', dx: 150, dy: 0, count: 1, meleeHits: M0_MELEE_DRILL_HITS },
     critDrill: true,
-    drillPopups: { crit: 'm0-crit', finish: 'm0-finish' },
+    drillPopups: { crit: 'm0-crit' },
     callouts: [
       { speaker: 'ジュン', text: '弾切れです！' },
       { speaker: 'グレッグ', text: 'お前しか近距離で戦えない！頼んだぞ！' },
@@ -275,28 +276,19 @@ export const nextM0Beat = (gate: M0BeatGate): M0BeatDef | null => {
 
 // ---------------------------------------------------------------------------
 // 近接の教習の続きの説明(クリティカル → フィニッシュ)。社長確定2026-11-29 #3。
-// 1体の相手を殴り続ける途中で、①クリが出て演出が出切ったらクリの説明 ②相手が崩れて(気絶して)いる所で
-// フィニッシュの説明、の順に出す。どちらも1回だけ。
+// 1体の相手を殴り続ける途中で、クリが出て演出が出切ったらクリの説明を出す(1回だけ)。
+// フィニッシュの説明はその2ページ目(台帳 `m0-crit` の `next`)。閉じた時は相手がまだ崩れているので、そのまま仕留められる。
 // ---------------------------------------------------------------------------
 export interface M0DrillPopupGate {
   /** 演習中に強制クリが出たゲーム時刻(ms)。まだなら null。 */
   critLandedAt: number | null;
   critShown: boolean;
-  finishShown: boolean;
-  /** 台本の相手が今崩れている(気絶中)か。 */
-  targetStunned: boolean;
   popupOpen: boolean;
   nowMs: number;
 }
-export const nextM0DrillPopup = (g: M0DrillPopupGate): 'crit' | 'finish' | null => {
-  if (g.popupOpen) return null;
-  if (!g.critShown) {
-    return g.critLandedAt !== null && g.nowMs >= g.critLandedAt + M0_CRIT_POPUP_DELAY_MS ? 'crit' : null;
-  }
-  // クリの説明を読み終えた後、相手がまだ崩れていればフィニッシュの説明。
-  // 崩れが解けていたら、次のクリ(=次に崩れた時)まで待つ。
-  if (!g.finishShown && g.targetStunned) return 'finish';
-  return null;
+export const nextM0DrillPopup = (g: M0DrillPopupGate): 'crit' | null => {
+  if (g.popupOpen || g.critShown) return null;
+  return g.critLandedAt !== null && g.nowMs >= g.critLandedAt + M0_CRIT_POPUP_DELAY_MS ? 'crit' : null;
 };
 
 // ---------------------------------------------------------------------------
