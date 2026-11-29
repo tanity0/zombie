@@ -6,7 +6,8 @@ import type { Enemy } from '../types/game';
 import { airHopEase01 } from './airHop';
 
 export type GroundJumpActor = Pick<Enemy,
-  'x' | 'y' | 'width' | 'height' | 'aiPhase' | 'aiPhaseUntil' | 'aiStartedAt' | 'aiFromX' | 'aiFromY' | 'aiTargetX' | 'aiTargetY'>;
+  'x' | 'y' | 'width' | 'height' | 'aiPhase' | 'aiPhaseUntil' | 'aiStartedAt' | 'aiFromX' | 'aiFromY' | 'aiTargetX' | 'aiTargetY'
+  | 'gjCrouchMs' | 'gjAimX' | 'gjAimY'>;
 
 export interface GroundJumpInput {
   gameTime: number;
@@ -22,7 +23,7 @@ export interface GroundJumpInput {
   /** 着地後の停止(割る前の ms)。pumpkinRecoverMs(type)。 */
   recoverMsRaw: number;
   /** 着地点の頭打ち(ハンターの視界の縁・パンプキンの最大距離)。無ければプレイヤーの所そのまま。 */
-  clampAim?: (ecx: number, ecy: number, ax: number, ay: number, dist: number) => { x: number; y: number };
+  clampAim?: GroundJumpClampAim;
   /** 空中で盾にぶつかったか(ぶつかったらその場に落ちるだけ=爆発なし)。 */
   shieldHit?: (nx: number, ny: number) => boolean;
 }
@@ -38,19 +39,64 @@ export interface GroundJumpStep {
   done?: boolean;
 }
 
-/** 溜めを始める(縮み溜め)。 */
-export const groundJumpStartCrouch = (atkUntil: (ms: number) => number, crouchMsRaw: number): Partial<Enemy> =>
-  ({ aiPhase: 'crouch', aiPhaseUntil: atkUntil(crouchMsRaw), vx: 0, vy: 0 });
+/** 着地点の頭打ち(ハンターの視界の縁など)。 */
+export type GroundJumpClampAim = (ecx: number, ecy: number, ax: number, ay: number, dist: number) => { x: number; y: number };
+
+/**
+ * 「いま溜めが明けたら着く所」(体の中心)。溜めが明けた瞬間の着地点と**同じ式**(溜めの間の予告の円もこれを読む=赤と判定が同じ点)。
+ */
+export const groundJumpAimPoint = (
+  e: Pick<Enemy, 'x' | 'y' | 'width' | 'height'>, aimX: number, aimY: number, clampAim?: GroundJumpClampAim,
+): { x: number; y: number } => {
+  const ecx = e.x + e.width / 2, ecy = e.y + e.height / 2;
+  const dist = Math.hypot(aimX - ecx, aimY - ecy);
+  return clampAim ? clampAim(ecx, ecy, aimX, aimY, dist) : { x: aimX, y: aimY };
+};
+
+/**
+ * 溜めを始める(縮み溜め)。`aim` = 溜めの頭の「いま溜めが明けたら着く所」(groundJumpAimPoint)。
+ * 溜めの長さ(gjCrouchMs)と狙いを溜めの頭で書く=予告は溜めの最初のフレームから出る(赤い予告の掟②)。
+ */
+export const groundJumpStartCrouch = (
+  atkUntil: (ms: number) => number, crouchMsRaw: number, aim?: { x: number; y: number },
+): Partial<Enemy> => {
+  const until = atkUntil(crouchMsRaw);
+  return {
+    aiPhase: 'crouch', aiPhaseUntil: until, vx: 0, vy: 0,
+    gjCrouchMs: until - atkUntil(0), gjAimX: aim?.x, gjAimY: aim?.y,
+  };
+};
+
+/**
+ * 跳びの予告(着地の円)の進み 0..1(0=溜めの頭・1=着地=消え切る)。溜め+滞空を1本で流す(赤い予告の掟①②③)。
+ * `airMs` は滞空(割った後)。溜めの長さが分からない個体(gjCrouchMs 無し)の溜めは null(=描かない)、跳びの間は滞空だけで流す。
+ * 溜め/跳び以外の相は null。
+ */
+export const groundJumpTelegraphProgress = (
+  e: Pick<Enemy, 'aiPhase' | 'aiPhaseUntil' | 'gjCrouchMs'>, gameTime: number, airMs: number,
+): number | null => {
+  if (e.aiPhase !== 'crouch' && e.aiPhase !== 'jump') return null;
+  const until = e.aiPhaseUntil ?? gameTime;
+  // 着地の時刻: 跳びの間は aiPhaseUntil(=判定の着地そのもの)。溜めの間は 溜めの明け + 滞空。
+  const landAt = e.aiPhase === 'jump' ? until : until + airMs;
+  const crouchMs = e.gjCrouchMs;
+  if (!(crouchMs !== undefined && crouchMs >= 0)) {
+    if (e.aiPhase === 'crouch') return null;
+    if (!(airMs > 0)) return 1;
+    return Math.max(0, Math.min(1, 1 - (landAt - gameTime) / airMs));
+  }
+  const span = crouchMs + airMs;
+  if (!(span > 0)) return 1;
+  return Math.max(0, Math.min(1, 1 - (landAt - gameTime) / span));
+};
 
 /** いまの相の一歩。crouch/jump/recover 以外なら null(呼び手の通常の動きへ)。 */
 export const groundJumpStep = (e: GroundJumpActor, i: GroundJumpInput): GroundJumpStep | null => {
   const { gameTime } = i;
   if (e.aiPhase === 'crouch') {
+    const at = groundJumpAimPoint(e, i.aimX, i.aimY, i.clampAim);
     if (gameTime >= (e.aiPhaseUntil ?? 0)) {
       // 溜め終了 → ジャンプ開始(この瞬間のプレイヤー位置へ。アークは描画側)。
-      const ecx = e.x + e.width / 2, ecy = e.y + e.height / 2;
-      const dist = Math.hypot(i.aimX - ecx, i.aimY - ecy);
-      const at = i.clampAim ? i.clampAim(ecx, ecy, i.aimX, i.aimY, dist) : { x: i.aimX, y: i.aimY };
       return {
         patch: {
           aiPhase: 'jump', vx: 0, vy: 0,
@@ -60,7 +106,8 @@ export const groundJumpStep = (e: GroundJumpActor, i: GroundJumpInput): GroundJu
         },
       };
     }
-    return { patch: { vx: 0, vy: 0 } }; // 溜め中は静止(縮みは描画側)
+    // 溜め中は静止(縮みは描画側)。「いま溜めが明けたら着く所」を毎フレーム書き直す(溜めの間の予告の円の中心=判定と同じ式)。
+    return { patch: { vx: 0, vy: 0, gjAimX: at.x, gjAimY: at.y } };
   }
   if (e.aiPhase === 'jump') {
     // ジャンプ滞空時間も攻撃倍速で短縮(着地=t>=1。set側 aiPhaseUntil と同じ scaled 値で揃える)。

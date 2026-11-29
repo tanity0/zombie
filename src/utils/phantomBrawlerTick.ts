@@ -898,7 +898,9 @@ const kenkiAtkUntil = (t: number) => (ms: number): number => t + ms / ENEMY_ATTA
 const startKenkiLeap = (c: PhantomBrawlerCtx): void => {
   // ★撃たれ続けている時は溜めを半分に(§15-4・A2)。台本6(秘奥義を狙う跳び)は今どおりの長さ。
   const underFire = !c.rt.mind.leapForSecret && kenkiUnderFire(c.rt.hitTimes, c.t);
-  Object.assign(c.patch, groundJumpStartCrouch(kenkiAtkUntil(c.t), kenkiLeapCrouchMs(PUMPKIN_CROUCH_MS, underFire)));
+  // 溜めの頭で「いま溜めが明けたら着く所」(=プレイヤーの中心・頭打ち無し=下の stepKenkiLeap と同じ)も書く=予告の円は溜めの頭から(赤い予告の掟②)。
+  const aim = { x: c.player.x + c.player.width / 2, y: c.player.y + c.player.height / 2 };
+  Object.assign(c.patch, groundJumpStartCrouch(kenkiAtkUntil(c.t), kenkiLeapCrouchMs(PUMPKIN_CROUCH_MS, underFire), aim));
   // クールダウンは実際に跳んだ時に使う(溜めで取り消された跳びでは使わない・検収監査2026-11-10)。数え始めは今までどおり溜めの始まり。
   c.rt.leapCrouchAt = c.t;
   c.rt.move = null;

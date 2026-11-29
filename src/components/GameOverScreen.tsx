@@ -36,6 +36,7 @@ import DirectorResult from './DirectorResult';
 import { commitMasteryRun, getLastMasteryCommit, type MasteryCommitResult } from '../utils/mastery';
 import MasteryResult from './MasteryResult'; // 熟練の棒が貯まる区画(research/MASTERY.md §6-2)
 import ResultReach, { ResultReachHeadline } from './ResultReach';
+import { m0ResultDisplayRank } from '../utils/m0Finale'; // 洞窟の勝利の到達ランクの表示(#10 の強制ランクアップに合わせる)
 import {
   endGhostOnlineRun, ghostGoldMultiplier, sendGhostFeedback, uploadGhostSlots,
 } from '../utils/ghostOnline';
@@ -541,7 +542,9 @@ const GameOverScreen: React.FC<GameOverScreenProps> = ({
 
   const remainingStraps = Math.max(0, Math.floor(heldStraps)); // 実際に持っている数(集計の差ではない・社長報告2026-11-11)
   // PACING_PUZZLE.md §5.17 M14: 到達譜(掛け合わせ見出し+深度メーター+惜しさ)。
-  const wallHighestRank = clampRank(stats.maxRankReached);
+  // ★洞窟(M0)の勝利だけ、#10 の強制ランクアップ(HUD だけで見せる段)を表示の下限にする(m0ResultDisplayRank)。
+  //   表示だけ: 到達譜の記録(上の pushRunCore)・wallMeta・gameStats は生の値のまま。
+  const wallHighestRank = clampRank(m0ResultDisplayRank(getSelectedStageId(), won, stats.maxRankReached));
   // ステージ2(研究所)の深さの表示: 区域名は全部「未確認汚染エリア」、次の深さは「解析不可」(社長指示2026-10-20)。
   const labZoneName = isLab ? LAB_RESULT_ZONE_NAME : null;
   const zoneNameAt = (i: number): string => labZoneName ?? AREA_ZONE_NAMES[i] ?? AREA_ZONE_NAMES[0];

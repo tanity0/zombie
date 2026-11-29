@@ -213,6 +213,17 @@ export const M0_REPORT_BAND_MS = 3200;
 /** ジュンの無線(通信の欄)。 */
 export const M0_DUNGEON_RADIO = { speaker: 'ジュン', text: '……はぐれました。先に出口で待ってます！' } as const;
 
+/** #10 の30秒で見せる M0 専用の強制ランクアップの段(HUD の hudDirector.rank・帯・効果音)。gameStats には書かない。 */
+export const M0_FINALE_RANK = 2;
+
+/**
+ * リザルト(勝利画面)の「到達ランク」の**表示だけ**に使う値。洞窟(stage-tutorial)の勝利の時だけ、#10 の強制ランクアップ
+ * (M0_FINALE_RANK)を下限にする=体験と画面を一致させる。本編の記録(gameStats.maxRankReached・到達譜の記録 pushRunCore・
+ * wallMeta の初到達/自己最高・年表・ハイスコア)は生の値のまま=この関数の値を書き込まない。
+ */
+export const m0ResultDisplayRank = (stageId: string, won: boolean, rawRank: number): number =>
+  stageId === 'stage-tutorial' && won ? Math.max(M0_FINALE_RANK, rawRank) : rawRank;
+
 export type M0DungeonPhase =
   | 'radio'       // ジュンの無線が流れ切るまで
   | 'torch'       // 松明を置いた。最初の1本が近づいたら説明、閉じたら計時開始

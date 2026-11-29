@@ -1,5 +1,12 @@
 # Development Log
 
+## v0.25.5954 — 自律の跳びに溜めの間の赤い予告(掟②)・M0の勝利画面の到達ランクを2に【2026-11-30 00:29】
+- 社長「どっちも推薦で」。
+- 跳びの予告: groundJump に groundJumpAimPoint(着地点=判定と同じ式)/groundJumpTelegraphProgress(溜めの頭0→着地1)・溜めの長さと狙いを敵に持たせる(gjCrouchMs/gjAimX/gjAimY)。狙いは今の作りどおり「溜めが明けた瞬間のプレイヤー位置」なので、溜めの間は予告の中心がその点を追い、明けた瞬間に止まる(着地時刻に赤=判定が厳密一致)。溜めの頭で狙いを固める案は挙動・バランスの変更なので未実施(社長判断待ち)。対象=ハンター・パンプキン・研究所Lv3・拳鬼の跳びかかり。描画は drawSweepCircleFill(読むだけ)。
+- M0 の勝利画面: m0Finale.m0ResultDisplayRank で表示だけ max(2,raw)(stage-tutorial の勝利時)。gameStats/pushRunCore/wallMeta は元の値のまま(到達譜の記録を汚さない)。
+- 画で確認(溜めの頭・途中・着地直前・M0勝利画面)。typecheck・eslint エラー0・関連テスト通過。実装は Opus サブエージェント。
+- 自己点検: 憲法第4条・第5条に抵触なし(予告の描画と M0 の表示のみ)。
+
 ## v0.25.5953 — 格闘・鞭のダメージの土台を近接武器から切り離す(自身のLvで 20/28/38)【2026-11-30 00:26】
 - 社長「ナイフの影響の外にしよう。そもそも表示上ナイフを装備してないのだから」→「はい」(格闘 Lv1 20/Lv2 28/Lv3 38)→「鞭も外す」(同値で別定数)。
 - 格闘: brawler.BRAWLER_BASE_DAMAGE_BY_LEVEL + gameStore.brawlerSwingBaseDamage(土台×strikerMeleeMult×装備damageMult)。段・技・秘奥義・格闘中のフィニッシュ/処刑・気功・投げの爆撃・スープレックスの爆発・掌底の破壊を差し替え。孫悟空は phantomTick.phantomBrawlerDamage(記録の格闘Lv=台帳3→常に38)。守護霊は格闘を使わない(withoutBrawler)ので経路なし。

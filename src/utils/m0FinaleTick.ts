@@ -18,7 +18,7 @@ import {
   m0CutsceneNext, m0CutsceneFade, m0CsRunK, M0_CS_LINES, M0_CS_CROUCH_MS,
   m0DungeonInitial, m0DungeonStep, m0DungeonEnemyType, m0DungeonSpawnPoint, m0SwarmLayout, m0DungeonTorchLayout,
   M0_DUNGEON_START_X, M0_DUNGEON_LEFT_X, M0_DUNGEON_RIGHT_X, M0_BOX_AHEAD_PX, M0_BOX_BACK_PX, M0_SWARM_COUNT,
-  M0_REPORT_TEXT, M0_REPORT_BAND_MS, M0_DUNGEON_RADIO, M0_CS_FLARE_FLIGHT_MS,
+  M0_REPORT_TEXT, M0_REPORT_BAND_MS, M0_DUNGEON_RADIO, M0_CS_FLARE_FLIGHT_MS, M0_FINALE_RANK,
   type M0CutsceneStage, type M0DungeonAction,
 } from './m0Finale';
 
@@ -288,8 +288,9 @@ const applyDungeonAction = (a: M0DungeonAction, gameTime: number, showTutorial: 
     }
     case 'rank-up':
       // M0 専用の見せ方(本編の announceRankChange は使わない=年表・初到達の記録・maxRankReached を汚さない)。
-      useGameStore.setState(s => ({ hudDirector: { ...s.hudDirector, rank: 2 } }));
-      st.enqueueWallEvent('rank', `${rankLabel(2)} —— 到達`, WALL_RANK_NAMES_EN[2], '#ff6a55');
+      // リザルトの到達ランクの表示も同じ段(m0ResultDisplayRank)を使う=画面と体験を一致させる。
+      useGameStore.setState(s => ({ hudDirector: { ...s.hudDirector, rank: M0_FINALE_RANK } }));
+      st.enqueueWallEvent('rank', `${rankLabel(M0_FINALE_RANK)} —— 到達`, WALL_RANK_NAMES_EN[M0_FINALE_RANK], '#ff6a55');
       playSfx('rank-up');
       break;
     case 'rank-popup': showTutorial('m0-rank'); break;
