@@ -179,7 +179,7 @@ const ConfigForm = ({ c, onPatch, onReplace, live }: {
       <Field label="特殊操作を自動で"><input type="checkbox" checked={c.autoSpecials} onChange={e => up({ autoSpecials: e.target.checked })} /></Field>
       <Field label="腕前"><Num v={c.skill} min={0} max={1} step={0.1} on={n => up({ skill: n })} /></Field>
       <Field label="ボスとの間合い"><select style={sel} value={c.bossEngage} onChange={e => up({ bossEngage: e.target.value as DpsSimConfig['bossEngage'] })}>
-        <option value="chase">寄る(chase)</option><option value="fixed">動かない(fixed)</option>
+        <option value="chase">寄る(chase)</option><option value="close">張り付き(close)</option><option value="fixed">動かない(fixed)</option>
       </select></Field>
       <Field label="雑魚へ寄る"><select style={sel} value={c.mobEngage} onChange={e => up({ mobEngage: e.target.value as DpsSimConfig['mobEngage'] })}>
         <option value="auto">自動(研究所だけ)</option><option value="fixed">動かない</option><option value="chase">寄る</option>

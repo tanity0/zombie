@@ -7,6 +7,11 @@ import type { Enemy, InputState, Player, Projectile } from '../types/game';
 // ★v0.25.3554: 「この構えは弾ける」の唯一の出どころを共有する(写すな、共通化しろ)。
 import { isDashParryCounterPhase } from './combatTick';
 import { isCorpse, enemyRangeRect, isReaperFamily, isTerminalReaper } from './enemyUtils';
+// DPS部屋(?dpssim=1)だけの「台帳の技」の拾い方(下の ledgerCounterThreatOf)。本編・スモークでは使わない。
+import { isDpsSimRun } from './dpsSimFlag';
+import { counterMoveKeyOf, counterMoveRowOf } from './postureChip';
+import { counterReachShapeFor, inCounterReach } from './counterReach';
+import { reachKeyFor } from './habitEpisode';
 
 // 'rusher' はPACING_PUZZLE.md §5.20(M19・深層ラッシュ試験専用)のペルソナ。既存の通常スモーク
 // (BOT_PERSONAS の巡回)には含めず、専用テストからのみ persona 名で直接呼び出す。
@@ -603,7 +608,7 @@ const CHARGE_HEADING_MIN_DOT = 0.3;
 const PROJECTILE_THREAT_DIST = 160;  // 敵弾をカウンター対象とみなす距離(px)
 const PROJECTILE_THREAT_ETA_MS = 400; // 到達予測がこれ未満なら対象(接近中のみ。離れていく弾は無視)
 
-export type CounterThreatKind = 'jump' | 'charge' | 'projectile' | 'boss-phase' | 'contact-close';
+export type CounterThreatKind = 'jump' | 'charge' | 'projectile' | 'boss-phase' | 'contact-close' | 'ledger';
 
 export interface CounterReactionProfile {
   reactionMs: number; // 検知から発火までの反応遅延(ms)
@@ -689,9 +694,67 @@ const CONTACT_COUNTER_NEAR = 48;
 /** ★v0.25.3596: 接触カウンターの再挑戦間隔ms(叩き台)。発火後この間隔で追跡を解いて構え直す。 */
 export const CONTACT_REFIRE_MS = 500;
 
+// ---------------------------------------------------------------------------------------------
+// ★DPS部屋だけ: 体勢の台帳(postureChip の counterMoveKeyOf → counterMoveRowOf)に載っている技を、
+// カウンターの届く範囲(counterReach の宣言表の図形)に居る時に脅威として拾う。
+// bossState(偶像の拳など)・城ボスの g-*・英雄の技も台帳経由で全部拾える。本編・スモークの拾い方は変えない
+// (findCounterThreat の呼び出しで isDpsSimRun() の時だけ `ledger` を渡す)。
+// ---------------------------------------------------------------------------------------------
+/** 図形の判定に使うプレイヤーの箱(= gameStore の PLAYER_HITBOX。store を import すると循環するので値で持つ・テストで一致を固定)。 */
+export const LEDGER_PLAYER_BOX = 28;
+/**
+ * 溜めの技を押す時刻: 当たり(溜めの満了)の何ms前に押すか。受付(COUNTER_ACCEPT_MS=300)の真ん中に当たりが来る値。
+ * 検知はこれに反応遅延を足した時刻から(=検知→反応遅延→押す、で当たりの LEDGER_PRESS_LEAD_MS 前に押す)。
+ */
+export const LEDGER_PRESS_LEAD_MS = 150;
+/** 体の重なりで成立する技(図形='body')を「届く」とみなす縁どうしの距離(接近雑魚と同じ CONTACT_COUNTER_DIST)。 */
+const LEDGER_BODY_DIST = 90;
+/** 台帳で拾う時の今の盤面。 */
+export interface LedgerThreatCtx { gameTime: number; reactionMs: number }
+
+/**
+ * その敵の今の技が、台帳に載っていて・届く範囲で・押す時刻なら true。純関数(DPS部屋の時だけ呼ばれる)。
+ * - 技の後の硬直・休み(`*-recover` / `*rest*` / crouch / recover)は来る攻撃が無いので拾わない。
+ * - 溜め(`*windup*`)で終わりの時刻(bossStateUntil / aiPhaseUntil)が分かる時は、当たりの直前だけ拾う。
+ *   分からない時・実行中の技は、近づいてくる雑魚と同じく今すぐ拾う。
+ */
+export const ledgerCounterThreatOf = (pcx: number, pcy: number, e: Enemy, ctx: LedgerThreatCtx): boolean => {
+  if (isCorpse(e) || e.health <= 0 || e.dormant) return false;
+  const row = counterMoveRowOf(counterMoveKeyOf(e));
+  if (!row) return false;
+  const state = e.bossState ?? e.aiPhase ?? '';
+  if (!state || state === 'crouch' || state === 'recover' || state.endsWith('-recover') || state.includes('rest')) return false;
+  // 届く範囲(宣言表の図形。宣言の無い州は 'body')。
+  const ecx = e.x + e.width / 2, ecy = e.y + e.height / 2;
+  const shape = counterReachShapeFor(reachKeyFor(e.type, state), {
+    bcx: ecx, bcy: ecy, pcx, pcy,
+    aiFromX: e.aiFromX, aiFromY: e.aiFromY, aiTargetX: e.aiTargetX, aiTargetY: e.aiTargetY,
+    tripleAng: e.bountyTripleAng,
+  });
+  if (shape.kind === 'none') return false;
+  if (shape.kind === 'body') {
+    const r = enemyRangeRect(e);
+    const dx = Math.max(0, Math.abs(r.x + r.width / 2 - pcx) - r.width / 2);
+    const dy = Math.max(0, Math.abs(r.y + r.height / 2 - pcy) - r.height / 2);
+    if (Math.hypot(dx, dy) > LEDGER_BODY_DIST) return false;
+  } else {
+    const h = LEDGER_PLAYER_BOX / 2;
+    if (!inCounterReach(shape, { x: pcx - h, y: pcy - h, width: LEDGER_PLAYER_BOX, height: LEDGER_PLAYER_BOX },
+      { x: e.x, y: e.y, width: e.width, height: e.height })) return false;
+  }
+  // 押す時刻。
+  const until = e.bossState ? e.bossStateUntil : e.aiPhaseUntil;
+  if (state.includes('windup') && until !== undefined) {
+    const remain = until - ctx.gameTime;
+    return remain > 0 && remain <= ctx.reactionMs + LEDGER_PRESS_LEAD_MS;
+  }
+  return true;
+};
+
 const findCounterThreat = (
   pcx: number, pcy: number, enemies: readonly Enemy[], projectiles: readonly Projectile[],
   seesBossPhases = false,
+  ledger: LedgerThreatCtx | null = null,
 ): { id: string; kind: CounterThreatKind } | null => {
   for (const e of enemies) {
     if (e.aiPhase === 'jump' && jumpIsThreat(pcx, pcy, e)) return { id: e.id, kind: 'jump' };
@@ -701,6 +764,12 @@ const findCounterThreat = (
   }
   for (const p of projectiles) {
     if (projectileIsThreat(pcx, pcy, p)) return { id: p.id, kind: 'projectile' };
+  }
+  // ★DPS部屋だけ(ledger は isDpsSimRun() の時だけ渡る): 台帳の技。
+  if (ledger) {
+    for (const e of enemies) {
+      if (ledgerCounterThreatOf(pcx, pcy, e, ledger)) return { id: e.id, kind: 'ledger' };
+    }
   }
   // ★v0.25.3560(社長報告3回目「カウンターもしない。敵が歩いてくるのに棒立ちで当たる」の根本):
   // このゲームの近接カウンターの実体は applyContactDamage の「窓が開いている間に敵が触れたら弾く」。
@@ -746,7 +815,12 @@ const findCounterThreat = (
 const threatStillValid = (
   threatId: string, kind: CounterThreatKind, pcx: number, pcy: number,
   enemies: readonly Enemy[], projectiles: readonly Projectile[],
+  ledger: LedgerThreatCtx | null = null,
 ): boolean => {
+  if (kind === 'ledger') {
+    const le = enemies.find(ee => ee.id === threatId);
+    return !!le && !!ledger && ledgerCounterThreatOf(pcx, pcy, le, ledger);
+  }
   if (kind === 'projectile') {
     const p = projectiles.find(pp => pp.id === threatId);
     return !!p && projectileIsThreat(pcx, pcy, p);
@@ -797,13 +871,15 @@ export const decideCounterReaction = (
   if (!base) return false;
   const sp = skill ? botSkillProfile(skill) : null;
   const profile = sp ? { reactionMs: sp.reactionMs, chance: sp.counterChance } : base;
+  // ★DPS部屋の時だけ台帳の技も拾う(それ以外は null=従来どおり)。
+  const ledger: LedgerThreatCtx | null = isDpsSimRun() ? { gameTime, reactionMs: profile.reactionMs } : null;
 
   // ★v0.25.3618(社長指示「マスターはカウンターを積極的に狙いに行って。全部カウンターする勢いで。
   // (もちろんCDの制約の中で)」): counterEager(master)は人間モデル(1脅威ずつ追跡・1回抽選)を
   // 使わず、**毎回その場の脅威を取り直してCDが明けていれば撃つ**。反応遅延(reactionMs)だけは残す
   // (同一フレーム検知→発火の超人化はしない)。連続再発火の律速はカウンターCDそのもの。
   if (sp?.counterEager) {
-    const found = findCounterThreat(pcx, pcy, enemies, projectiles, sp.seesBossCounterPhases === true);
+    const found = findCounterThreat(pcx, pcy, enemies, projectiles, sp.seesBossCounterPhases === true, ledger);
     if (!found) { state.threatId = null; state.kind = null; state.fired = false; return false; }
     if (state.threatId !== found.id || state.kind !== found.kind) {
       state.threatId = found.id; state.kind = found.kind;
@@ -817,7 +893,7 @@ export const decideCounterReaction = (
   }
 
   // 追跡中の脅威が消えた/条件を外れたら解除(遅延中に消えたら撃たない=ここで打ち切られる)。
-  if (state.threatId !== null && !threatStillValid(state.threatId, state.kind as CounterThreatKind, pcx, pcy, enemies, projectiles)) {
+  if (state.threatId !== null && !threatStillValid(state.threatId, state.kind as CounterThreatKind, pcx, pcy, enemies, projectiles, ledger)) {
     state.threatId = null; state.kind = null; state.fired = false;
   }
   // ★v0.25.3596(社長報告5回目「カウンターもしてるようには見えない」の真因):
@@ -833,7 +909,7 @@ export const decideCounterReaction = (
   // 新規検知(追跡中の脅威が無い時のみ=1脅威ずつ処理。検知ごとに1回だけ抽選する)。
   if (state.threatId === null) {
     // ★v0.25.3554: 上級(skilled/master)だけがボスの構え(isDashParryCounterPhase)まで見る。
-    const found = findCounterThreat(pcx, pcy, enemies, projectiles, sp?.seesBossCounterPhases === true);
+    const found = findCounterThreat(pcx, pcy, enemies, projectiles, sp?.seesBossCounterPhases === true, ledger);
     if (found) {
       state.threatId = found.id; state.kind = found.kind;
       state.detectedAt = gameTime;

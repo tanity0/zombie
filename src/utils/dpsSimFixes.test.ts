@@ -29,7 +29,9 @@ const { GLEN_FORM1_HP_MULT } = await import('./glenChain');
 const { bountyMaxHealth } = await import('./bountyTick');
 const { spawnEnemyAt } = await import('./enemyUtils');
 const { createDpsSimMeter } = await import('./dpsSimMeter');
-const { dpsSimChaseInput, dpsSimShouldChase } = await import('./dpsSimDriver');
+const { dpsSimChaseInput, dpsSimShouldChase, dpsSimBossEngageRange, DPS_SIM_CLOSE_RANGE_PX } = await import('./dpsSimDriver');
+const { MELEE_RADIUS, PLAYER_HITBOX } = await import('../store/gameStore');
+const bot = await import('./playtestBot');
 const { decodeSourceMapLines, lookupSourceLine } = await import('./dpsSimSourceMap');
 const sim = await import('./dpsSim');
 const { BASE_CAP, R7_CAP_MIN, R7_CAP_MAX } = await import('./rankAssessor');
@@ -194,6 +196,49 @@ describe('5/6 寄り方・測定対象外', () => {
     expect(dpsSimChaseInput(-0.7, -0.7)).toEqual({ up: true, down: false, left: true, right: false });
     expect(dpsSimShouldChase(100, 100)).toBe(true);
     expect(dpsSimShouldChase(79, 100)).toBe(false);
+  });
+  it('張り付き(close): 武器に関係なく、寄る目標の距離が近接の距離になる(chase/fixed は主力の射程のまま)', () => {
+    expect(cfg.normalizeDpsSimConfig({ bossEngage: 'close' }).bossEngage).toBe('close');
+    expect(cfg.normalizeDpsSimConfig({ bossEngage: 'nope' }).bossEngage).toBe('chase');
+    expect(DPS_SIM_CLOSE_RANGE_PX).toBe(MELEE_RADIUS);
+    const gun = { kind: 'gun' as const, px: 400 };
+    const melee = { kind: 'melee' as const, px: 120 };
+    expect(dpsSimBossEngageRange('close', gun)).toEqual({ kind: 'close', px: MELEE_RADIUS });
+    expect(dpsSimBossEngageRange('close', melee)).toEqual({ kind: 'close', px: MELEE_RADIUS });
+    expect(dpsSimBossEngageRange('chase', gun)).toEqual(gun);
+    expect(dpsSimBossEngageRange('fixed', melee)).toEqual(melee);
+    // 近接の距離の8割より遠ければ寄り続ける(ボスが離れても張り付く)。
+    expect(dpsSimShouldChase(MELEE_RADIUS, MELEE_RADIUS)).toBe(true);
+    expect(dpsSimShouldChase(MELEE_RADIUS * 0.5, MELEE_RADIUS)).toBe(false);
+  });
+  it('DPS部屋だけ、台帳の技(偶像の拳の溜め)を届く範囲・当たりの直前にカウンターの脅威として拾う', () => {
+    expect(bot.LEDGER_PLAYER_BOX).toBe(PLAYER_HITBOX);
+    const idol = spawnEnemyAt('idol', 0, 0, 0);
+    const icx = idol.x + idol.width / 2, icy = idol.y + idol.height / 2;
+    const pcx = icx + 60, pcy = icy; // 拳の帯(長さ90)の中
+    const until = 10_000;
+    const punch = { ...idol, bossState: 'idol-punch-windup', bossStateUntil: until } as typeof idol;
+    const reactionMs = 150;
+    const ctx = (t: number) => ({ gameTime: t, reactionMs });
+    // 当たりの直前(反応遅延+150ms以内)だけ拾う。
+    expect(bot.ledgerCounterThreatOf(pcx, pcy, punch, ctx(until - 1000))).toBe(false);
+    expect(bot.ledgerCounterThreatOf(pcx, pcy, punch, ctx(until - reactionMs - bot.LEDGER_PRESS_LEAD_MS))).toBe(true);
+    expect(bot.ledgerCounterThreatOf(pcx, pcy, punch, ctx(until))).toBe(false);
+    // 帯の外・技の後の硬直は拾わない。
+    expect(bot.ledgerCounterThreatOf(icx + 400, icy, punch, ctx(until - 100))).toBe(false);
+    expect(bot.ledgerCounterThreatOf(pcx, pcy, { ...punch, bossState: 'idol-punch-recover' } as typeof idol, ctx(until - 100))).toBe(false);
+    // decideCounterReaction: DPS部屋なら押す・それ以外では今どおり押さない。
+    const run = (on: boolean) => {
+      flag.__setDpsSimRunForTest(on);
+      try {
+        const st = bot.createCounterThreatState();
+        const t0 = until - reactionMs - bot.LEDGER_PRESS_LEAD_MS;
+        bot.decideCounterReaction('standard', st, pcx, pcy, [punch], [], t0, 0, () => 0, 'skilled');
+        return bot.decideCounterReaction('standard', st, pcx, pcy, [punch], [], t0 + reactionMs, 0, () => 0, 'skilled');
+      } finally { flag.__setDpsSimRunForTest(null); }
+    };
+    expect(run(true)).toBe(true);
+    expect(run(false)).toBe(false);
   });
   it('S7・EX は雑魚が測定対象外(本編で通常湧きが無い)', () => {
     expect(Object.keys(sim.DPS_SIM_NO_MOB_STAGES).sort()).toEqual(['stage-7', 'stage-ex1']);

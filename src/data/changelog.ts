@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6001', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6000', items: ['亡霊の呪いの墓石は、弾いた数だけ体勢を削る', '亡霊の叫びは紫の範囲が狭まり、溜めが少しだけ長くなった']},
   { version: '0.25.5999', items: [
     '体勢の崩れ方を作り直した。カウンターの削りは、防いだ敵の技が読みにくいほど大きい',

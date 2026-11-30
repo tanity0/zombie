@@ -11,6 +11,7 @@
 // ダメージ・湧き・敵の体力の式には一切触れない(受け入れ条件1)。
 import {
   useGameStore, isKatanaMode, isBrawlerMode, isWhipMode, meleeReachOf, KATANA_DASH_DISTANCE,
+  MELEE_RADIUS, enemyMeleeDist,
 } from '../store/gameStore';
 import { AMMO_FIELD, getActiveGun, getGuns, gunEffectiveRangePx } from './weaponUtils';
 import { isCorpse, isBossType, isPumpkinTier, activeAreaThresholds } from './enemyUtils';
@@ -68,8 +69,8 @@ export interface DpsSimDriverOpts {
   counterRate: number;
   /** 居座りで外した時に呼ぶ(計測へ数を渡す)。 */
   onSquatRemoved?: (e: Enemy) => void;
-  /** ボスとの間合い: chase=主力の射程に収まるよう寄る(既定)/ fixed=動かない。 */
-  bossEngage?: 'fixed' | 'chase';
+  /** ボスとの間合い: chase=主力の射程に収まるよう寄る(既定)/ fixed=動かない / close=武器に関係なく近接の距離まで張り付く。 */
+  bossEngage?: 'fixed' | 'chase' | 'close';
   /** 雑魚(研究所の置き敵)へ寄るか。true の間は居座りの掃除をしない(こちらから行く)。 */
   mobChase?: boolean;
   /** 2丁目の持ち替え(onEmpty=弾倉が空になったら弾の入ったもう1丁を構える)。 */
@@ -82,6 +83,20 @@ export const dpsSimMainRange = (p: Parameters<typeof meleeReachOf>[0]): { kind: 
   const gun = getActiveGun(p);
   return gun ? { kind: 'gun', px: gunEffectiveRangePx(gun) } : { kind: 'melee', px: meleeReachOf(p) };
 };
+
+/**
+ * 張り付き(bossEngage='close')で保つ距離=ボスの当たり判定の縁から、近接の届く距離(MELEE_RADIUS=指を離した時の振り・カウンターの届く距離)。
+ * 武器に関係なくこの距離まで寄る(近距離の技を誘うため)。
+ */
+export const DPS_SIM_CLOSE_RANGE_PX = MELEE_RADIUS;
+/**
+ * ボスへ寄る時に保つ射程。close=武器に関係なく DPS_SIM_CLOSE_RANGE_PX / それ以外=主力の射程。純関数。
+ * (fixed はそもそも寄らないので呼ばれないが、値は主力の射程を返す。)
+ */
+export const dpsSimBossEngageRange = (
+  engage: DpsSimDriverOpts['bossEngage'], main: { kind: 'melee' | 'gun'; px: number },
+): { kind: 'melee' | 'gun' | 'close'; px: number } =>
+  engage === 'close' ? { kind: 'close', px: DPS_SIM_CLOSE_RANGE_PX } : main;
 
 interface DriverState {
   opts: DpsSimDriverOpts;
@@ -167,7 +182,18 @@ export const dpsSimDriverStep = (gameTime: number): void => {
       const dd = Math.hypot(ddx, ddy);
       if (dd < tgtD) { tgtD = dd; tgt = e; }
     }
-    if (tgt) {
+    if (tgt && bosses.length > 0 && d.opts.bossEngage === 'close') {
+      // 張り付き: 武器に関係なく、ボスの当たり判定の縁(近接の判定と同じ測り方)から近接の距離まで寄り、ボスが動いても追い続ける。
+      const r = dpsSimBossEngageRange('close', dpsSimMainRange(p));
+      d.chase.range = { kind: r.kind, px: r.px };
+      chasing = true;
+      if (dpsSimShouldChase(enemyMeleeDist(pcx0, pcy0, tgt), r.px)) {
+        const tc = enemyCenter(tgt);
+        const l = Math.hypot(tc.x - pcx0, tc.y - pcy0) || 1;
+        setDpsSimMoveInput(dpsSimChaseInput((tc.x - pcx0) / l, (tc.y - pcy0) / l));
+        d.chase.bossSteps++;
+      } else setDpsSimMoveInput(null);
+    } else if (tgt) {
       const main = dpsSimMainRange(p);
       // 研究所の置き敵は視界(起床)まで寄る=眠ったままでは当たらない。
       const range = bosses.length === 0 && tgt.dormant ? Math.min(main.px, 150) : main.px;

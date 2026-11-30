@@ -23,8 +23,8 @@ export const DPS_SIM_CLASSES: readonly CharacterClass[] = ['warrior', 'mage', 'r
 export type DpsSimGrowthPreset = 'none' | 'seventy' | 'max';
 export type DpsSimCritMode = 'roll' | 'always' | 'never';
 export type DpsSimComboTarget = 'comboMaster' | 'brawler' | 'both';
-/** ボスとの間合い: fixed=動かない / chase=主力の射程に収まるよう距離を保つ(被弾はしない)。 */
-export type DpsSimBossEngage = 'fixed' | 'chase';
+/** ボスとの間合い: fixed=動かない / chase=主力の射程に収まるよう距離を保つ(被弾はしない) / close=武器に関係なくボスの縁から近接の距離まで張り付く(近距離の技を誘う)。 */
+export type DpsSimBossEngage = 'fixed' | 'chase' | 'close';
 /** 雑魚への寄り方: auto=研究所(S2)だけ置き敵へ寄る・ほかは動かない / fixed / chase。 */
 export type DpsSimMobEngage = 'auto' | 'fixed' | 'chase';
 /** 2丁目の持ち替え: none=本編どおり(弾切れの自動の持ち替えだけ。予備弾が無限なので起きない) / onEmpty=構えた銃の弾倉が空になったら、弾の入ったもう1丁を構える(HUDの銃の枠を押す=プレイヤーの操作)。 */
@@ -208,7 +208,7 @@ export const normalizeDpsSimConfig = (raw: unknown): DpsSimConfig => {
     autoSpecials: r.autoSpecials !== false,
     skill,
     counterRate: skill,
-    bossEngage: r.bossEngage === 'fixed' ? 'fixed' : 'chase',
+    bossEngage: r.bossEngage === 'fixed' || r.bossEngage === 'close' ? r.bossEngage : 'chase',
     mobEngage: r.mobEngage === 'fixed' || r.mobEngage === 'chase' ? r.mobEngage : 'auto',
     // 前に捨てたキーは持ち越す(守護霊の読み込み→正規化の2段で消えないように)。
     droppedKeys: [...new Set([...(Array.isArray(r.droppedKeys) ? r.droppedKeys.filter((x): x is string => typeof x === 'string') : []), ...dropped])],

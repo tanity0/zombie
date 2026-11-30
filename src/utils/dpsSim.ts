@@ -164,7 +164,7 @@ export interface DpsSimResult {
   skill: number;
   skillRate: number;
   /** 寄り方(ボス・雑魚)。 */
-  engage: { boss: 'fixed' | 'chase'; mob: 'fixed' | 'chase'; mobReason: string | null };
+  engage: { boss: 'fixed' | 'chase' | 'close'; mob: 'fixed' | 'chase'; mobReason: string | null };
   /** 雑魚が測れるか(S7・EX は本編で通常湧きが無い=対象外)。 */
   mobMeasurable: { ok: boolean; reason: string | null; eventsIn: string[] };
   /** そのランクの盤面の仕様(本編の関数から読むだけ)と、実際に観測した値。 */
