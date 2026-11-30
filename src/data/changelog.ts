@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.5986', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.5985', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.5984', items: ['パイルドライバーは撃つ間隔が長くなり、一発ごとの重さが増した。ボスの体勢の崩れ方はゆるやかになった']},
   { version: '0.25.5983', items: ['ゲーム内容の変更はありません']},
