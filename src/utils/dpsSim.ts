@@ -39,6 +39,9 @@ import {
   startDpsSimClock, stopDpsSimClock, setDpsSimAfterStep, setDpsSimSpeed, dpsSimClockSteps, dpsSimClockSpeed, setDpsSimFastStateCopy,
 } from './dpsSimClock';
 import type { Enemy, EnemyType } from '../types/game';
+import { isBossPostureBroken, usesPostureSystem, bossPostureMax } from './bossPosture';
+import { currentMasterySource } from './masteryRun';
+import { createDpsSimPostureMeter, type DpsSimPostureMeter, type DpsSimPostureSummary } from './dpsSimPosture';
 
 /** App(bare)から受け取る出撃の口。出撃は本編の startGame をそのまま通す。 */
 export interface DpsSimAppApi { start: (characterClass: string) => Promise<void> }
@@ -93,6 +96,10 @@ interface RunState {
   puzzle: { steps: number; byKoma: Record<string, number>; capMax: number; capSum: number; targetSum: number; targetMax: number; tightenedSteps: number; softenedSteps: number };
   /** 呼び出し元の位置(変換後)。結果を出す時にソースの行へ戻す。 */
   sitePos: Map<string, DpsSimStackFrame>;
+  /** 体勢の計測(火力と切り分ける)。 */
+  posture: DpsSimPostureMeter;
+  /** 致命の一撃が出た直後の1発(=その一撃の実際の当たり)を拾うための控え(敵id)。歩の終わりに捨てる。 */
+  pendingFatal: Set<string>;
 }
 let run: RunState | null = null;
 let lastResult: DpsSimResult | null = null;
@@ -129,6 +136,8 @@ export interface DpsSimResult {
   siteSources: Record<string, string>;
   skillSlotsUncapped: boolean;
   probe: DpsSimProbe;
+  /** 体勢の計測(火力=meter とは別に。撃破時間は今どおり致命込み)。 */
+  posture: DpsSimPostureSummary;
 }
 
 /** 1発の検算(本編の関数で「今の設定ならこの値」を出す)。受け入れ条件3。 */
@@ -183,7 +192,7 @@ export const DPS_SIM_NO_MOB_STAGES: Readonly<Record<string, string>> = {
  * スタックの文字列から「呼び出し元」(関数@ファイル:行)を取る(計測の中の葉・ゲームの式には触れない)。
  * 計測と包み(damageEnemy・withMastery・貯める口・この計測そのもの)は飛ばし、src/ の最初の枠を返す。名前の無い枠はファイル:行だけ。
  */
-const SITE_SKIP = /^(damageEnemy|withMastery(?:\.\w+)?|noteMasteryDirectHits|onHit|noteDpsSimHit|set|setState|Array\.\w+|Map\.\w+|Set\.\w+)$/;
+const SITE_SKIP = /^(applyBossPostureDamage|applyBrokenGunReward|applyBrokenMeleeFatal|tickBossPosture|onPosture\w*|damageEnemy|withMastery(?:\.\w+)?|noteMasteryDirectHits|onHit|noteDpsSimHit|set|setState|Array\.\w+|Map\.\w+|Set\.\w+)$/;
 export interface DpsSimStackFrame { fn: string | null; url: string; short: string; line: number; col: number; site: string }
 export const dpsSimSiteFromStack = (stack: string): { fn: string | null; site: string; frame: DpsSimStackFrame | null; caller: DpsSimStackFrame | null } => {
   const frames: DpsSimStackFrame[] = [];
@@ -195,7 +204,7 @@ export const dpsSimSiteFromStack = (stack: string): { fn: string | null; site: s
     const fn = m[1] ? m[1].replace(/^Object\./, '').replace(/^new /, '') : null;
     const file = m[2].replace(/\?.*$/, '');
     if (!/\/src\//.test(file)) continue;
-    if (/\/utils\/(dpsSim\w*|masteryRun)\.ts$/.test(file)) continue;
+    if (/\/utils\/(dpsSim\w*|masteryRun|bossPosture)\.ts$/.test(file)) continue;
     if (fn && SITE_SKIP.test(fn)) continue;
     const short = file.replace(/^.*\/src\//, '');
     frames.push({ fn, url: m[2], short, line: Number(m[3]), col: Number(m[4]), site: `${fn ?? '?'}@${short}:${m[3]}:${m[4]}` });
@@ -345,6 +354,13 @@ const observeStep = (): void => {
   }
   // 消えた個体の理由は本編の消失ログ(ENEMY_REMOVE_CAUSE・読むだけ)から引く=倒れた歩で消える型の撃破を取りこぼさない。
   r.meter.observe({ gameTime: st.gameTime, timeStopped, enemies, rank: getPuzzleDebug()?.rank ?? null, removedCause: id => ENEMY_REMOVE_CAUSE.get(id) });
+  // 体勢(ボスだけ・本編の判定を読むだけ): 紫の間の秒と、演出明け(=崩しまでの秒の起点)を数える。
+  r.posture.observe({
+    gameTime: st.gameTime, timeStopped,
+    enemies: st.enemies.filter((e, i) => enemies[i].boss && !enemies[i].corpse && e.health > 0 && usesPostureSystem(e))
+      .map(e => ({ id: e.id, type: e.type, boss: true, broken: isBossPostureBroken(e, st.gameTime), max: bossPostureMax(e) })),
+  });
+  r.pendingFatal.clear(); // 致命の控えはその歩の1発にだけ掛かる
 };
 
 /** 設定を入れて出撃する(本編の出撃の経路)。終わったら stopDpsSim。 */
@@ -374,12 +390,33 @@ export const startDpsSim = async (rawConfig: unknown, opts?: DpsSimStartOpts): P
     mobChase: config.mobEngage === 'chase' || (config.mobEngage === 'auto' && config.stageId === 'stage-2'),
     puzzle: { steps: 0, byKoma: {}, capMax: 0, capSum: 0, targetSum: 0, targetMax: 0, tightenedSteps: 0, softenedSteps: 0 },
     sitePos: new Map(),
+    posture: createDpsSimPostureMeter(), pendingFatal: new Set(),
   };
   setDpsSimHooks({
     onDamageNumber: (v, crit) => { if (run?.metering) run.meter.noteNumber(v, crit); },
     onDrop: (type, value) => { if (run?.metering) run.meter.noteDrop(type, value); },
     onXp: (amount) => { if (run?.metering) run.meter.noteXp(amount); },
     onHit: (h) => { if (run?.metering) noteDpsSimHit(h); },
+    onPosture: (ev) => {
+      const r = run;
+      if (!r?.metering) return;
+      const E = Error as unknown as { stackTraceLimit?: number }; // 包みが深いので一時的に広げる(noteDpsSimHit と同じ)
+      const prevLimit = E.stackTraceLimit;
+      E.stackTraceLimit = 25;
+      const stack = new Error().stack ?? '';
+      E.stackTraceLimit = prevLimit;
+      const { fn, frame, caller } = dpsSimSiteFromStack(stack);
+      // 名前の無い枠(damageEnemy の中の無名の関数など)は1つ上の呼び手の名、それも無ければファイル:行(変換後)で区別する。
+      const at = fn ?? caller?.fn ?? (frame ? `${frame.short}:${frame.line}` : '?');
+      r.posture.noteDamage({ ...ev, label: `${ev.impact}@${at}[${currentMasterySource() ?? '-'}]` });
+    },
+    onPostureRecover: (id, amount) => { if (run?.metering) run.posture.noteRecover(id, amount); },
+    onPostureReward: (ev) => {
+      const r = run;
+      if (!r?.metering) return;
+      r.posture.noteReward(ev.enemyId, ev.kind, ev.base, ev.reward, ev.maxHp);
+      if (ev.kind === 'fatal') r.pendingFatal.add(ev.enemyId);
+    },
   });
   await app.start(config.characterClass);
   // 置き場所(監査の反映 3): 区域の帯の中央の距離。研究所・洋館の通路は既存のその場の作り(出撃地点)に置く。
@@ -467,6 +504,7 @@ const buildResult = (): DpsSimResult | null => {
     siteSources: {},
     skillSlotsUncapped: r.config.skillUncap,
     probe: dpsSimProbe(),
+    posture: r.posture.summary(),
   };
 };
 
@@ -486,6 +524,8 @@ const noteDpsSimHit = (h: DpsSimHit): void => {
     label: dpsSimHitLabel(h, fn), site: caller ? `${site} < ${caller.site}` : site, amount: h.amount, real: h.real, crit: h.crit, enemyType: h.enemyType,
     boss: enemy ? isDpsSimBossLike(enemy) : isDpsSimBossLike({ type: h.enemyType as EnemyType }),
   });
+  // 致命の一撃の直後の1発=その一撃の実際の当たり(体勢の計測の崩しごとの行へ添える)。
+  if (r.pendingFatal.delete(h.enemyId)) r.posture.noteFatalHit(h.enemyId, h.amount, h.real);
 };
 
 /** いまの結果(走らせたまま読む)。 */

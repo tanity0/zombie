@@ -239,6 +239,7 @@ const Hud = ({ onBack }: { onBack: () => void }) => {
         <div style={{ marginTop: 4 }}>湧いた型: {Object.entries(m.spawns.byType).map(([t, n]) => `${t}:${n}`).join(' ')}</div>
         <div>区域: {Object.entries(m.spawns.byArea).map(([t, n]) => `${t}:${n}`).join(' ')}</div>
         {m.bossAlive.map(b => <div key={b.type} style={{ color: '#fca5a5' }}>ボス {b.type} {fmt(b.hp, 0)}/{fmt(b.maxHp, 0)} 経過{fmt((b.fightMs ?? 0) / 1000, 0)}s 近接{fmt(b.meleeReachFrac * 100, 0)}%</div>)}
+        {res?.posture.bosses.map(b => <div key={b.id} style={{ color: '#d8b4fe' }}>体勢 {b.type} 崩し{b.breaks}回 最初{fmt(b.firstBreakS ?? NaN, 1)}s 紫{fmt(b.purpleS, 1)}s 削り{fmt(b.chipTotal, 0)}/回復{fmt(b.recovered, 0)}(最大{fmt(b.max, 0)})</div>)}
         {res?.bossKills.map((b, i) => <div key={i} style={{ color: '#fde68a' }}>撃破 {b.type} {fmt((b.fightMs ?? 0) / 1000, 1)}s(帯{b.band[0]}-{b.band[1]} 差{fmt(b.diffFromBandS, 1)})</div>)}
       </>)}
       {open && (

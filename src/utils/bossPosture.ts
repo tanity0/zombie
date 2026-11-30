@@ -2,6 +2,8 @@ import type { Enemy, EnemyType } from '../types/game';
 import { isEngageableBoss } from './bossEngagement';
 import { hasStrongIndividualMark, isBountyType, isGuardianPhantom } from './enemyUtils';
 import { REAPER2_CONFIG } from '../config/reaper'; // PACING_PUZZLE.md §14-4-5(?rp2post=)
+// DPSシミュレーション(開発用): 計測の口だけ(値は変えない)。sim でなければ呼ばない=本編は1bitも変わらない。
+import { dpsSimHooks, isDpsSimRun, type DpsSimPostureEvent } from './dpsSimFlag';
 
 // 社長指示v0.25.3295「パンプキンなどの強敵にも紫システムだけ追加」: 交戦ボスに加え、この強敵2体
 // (isBossTypeだがボス交戦システム=カメラ/湧き制御を持たない)も体勢値→紫の完全気絶を持つ。
@@ -157,15 +159,19 @@ export const applyBossPostureDamage = (
   // 倍率(×1.5/1.75/2.0)。既定1=他の全impact/未所持は無改変。
   impactMult = 1,
 ): { patch: Partial<Enemy>; triggered: boolean } | null => {
-  if (!usesPostureSystem(enemy) || isBossPostureBroken(enemy, gameTime)) return null;
-  if (gameTime < (enemy.bossPostureLockUntil ?? 0)) return null;
+  if (!usesPostureSystem(enemy)) return null;
+  // DPSシミュレーションの計測(値は変えない・sim 以外は呼ばない)。
+  const simNote = isDpsSimRun() ? dpsSimHooks().onPosture : undefined;
+  if (isBossPostureBroken(enemy, gameTime)) { simNote?.(postureSimEvent(enemy, impact, gameTime, 'broken')); return null; }
+  if (gameTime < (enemy.bossPostureLockUntil ?? 0)) { simNote?.(postureSimEvent(enemy, impact, gameTime, 'lock')); return null; }
   // ★削りのCD(社長指示2026-09-17): 同じ敵への削りは POSTURE_CHIP_CD_MS に1回まで。
   // 複数弾をカウンターで返した時に、弾の数だけ削りが入るのを防ぐ。
   const lastAt = enemy.bossPostureLastDamageAt;
-  if (lastAt !== undefined && gameTime < lastAt + POSTURE_CHIP_CD_MS) return null;
+  if (lastAt !== undefined && gameTime < lastAt + POSTURE_CHIP_CD_MS) { simNote?.(postureSimEvent(enemy, impact, gameTime, 'cd')); return null; }
   const max = bossPostureMax(enemy);
   const before = bossPostureNow(enemy);
   const after = Math.max(0, before - max * IMPACT_RATIO[impact] * impactMult * POSTURE_CHIP_MULT);
+  simNote?.({ ...postureSimEvent(enemy, impact, gameTime, null), before, after, triggered: after <= 0 });
   let recoveryCap = enemy.bossPostureRecoveryCap ?? max;
   for (const checkpoint of [0.75, 0.50, 0.25]) {
     const value = max * checkpoint;
@@ -198,6 +204,14 @@ export const applyBossPostureDamage = (
   };
 };
 
+/** DPSシミュレーションの計測へ渡す形(削れなかった時=前後とも今の値)。 */
+const postureSimEvent = (
+  enemy: Enemy, impact: BossPostureImpact, gameTime: number, blocked: 'cd' | 'lock' | 'broken' | null,
+): DpsSimPostureEvent => {
+  const now = bossPostureNow(enemy);
+  return { enemyId: enemy.id, enemyType: enemy.type, impact, before: now, after: now, max: bossPostureMax(enemy), triggered: false, blocked, gameTime };
+};
+
 export const tickBossPosture = (enemy: Enemy, gameTime: number, deltaTime: number): Partial<Enemy> | null => {
   if (!usesPostureSystem(enemy)) return null;
   const max = bossPostureMax(enemy);
@@ -215,7 +229,9 @@ export const tickBossPosture = (enemy: Enemy, gameTime: number, deltaTime: numbe
   if (posture >= max || gameTime < (enemy.bossPostureLastDamageAt ?? -Infinity) + BOSS_POSTURE_RECOVERY_DELAY_MS) return null;
   const cap = enemy.bossPostureRecoveryCap ?? max;
   const next = Math.min(cap, posture + max * BOSS_POSTURE_RECOVERY_PER_SEC * deltaTime);
-  return next === posture ? null : { bossPosture: next };
+  if (next === posture) return null;
+  if (isDpsSimRun()) dpsSimHooks().onPostureRecover?.(enemy.id, next - posture); // 計測だけ(値は変えない)
+  return { bossPosture: next };
 };
 
 export const applyBrokenGunReward = (
@@ -224,6 +240,7 @@ export const applyBrokenGunReward = (
   if (!isBossPostureBroken(enemy, gameTime)) return null;
   const remaining = Math.max(0, enemy.bossBreakRewardRemaining ?? 0);
   const bonus = Math.min(remaining, baseDamage * 4);
+  if (isDpsSimRun()) dpsSimHooks().onPostureReward?.({ enemyId: enemy.id, kind: 'gun', base: baseDamage, reward: bonus, maxHp: enemy.maxHealth }); // 計測だけ
   return { damage: baseDamage + bonus, patch: { bossBreakRewardRemaining: remaining - bonus } };
 };
 
@@ -236,8 +253,12 @@ export const applyBrokenMeleeFatal = (
   enemy: Enemy, baseDamage: number, gameTime: number,
 ): { damage: number; patch: Partial<Enemy> } | null => {
   if (!isBossPostureBroken(enemy, gameTime)) return null;
+  const finishPart = baseDamage * 5;
+  const rewardPart = Math.max(0, enemy.bossBreakRewardRemaining ?? 0);
+  // 計測だけ(値は変えない): 土台×5 の部分と報酬予算の残りを分けて知らせる(下の damage の2つの項そのもの)。
+  if (isDpsSimRun()) dpsSimHooks().onPostureReward?.({ enemyId: enemy.id, kind: 'fatal', base: finishPart, reward: rewardPart, maxHp: enemy.maxHealth });
   return {
-    damage: baseDamage * 5 + Math.max(0, enemy.bossBreakRewardRemaining ?? 0),
+    damage: finishPart + rewardPart,
     patch: {
       bossPosture: bossPostureMax(enemy),
       bossPostureRecoveryCap: bossPostureMax(enemy),

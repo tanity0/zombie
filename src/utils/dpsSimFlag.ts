@@ -108,6 +108,29 @@ export interface DpsSimHooks {
    * via=適用点('damageEnemy' か、直接減らす関数の名と枝)。
    */
   onHit?: (h: DpsSimHit) => void;
+  /** 体勢の削りの入口に来た(utils/bossPosture.applyBossPostureDamage)。blocked=削れなかった理由(null=削れた)。値は変えない。 */
+  onPosture?: (ev: DpsSimPostureEvent) => void;
+  /** 体勢が回復で戻った(tickBossPosture)。amount=戻った量。 */
+  onPostureRecover?: (enemyId: string, amount: number) => void;
+  /**
+   * 紫の報酬が出た(applyBrokenMeleeFatal / applyBrokenGunReward が値を返した)。base=土台の部分(致命=土台×5 / 銃=土台)、
+   * reward=報酬予算から出た分(致命=bossBreakRewardRemaining の残り / 銃=bonus)。この直後の onHit の1発が、その一撃の実際の当たり。
+   */
+  onPostureReward?: (ev: { enemyId: string; kind: 'fatal' | 'gun'; base: number; reward: number; maxHp: number }) => void;
+}
+export interface DpsSimPostureEvent {
+  enemyId: string;
+  enemyType: string;
+  impact: string;
+  /** 削る前・後の体勢値(blocked の時は同じ)。 */
+  before: number;
+  after: number;
+  max: number;
+  /** この削りで崩れた(紫になった)。 */
+  triggered: boolean;
+  /** 削れなかった理由: cd=削りのCD / lock=再ブレイクのロック / broken=既に紫 / null=削れた。 */
+  blocked: 'cd' | 'lock' | 'broken' | null;
+  gameTime: number;
 }
 export interface DpsSimHit {
   enemyId: string;
