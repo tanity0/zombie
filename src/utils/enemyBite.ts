@@ -639,7 +639,8 @@ const BODY_SLAM_BOSS_STATES = new Set<string>([
 // こちらは「体が武器か」の表——同じではない(上のコメントどおり)。**逆向きの差分**(貫通表に
 // 居るが体をぶつけに行っていない州)を引く: 偶像の離脱ローリング(idol-roll)は逃げる移動であって
 // 攻撃ではないのに、表の流用で「触れたら痛い+受け流し可」になっていた。
-const PASS_THROUGH_NOT_BODY_SLAM = new Set<string>(['idol-roll']);
+// ラフィの挟み斬りの宙(flank-hop)も同じ: 地上物は跳び越える(貫通表)が、宙の体は武器ではない(接触ゼロ=N02と同じ空中族)。
+const PASS_THROUGH_NOT_BODY_SLAM = new Set<string>(['idol-roll', 'flank-hop']);
 
 /**
  * gameStore.ts の `ZOMBIE_RUSH_MS`(2000ms=zrushの継続尺)の複製。循環import回避のため値を

@@ -11,14 +11,26 @@ describe('ラフィの飛び掛かり', () => {
       expect(angelTickSrc.includes(`'${st}'`), st).toBe(true);
     }
     expect(bossPhaseFor('rafi', 'chase')).toBeNull();
+    // シートの全行: 描画だけの行(drawOnly)以外は台本に実在する。描画だけの行は flank-hop-low だけ。
+    for (const ph of spec.phases) {
+      if (ph.drawOnly) { expect(ph.state).toBe('flank-hop-low'); continue; }
+      expect(angelTickSrc.includes(`'${ph.state}'`), ph.state).toBe(true);
+    }
   });
   it('コマは範囲内・待機と同じ bodyH(=1ドットの大きさが同じ)・胴のずらしは持たない(全コマ枠の中央)', () => {
     for (const ph of spec.phases) for (const f of ph.seq) { expect(f).toBeGreaterThanOrEqual(0); expect(f).toBeLessThan(spec.frames); }
     expect(spec.bodyH).toBe(ENEMY_IDLE_BODY_H.rafi);
     expect(ENEMY_FRAME_OFFSETS['rafi-leap']).toBeUndefined();
   });
-  it('★浮くのは滞空の州だけ。着地(硬直の頭)で回転斬り(8)が出る', () => {
-    for (const ph of spec.phases) expect(ph.lift !== undefined, ph.state).toBe(ph.state === 'jump-attack');
+  it('★浮くのは滞空の州だけ(挟み斬りの宙 flank-hop も同じ浮き)。着地(硬直の頭)で回転斬り(8)が出る', () => {
+    for (const ph of spec.phases) expect(ph.lift !== undefined, ph.state).toBe(ph.state === 'jump-attack' || ph.state === 'flank-hop' || ph.state === 'flank-hop-low');
+    // 2回目の跳び(描画だけの行)は低く鋭く: 浮き40〜45・コマ [4,5,6]
+    const low = bossPhaseFor('rafi', 'flank-hop-low')!.phase;
+    expect(low.lift).toBeGreaterThanOrEqual(40); expect(low.lift).toBeLessThanOrEqual(45);
+    expect(low.seq).toEqual([4, 5, 6]);
+    expect(bossPhaseFor('rafi', 'flank-hop')!.phase.lift).toBe(bossPhaseFor('rafi', 'jump-attack')!.phase.lift);
+    expect(bossPhaseFor('rafi', 'flank-takeoff')?.spec.name).toBe('rafi-leap');
+    expect(angelTickSrc.includes("'flank-hop'") && angelTickSrc.includes("'flank-takeoff'")).toBe(true);
     const rec = bossPhaseFor('rafi', 'jump-recover')!.phase;
     expect(bossPhaseFrame(rec, 0, 0, 90)).toBe(8);
     expect(bossPhaseFrame(rec, 0.999, 0, 90)).toBe(15);

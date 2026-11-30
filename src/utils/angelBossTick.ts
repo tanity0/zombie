@@ -60,7 +60,11 @@ import { hitThirdParties, hitHeroShape, type ThirdPartyShape } from './heroBlast
 import { hitEscortShape } from './escortHit'; // research/MUTANT_HERO.md §4-2: 守護霊と英雄にも同じ形で当てる
 import { pickMiguelMove } from './miguelScript';
 import { pickJibrilMove, jibrilVolleyMode, JIBRIL_PHASE_HP_THRESHOLD, JIBRIL_EDGE_STICK_MS } from './jibrilScript';
-import { pickRafiMove, RAFI_PHASE_HP_THRESHOLD, type RafiMove } from './rafiScript';
+import {
+  pickRafiMove, RAFI_PHASE_HP_THRESHOLD, type RafiMove,
+  rafiFlankFacing, rafiFlankBehindPoint, rafiFlankPickLanding,
+  rafiFlankSlashCount, rafiFlankSlashWindupMs,
+} from './rafiScript';
 import { pickUriMove, uriSweepInnerRadius, URI_PHASE_HP_THRESHOLD } from './uriScript';
 import { pickSurielMove, surielRingCount, SURIEL_PHASE_HP_THRESHOLD } from './surielScript';
 import {
@@ -113,7 +117,10 @@ export interface AngelSfx {
   reward: (gain?: number) => void;   // 反撃ヒット(playSfx('headshot'))
   sweep: () => void;    // 払い/縦払い実行(playSfx('thor-sweep'))
   // §6.28共通: 予告SE(全技共通=hunter-alert流用・§6.26-9 #5)。溜め(windup)へ入った瞬間に1回。
-  alert: () => void;
+  // gain(省略時=等倍): 挟み斬りの2回目の踏み切り・3回目の溜めの頭は小さめ(0.7)で鳴らす。
+  alert: (gain?: number) => void;
+  // ラフィの挟み斬りの着地(跳びかかりの着地SE 'jump-land' の流用)。
+  land: () => void;
   // v0.25.3700(社長指示・プレイヤー近似流用): 技SEの追加分。全て () => void。
   shot: () => void;      // 弾発射(playSfx('handgun-fire'))
   thrust: () => void;    // 突き(playSfx('thor-thrust'))
@@ -131,7 +138,7 @@ export interface AngelSfx {
 export const NOOP_ANGEL_SFX: AngelSfx = {
   counter: () => {}, reward: () => {}, sweep: () => {}, alert: () => {},
   shot: () => {}, thrust: () => {}, dashSlash: () => {}, slashHit: () => {}, beam: () => {}, iceBurst: () => {}, throw: () => {},
-  summon: () => {}, skylight: () => {}, skylightLow: () => {},
+  summon: () => {}, skylight: () => {}, skylightLow: () => {}, land: () => {},
 };
 void BOSS_ALERT_SFX_KEY; // (呼び出し側=useGameLoop.tsがplaySfx(BOSS_ALERT_SFX_KEY)をalertへ配線する)
 
@@ -508,7 +515,7 @@ const scriptOrNeutralAt = (t: number, boss: Enemy): number =>
 export type AngelMoveKey =
   | 'mg-harai' | 'mg-dash' | 'mg-volley'
   | 'jb-volley' | 'jb-lantern' | 'jb-consecrate' | 'jb-lance' | 'jb-warp'
-  | 'rf-bone' | 'rf-jump' | 'rf-sweep' | 'rf-roll'
+  | 'rf-bone' | 'rf-jump' | 'rf-sweep' | 'rf-roll' | 'rf-flank'
   | 'ur-sweep' | 'ur-downslash' | 'ur-thrust' | 'ur-bolt'
   | 'sr-ringshot' | 'sr-ringspin' | 'sr-sweep' | 'sr-gaze'
   | 'ac-spike' | 'ac-spear' | 'ac-warp' | 'ac-burst' | 'ac-gaze'
@@ -523,7 +530,7 @@ export type AngelMoveKey =
 export const ANGEL_MOVES_BY_TYPE: Readonly<Record<string, readonly AngelMoveKey[]>> = {
   miguel: ['mg-harai', 'mg-dash', 'mg-volley'],
   jibril: ['jb-volley', 'jb-lantern', 'jb-consecrate', 'jb-lance', 'jb-warp'],
-  rafi: ['rf-bone', 'rf-jump', 'rf-sweep', 'rf-roll'], // rf-roll=★v0.25.3592 ロール台本
+  rafi: ['rf-bone', 'rf-jump', 'rf-sweep', 'rf-roll', 'rf-flank'], // rf-roll=★v0.25.3592 ロール台本 / rf-flank=挟み斬り
   uri: ['ur-sweep', 'ur-downslash', 'ur-thrust', 'ur-bolt'],
   suriel: ['sr-ringshot', 'sr-ringspin', 'sr-sweep', 'sr-gaze'],
   acrasiel: ['ac-spike', 'ac-spear', 'ac-warp', 'ac-burst', 'ac-gaze'],
@@ -542,7 +549,7 @@ export const ANGEL_MOVES_BY_TYPE: Readonly<Record<string, readonly AngelMoveKey[
  *   Phase1の近距離(ロールしか選べない帯)では必ず跳んでいた**。表にして全技の対応をテストで固定する。
  */
 export const RAFI_MOVE_TO_KEY: Readonly<Record<RafiMove, AngelMoveKey>> = {
-  bone: 'rf-bone', jump: 'rf-jump', sweep: 'rf-sweep', roll: 'rf-roll',
+  bone: 'rf-bone', jump: 'rf-jump', sweep: 'rf-sweep', roll: 'rf-roll', flank: 'rf-flank',
 };
 
 interface AngelPlayRequest { move: AngelMoveKey; solo: boolean; loop: boolean }
@@ -610,6 +617,19 @@ const settleAngelPlayback = (bossState: string | undefined): void => {
   else angelSoloActive = false;
 };
 
+/** 今の「行ける帯」の文脈(applyPatch のクランプと、挟み斬りの着地点の先読みが同じ1本を読む)。 */
+const currentPlayableCtx = (): PlayableAreaCtx => {
+  const st0 = useGameStore.getState();
+  return {
+    farBackdrop: st0.farBackdrop,
+    labTheme: st0.stageTheme === 'lab' && !st0.indoorMode,
+    corridorMode: st0.corridorMode,
+    m0AdvanceLimitX: st0.m0AdvanceLimitX, m0LeftLimitX: st0.m0LeftLimitX,
+    corridorRunInActive: st0.corridorRunInActive,
+    exStage: st0.corridorMode && isExStageRun(), // §10-20#6: EXだけ広間の横幅拡大を受ける
+  };
+};
+
 const applyPatch = (id: string, patch: Partial<Enemy>): void => {
   if (Object.keys(patch).length === 0) return;
   // v0.25.2617と同じ理由: **プレイヤーが行けない場所へボスを出さない**(idolTick.tsのクランプと
@@ -619,14 +639,7 @@ const applyPatch = (id: string, patch: Partial<Enemy>): void => {
     const st0 = useGameStore.getState();
     const boss = st0.enemies.find(e => e.id === id);
     if (boss) {
-      const ctx: PlayableAreaCtx = {
-        farBackdrop: st0.farBackdrop,
-        labTheme: st0.stageTheme === 'lab' && !st0.indoorMode,
-        corridorMode: st0.corridorMode,
-        m0AdvanceLimitX: st0.m0AdvanceLimitX, m0LeftLimitX: st0.m0LeftLimitX,
-        corridorRunInActive: st0.corridorRunInActive,
-        exStage: st0.corridorMode && isExStageRun(), // §10-20#6: EXだけ広間の横幅拡大を受ける
-      };
+      const ctx = currentPlayableCtx();
       const c = clampRectToPlayableArea(patch.x ?? boss.x, patch.y ?? boss.y, boss.width, boss.height, ctx);
       patch.x = c.x; patch.y = c.y;
       // §10-20-FB1-1(実機FB「フィルの戦場が端っこ過ぎる...ボスも上端は越えない程度に」):
@@ -1761,6 +1774,7 @@ export const runRafiTick = (
   const beginRafiSweep = (): void => {
     patch.bossState = 'sweep-windup';
     patch.bossStateUntil = newGameTime + RF_T.sweep.windup;
+    patch.rFlankStep = 0; // 単発の薙ぎ(挟み斬りの段ではない)
     // BOT_AND_GHOST.md §2.8 G2.5: 狙いロック(pcx/pcyの代わりにヘイト対象の中心)。
     const sweepAim = resolveBossHateAim(rafi, { x: pcx, y: pcy }, store.summons, newGameTime);
     patch.hateTarget = sweepAim.side;
@@ -1794,6 +1808,53 @@ export const runRafiTick = (
     patch.aiFromX = rcx; patch.aiFromY = rcy;
     patch.aiTargetX = jaim.x; patch.aiTargetY = jaim.y; patch.hateTarget = jaim.side;
   };
+  // ★挟み斬り(rf-flank・社長指示「高速でプレイヤーの後ろにジャンプし、骨の切り裂き、さらに反対にジャンプ、骨の切り裂き」
+  //   +「HP半分以下になると、ジャンプ後に3発目少しディレイの掛かる骨の切り裂きが追加」)。
+  //   踏み切り(flank-takeoff)→宙(flank-hop・当たり判定なし)→薙ぎの斬撃(sweep-windup→sweep)を2回(体力50%以下は3回目を同じ場所から少し遅れて)。
+  //   切り裂きは**薙ぎの州と寸法をそのまま使う**=予告・判定・威力・体勢のキー(E9)・カウンターの帯が薙ぎと同じ1本。
+  //   段は rFlankStep(1..3)が持つ。着地点は踏み切りの頭でロック(行ける帯と拘束サークルの中へ寄せる)。
+  //   縁を背にして寄せると大きく縮む時は、プレイヤーを中心に着地の向きを回す(rafiFlankPickLanding)。
+  const flankLanding = (pref: { x: number; y: number }): { x: number; y: number } => {
+    const ctx = currentPlayableCtx();
+    return rafiFlankPickLanding(
+      { x: pcx, y: pcy }, pref, RF_T.flank.landDistPx, { cx: rHomeX, cy: rHomeY, maxR },
+      (p) => {
+        const c = clampRectToPlayableArea(p.x - rafi.width / 2, p.y - rafi.height / 2, rafi.width, rafi.height, ctx);
+        return { x: c.x + rafi.width / 2, y: c.y + rafi.height / 2 };
+      },
+    );
+  };
+  const flankCd = (): number => newGameTime + RF_T.flank.cdMs * freshCritCdMult(rafi.id, newGameTime);
+  /** 踏み切りの溜めへ(着地点はここでロック)。step=着地の後に出す切り裂きの何回目か。 */
+  const beginFlankTakeoff = (target: { x: number; y: number }, step: number): void => {
+    patch.bossState = 'flank-takeoff';
+    patch.bossStateUntil = newGameTime + RF_T.flank.takeoffMs;
+    patch.aiFromX = rcx; patch.aiFromY = rcy;
+    patch.aiTargetX = target.x; patch.aiTargetY = target.y;
+    patch.rFlankStep = step;
+  };
+  /** 切り裂き(薙ぎの溜め)へ。向きは**溜めの開始時**のプレイヤー(=予告を出した時にロック・以後追わない)。 */
+  const beginFlankSlash = (step: number, fx: number, fy: number): void => {
+    const aim = resolveBossHateAim(rafi, { x: pcx, y: pcy }, store.summons, newGameTime);
+    patch.hateTarget = aim.side;
+    const ddl = Math.hypot(aim.x - fx, aim.y - fy) || 1;
+    patch.aiFromX = fx; patch.aiFromY = fy;
+    patch.aiTargetX = fx + ((aim.x - fx) / ddl) * RF_T.sweep.range;
+    patch.aiTargetY = fy + ((aim.y - fy) / ddl) * RF_T.sweep.range;
+    patch.bossState = 'sweep-windup';
+    patch.bossStateUntil = newGameTime + rafiFlankSlashWindupMs(step, RF_T.sweep.windup, RF_T.flank.thirdExtraWindupMs);
+    patch.rFlankStep = step;
+  };
+  const beginRafiFlank = (): void => {
+    const aim = rafiHateAim();
+    patch.hateTarget = aim.side;
+    // プレイヤーを狙う時だけ「プレイヤーの向き」の後ろへ。召喚物を狙う時は向きが無い=ラフィから見た向こう側。
+    const facing = aim.side === 'player' ? rafiFlankFacing(player) : null;
+    const behind = rafiFlankBehindPoint({ x: aim.x, y: aim.y }, facing, { x: rcx, y: rcy }, RF_T.flank.landDistPx);
+    // 途中で止まっても(気絶・守護霊のカウンター)同じ技を即座に出し直さないよう、頭でもCDを掛ける(正常に終われば終わりで掛け直す)。
+    patch.rFlankReadyAt = flankCd();
+    beginFlankTakeoff(flankLanding({ x: behind.x - aim.x, y: behind.y - aim.y }), 1);
+  };
   /** 選ばれた技を始める(予告SE+再ジャンプ回数のリセットは全技共通=旧実装のとおり分岐の手前)。 */
   const startRafiMove = (k: AngelMoveKey): void => {
     sfx.alert();
@@ -1801,6 +1862,7 @@ export const runRafiTick = (
     if (k === 'rf-sweep') beginRafiSweep();
     else if (k === 'rf-bone') beginRafiBone();
     else if (k === 'rf-roll') beginRafiRoll(); // ★v0.25.3592
+    else if (k === 'rf-flank') beginRafiFlank(); // ★挟み斬り
     else beginRafiJump();
   };
 
@@ -1836,7 +1898,8 @@ export const runRafiTick = (
     if (newGameTime >= rr.stepUntil && newGameTime >= (rafi.bossNextActionAt ?? 0)) {
       const dist = Math.hypot(pcx - rcx, pcy - rcy);
       const sweepReady = newGameTime >= (rafi.rSweepReadyAt ?? 0);
-      const scripted = chooseScriptMove(rafi, 'rafi', phase, () => pickRafiMove(dist, phase, sweepReady));
+      const flankReady = newGameTime >= (rafi.rFlankReadyAt ?? 0);
+      const scripted = chooseScriptMove(rafi, 'rafi', phase, () => pickRafiMove(dist, phase, sweepReady, Math.random, flankReady));
       const move = scripted.move;
       patch.bossScriptQueue = scripted.remaining;
       if (move) {
@@ -1845,6 +1908,32 @@ export const runRafiTick = (
         //   Phase1の近距離(ロールしか選べない帯)では必ず跳んでいた**。ボスメーカーの▸だけがロールを出せた。
         startRafiMove(RAFI_MOVE_TO_KEY[move]);
       }
+    }
+  } else if (st === 'flank-takeoff') {
+    // ★挟み斬り: 踏み切りの溜め(短い)。攻撃判定なし=赤い予告もカウンターも無い(体の絵が屈むだけ)。
+    if (newGameTime >= (rafi.bossStateUntil ?? 0)) {
+      patch.bossState = 'flank-hop';
+      patch.bossStateUntil = newGameTime + RF_T.flank.hopMs;
+      patch.aiFromX = rcx; patch.aiFromY = rcy; // 弧の始点=実際に飛ぶ瞬間の位置(跳びかかりと同じ作法)
+    }
+  } else if (st === 'flank-hop') {
+    // ★挟み斬り: 宙。跳びかかりと同じ曲線(両端で速度0)で運ぶ。**宙にいる間は当たり判定なし**(combatTick/escortHit が州で落とす)。
+    const fxH = rafi.aiFromX ?? rcx, fyH = rafi.aiFromY ?? rcy;
+    const txH = rafi.aiTargetX ?? rcx, tyH = rafi.aiTargetY ?? rcy;
+    const tH = Math.max(0, Math.min(1, 1 - ((rafi.bossStateUntil ?? newGameTime) - newGameTime) / RF_T.flank.hopMs));
+    const eH = airHopEase01(tH);
+    patch.x = (fxH + (txH - fxH) * eH) - rafi.width / 2;
+    patch.y = (fyH + (tyH - fyH) * eH) - rafi.height / 2;
+    if (newGameTime >= (rafi.bossStateUntil ?? 0)) {
+      patch.x = txH - rafi.width / 2; patch.y = tyH - rafi.height / 2;
+      sfx.land(); // 着地(跳びかかりの着地SEの流用)
+      beginFlankSlash(Math.max(1, rafi.rFlankStep ?? 1), txH, tyH);
+    }
+  } else if (st === 'flank-pause') {
+    // ★挟み斬りの3回目の前の間(体力50%以下だけ)。同じ場所で一拍置いてから、少し長い溜めで振る。
+    if (newGameTime >= (rafi.bossStateUntil ?? 0)) {
+      sfx.alert(0.7); // 3回目の溜めの頭の合図(1回目より小さめ)
+      beginFlankSlash(3, rcx, rcy);
     }
   } else if (st === 'backroll') {
     // ★v0.25.3592 台本1手目: smoothstepで後方へ引く移動だけの状態(攻撃判定なし・アリーナ内へクランプ)。
@@ -1982,6 +2071,7 @@ export const runRafiTick = (
     const { overlap, counterActive } = bodyOverlapNow(rafi);
     if (overlap && counterActive) {
       rafiCounterHit(rcx, rcy);
+      if ((rafi.rFlankStep ?? 0) > 0) patch.rFlankReadyAt = flankCd(); // 挟み斬りはここで中断(次の段へ進まない)
       patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, rafi);
     } else if (newGameTime >= (rafi.bossStateUntil ?? 0)) {
       const sfx0 = rafi.aiFromX ?? rcx, sfy0 = rafi.aiFromY ?? rcy;
@@ -2002,22 +2092,44 @@ export const runRafiTick = (
     // 赤い帯 310×40 の中に立っていても何も起きない)。4体と同じ形=帯reachで開ける。
     // ダメージは既に windup 明けの pumpkinBlasts で解決済みなので、ここは**カウンター専用の窓**。
     const { overlap, counterActive } = reachOverlapNow(rafi, st);
+    const flankStep = rafi.rFlankStep ?? 0;
     if (overlap && counterActive) {
       rafiCounterHit(rcx, rcy);
-      patch.rSweepReadyAt = newGameTime + RF_T.sweep.cdMs * freshCritCdMult(rafi.id, newGameTime);
+      // 挟み斬りの段をカウンターされたら中断(次の段へ進まない)。CDは挟み斬りの方に掛ける(薙ぎのCDは触らない)。
+      if (flankStep > 0) patch.rFlankReadyAt = flankCd();
+      else patch.rSweepReadyAt = newGameTime + RF_T.sweep.cdMs * freshCritCdMult(rafi.id, newGameTime);
       patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, rafi);
     } else if (newGameTime >= (rafi.bossStateUntil ?? 0)) {
-      patch.bossState = 'sweep-recover';
-      patch.bossStateUntil = newGameTime + choreographyRecoverMs(RF_T.sweep.recover, (rafi.bossScriptQueue?.length ?? 0) > 0);
+      const flankTotal = rafiFlankSlashCount(healthFrac, RF_T.flank.thirdHpFrac);
+      if (flankStep > 0 && flankStep < flankTotal) {
+        if (flankStep === 1) {
+          // 2回目: 1回目の着地点の、プレイヤーを中心にした点対称(=プレイヤーの前側)へ跳ぶ。
+          // (縁で反対側が収まらない時も、同じ探し方で「反対側」に一番近い向きへ回す)
+          const land1 = { x: rafi.aiFromX ?? rcx, y: rafi.aiFromY ?? rcy };
+          sfx.alert(0.7); // 2回目の踏み切りの合図(1回目より小さめ)
+          beginFlankTakeoff(flankLanding({ x: pcx - land1.x, y: pcy - land1.y }), 2);
+        } else {
+          // 3回目(体力50%以下だけ): 跳ばずに同じ場所で一拍置いて、少し遅れて来る一撃。
+          patch.bossState = 'flank-pause';
+          patch.bossStateUntil = newGameTime + RF_T.flank.thirdGapMs;
+          patch.rFlankStep = 3;
+        }
+      } else {
+        patch.bossState = 'sweep-recover';
+        patch.bossStateUntil = newGameTime + choreographyRecoverMs(RF_T.sweep.recover, (rafi.bossScriptQueue?.length ?? 0) > 0);
+      }
     }
   } else if (st === 'sweep-recover') {
     const { overlap, counterActive } = bodyOverlapNow(rafi);
+    const fromFlank = (rafi.rFlankStep ?? 0) > 0;
     if (overlap && counterActive) {
       rafiCounterHit(rcx, rcy);
-      patch.rSweepReadyAt = newGameTime + RF_T.sweep.cdMs * freshCritCdMult(rafi.id, newGameTime);
+      if (fromFlank) patch.rFlankReadyAt = flankCd();
+      else patch.rSweepReadyAt = newGameTime + RF_T.sweep.cdMs * freshCritCdMult(rafi.id, newGameTime);
       patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, rafi);
     } else if (newGameTime >= (rafi.bossStateUntil ?? 0)) {
-      patch.rSweepReadyAt = newGameTime + RF_T.sweep.cdMs * freshCritCdMult(rafi.id, newGameTime);
+      if (fromFlank) patch.rFlankReadyAt = flankCd();
+      else patch.rSweepReadyAt = newGameTime + RF_T.sweep.cdMs * freshCritCdMult(rafi.id, newGameTime);
       patch.bossState = 'chase'; patch.bossNextActionAt = scriptOrNeutralAt(newGameTime, rafi);
     }
   } else {
@@ -2034,6 +2146,8 @@ export const runRafiTick = (
     const fc = clampArena(fcx, fcy);
     if (fc.x !== fcx || fc.y !== fcy) { patch.x = fc.x - rafi.width / 2; patch.y = fc.y - rafi.height / 2; }
   }
+  // ★挟み斬りの段は、chase へ戻ったら必ず畳む(気絶・守護霊のカウンター等どの経路で抜けても、次の単発の薙ぎを段と取り違えない)。
+  if ((patch.bossState ?? st) === 'chase' && (rafi.rFlankStep ?? 0) !== 0) patch.rFlankStep = 0;
 
   applyPatch(rafi.id, patch);
 };

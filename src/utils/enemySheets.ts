@@ -1549,6 +1549,11 @@ export interface BossPhase {
    */
   readonly lift?: number;
   /**
+   * 描画だけの行(台本には無い州名)。描画が別の州から読み替えて引く(例: ラフィの挟み斬りの2回目の宙=`flank-hop-low`・
+   * pixiScene の bossPhaseStateOf)。「州名は台本に実在する」の検査はこの行を飛ばす。
+   */
+  readonly drawOnly?: true;
+  /**
    * 州の進み `from`(0..1)から終わりまで、体を小刻みに震わせる(痙攣・シートの1画素単位の振れ幅 `px`)。描画の位置だけ(判定・影は不変)。
    * アイドルの狙撃の硬直の最後のコマ(社長指示2026-10-20「最後のコマで小刻みに震えて痙攣」)。歪み(伸び縮み)ではなく位置の揺れ。
    */
@@ -1607,6 +1612,12 @@ export const BOSS_PHASE_SHEETS: readonly BossPhaseSheetSpec[] = [
       { state: 'jump-windup', seq: [0, 1, 2, 2], mode: 'stretch' },
       { state: 'jump-attack', seq: [3, 4, 5, 6, 7], mode: 'stretch', lift: 60 },
       { state: 'jump-recover', seq: [8, 9, 10, 11, 12, 13, 14, 15], mode: 'stretch' },
+      // ★挟み斬り(rf-flank)の跳びも同じシート: 踏み切り(0.2秒)で屈み、宙(0.3秒)で跳ぶ=飛び掛かりの溜め/滞空のコマと浮き(lift)を流用。
+      //   着地の回転斬り(8〜)は出さない(着地の後は薙ぎの州=刀の別スプライトで斬る)。
+      { state: 'flank-takeoff', seq: [0, 1, 2], mode: 'stretch' },
+      { state: 'flank-hop', seq: [3, 4, 5, 6, 7], mode: 'stretch', lift: 60 },
+      // 2回目の跳びだけ低く鋭く(絵だけ・尺は同じ)。州名ではなく描画が rFlankStep=2 の宙でこの行を引く(pixiScene bossPhaseStateOf)。
+      { state: 'flank-hop-low', seq: [4, 5, 6], mode: 'stretch', lift: 42, drawOnly: true },
     ],
   },
   // ★ラフィの魔法系(社長支給2026-09-29「**ラフィのその他魔法系**」)。8コマ(支給 1152×153 → 上の空き3行を落として **144×150**・0.69MB)。

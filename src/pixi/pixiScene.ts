@@ -278,6 +278,7 @@ import {
   ANGEL_URI_TUNING as UR_T, ANGEL_SURIEL_TUNING as SR_T, ANGEL_ACRASIEL_TUNING as AC_T,
   ANGEL_PHILL_TUNING as PH_T,
 } from '../utils/angelScript';
+import { rafiFlankSlashWindupMs, rafiSweepTelegraphProg } from '../utils/rafiScript'; // 挟み斬りの段ごとの溜め=予告の流星(判定と同じ1本)
 // PACING_PUZZLE.md §10-12#17(フィル・羽根の檻/裁きの光/急降下の可視域クランプ=可視短辺の0.45倍上限)。
 import { phillCageInitialRadiusPx, phillWingcomboRed, phillRingtossRed, phillGoldringProg, phillLightrainDrawAt, phillLightrainProg } from '../utils/phillScript';
 import { computeTimeSlowScale } from '../utils/timeSlowCurve';
@@ -4459,6 +4460,37 @@ const SWEEP_LOCK_FADE_MS = 150;     // ロック時の照準表示の残像(二�
 export const TELEGRAPH_FILL_PEAK = 0.28;
 export const TELEGRAPH_STROKE_PEAK = 0.70;
 /** 予告の**塗り**のalpha(prog/pulseとも0..1)。呼び出し側で `* TELEGRAPH_FILL_MULT` する。 */
+// ---- ラフィの挟み斬り(rf-flank)の絵だけの助け(判定・時刻・位置は angelBossTick が持つ。ここは読むだけ) ----
+/** 着地の重さ(沈み・向き直り・着地の砂埃)を見せる長さ。 */
+const RAFI_FLANK_LAND_MS = 120;
+/** 着地で体を沈める深さ(px・位置のずらし)。 */
+const RAFI_FLANK_LAND_SINK_PX = 4;
+/** 踏み切り/着地の砂埃=踏み鳴らしの砂埃(DUST_STOMP_SCALE)の何倍か。 */
+const RAFI_FLANK_DUST_MUL = 1.4;
+/** 跳んで着地した切り裂きの溜めの頭 RAFI_FLANK_LAND_MS の間か(3回目は跳ばない=着地ではない)。 */
+const rafiFlankJustLanded = (e: Enemy, gameTime: number): boolean => {
+  const step = e.rFlankStep ?? 0;
+  if (e.type !== 'rafi' || e.bossState !== 'sweep-windup' || step < 1 || step > 2) return false;
+  const start = (e.bossStateUntil ?? gameTime) - rafiFlankSlashWindupMs(step, RF_T.sweep.windup, RF_T.flank.thirdExtraWindupMs);
+  const el = gameTime - start;
+  return el >= 0 && el < RAFI_FLANK_LAND_MS;
+};
+/** 着地の沈み(下へ+px)。0→深さ→0 を半周期の sin で(慣性=急に止まらない)。 */
+const rafiFlankLandSinkPx = (e: Enemy, gameTime: number): number => {
+  if (!rafiFlankJustLanded(e, gameTime)) return 0;
+  const start = (e.bossStateUntil ?? gameTime) - rafiFlankSlashWindupMs(e.rFlankStep ?? 0, RF_T.sweep.windup, RF_T.flank.thirdExtraWindupMs);
+  return RAFI_FLANK_LAND_SINK_PX * Math.sin(Math.PI * (gameTime - start) / RAFI_FLANK_LAND_MS);
+};
+/** 州ごとのシートを引く州名。挟み斬りの2回目の宙だけ、低く鋭い跳びの行(flank-hop-low)を引く(絵だけ・尺は同じ)。 */
+const bossPhaseStateOf = (e: Enemy): string | undefined =>
+  (e.type === 'rafi' && e.bossState === 'flank-hop' && e.rFlankStep === 2 ? 'flank-hop-low' : e.bossState);
+/** 挟み斬りの宙で、プレイヤーの頭上を越える間(弧の真ん中)=手前に描く(鞭の叩きつけの ohV.front と同じ扱い)。 */
+const rafiFlankOverhead = (e: Enemy, gameTime: number): boolean => {
+  if (e.type !== 'rafi' || e.bossState !== 'flank-hop') return false;
+  const u = 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / Math.max(1, RF_T.flank.hopMs);
+  return u > 0.1 && u < 0.9;
+};
+
 const telFillA = (prog: number, pulse: number): number =>
   TELEGRAPH_FILL_PEAK * (0.40 + 0.35 * Math.max(0, Math.min(1, prog)) + 0.25 * Math.max(0, Math.min(1, pulse)));
 /** 予告の**線**のalpha(同上)。線は塗りより濃い=形が読める、の関係は維持する。 */
@@ -31367,12 +31399,15 @@ export class PixiScene {
           && (e.bossState === 'jwave-open' || e.bossState === 'jwave' || e.bossState === 'jwave-recover'
             || e.bossState === 'jrain-open' || e.bossState === 'jrain' || e.bossState === 'jrain-recover'
             || e.bossState === 'jfreeze-open' || e.bossState === 'jfreeze' || e.bossState === 'jfreeze-recover');
-        const want = kbLock ? cur
+        // ★ラフィの挟み斬り: 踏み切り〜宙の間は踏み切りの瞬間の向きのまま(頭上を越える途中で裏返らない)。
+        const flankAirLock = e.type === 'rafi' && (e.bossState === 'flank-takeoff' || e.bossState === 'flank-hop');
+        const want = kbLock || flankAirLock ? cur
           : jMouthLock ? ((e.jormMouthX ?? stripCx) >= stripCx ? 1 : -1)
           : bossFaceWant(cur, stripCx, pl.x + pl.width / 2, bossFaceDeadzonePx(e.width));
         if (view.motFace === undefined) { view.motFace = want; view.motFaceFrom = want; view.motFaceAt = undefined; }
         // ★一度振り向いたら BOSS_TURN_MIN_MS は振り向かない(境目の上で相手が揺れても連続で裏返らない・社長報告2026-10-06)。
-        else if (want !== cur && (view.motFaceAt === undefined || now - view.motFaceAt >= BOSS_TURN_MIN_MS)) { view.motFaceFrom = cur; view.motFace = want; view.motFaceAt = now; }
+        // 挟み斬りの着地直後(次の溜めの頭)は振り向きの最短間隔を待たずに向き直る(rafiFlankLandTurn・120ms で潰して返す)。
+        else if (want !== cur && (view.motFaceAt === undefined || now - view.motFaceAt >= BOSS_TURN_MIN_MS || rafiFlankJustLanded(e, gameTime))) { view.motFaceFrom = cur; view.motFace = want; view.motFaceAt = now; }
         const t = view.motFaceAt !== undefined ? Math.min(1, (now - view.motFaceAt) / ENEMY_TURN_MS) : 1;
         const from = view.motFaceFrom ?? (view.motFace ?? 1);
         const dirNow = from + ((view.motFace ?? 1) - from) * t;
@@ -31408,9 +31443,11 @@ export class PixiScene {
       const idolLeapLift = e.type === 'idol' ? idolLeapLiftPx(e.bossState, e.bossStateUntil, gameTime) : 0;
       if (e.type === 'idol') this.idolLastLift = { id: e.id, lift: idolLeapLift, at: Date.now() };
       // しゃがみ: 位置だけ沈める(クリエイティブ監査#4・歪みではない)。溜めの前半で沈み切り、踏み切りまで保つ。
-      const idolCrouchSink = e.type === 'idol' && e.bossState === IDOL_LEAP_CROUCH_STATE
+      const idolCrouchSink = (e.type === 'idol' && e.bossState === IDOL_LEAP_CROUCH_STATE
         ? IDOL_LEAP_CROUCH_SINK_PX * Math.sin(Math.min(1, telegraphProgress01(gameTime, e.bossWindupStartAt, e.bossStateUntil) / 0.45) * Math.PI / 2)
-        : 0;
+        : 0)
+        // ★ラフィの挟み斬りの着地: 着地から120msだけ体を沈めて戻す(位置のずらし・歪みではない=重さの見せ方)。
+        + rafiFlankLandSinkPx(e, gameTime);
       // PACING_PUZZLE.md §10-4(浮遊)+§10-19(登場シーン)。視覚のみ=e.y/当たり判定は不変
       // (CLAUDE.md Y方向5点チェック: 地平線フェード/擬似遠近は上で既に対象外化。可視域/移動可能帯は
       // e.x/e.yそのものを一切動かさないため無関係。this.phillIntroState()が登場時の羽根撒きも駆動する)。
@@ -31580,6 +31617,7 @@ export class PixiScene {
       view.sprite.scale.set(bossM * idolMirror * scale * breath.x * lungeSqX * flinchSqX * bossSqX * airScale, scale * breath.y * flinchSqY * bossSqY * airScale);
       // ★ボスの叩きつけの回り(裏ボスは真ん中が支点=そのまま回す)と、頭の上を越える間はプレイヤーより手前に描く。
       if (ohV) { view.sprite.rotation += ohV.rot; if (ohV.front) view.container.zIndex = fb.footY + 2000; }
+      if (rafiFlankOverhead(e, gameTime)) view.container.zIndex = fb.footY + 2000; // 挟み斬りで頭上を越える間
       // 裏ボスは真ん中が支点(0.5,0.5)なので、拡大で足が地面へ沈まないよう、増えた高さの半分だけ上へ(§9-76)。
       if (airScale !== 1) view.sprite.y -= Math.round((airScale - 1) * tex.height * scale / 2);
       view.shadowAirK = brAirK; view.airScale = airScale;
@@ -35024,9 +35062,11 @@ export class PixiScene {
         const fx = e.aiFromX ?? cx, fy = e.aiFromY ?? cy;
         const tx = e.aiTargetX ?? cx, ty = e.aiTargetY ?? cy;
         if (bs === 'sweep-windup') {
-          const prog = Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / RF_T.sweep.windup));
+          // ★挟み斬りの段(rFlankStep)ごとの溜め: 3回目だけ長い=流星もその分ゆっくり流れ、当たる瞬間に消え切る(判定と同じ1本を読む)。
+          const rfWindupMs = rafiFlankSlashWindupMs(e.rFlankStep ?? 0, RF_T.sweep.windup, RF_T.flank.thirdExtraWindupMs);
+          const prog = rafiSweepTelegraphProg(e.bossStateUntil ?? gameTime, gameTime, rfWindupMs);
           this.drawAngelZoneCapsule(view, o, fx, fy, tx, ty, TG_SRC.rafiSweepHalfWidth(), prog, now, undefined, undefined, telegraphStyleFor(e.type));
-          const swordAlpha = (0.45 + 0.4 * prog) * swordFadeInAlpha(prog * RF_T.sweep.windup);
+          const swordAlpha = (0.45 + 0.4 * prog) * swordFadeInAlpha(prog * rfWindupMs);
           // ★予兆一括バッチ(v0.25.3344): miguel/uriと同型の震えを追加。
           this.drawRafiKatanaReady(
             e.id, fb.footX, fb.footY - fb.boxH * 0.5, fx, fy, tx, ty, swordAlpha, 'wide', 0, windupTremorPx(prog, now), now,
@@ -35967,6 +36007,25 @@ export class PixiScene {
     // 裏ボス・天使の飛び掛かり(`bossState==='jump-attack'` = トール/ラフィ)。
     // 仕組みは城ボスと同一: **溜め(滞空)の立ち上がりで着地点と時刻を焼き付け、着弾から DUST_MS 再生**
     // (v0.25.2412の同tick問題対策。カウンターで着地が潰されても土煙は出し切る)。
+    // ★ラフィの挟み斬り: 踏み切りの瞬間と着地の瞬間に、踏み鳴らしより一回り大きい砂埃(雪の白寄り)。派手さの絵=判定なし。
+    //   段ごとに別のキー(2回の跳びがそれぞれ出し切る)。位置は焼いた瞬間の足元。
+    //   ★ラッチは**技の外でも毎フレーム、段1〜3の全キーを呼ぶ**(条件=今の段がその段で、かつ該当の州)。技の囲いの中だけで
+    //   呼ぶと、途中で切れた(カウンター・気絶)時に余韻が途中で消え、armed も外れず次の回で出なくなる(監査2巡目(A))。
+    if (e.type === 'rafi') {
+      const fStep = e.rFlankStep ?? 0;
+      const fTint = this.snowStage ? 0xf4f8ff : this.dustTintForStage();
+      const fR = Math.max(e.width, e.height) * DUST_STOMP_SCALE * RAFI_FLANK_DUST_MUL;
+      const landedNow = rafiFlankJustLanded(e, gameTime);
+      for (let k = 1; k <= 3; k++) {
+        const offL = this.latchFx(`${e.id}:fkoff${k}`, fStep === k && e.bossState === 'flank-hop', DUST_MS, now,
+          () => [e.aiFromX ?? fb.footX, (e.aiFromY ?? (fb.footY - e.height / 2)) + e.height / 2, fR]);
+        // 雪原は tint が効く4コマ帯だけ(別絵の橙の塊は乗算で白くならない)。
+        if (offL) this.drawDust(offL.d[0], offL.d[1], offL.d[2], offL.t, fTint, this.dustAlpha(offL.t), offL.t0, false, this.snowStage);
+        const landL = this.latchFx(`${e.id}:fkland${k}`, fStep === k && landedNow, DUST_MS, now,
+          () => [fb.footX, fb.footY, fR]);
+        if (landL) this.drawDust(landL.d[0], landL.d[1], landL.d[2], landL.t, fTint, this.dustAlpha(landL.t), landL.t0, false, this.snowStage);
+      }
+    }
     {
       const genericAir = e.aiPhase === 'jump';
       const bossAir = e.bossState === 'jump-attack';
@@ -43958,7 +44017,8 @@ export class PixiScene {
     if (this.projFrame) this.projFxAt(sp, x, y, 'fx', 0, dsc);
   }
   // noRing: 輪の形の別絵(dust-ring)を選ばない=ふわっとした煙だけ(ヨルムンガルドの地中の跡)。省略=従来どおり。
-  private drawDust(x: number, y: number, radius: number, prog: number, tint: number, alpha: number, seed?: number, noRing = false): void {
+  // plainStrip=true: 別絵(橙で描かれた dust-puff / dust-ring)を使わず、tint が効く4コマ帯だけ(雪の白い砂埃を出す時)。
+  private drawDust(x: number, y: number, radius: number, prog: number, tint: number, alpha: number, seed?: number, noRing = false, plainStrip = false): void {
     if (!FX_RING_ENABLED || alpha <= 0.01) return;
     const tex = getTexture('fx/dust');
     if (!tex) return;
@@ -43991,7 +44051,7 @@ export class PixiScene {
     }
     // 研究所は灰色の4コマ帯だけ(別絵の dust-puff / dust-ring は土の橙で描かれていて、tint の乗算では灰にならない
     // =研究所の床から森の土の塊が舞って見えた・クリエイティブ監査#7)。
-    if (this.isLabStage) style = 0;
+    if (this.isLabStage || plainStrip) style = 0;
     if (noRing && style === 2) style = 1;
     const puff = style === 1 ? getTexture('fx/dust-puff') : null;
     const ring = style === 2 ? getTexture('fx/dust-ring') : null;
@@ -49264,7 +49324,7 @@ export class PixiScene {
 
   /** 州の痙攣の位置ずれ(シート画素・`BossPhase.tremble`)。描画の位置だけ。州の時計は bossPhaseStart(コマを選ぶのと同じ)。 */
   private bossPhaseTrembleSheetPx(idleTexKey: string, e: Enemy, gameTime: number): { dx: number; dy: number } {
-    const ph = bossPhaseFor(idleTexKey, e.bossState)?.phase;
+    const ph = bossPhaseFor(idleTexKey, bossPhaseStateOf(e))?.phase;
     if (!ph?.tremble) return { dx: 0, dy: 0 };
     const lat = this.bossPhaseStart.get(e.id);
     if (!lat) return { dx: 0, dy: 0 };
@@ -49274,7 +49334,7 @@ export class PixiScene {
   }
 
   private bossPhaseLiftSheetPx(idleTexKey: string, e: Enemy, gameTime: number): number {
-    const peak = bossPhaseFor(idleTexKey, e.bossState)?.phase.lift;
+    const peak = bossPhaseFor(idleTexKey, bossPhaseStateOf(e))?.phase.lift;
     if (!peak) return 0;
     const lat = this.bossPhaseStart.get(e.id);
     if (!lat) return 0;
@@ -49283,7 +49343,7 @@ export class PixiScene {
   }
 
   private bossPhaseTexture(idleTexKey: string, e: Enemy, gameTime: number): ReturnType<typeof getTexture> {
-    const hit = bossPhaseFor(idleTexKey, e.bossState);
+    const hit = bossPhaseFor(idleTexKey, bossPhaseStateOf(e));
     if (hit === null) { this.bossPhaseStart.delete(e.id); this.bossPhaseGroup.delete(e.id); return null; }
     if ((hit.phase.mode === 'release' || hit.phase.mode === 'intro') && hit.phase.group !== undefined) {
       // 同じ group の間は時計を切らない(溜め↔硬直を何度往復しても、最初の溜めの頭から数える)。

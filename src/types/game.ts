@@ -1609,6 +1609,8 @@ export interface Enemy {
     | 'volley-windup' | 'volley-recover' | 'tate-recover' | 'mdash-windup' | 'mdash-move' | 'mdash-recover'
     | 'lantern-windup' | 'lantern-recover' | 'consecrate' | 'consecrate-windup' | 'consecrate-recover' | 'warp-windup'
     | 'bone-windup' | 'bone-recover'
+    // ★ラフィの挟み斬り(rf-flank): 踏み切りの溜め/宙(当たり判定なし)/3回目の前の間。切り裂きそのものは薙ぎの州(sweep-*)を使う。
+    | 'flank-takeoff' | 'flank-hop' | 'flank-pause'
     // research/BRAWLER_PHANTOM.md: 格闘の幻影(拳鬼)の行動中=技の最中(固まらない)/戻り=硬直(-recover の綴りで固まる)。
     | 'gp-brawler' | 'gp-brawler-recover'
     | 'lance-windup' | 'lance' | 'lance-recover'
@@ -1868,6 +1870,9 @@ export interface Enemy {
   mDashReadyAt?: number;        // ミゲル 踏み込み(dash)専用CD(6000ms)
   jConsecrateReadyAt?: number;  // ジブリル 聖別専用CD(8000ms・Phase2)
   rSweepReadyAt?: number;       // ラフィ 薙ぎ専用CD(7000ms・Phase2)
+  rFlankReadyAt?: number;       // ラフィ 挟み斬り専用CD(12000ms)
+  /** ラフィ 挟み斬りの今の段(1..3)。0/未設定=挟み斬りの外(薙ぎの州 sweep-* が単発の薙ぎか、挟み斬りの何回目かを分ける)。 */
+  rFlankStep?: number;
   // PACING_PUZZLE.md §6.28-5/7/9(バッチM54/M56/M58・ロットL3): 裏ボス3体の新技1つずつの専用CD
   // (ジャイアントのgStompReadyAt等と同じ作法。既存のBOSS_ACTION系一般ゲートとは別枠)。
   mimirBiteReadyAt?: number;    // ミーミル 群体の噛みつき専用CD(6000ms)

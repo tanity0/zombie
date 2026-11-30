@@ -4,7 +4,7 @@ import {
   RAFI_MOVE_WEIGHTS, type RafiMove,
 } from './rafiScript';
 
-const ALL_MOVES: RafiMove[] = ['bone', 'jump', 'roll', 'sweep'];
+const ALL_MOVES: RafiMove[] = ['bone', 'jump', 'roll', 'sweep', 'flank'];
 const BAND_SAMPLES = [60, 200, 450, 900]; // 密着/近/中/遠
 
 // ==== v0.25.3593(社長裁定「近距離はなぎ払いとロール台本で。中距離遠距離がとびかかり、骨刃」)====
@@ -21,7 +21,7 @@ describe('RAFI_MOVE_WEIGHTS — 間合い分担(v0.25.3593裁定)の不変条件
     }
   });
 
-  it('【裁定v0.25.3593】近距離(密着/近)は sweep/roll のみ・中遠は jump/bone のみ', () => {
+  it('【裁定v0.25.3593】近距離(密着/近)は sweep/roll・中遠は jump/bone(+挟み斬りは近〜中)', () => {
     for (const d of [60, 200]) {
       expect(rafiMoveEligible('jump', d, 2), `jump d=${d}`).toBe(false);
       expect(rafiMoveEligible('bone', d, 2), `bone d=${d}`).toBe(false);
@@ -34,6 +34,11 @@ describe('RAFI_MOVE_WEIGHTS — 間合い分担(v0.25.3593裁定)の不変条件
       expect(rafiMoveEligible('roll', d, 2), `roll d=${d}`).toBe(false);
       expect(rafiMoveEligible('sweep', d, 2), `sweep d=${d}`).toBe(false);
     }
+    // 挟み斬り: 近(200)と中(450)だけ。密着(60)は跳び越える間合いが無い/遠(900)は出ない。
+    expect(rafiMoveEligible('flank', 60, 2)).toBe(false);
+    expect(rafiMoveEligible('flank', 200, 2)).toBe(true);
+    expect(rafiMoveEligible('flank', 450, 2)).toBe(true);
+    expect(rafiMoveEligible('flank', 900, 2)).toBe(false);
   });
 
   it('全3技がアリーナの実効間合い(0〜565px)のどこかで発動しうる', () => {
@@ -91,13 +96,13 @@ describe('pickRafiMove', () => {
     }
     expect([...seen].sort()).toEqual(['roll', 'sweep']);
   });
-  it('中距離は jump / bone の2本立て(v0.25.3593裁定)', () => {
+  it('中距離は jump / bone(v0.25.3593裁定)+挟み斬り', () => {
     const seen = new Set<RafiMove>();
     for (let i = 0; i < 600; i++) {
       const m = pickRafiMove(450, 2, true);
       if (m) seen.add(m);
     }
-    expect([...seen].sort()).toEqual(['bone', 'jump']);
+    expect([...seen].sort()).toEqual(['bone', 'flank', 'jump']);
   });
   it('薙ぎ専用CDが明けていない間はsweepを選ばない', () => {
     for (let i = 0; i < 200; i++) expect(pickRafiMove(60, 2, false)).not.toBe('sweep');
@@ -119,9 +124,9 @@ describe('pickRafiCombo — Phase2の骨刃→跳躍→薙ぎ', () => {
 });
 
 describe('★抽選結果→技キーの対応(社長報告2026-09-28・ロールが跳びかかりに化けていた取りこぼし)', () => {
-  it('4技すべてが自分の技キーへ行く(ロール→ロール台本)', async () => {
+  it('5技すべてが自分の技キーへ行く(ロール→ロール台本)', async () => {
     const { RAFI_MOVE_TO_KEY, ANGEL_MOVES_BY_TYPE } = await import('./angelBossTick');
-    expect(RAFI_MOVE_TO_KEY).toEqual({ bone: 'rf-bone', jump: 'rf-jump', sweep: 'rf-sweep', roll: 'rf-roll' });
+    expect(RAFI_MOVE_TO_KEY).toEqual({ bone: 'rf-bone', jump: 'rf-jump', sweep: 'rf-sweep', roll: 'rf-roll', flank: 'rf-flank' });
     // 表の技キーはボスメーカーの▸と同じ集合(=実戦で出ない技をボタンだけ持つ、を作らない)
     expect(new Set(Object.values(RAFI_MOVE_TO_KEY))).toEqual(new Set(ANGEL_MOVES_BY_TYPE.rafi));
   });

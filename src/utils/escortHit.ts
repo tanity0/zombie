@@ -55,6 +55,7 @@ export const enemyDealsContactToAllies = (e: Enemy, gameTime: number): boolean =
     // research/TELEGRAPH_FIXES.md N02(社長裁定 2026-11-22「空中では当たらない」): プレイヤーの接触(combatTick)と同じ型の絞り方。
     // 'jump-attack' はトールとも共有の州名なので型で絞る(トールは下の技の最中の除外で別に落ちる)。
     || (e.type === 'rafi' && e.bossState === 'jump-attack')
+    || (e.type === 'rafi' && e.bossState === 'flank-hop') // 挟み斬りの宙(プレイヤーへの接触と同じ扱い)
     || (e.type === 'bounty-balance' && e.bossState === 'leap-air')) return false;
   if (e.stunUntil !== undefined && gameTime < e.stunUntil) return false;
   // トールの技の最中は本体接触を落とす(技自身の判定に委ねる)。突進の走り(thor-dash-move)だけは本体接触が生きている。

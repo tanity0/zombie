@@ -27,6 +27,7 @@ export const isPassThroughPhase = (aiPhase: string | undefined): boolean =>
 const PASS_THROUGH_BOSS_STATES = new Set<string>([
   'issen-dash', 'tsuki', 'jump-attack',        // トール
   'dash', 'jump-attack-air', 'leap',           // ゲート2系(ミゲル踏み込み/ラフィ飛び掛かり)
+  'flank-hop',                                 // ラフィの挟み斬りの宙(壁・木を跳び越えるだけ。体当たりではない=enemyBite の PASS_THROUGH_NOT_BODY_SLAM が外す)
   'idol-roll',                                 // idol の離脱ローリング
 ]);
 export const isPassThroughBossState = (bossState: string | undefined): boolean =>

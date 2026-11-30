@@ -24,6 +24,7 @@ describe('ミゲルの爪・剣のシート', () => {
     const src = angelTickSrc;
     // 天使の台本(angelBossTick)に載る個体だけ(賞金首は bountyTick 側=bountyMeleeLash.test.ts が見る)。
     for (const spec of BOSS_PHASE_SHEETS.filter(sp => ['miguel', 'jibril', 'rafi', 'uri', 'suriel'].includes(sp.idle))) for (const ph of spec.phases) {
+      if (ph.drawOnly) continue; // 描画だけの行(台本には無い州名・描画が読み替えて引く)
       expect(src.includes(`'${ph.state}'`), ph.state).toBe(true);
     }
   });

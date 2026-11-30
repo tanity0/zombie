@@ -459,6 +459,9 @@ put(LEDGER, ['chase', 'return', 'backstep', 'orbit-step', 'counter-leap',
   // 後退移動だけの州(angelBossTick の 'backroll' ハンドラ=smoothstepで後方へ引くだけ)。
   // 既存の backstep / counter-leap と同じ扱い。
   'backroll',
+  // ラフィの挟み斬り(rf-flank)の踏み切り/宙/3回目の前の間。**攻撃判定なし**(宙は接触も無い=combatTick/escortHit)。
+  // 危険は着地後の薙ぎ(sweep-windup=既存の帯)側。
+  'flank-takeoff', 'flank-hop', 'flank-pause',
 ], {
   coverage: 'none',
   note: '移動だけの状態(追跡/戻り/後退/回り込み/カウンター後の跳び退き/バックロール)=攻撃判定を持たない。',

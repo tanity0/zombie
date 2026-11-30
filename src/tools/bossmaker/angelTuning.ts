@@ -168,7 +168,7 @@ const JB_HELP: Record<string, string> = {
 // ================================================================================================
 // ラフィ(rafi)
 // ================================================================================================
-const RF_SEC = { move: '動き', bone: '骨刃(rf-bone)', jump: '跳びかかり(rf-jump)', sweep: '薙ぎ(rf-sweep)', roll: 'ロール台本(rf-roll)' }; // roll=★v0.25.3592
+const RF_SEC = { move: '動き', bone: '骨刃(rf-bone)', jump: '跳びかかり(rf-jump)', sweep: '薙ぎ(rf-sweep)', roll: 'ロール台本(rf-roll)', flank: '挟み斬り(rf-flank)' }; // roll=★v0.25.3592
 
 const rafiFields = (): TuningField[] => {
   const mv = mk(RF_SEC.move, 'behavior');
@@ -176,6 +176,7 @@ const rafiFields = (): TuningField[] => {
   const jp = mk(RF_SEC.jump, 'move');
   const sw = mk(RF_SEC.sweep, 'move');
   const rl = mk(RF_SEC.roll, 'move');
+  const fk = mk(RF_SEC.flank, 'move');
   return [
     mv('chase.speed', '追いかける速さ', 'pxs', 0, 400, 10, 'プレイヤーは104.4px/s'),
     mv('step.ms', '横ステップの時間', 'ms', 0, 2000, 20),
@@ -215,6 +216,14 @@ const rafiFields = (): TuningField[] => {
     rl('quickblades.launchDelayMs', '刃が動き出すまで', 'ms', 0, 2000, 50, '骨刃(1000ms)より短い=高速の正体'),
     rl('quickblades.sideOffsetPx', '脇のずらし', 'px', 0, 200, 10, '左右の刃の出る位置'),
     rl('quickblades.recover', '硬直', 'ms', 0, 5000, 50, HINT_RECOVER),
+
+    fk('flank.takeoffMs', '踏み切りの溜め', 'ms', 0, 2000, 20),
+    fk('flank.hopMs', '跳ぶ時間', 'ms', 50, 2000, 20, '宙=当たり判定なし'),
+    fk('flank.landDistPx', '着地の距離', 'px', 20, 300, 10, 'プレイヤーから。薙ぎの帯の長さより内=届く'),
+    fk('flank.cdMs', 'クールダウン', 'ms', 0, 60000, 500),
+    fk('flank.thirdHpFrac', '3回目が出る体力', 'frac', 0, 1, 0.05, 'この割合以下で3回目'),
+    fk('flank.thirdExtraWindupMs', '3回目の溜めの上乗せ', 'ms', 0, 3000, 50, '薙ぎの予告+この分=少し遅れて来る'),
+    fk('flank.thirdGapMs', '3回目の前の間', 'ms', 0, 3000, 50),
   ];
 };
 
@@ -224,6 +233,7 @@ const RF_HELP: Record<string, string> = {
   [RF_SEC.jump]: '着地点に円。**円から歩いて出られる予告か**が公平の物差し(半径を伸ばしたら予告も伸ばす)。',
   [RF_SEC.sweep]: '後半で増える前方の帯。クールダウンで頻度を決める。',
   [RF_SEC.roll]: '近距離台本(v0.25.3592): バックロールで距離を空け、脇から骨刃2本を短い遅延で高速射出。抽選の重みはrafiScript側(未テーブル化)。',
+  [RF_SEC.flank]: 'プレイヤーの後ろへ跳んで薙ぎ、反対側へ跳んでもう一度薙ぐ。体力が減ると同じ場所から少し遅れて3回目。斬撃の寸法・予告は薙ぎの行を読む。',
 };
 
 // ================================================================================================
@@ -538,6 +548,7 @@ const RF_PLAYABLES: readonly PlayableAction[] = [
   play('rf-jump', '跳びかかり', RF_SEC.jump),
   play('rf-sweep', '薙ぎ', RF_SEC.sweep),
   play('rf-roll', 'ロール台本', RF_SEC.roll), // ★v0.25.3592
+  play('rf-flank', '挟み斬り', RF_SEC.flank),
 ];
 const UR_PLAYABLES: readonly PlayableAction[] = [
   play('ur-sweep', '大薙ぎ', UR_SEC.sweep),

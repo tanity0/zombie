@@ -2113,6 +2113,7 @@ export const applyContactDamage = (
       // ラフィの跳びかかりの滞空(jump-attack)と鋏の飛び掛かりの滞空(leap-air)。当たるのは着地円だけ。
       // ★'jump-attack' はトールとも共有の州名なので**型で絞る**(トールは上の早期 return で先に抜けるが、条件は型で書く)。
       || (enemy.type === 'rafi' && enemy.bossState === 'jump-attack')
+      || (enemy.type === 'rafi' && enemy.bossState === 'flank-hop') // 挟み斬りの宙(跳びかかりと同じ扱い)
       || (enemy.type === 'bounty-balance' && enemy.bossState === 'leap-air')) {
       // ★カウンター憲法(v0.25.3947): 空中は「被弾しない」と宣言している=接触の攻撃判定ゼロ。
       // よって空中の接触パリィ(旧: 素のjump=どこでも/着地円・帯の中なら成立=v2601/v3050/v3052の裁定)は

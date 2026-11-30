@@ -160,6 +160,14 @@ export interface AngelRafiTuning extends AngelSharedHolder {
    *  ロール台本=後退→骨刃2連射。刃は自分の脇から出て短い遅延で高速射出(既存の骨刃と同じ飛翔体)。 */
   roll: { rollMs: number; rollDist: number };
   quickblades: { windup: number; count: number; gapMs: number; launchDelayMs: number; sideOffsetPx: number; recover: number };
+  /** ★挟み斬り(rf-flank・社長指示「高速でプレイヤーの後ろにジャンプし、骨の切り裂き、さらに反対にジャンプ、骨の切り裂き」)。
+   *  切り裂きそのもの(溜め・振り・帯・威力・予告)は薙ぎ(sweep)の行を読む=ここには跳びと間合いだけを置く。
+   *  takeoffMs=踏み切りの溜め / hopMs=跳ぶ時間(宙=当たり判定なし) / landDistPx=プレイヤーからの着地距離(帯の長さより内=届く) /
+   *  thirdExtraWindupMs=3回目(体力 thirdHpFrac 以下だけ)の溜めの上乗せ / thirdGapMs=2回目の振りから3回目の溜めまでの間。 */
+  flank: {
+    takeoffMs: number; hopMs: number; landDistPx: number; cdMs: number;
+    thirdHpFrac: number; thirdExtraWindupMs: number; thirdGapMs: number;
+  };
 }
 
 export const ANGEL_RAFI_TUNING: AngelRafiTuning = {
@@ -176,6 +184,9 @@ export const ANGEL_RAFI_TUNING: AngelRafiTuning = {
   // 刃はlaunchDelayMs後に射出(既存骨刃の1000msと違い短い=「高速で飛んでくる」の正体)。
   roll: { rollMs: 300, rollDist: 190 },
   quickblades: { windup: 350, count: 2, gapMs: 120, launchDelayMs: 250, sideOffsetPx: 40, recover: withRecoverFloor(900) },
+  // ★挟み斬り: 数値は叩き台(設計チャットの決め=踏み切り0.2秒・跳び0.3秒・CD12秒・3回目は体力50%以下で溜め+0.3秒)。
+  // landDistPx=110 は薙ぎの帯(310)の内側=着地してすぐ振れば届く距離。thirdGapMs=600 は通常の段の間(踏み切り200+跳び300=500)より少し長い。
+  flank: { takeoffMs: 200, hopMs: 300, landDistPx: 110, cdMs: 12000, thirdHpFrac: 0.5, thirdExtraWindupMs: 300, thirdGapMs: 600 },
 };
 
 // =================================================================================================

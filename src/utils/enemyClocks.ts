@@ -172,6 +172,7 @@ export const ENEMY_ACTION_CLOCKS: readonly EnemyClockEntry[] = [
   { field: 'mDashReadyAt', kind: 'deadline', base: 'game' },
   { field: 'jConsecrateReadyAt', kind: 'deadline', base: 'game' },
   { field: 'rSweepReadyAt', kind: 'deadline', base: 'game' },
+  { field: 'rFlankReadyAt', kind: 'deadline', base: 'game' },
   { field: 'mimirBiteReadyAt', kind: 'deadline', base: 'game' },
   { field: 'mimirLaserReadyAt', kind: 'deadline', base: 'game' },
   { field: 'jormCoilReadyAt', kind: 'deadline', base: 'game' },
