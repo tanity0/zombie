@@ -391,7 +391,8 @@ import {
 } from '../utils/cameraZoom';
 import { airHopHeight01 } from '../utils/airHop';
 import { SKADI_BLADE_NATIVE_ANGLE, RAFI_BLADE_NATIVE_ANGLE, PHILL_FEATHER_NATIVE_ANGLE } from '../utils/bladeArt';
-import { bossWideShotZoom, zoomedViewportBounds } from '../utils/cameraZoom';
+import { bossWideShotZoom, zoomedViewportBounds, dpsSimZoomHold } from '../utils/cameraZoom';
+import { dpsSimViewInset } from '../utils/dpsSimFlag'; // DPS部屋(開発用)だけ: パネルが覆う割合(本編は null)
 import { CAMERA_DOWN_OFFSET_FRAC, CORRIDOR_CAMERA_DOWN_FRAC, CORRIDOR_GOAL_Y, BREAKABLE_PROP_REGION_PAD, combatActorPlayer, skillExplosionMult, ZOMBIE_SPEED_MULT, ZOMBIE_RUSH_SPEED_MULT } from '../store/gameStore';
 import { phantomTurretBlastRadius, PHANTOM_TURRET_TELEGRAPH_MS } from '../utils/turretSpec';
 import { playerCenteredRegion, regionEdgeFade, type RegionRect } from '../utils/regionEdgeFade';
@@ -6767,6 +6768,9 @@ export class PixiScene {
   private screenH = 1;
   private cameraY = 0;
   private zoomApplied = false; // ズーム(待機/パンチ)を worldGroup に適用中か(終了時に1度だけ戻す)
+  /** DPS部屋だけ: プレイヤーを置く画面上の点(見えている所の中心・慣性つき・本編は使わない)。 */
+  private dpsViewAimX = 0;
+  private dpsViewAimY = 0;
   private contextZoom = 1;     // 文脈ズーム(敵数/大型で少し引く・視覚専用)。目標へイージング追従。
   private runZoom = 1;         // ★B9 走りのズーム引き(1=等倍・RUN_ZOOM_MIN まで)。位相 runZoomT の smoothstep(引き3秒/戻り1秒)
   private runZoomT = 0;        // 走りの引きの位相 0..1(等速で進む)
@@ -13916,7 +13920,8 @@ export class PixiScene {
       const outStart = ATTENTION_IN_MS + (a.holdMs ?? ATTENTION_HOLD_MS) + (a.cutinMs ?? 0);
       attZoom = 1 + (attZoomIn - 1) * attentionZoomEnvelope(realNow - a.startReal, ATTENTION_IN_MS, outStart, ATTENTION_OUT_MS);
     }
-    const zoom = this.idleZoom * this.contextZoom * this.runZoom * this.junPull * this.junFocus * punch * attZoom;
+    // DPS部屋(?dpssim=1・開発用)は最終倍率を最大の引きに固定(ボスの距離ズーム・登場の等倍・寄りのパンチ等が来ても引きのまま)。本編は null=従来の式。
+    const zoom = dpsSimZoomHold() ?? this.idleZoom * this.contextZoom * this.runZoom * this.junPull * this.junFocus * punch * attZoom;
     this.zwarpZoomNow = this.idleZoom * this.contextZoom; // KILL/カウンターの寄りパンチ(punch・瞬間ジャンプ)は歪みの入力から除く(監査B#7)
     // 寄り先(社長指示・v0.25.1498): KILLはキルされた対象(zoomTargetX/Y・世界座標)を画面中央の
     // 代わりに寄りの軸にする(zoomDecay>0=パンチ演出中のみ・カウンター等は指定なしで従来どおり中央)。
@@ -14052,6 +14057,24 @@ export class PixiScene {
       }
       this.L.worldGroup.position.set(pivotX * (1 - zoom) - totalPanX, pivotY * (1 - zoom) - totalPanY);
       this.zoomApplied = true;
+      // DPS部屋だけ(社長指示「可視化ゾーンの真ん中にプレイヤーがくるようにして」): 設定パネルが覆っていない所の中心へ、
+      // プレイヤーの画面位置を寄せる。描画(worldGroup の並進)だけ=判定(湧き・回収・可視域)は変えない。本編は inset=null で素通り。
+      const inset = dpsSimViewInset();
+      if (inset) {
+        // 置きたい点(見えている所の中心)だけを慣性で動かす(0.15秒の1次遅れ=開く/畳む/回転で跳ばない)。プレイヤーはその点に毎フレーム合わせる。
+        const wantSX = this.screenW * (1 - inset.right) / 2;
+        const wantSY = this.screenH * (1 - inset.bottom) / 2;
+        const k = zdt > 0 && this.dpsViewAimX !== 0 ? 1 - Math.exp(-zdt / 0.15) : 1;
+        this.dpsViewAimX += (wantSX - this.dpsViewAimX) * k;
+        this.dpsViewAimY += (wantSY - this.dpsViewAimY) * k;
+        // 揺れ(world.position の sx/sy)は含めずにカメラだけで測る=画面揺れは打ち消さずに残る。
+        const pcx = s.player.x + s.player.width / 2, pcy = s.player.y + s.player.height / 2;
+        const curSX = (-s.camera.x + pcx) * zoom + this.L.worldGroup.position.x;
+        const curSY = (-s.camera.y + pcy) * zoom + this.L.worldGroup.position.y;
+        this.L.worldGroup.position.set(
+          this.L.worldGroup.position.x + this.dpsViewAimX - curSX,
+          this.L.worldGroup.position.y + this.dpsViewAimY - curSY);
+      }
     } else if (this.zoomApplied) {
       this.L.worldGroup.scale.set(1);
       this.L.worldGroup.position.set(0, 0);

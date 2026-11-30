@@ -221,3 +221,12 @@ let injection: DpsSimInjection | null = null;
 export const setDpsSimInjection = (inj: DpsSimInjection | null): void => { injection = inj; };
 /** resetGame が読む。sim でなければ null。 */
 export const getDpsSimInjection = (): DpsSimInjection | null => (isDpsSimRun() ? injection : null);
+
+// ── 設定パネルが覆っている画面の割合(描画だけが読む。プレイヤーを「見えている所」の真ん中に映すため) ─────────
+// 縦持ち=下(bottom)、横長=右(right)。値は画面(ウィンドウ)に対する割合 0..1。判定(湧き・回収・可視域)には使わない。
+export interface DpsSimViewInset { right: number; bottom: number }
+let viewInset: DpsSimViewInset = { right: 0, bottom: 0 };
+/** パネルの実寸から置く(DpsSimRoot の ResizeObserver が呼ぶ)。 */
+export const setDpsSimViewInset = (v: DpsSimViewInset): void => { viewInset = v; };
+/** sim でなければ null(=本編の描画は1pxも変わらない)。 */
+export const dpsSimViewInset = (): DpsSimViewInset | null => (isDpsSimRun() ? viewInset : null);

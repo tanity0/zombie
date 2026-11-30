@@ -4,7 +4,7 @@
 //   ゲーム本体は App(bare)をそのまま描き、出撃は本編の startGame を通す(onExternalStart)。
 //   この画面が持つのは「設定のフォーム(出撃前/走らせたまま)」「計測の数字(0.5秒ごとに読む=毎フレーム再描画しない)」
 //   「ボスのボタン」「JSON の書き出し」だけ。走らせたまま変えた設定は updateDpsSim がその場で入れる(出撃し直さない)。
-import { StrictMode, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { StrictMode, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../../App';
 import { CATALOG_GUN_KEYS, CATALOG_MELEE_KEYS } from '../../utils/weaponUtils';
@@ -23,7 +23,7 @@ import {
   dpsSimProbe, dpsSimMultCheck, dpsSimRankSpec, resolveDpsSimSites, updateDpsSim, restartDpsSim, resetDpsSimMeter, dpsSimConfigNow,
   dpsSimPendingRestart, dpsSimBossesForStage, DPS_SIM_BOSSES, DPS_SIM_NO_MOB_STAGES, type DpsSimResult, type DpsSimUpdateResult,
 } from '../../utils/dpsSim';
-import { setDpsSimRenderSuspended } from '../../utils/dpsSimFlag';
+import { setDpsSimRenderSuspended, setDpsSimViewInset } from '../../utils/dpsSimFlag';
 import type { SkillKey, SubWeaponKey } from '../../types/game';
 
 const EVENT_LABEL: Record<DpsSimEventKind, string> = {
@@ -302,6 +302,33 @@ const Hud = ({ onBack }: { onBack: () => void }) => {
     const id = window.setInterval(() => setRes(dpsSimResultNow()), 500); // 0.5秒ごと(毎フレーム再描画しない)
     return () => window.clearInterval(id);
   }, []);
+  // パネルが覆っている所を測って描画へ渡す(プレイヤーを「見えている所」の真ん中に映す)。開く・畳む・回転に追従。
+  const hudRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = hudRef.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      const W = window.innerWidth || 1, H = window.innerHeight || 1;
+      // 下に寄せた帯(縦持ち)=上端から下が隠れる/右の縦長の欄(横長)=左端から右が隠れる。
+      const bottomBand = r.top > 1 && r.left <= 1;
+      setDpsSimViewInset({
+        right: !bottomBand && r.left > 1 ? Math.max(0, Math.min(1, (W - r.left) / W)) : 0,
+        bottom: bottomBand ? Math.max(0, Math.min(1, (H - r.top) / H)) : 0,
+      });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener('resize', measure);
+    window.addEventListener('orientationchange', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('orientationchange', measure);
+      setDpsSimViewInset({ right: 0, bottom: 0 });
+    };
+  }, []);
   const m = res?.meter;
   const runningStage = res?.config.stageId ?? c.stageId;
   const bosses = useMemo(() => dpsSimBossesForStage(runningStage), [runningStage]);
@@ -328,7 +355,7 @@ const Hud = ({ onBack }: { onBack: () => void }) => {
   const alive = m?.bossAlive[0];
   const pb = res?.posture.bosses[res.posture.bosses.length - 1];
   return (
-    <div className="dpssim-hud" data-dpssim="hud">
+    <div className="dpssim-hud" data-dpssim="hud" ref={hudRef}>
       <style>{HUD_CSS}</style>
       {m && (
         <div className="dpssim-stats" data-dpssim="stats">

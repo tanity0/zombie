@@ -1,4 +1,5 @@
 import type { EnemyType } from '../types/game';
+import { DPS_SIM_URL, isDpsSimRun } from './dpsSimFlag'; // 依存ゼロの葉(循環importにならない)
 
 // 文脈カメラズーム: 敵が多い/大型がいるほど「少し」引く。当たり/射程は変えないが、スポーンと
 // ボスの交戦・離脱・画面外判定は、引いた分の実可視域に合わせる(=同じ target をゲームロジックも読む)。
@@ -342,11 +343,19 @@ export const isLargeForZoom = (type: string): boolean => LARGE_ZOOM_TYPES.has(ty
 const ZOOM_LOCK: number | null = (() => {
   if (typeof window === 'undefined') return null; // ヘッドレス(テスト)では常に無効
   const v = new URLSearchParams(window.location.search).get('zoomlock');
-  if (v == null) return null;
+  // DPS部屋(?dpssim=1・開発用)は既定で最大の引き(ZOOM_MIN_ABS)に固定(社長指示「DPS部屋、ずーむを最大の引きにしておいて」)。
+  // ?zoomlock= が明示されていればそちらを優先。本編(?dpssim 無し)は DPS_SIM_URL=false で従来どおり。
+  if (v == null) return DPS_SIM_URL ? ZOOM_MIN_ABS : null;
   if (v === '1') return CONTEXT_ZOOM_MIN;
   const n = Number(v);
   return Number.isFinite(n) && n > 0.3 && n <= 1 ? n : CONTEXT_ZOOM_MIN;
 })();
+
+/**
+ * DPS部屋の間、描画の最終的な倍率をこの値に固定する(null=固定しない)。ボスの距離ズーム・登場の等倍・寄りのパンチ等で
+ * 別のズームへ切り替わっても引きのまま保つため、pixiScene が最終倍率をこれで上書きする。本編では常に null。
+ */
+export const dpsSimZoomHold = (): number | null => (isDpsSimRun() ? ZOOM_LOCK : null);
 
 // ★B9 走りのズーム引き(社長裁定2026-10-16「3秒かけてじわじわ広がる で」・まとめHTML B9)。
 //   同じ向きに RUN_ZOOM_START_MS 以上走り続け(速度ランプの sustainMs=utils/speedRamp と同じ状態を読む)、近くに敵が居なければ

@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.5998', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.5997', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.5996', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.5995', items: ['ゲーム内容の変更はありません']},
