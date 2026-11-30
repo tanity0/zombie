@@ -2650,6 +2650,12 @@ const DevTools: React.FC<{
         BENCH（ベンチマーク開始）
       </button>
 
+      {/* DPS部屋(開発用・DPSシミュレーションモード=main.tsx の DPS_SIM_ENTRY)。他のクエリは落として `?dpssim=1` だけで開き直す。 */}
+      <button type="button" onClick={() => { window.location.search = '?dpssim=1'; }}
+        className="w-full py-2.5 rounded-none text-sm font-semibold bg-purple-300/10 text-purple-100 active:bg-purple-300/15">
+        DPS部屋
+      </button>
+
       {/* デバッグ入力: 弾薬箱取得量(弾ドロップ率の項目はv0.25.2152で撤去=コード既定値・社長指示) */}
       <div className="rounded-none bg-black/15 p-2.5 space-y-2">
         <div className="grid grid-cols-3 gap-2">

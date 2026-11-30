@@ -187,6 +187,8 @@ const Setup = ({ initial, onStart }: { initial: DpsSimConfig; onStart: (c: DpsSi
       <div style={{ ...row, marginTop: 10 }}>
         <button style={{ ...btn, background: '#065f46' }} onClick={() => onStart(c, false)} data-dpssim="start">開始(等速・見る)</button>
         <button style={{ ...btn, background: '#1e3a8a' }} onClick={() => onStart(c, true)} data-dpssim="start-fast">開始(早送り)</button>
+        {/* 出口: `?dpssim=1` を外して本編のタイトルへ(Game.tsx のボスメーカー退出と同じ書き方)。 */}
+        <button style={btn} onClick={() => { window.location.search = ''; }} data-dpssim="exit">タイトルへ戻る</button>
       </div>
     </div>
   );
