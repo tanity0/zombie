@@ -16,7 +16,8 @@ import { STAGE_BOSS_HEALTH_BY_STAGE, GATE_BOSS_HEALTH, HIDDEN_BOSS_HEALTH, stage
 import { stageHpMult, stageBossExtraHpMult } from '../config/stageDifficulty';
 import { stageMobDiffMults, stageBossDiffMults } from './stageDiffMults';
 import { GLEN_FORM1_HP_MULT } from './glenChain';
-import { BOSS_MAKER_BOSSES } from './bossTest';
+import { BOSS_MAKER_BOSSES, BOSS_MAKER_CASTLE_STAGES } from './bossTest';
+import { getStage } from '../data/campaign';
 import { getPuzzleDebug } from './puzzleState';
 import { makerBossMaxHealth } from './makerBossHealth';
 import { bountyMaxHealth } from './bountyTick';
@@ -26,7 +27,7 @@ import {
 } from './scriptPuzzle';
 import {
   setDpsSimRuntime, setDpsSimInjection, setDpsSimHooks, requestDpsSimBoss, setDpsSimRenderSuspended, setDpsSimHiddenBossType,
-  isDpsSimRun, dpsSimStrengthTime, type DpsSimHit,
+  isDpsSimRun, dpsSimStrengthTime, dpsSimRenderSuspended, type DpsSimHit,
 } from './dpsSimFlag';
 import {
   normalizeDpsSimConfig, buildDpsSimInjection, buildDpsSimRuntime, saveDpsSimLast, DPS_SIM_AREA_FIXED_STAGES,
@@ -34,7 +35,11 @@ import {
 } from './dpsSimConfig';
 import { createDpsSimMeter, type DpsSimMeter, type DpsSimMeterSummary } from './dpsSimMeter';
 import { resolveDpsSimPositions } from './dpsSimSourceMap';
-import { beginDpsSimDriver, endDpsSimDriver, dpsSimAreaAnchorDist, dpsSimDriverStats, isDpsSimBossLike, type DpsSimDriverStats } from './dpsSimDriver';
+import {
+  beginDpsSimDriver, endDpsSimDriver, dpsSimAreaAnchorDist, dpsSimDriverStats, isDpsSimBossLike, updateDpsSimDriverOpts, setDpsSimAnchor,
+  type DpsSimDriverStats,
+} from './dpsSimDriver';
+import { rebakeDpsSimPlayer } from './dpsSimRebake';
 import {
   startDpsSimClock, stopDpsSimClock, setDpsSimAfterStep, setDpsSimSpeed, dpsSimClockSteps, dpsSimClockSpeed, setDpsSimFastStateCopy,
 } from './dpsSimClock';
@@ -59,6 +64,22 @@ export const DPS_SIM_BOSSES: readonly { type: EnemyType; label: string; glenForm
   ...BOSS_MAKER_BOSSES.map(t => ({ type: t, label: t })),
   { type: 'giantbat' as EnemyType, label: 'giantbat(グレン第二形態・S7)', glenForm2: true },
 ];
+
+/**
+ * ボタンの並び: 今のステージのボス(城ボス/グレン・EXのフィル・研究所の偶像)→ そのステージの裏ボス → 残り。純関数。
+ * 城ボス(giantbat)は出したステージの絵と台本で立つ(ボスメーカーと同じ)=城ボスの居ないステージでは S1 の城ボスとして立つ。
+ */
+export const dpsSimBossesForStage = (stageId: string): typeof DPS_SIM_BOSSES[number][] => {
+  const first: string[] = [];
+  if (BOSS_MAKER_CASTLE_STAGES.includes(stageId)) first.push('giantbat');
+  if (stageId === 'stage-7') first.push('giantbat(グレン第二形態・S7)');
+  if (stageId === 'stage-ex1') first.push('phillboss');
+  if (stageId === 'stage-2') first.push('idol');
+  const hidden = getStage(stageId)?.hiddenBoss;
+  if (hidden) first.push(hidden);
+  const head = first.map(l => DPS_SIM_BOSSES.find(b => b.label === l)).filter((b): b is typeof DPS_SIM_BOSSES[number] => !!b);
+  return [...head, ...DPS_SIM_BOSSES.filter(b => !head.includes(b))];
+};
 
 interface BossSpawnRow {
   type: string; id: string; atMs: number;
@@ -100,6 +121,26 @@ interface RunState {
   posture: DpsSimPostureMeter;
   /** 致命の一撃が出た直後の1発(=その一撃の実際の当たり)を拾うための控え(敵id)。歩の終わりに捨てる。 */
   pendingFatal: Set<string>;
+  /** 出撃した時の口(出撃し直しで同じ速さ・描画の止めを使う)。 */
+  startOpts: DpsSimStartOpts | undefined;
+  /** ステージ・クラスを変えた設定(出撃し直しで入る)。 */
+  pendingRestart: DpsSimConfig | null;
+  /** 走らせたまま設定を変えた区切り(updateDpsSim)。計測はそのたびに0から数え直す=前の区切りの要点をここに残す。 */
+  segments: DpsSimSegment[];
+}
+
+/** 走らせたまま設定を変えた1回(その時点で計測を区切った)。prev=区切る前の計測の要点。 */
+export interface DpsSimSegment {
+  /** 区切った時刻(ゲーム時間ms・出撃から)。 */
+  atGameMs: number;
+  /** 変えた設定の項目。 */
+  changed: string[];
+  /** ビルドを焼き直したか(武器・サブ・スキル・装備・Lv・熟練度・強化・カード)。 */
+  rebaked: boolean;
+  prev: {
+    config: DpsSimConfig; gameMs: number; dpsReal: number; dpsRecent10s: number; hitMax: number; hitMean: number; critRate: number;
+    kills: number; killsPerMin: number; bossKills: { type: string; fightMs: number | null }[];
+  };
 }
 let run: RunState | null = null;
 let lastResult: DpsSimResult | null = null;
@@ -138,6 +179,8 @@ export interface DpsSimResult {
   probe: DpsSimProbe;
   /** 体勢の計測(火力=meter とは別に。撃破時間は今どおり致命込み)。 */
   posture: DpsSimPostureSummary;
+  /** 走らせたまま設定を変えた区切り(無ければ空)。meter 以下の数字は最後の区切りからの分。 */
+  segments: DpsSimSegment[];
 }
 
 /** 1発の検算(本編の関数で「今の設定ならこの値」を出す)。受け入れ条件3。 */
@@ -391,6 +434,7 @@ export const startDpsSim = async (rawConfig: unknown, opts?: DpsSimStartOpts): P
     puzzle: { steps: 0, byKoma: {}, capMax: 0, capSum: 0, targetSum: 0, targetMax: 0, tightenedSteps: 0, softenedSteps: 0 },
     sitePos: new Map(),
     posture: createDpsSimPostureMeter(), pendingFatal: new Set(),
+    startOpts: opts, segments: [], pendingRestart: null,
   };
   setDpsSimHooks({
     onDamageNumber: (v, crit) => { if (run?.metering) run.meter.noteNumber(v, crit); },
@@ -445,6 +489,133 @@ export const startDpsSim = async (rawConfig: unknown, opts?: DpsSimStartOpts): P
   const introSpf = Math.max(1, Math.floor(opts?.introStepsPerFrame ?? 1));
   startDpsSimClock({ stepsPerFrame: introSpf, budgetMs: introSpf > 1 ? (opts?.budgetMs ?? 250) : 0 });
   if (run) { run.startedRealMs = performance.now(); run.startedSteps = dpsSimClockSteps(); }
+};
+
+/** 出撃し直さないと変わらない項目(出撃先・クラス=resetGame とステージの作りが決める)。 */
+export const DPS_SIM_RESTART_KEYS: readonly (keyof DpsSimConfig)[] = ['stageId', 'characterClass'];
+/** ビルド=プレイヤーへ焼く項目(変えたら rebakeDpsSimPlayer で焼き直す)。 */
+const BUILD_KEYS: readonly (keyof DpsSimConfig)[] = [
+  'gunKey', 'gunKey2', 'meleeKey', 'subs', 'skills', 'skillUncap', 'equipment', 'playerLevel', 'masteryLevel', 'upgrades', 'attackCards',
+];
+/** 計測に効かない項目(変えても区切らない)。 */
+const NO_SEGMENT_KEYS: readonly (keyof DpsSimConfig)[] = ['droppedKeys', 'fromGuardian', 'counterRate'];
+
+/** 2つの設定で値が違う項目(純関数)。 */
+export const dpsSimConfigDiff = (a: DpsSimConfig, b: DpsSimConfig): (keyof DpsSimConfig)[] => {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof DpsSimConfig)[]);
+  return [...keys].filter(k => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+};
+
+export interface DpsSimUpdateResult {
+  /** その場で反映した項目。 */
+  applied: string[];
+  /** 出撃し直さないと変わらない項目(今の走りには入れていない・restartDpsSim で入る)。 */
+  needsRestart: string[];
+  /** ビルドを焼き直したか。 */
+  rebaked: boolean;
+  /** 計測を区切った(0から数え直した)か。 */
+  segmented: boolean;
+  /** 今の走りの設定(反映後)。 */
+  config: DpsSimConfig | null;
+}
+
+/**
+ * ★走らせたまま設定を変える(DPS部屋のその場の設定・`window.__dpsSim.update`)。出撃し直さない。
+ * - ビルド(武器・サブ・スキル・装備・Lv・熟練度・強化・カード)= resetGame の焼き込みと同じ関数で player を焼き直して差し替える。
+ * - 場(ランク・時刻T・事件・会心・コンボ固定)= 実行時の上書き値を差し替える(本編の関数は毎回それを読む)。
+ * - 動き(腕前・特殊操作・体力の割合・間合い・持ち替え)= 場の設定を差し替える。区域=置き場所を帯の中央へ移す。
+ * - ステージ・クラス= ここでは変えない(needsRestart で返す)。restartDpsSim が今の設定のまま出撃し直す。
+ * 計測に効く項目が1つでも変わったら、**その時刻で計測を区切る**(0から数え直し、前の区切りの要点を segments に残す)。
+ */
+export const updateDpsSim = (partial: unknown): DpsSimUpdateResult => {
+  const r = run;
+  if (!r) return { applied: [], needsRestart: [], rebaked: false, segmented: false, config: null };
+  const prev = r.config;
+  const want = normalizeDpsSimConfig({ ...prev, ...(partial && typeof partial === 'object' ? partial : {}) });
+  const needsRestart = DPS_SIM_RESTART_KEYS.filter(k => JSON.stringify(want[k]) !== JSON.stringify(prev[k]));
+  // 出撃し直しが要る項目は今の走りへは入れない(結果の config は今走っている設定のまま正しく残す)。
+  const next: DpsSimConfig = { ...want, stageId: prev.stageId, characterClass: prev.characterClass };
+  const changed = dpsSimConfigDiff(prev, next);
+  const pending = needsRestart.length > 0 ? { ...next, stageId: want.stageId, characterClass: want.characterClass } : next;
+  saveDpsSimLast(pending);
+  r.pendingRestart = needsRestart.length > 0 ? pending : null;
+  if (changed.length === 0) return { applied: [], needsRestart, rebaked: false, segmented: false, config: next };
+  r.config = next;
+  // 場(実行時の上書き値)は毎回入れ直す(安い・本編の関数は呼ばれるたびに読む)。
+  setDpsSimRuntime(buildDpsSimRuntime(next));
+  // ビルド。
+  const rebaked = changed.some(k => BUILD_KEYS.includes(k));
+  if (rebaked) {
+    const inj = buildDpsSimInjection(next);
+    setDpsSimInjection(inj);
+    useGameStore.setState(s => ({ player: rebakeDpsSimPlayer(s.player, inj), runBuild: [...inj.skills] as typeof s.runBuild }));
+  }
+  // 区域(帯の中央へ移す。研究所・洋館の通路は出撃地点のまま)。
+  if (changed.includes('area') && r.anchor.area !== null) {
+    const st = useGameStore.getState();
+    const p = st.player;
+    const ax = dpsSimAreaAnchorDist(next.area) - p.width / 2, ay = -p.height / 2;
+    useGameStore.setState(s => ({ player: { ...s.player, x: ax, y: ay, vx: 0, vy: 0 } }));
+    st.setCameraPosition(ax + p.width / 2, ay + p.height / 2);
+    setDpsSimAnchor(ax, ay);
+    r.anchor = { x: ax, y: ay, area: next.area };
+  }
+  r.mobChase = next.mobEngage === 'chase' || (next.mobEngage === 'auto' && next.stageId === 'stage-2');
+  const segmented = changed.some(k => !NO_SEGMENT_KEYS.includes(k));
+  updateDpsSimDriverOpts({
+    hpFrac: next.hpFrac, autoSpecials: next.autoSpecials, skillRate: next.skill, counterRate: next.skill,
+    bossEngage: next.bossEngage, mobChase: r.mobChase, gunSwap: next.gunSwap,
+  }, segmented);
+  if (segmented) segmentDpsSim(r, changed, rebaked, prev);
+  return { applied: changed, needsRestart, rebaked, segmented, config: next };
+};
+
+/** 計測をその時刻で区切る(0から数え直す)。前の区切りの要点を segments へ。 */
+const segmentDpsSim = (r: RunState, changed: string[], rebaked: boolean, prevConfig: DpsSimConfig): void => {
+  const m = r.meter.summary();
+  r.segments.push({
+    atGameMs: useGameStore.getState().gameTime, changed, rebaked,
+    prev: {
+      config: prevConfig, gameMs: m.elapsedMs, dpsReal: m.damage.dpsReal, dpsRecent10s: m.damage.dpsRecent10s, hitMax: m.hits.max,
+      hitMean: m.hits.mean, critRate: m.hits.critRate, kills: m.kills.total, killsPerMin: m.kills.perMin,
+      bossKills: m.bosses.map(b => ({ type: b.type, fightMs: b.fightMs })),
+    },
+  });
+  resetDpsSimMeterState(r);
+};
+
+const resetDpsSimMeterState = (r: RunState): void => {
+  r.meter = createDpsSimMeter();
+  r.posture = createDpsSimPostureMeter();
+  r.pendingFatal.clear();
+  r.bossChasingSteps = 0;
+  r.steps = 0;
+  r.puzzle = { steps: 0, byKoma: {}, capMax: 0, capSum: 0, targetSum: 0, targetMax: 0, tightenedSteps: 0, softenedSteps: 0 };
+  if (r.metering) r.meterStartRealMs = performance.now();
+  r.startedSteps = dpsSimClockSteps();
+};
+
+/** 計測だけを0から数え直す(設定は変えない・区切りとして segments に残す)。 */
+export const resetDpsSimMeter = (): void => {
+  const r = run;
+  if (!r) return;
+  updateDpsSimDriverOpts({}, true);
+  segmentDpsSim(r, ['(計測リセット)'], false, r.config);
+};
+
+/** 出撃し直しの待ち(ステージ・クラスを変えた時の設定)。無ければ null。 */
+export const dpsSimPendingRestart = (): DpsSimConfig | null => run?.pendingRestart ?? null;
+
+/** 今の設定(出撃し直しの待ちがあればそれ)のまま出撃し直す。速さ・描画の止めは出撃した時と同じ。 */
+export const restartDpsSim = async (partial?: unknown): Promise<void> => {
+  const r = run;
+  const base = r?.pendingRestart ?? r?.config ?? null;
+  const conf = normalizeDpsSimConfig({ ...(base ?? {}), ...(partial && typeof partial === 'object' ? partial : {}) });
+  const opts = r?.startOpts;
+  const speed = dpsSimClockSpeed();
+  await startDpsSim(conf, {
+    ...opts, ...(r?.metering ? { stepsPerFrame: speed.stepsPerFrame, budgetMs: speed.budgetMs, suspendRender: dpsSimRenderSuspended() } : {}),
+  });
 };
 
 /** ボスを1体出す(ボスメーカーの出現の作り方・倍率の中立化は外す)。 */
@@ -505,6 +676,7 @@ const buildResult = (): DpsSimResult | null => {
     skillSlotsUncapped: r.config.skillUncap,
     probe: dpsSimProbe(),
     posture: r.posture.summary(),
+    segments: r.segments.slice(),
   };
 };
 

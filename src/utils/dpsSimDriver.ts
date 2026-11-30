@@ -122,6 +122,21 @@ export const dpsSimDriverStats = (): DpsSimDriverStats => ({
   chase: { bossSteps: drv?.chase.bossSteps ?? 0, mobSteps: drv?.chase.mobSteps ?? 0, movedPx: drv?.chase.movedPx ?? 0, range: drv?.chase.range ?? null },
   gunSwaps: drv?.gunSwaps ?? 0,
 });
+/**
+ * 走らせたまま場の設定を差し替える(DPS部屋のその場の設定・updateDpsSim)。置き場所はそのまま。
+ * resetStats=true なら技の間隔の観測・居座りの記録・数え(カウンター/特殊操作/寄った歩/持ち替え)を出撃直後と同じ0へ戻す(計測の区切り)。
+ */
+export const updateDpsSimDriverOpts = (patch: Partial<Omit<DpsSimDriverOpts, 'anchorX' | 'anchorY'>>, resetStats: boolean): void => {
+  const d = drv;
+  if (!d) return;
+  d.opts = { ...d.opts, ...patch };
+  if (!resetStats) return;
+  d.katana = createSpecialCadence(); d.brawler = createSpecialCadence(); d.brawlerWasBusy = false;
+  d.counter = createCounterThreatState(); d.counterAcc = 0; d.lastHurt = new Map(); d.counterPresses = 0;
+  d.specials = { katana: 0, brawlerTech: 0 };
+  d.chase = { bossSteps: 0, mobSteps: 0, movedPx: 0, lastX: null, lastY: null, range: null };
+  d.gunSwaps = 0;
+};
 /** 置き場所を変える(出撃の直後に区域の帯の中央へ)。 */
 export const setDpsSimAnchor = (x: number, y: number): void => { if (drv) { drv.opts.anchorX = x; drv.opts.anchorY = y; } };
 
