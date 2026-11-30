@@ -432,6 +432,9 @@ import {
 } from '../utils/jormBurrow';
 import {
   skadiPhaseForHealth, pickSkadiMove, type SkadiMove,
+  SKADI_VOLLEY_SHOTS, SKADI_VOLLEY_CD_MS, skadiVolleyPlan, skadiVolleyShotAt,
+  skadiTwinIceBlade, skadiTwinQueue, skadiNeutralDelayMult,
+  skadiVolleyRecoil, skadiKbShift, SKADI_TWIN_BLADE_FIRST_DELAY_MS, SKADI_VOLLEY_BLADE_EVERY,
 } from '../utils/skadiScript';
 import { pickThorMove, thorPhaseForHealth, type ThorMove } from '../utils/thorScript';
 // research/THOR_ISSEN_REWORK.md §1(無の境地・必中一閃)の判定は**全部この純関数群**が持つ
@@ -450,6 +453,7 @@ import { choreographyRecoverMs, planBossChoreography } from '../utils/bossChoreo
 // (新しい定数を作らない=research/THOR_ISSEN_REWORK.md §4-1)。
 import { ANGEL_COMMON_TUNING as AN_C } from '../utils/angelScript';
 import { bossNeutralDelayMs, bossRebuildIdForEnemy } from '../utils/bossRebuild';
+import { bossLowHpCdMult, bossLowHpCrossing } from '../utils/bossLowHpCd';
 import { labZoneKey, LAB_START_SAFE_RADIUS } from '../world/labWalls';
 import { RESCUE_RADIUS, RESCUE_ATTACKERS } from '../world/rescue';
 import { bossLairPos, poiSectorIndex } from '../world/pois';
@@ -539,6 +543,7 @@ import {
 // ★入れ子オブジェクトを参照で持つ=画面で動かした値がそのまま毎フレーム効く(スカラーの再exportは不可)。
 import {
   HIDDEN_COMMON_TUNING as HB_C,
+  HIDDEN_DASH_STOP_EXTRA_MS, hiddenDashTravelPx, hiddenDashFullSpeed, hiddenDashRunStep, hiddenDashBackstep,
   HIDDEN_MIMIR_TUNING as HB_MI,
   HIDDEN_JORMUNGAND_TUNING as HB_JO,
   HIDDEN_SKADI_TUNING as HB_SK,
@@ -7698,6 +7703,10 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 patch.bossPhaseFlashUntil = newGameTime + HIDDEN_BOSS_PHASE_FLASH_MS;
               }
               patch.bossPhase = hiddenPhase;
+              // 体力が半分を跨いで CD7割に入った瞬間も、フェーズ移行と同じ合図(HPバーの点滅)を出す(2026-11-30)。
+              const lowHp = bossLowHpCrossing(boss.bossLowHpCdOn, boss);
+              if (lowHp.crossed) patch.bossPhaseFlashUntil = newGameTime + HIDDEN_BOSS_PHASE_FLASH_MS;
+              if (lowHp.on !== !!boss.bossLowHpCdOn) patch.bossLowHpCdOn = lowHp.on;
             }
 
             // トール専用: 弾を持たないため、画面外からの攻撃(この時点のonScreen=false)を連続で
@@ -7901,6 +7910,13 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   if (boss.jormRainLobs && boss.jormRainLobs.length > 0) {
                     patch.jormRainLobs = boss.jormRainLobs.map(l => ({ ...l, launchAt: l.launchAt + kbDtMs, landAt: l.landAt + kbDtMs }));
                   }
+                  // スカジの氷の連射・同時(2026-11-30): 1発目の時刻・溜めの頭・次の刃の時刻と、このボスが置いたまだ飛んでいない
+                  // 刃の発射時刻も同じだけ繰り下げる(弾と刃の時刻、赤い線が消え切る時刻を食い違わせない)。
+                  if (boss.type === 'skadi') {
+                    const sh = skadiKbShift(boss, useGameStore.getState().skadiIceBlades, kbDtMs);
+                    Object.assign(patch, sh.patch);
+                    if (sh.blades) { const nb = sh.blades; useGameStore.setState({ skadiIceBlades: nb }); }
+                  }
                   // ★§9-9(社長裁定2026-08-30=推薦(b)「線ごと平行移動」・対象はまず突進だけ):
                   // 凍結中は状態機械が丸ごとスキップされるので位置は書かれないが、`updateEnemies` の
                   // 押し出し(バッシュ714 / 鞭600)は**ボスを実際に横へ滑らせる**。解除の瞬間に突進
@@ -7931,7 +7947,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   const frozenSt = boss.bossState;
                   if (boss.type === 'thor') {
                     if (frozenSt === 'thor-dash-windup' || frozenSt === 'thor-dash-move' || frozenSt === 'thor-dash-recover') {
-                      patch.thorDashReadyAt = newGameTime + HB_TH.dash.cdMs;
+                      patch.thorDashReadyAt = newGameTime + HB_TH.dash.cdMs * bossLowHpCdMult(boss);
                     }
                     // ★v0.25.3785(検収監査 中F): 必中フラグは**issen-dash を抜ける全経路**で落とす。
                     // frozen でここへ落ちると issen-dash のハンドラは二度と走らない=立ちっぱなしになる。
@@ -7955,7 +7971,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   // 解除後はチェイスから再開。溜め/連射タイマーを巻き戻して「解除直後に溜め攻撃が暴発」を防ぎ、
                   // 進行中の連射残数もクリア(凍結をまたいで状態が漏れないように)。
                   patch.bossState = 'chase';
-                  patch.bossNextActionAt = newGameTime + HB_C.actionMinMs;
+                  patch.bossNextActionAt = newGameTime + HB_C.actionMinMs * bossLowHpCdMult(boss);
                   patch.bossBurstLeft = 0;
                   // 崩された(気絶等)時は台本の再開を取り消す=従来どおり新しく組み直す。
                   patch.bossScriptResume = undefined;
@@ -7965,18 +7981,21 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               // 画面外/帰巣中は bossState='return' になる。チェイス状態機械に 'return' のケースが無いため、
               // 復帰時に 'return' のままだと どの分岐にも入らず=移動も状態遷移もせず永久に固まる(社長報告のバグ)。
               // チェイス復帰時は 'chase' として扱い、bossState も chase へ戻して必ず再開させる。
-              if (boss.bossState === 'return') { patch.bossState = 'chase'; patch.bossNextActionAt = newGameTime + HB_C.actionMinMs; }
+              if (boss.bossState === 'return') { patch.bossState = 'chase'; patch.bossNextActionAt = newGameTime + HB_C.actionMinMs * bossLowHpCdMult(boss); }
               const st = (boss.bossState == null || boss.bossState === 'return') ? 'chase' : boss.bossState;
               // CRIT-UNIFY §9.2: クリ窓(bossSlowUntil)中は次行動CDに×2。カウンター成立の直後に
               // 同フレームでこの関数を呼ぶ経路があるため、閉じ込めたstale boss(フレーム先頭のスナップ
               // ショット)ではなく、その時点の最新状態を読み直す(damageEnemyのcrit適用を取りこぼさない)。
               const freshBoss = () => useGameStore.getState().enemies.find(e => e.id === boss.id) ?? boss;
-              const nextActionDelay = () => {
+              const nextActionDelay = (opts?: { afterCounter?: boolean }) => {
                 const profileId = bossRebuildIdForEnemy(boss.type);
                 const neutralMs = profileId
                   ? bossNeutralDelayMs(profileId, boss.bossPhase ?? 1)
                   : HB_C.actionMinMs + Math.random() * (HB_C.actionMaxMs - HB_C.actionMinMs);
-                return newGameTime + neutralMs * bossCritCdMult(freshBoss(), newGameTime);
+                // スカジ: 小技(弾3連・全方位・氷の刃・氷の連射)の後だけ待ちを0.6倍(社長指示2026-11-30)。
+                const skadiMult = boss.type === 'skadi' ? skadiNeutralDelayMult(boss.skadiLastMove, !!opts?.afterCounter) : 1;
+                // 体力が半分未満のボスは×0.7(bossLowHpCdMult・社長指示2026-11-30)。
+                return newGameTime + neutralMs * skadiMult * bossCritCdMult(freshBoss(), newGameTime) * bossLowHpCdMult(freshBoss());
               };
               // --- トール(ステージ5)専用ヘルパー(社長指示・独自攻撃) ------------------------------
               // 旋回運動: 現在の相対位置から角度/半径を毎フレーム自己補正しながら回す(専用の角度状態を持たない)。
@@ -8018,7 +8037,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               const thorNextActionDelay = () => {
                 // 低HPだけ急に0.55倍へ跳ぶ旧式をやめ、台帳の3フェーズで段階的に密度を上げる。
                 const neutralMs = bossNeutralDelayMs('thor', boss.bossPhase ?? 1);
-                return newGameTime + neutralMs * bossCritCdMult(freshBoss(), newGameTime);
+                return newGameTime + neutralMs * bossCritCdMult(freshBoss(), newGameTime) * bossLowHpCdMult(freshBoss());
               };
               // カウンター成立時の共通処理(社長指示: すべての攻撃がカウンター可能)。通常カウンターと同じ
               // 演出(Counter!/ヒットインパクト/クリ反撃)を行い、近接距離ギリギリ外まで高速後退させる。
@@ -8044,7 +8063,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 // 抜けていた(=溜めをカウンターし続けると突進が連発できた)。ここは全成立経路
                 // (プレイヤー/守護霊・溜め/走行/硬直)が通る1本なので、州を見て一括で打刻する。
                 if (st === 'thor-dash-windup' || st === 'thor-dash-move' || st === 'thor-dash-recover') {
-                  patch.thorDashReadyAt = newGameTime + HB_TH.dash.cdMs;
+                  patch.thorDashReadyAt = newGameTime + HB_TH.dash.cdMs * bossLowHpCdMult(freshBoss());
                 }
                 // ★居合一閃(research/KATANA_TSUBAME.md §5-5): 刀の居合の構えの窓なら、主の手前へ移って抜ける一閃で返す。
                 // その時は反撃のダメージ(体勢・会心の数えは damageEnemy の量0で残す)と跳び退き(counter-leap)を出さない。
@@ -8210,10 +8229,10 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 if (MIMIR_TRACK_ENABLED && usesMimirLaser(boss.type) && st === 'laser-windup') {
                   patch.bossState = 'laser-broken';
                   patch.bossStateUntil = newGameTime + MIMIR_LASER_BROKEN_MS;
-                  patch.mimirLaserReadyAt = newGameTime + MIMIR_LASER_INTERRUPTED_CD_MS;
+                  patch.mimirLaserReadyAt = newGameTime + MIMIR_LASER_INTERRUPTED_CD_MS * bossLowHpCdMult(freshBoss());
                 } else {
                   patch.bossState = 'chase';
-                  patch.bossNextActionAt = nextActionDelay();
+                  patch.bossNextActionAt = nextActionDelay({ afterCounter: true }); // カウンターで止めた後は小技の0.6倍を掛けない
                 }
                 patch.bossBurstLeft = 0;
               };
@@ -8232,7 +8251,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 const ddx0 = aim.x - bcx, ddy0 = aim.y - bcy;
                 const ddl0 = Math.hypot(ddx0, ddy0) || 1;
                 bs.dashDirX = ddx0 / ddl0; bs.dashDirY = ddy0 / ddl0;
-                const travel = speed * HB_C.dash.speedMult * (HB_C.dash.ms / 1000);
+                // 線の長さ=実際に止まる点までの距離(ゲームスピード MOVE_SPEED_MULT 込み・hiddenDashTravelPx)。
+                const travel = hiddenDashTravelPx(speed, MOVE_SPEED_MULT);
                 patch.bossState = 'dash-windup';
                 patch.bossStateUntil = newGameTime + HB_C.dash.windup;
                 patch.aiFromX = bcx; patch.aiFromY = bcy;
@@ -8249,7 +8269,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   patch.mimirWheelTheta0 = mimirWheelTheta0(Math.atan2(aim.y - bcy, aim.x - bcx), HB_MI.wheel.spokes);
                   patch.mimirWheelDir = Math.random() < 0.5 ? 1 : -1;
                   patch.mimirWheelHoming = forceHoming ?? ((boss.bossPhase ?? 1) >= 2);
-                  patch.mimirWheelReadyAt = newGameTime + HB_MI.wheel.cdMs; // 溜めの頭から数える。潰されても残る
+                  patch.mimirWheelReadyAt = newGameTime + HB_MI.wheel.cdMs * bossLowHpCdMult(freshBoss()); // 溜めの頭から数える。潰されても残る
                   patch.mimirWheelShots = 0;
                   patch.mimirWheelLastHitK = undefined; patch.mimirWheelLastHitAt = undefined;
                   bs.vx = 0; bs.vy = 0;
@@ -8285,7 +8305,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 patch.jormSlamCount = count;
                 patch.jormSlamDone = 0;
                 // 弾幕2種で共有のCD(導入を打ち切られて弾幕が出なかった時も連発しないよう、頭でも張る)。
-                if (withDanmakuCd) patch.jormDanmakuReadyAt = newGameTime + HB_JO.slam.cdMs;
+                if (withDanmakuCd) patch.jormDanmakuReadyAt = newGameTime + HB_JO.slam.cdMs * bossLowHpCdMult(freshBoss());
                 bs.vx = 0; bs.vy = 0;
               };
               const beginJormungandMove = (move: JormungandMove) => {
@@ -8295,7 +8315,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   // ★台本「潜行」(utils/jormBurrow.ts): 潜る→地中→裏に出る→叩きつけ3連。潜っている間は判定なし・無敵。
                   patch.bossState = 'jburrow-sink';
                   patch.bossStateUntil = newGameTime + JORM_BURROW_SINK_MS;
-                  patch.jormBurrowReadyAt = newGameTime + JORM_BURROW_CD_MS; // 潜り始めから数える(切られても連発しない)
+                  patch.jormBurrowReadyAt = newGameTime + JORM_BURROW_CD_MS * bossLowHpCdMult(freshBoss()); // 潜り始めから数える(切られても連発しない)
                   patch.jormBurrowFirstDone = true; // 半分を切った後の確定の1回は済んだ(以後は抽選)
                   patch.jormBurrowCut = undefined;
                   // 始まりは弱い身震いだけ(ドンは地面を割る瞬間=進み JORM_BURROW_BREAK_AT)。
@@ -8348,6 +8368,32 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   patch.bossStateUntil = newGameTime + HB_C.aimRadialMs;
                 }
               };
+              // ★氷の連射(社長指示2026-11-30): 弾3連と同じ州(aim-burst→burst)を通り、印 skadiVolley で分ける。
+              const skadiVolleyOn = boss.type === 'skadi' && !!boss.skadiVolley;
+              // 3発ごとの氷の刃を、置く時刻が来た分だけ置く(刃は既存の氷の刃と同じ=置いてから delayMs 後に飛ぶ・
+              // 飛ぶ時刻はその弾の発射時刻ちょうど=刃の赤い予告はその弾の瞬間に消え切る)。置き方は skadi-blade と同じ
+              // (ヘイトの相手の周りのリング上・置いた時の相手の方向へ固定)。
+              // 氷の刃を1本置く(skadi-blade と同じ置き方: ヘイトの相手の周りのリング上・置いた時の相手の方向へ固定)。
+              const placeSkadiBladeNearTarget = (launchAt: number, volleyFx = false) => {
+                const aimTgt = lockedAttackAim();
+                const a0 = Math.random() * Math.PI * 2;
+                const rr = HB_SK.blade.ringMin + Math.random() * (HB_SK.blade.ringMax - HB_SK.blade.ringMin);
+                const sx = aimTgt.x + Math.cos(a0) * rr, sy = aimTgt.y + Math.sin(a0) * rr;
+                const aim = Math.atan2(aimTgt.y - sy, aimTgt.x - sx);
+                useGameStore.getState().spawnSkadiBlade(sx, sy, aim, launchAt, boss.id, undefined, undefined, volleyFx ? newGameTime : undefined);
+                // 連射中は刃を置くたびに1本ぶんの予兆(全方位へ出る氷刃・クリエイティブ監査2026-11-30)。
+                if (volleyFx) useGameStore.getState().spawnFanBurst(bcx, bcy, 'skadi-ice-blade', 1);
+              };
+              const spawnSkadiVolleyBlades = () => {
+                const t0 = boss.skadiVolleyT0 ?? newGameTime;
+                const plan = skadiVolleyPlan(boss.skadiVolleyStartAt ?? newGameTime, t0, HB_C.burstGapMs, HB_SK.blade.delayMs);
+                let placed = boss.skadiVolleyBlades ?? 0;
+                while (placed < plan.blades.length && newGameTime >= plan.blades[placed].spawnAt) {
+                  placeSkadiBladeNearTarget(plan.blades[placed].launchAt, true);
+                  placed++;
+                }
+                patch.skadiVolleyBlades = placed;
+              };
               // ★氷の格子(research/SKADI_LATTICE.md): k 段目の溜めを始める(段の中心=今のヘイトの相手・4本側はランダム)。
               const beginLatticeStage = (k: number, aimNow?: { x: number; y: number; side: string; escort?: { vx: number; vy: number } }) => {
                 // 1段目は技の頭で決めたヘイトの相手をそのまま使う(同じtickで lockedAttackAim を読むと patch 前=1tick古い側を読む・検収 A-1)。
@@ -8369,10 +8415,43 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               };
               const beginSkadiMove = (move: SkadiMove) => {
                 playSfx(BOSS_ALERT_SFX_KEY);
-                if (move === 'lattice') {
+                // 氷の連射は弾3連と同じ州を通る=印で分ける(どの技の頭でも書き直す=前の連射の印を持ち越さない)。
+                patch.skadiVolley = move === 'volley';
+                patch.skadiTwin = false;
+                patch.skadiLastMove = move; // 次の技までの待ちの倍率(skadiNeutralDelayMult)が読む
+                const skHpFrac = boss.maxHealth > 0 ? boss.health / boss.maxHealth : 1;
+                if (skadiTwinIceBlade(move, skHpFrac)) {
+                  // ★体力が半分未満: 氷塊と氷の刃を同時に(社長指示2026-11-30)。溜めは両者共通の preWindup(=今の ice/blade と同じ長さ)。
+                  // 溜めが明けたら skadi-ice 州で氷塊(ice の数・間隔)と刃(blade の数・間隔)を並べて置く。予告は各自が持つ
+                  // (氷塊=置いた瞬間から起爆まで流れる赤い円 / 刃=飛ぶ直前から流れる赤い線)。
+                  lockAttackAim();
+                  patch.bossState = 'skadi-ice-windup';
+                  patch.bossStateUntil = newGameTime + HB_SK.preWindup;
+                  patch.skadiTwin = true;
+                  patch.skadiLastMove = 'ice+blade';
+                  // 台本の続きにある ice / blade は抜く(同時に出したので二重になる)。
+                  patch.bossScriptQueue = skadiTwinQueue(patch.bossScriptQueue ?? boss.bossScriptQueue ?? []);
+                  // 刃の溜めの頭の予兆(今の blade と同じ: これから飛ぶ本数の氷刃が全方位へ出る)。
+                  useGameStore.getState().spawnFanBurst(bcx, bcy, 'skadi-ice-blade', HB_SK.blade.count);
+                  // 氷塊側の予兆も1回重ねる(氷の音=氷塊が起爆する時と同じ音・クリエイティブ監査2026-11-30)。
+                  playSfx('skadi-ice', 0.55, undefined, 0.85);
+                } else if (move === 'volley') {
+                  // ★氷の連射(社長指示2026-11-30): 溜め=弾3連と同じ aim-burst(同じ長さ・同じ予告)。
+                  // 弾と刃の時刻はすべて1発目の時刻(=溜めの終わり)から引く(skadiVolleyPlan)。
+                  lockAttackAim();
+                  patch.bossState = 'aim-burst';
+                  patch.bossStateUntil = newGameTime + HB_C.aimBurstMs;
+                  patch.skadiVolleyStartAt = newGameTime;
+                  patch.skadiVolleyT0 = newGameTime + HB_C.aimBurstMs;
+                  patch.skadiVolleyBlades = 0;
+                  patch.skadiVolleyReadyAt = newGameTime + SKADI_VOLLEY_CD_MS * bossLowHpCdMult(freshBoss()); // 溜めの頭から数える。潰されても残る
+                  bs.vx = 0; bs.vy = 0;
+                  // 溜めの頭の予兆: これから飛ぶ刃の本数(3本)の氷刃が全方位へ出る(氷の刃の溜めと同じ型・クリエイティブ監査2026-11-30)。
+                  useGameStore.getState().spawnFanBurst(bcx, bcy, 'skadi-ice-blade', 3);
+                } else if (move === 'lattice') {
                   const aim0 = lockAttackAim();
                   patch.skadiLatticeStages = latticeStageCount(boss.bossPhase ?? 1, HB_SK.lattice.roundsP1, HB_SK.lattice.roundsAwake);
-                  patch.skadiLatticeReadyAt = newGameTime + HB_SK.lattice.cdMs; // 溜めの頭から数える。潰されても残る
+                  patch.skadiLatticeReadyAt = newGameTime + HB_SK.lattice.cdMs * bossLowHpCdMult(freshBoss()); // 溜めの頭から数える。潰されても残る
                   beginLatticeStage(0, aim0);
                   bs.vx = 0; bs.vy = 0;
                 } else if (move === 'ice') {
@@ -8515,6 +8594,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   case 'sk-dash': beginSkadiMove('dash'); break;
                   case 'sk-burst': beginSkadiMove('burst'); break;
                   case 'sk-radial': beginSkadiMove('radial'); break;
+                  case 'sk-volley': beginSkadiMove('volley'); break;
                   case 'th-issen': beginThorMove('issen'); break;
                   case 'th-tsuki': beginThorMove('tsuki'); break;
                   case 'th-harai': beginThorMove('harai'); break;
@@ -8790,6 +8870,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                       ice: true, blade: true, dash: true, burst: true, radial: true,
                       cage: newGameTime >= (boss.skadiCageReadyAt ?? 0),
                       lattice: newGameTime >= (boss.skadiLatticeReadyAt ?? 0), // research/SKADI_LATTICE.md
+                      volley: newGameTime >= (boss.skadiVolleyReadyAt ?? 0),
                     };
                     const move = pickSkadiMove(dist, phase, ready);
                     const hes = move ? hiddenHesRoll(dist) : null;
@@ -8823,13 +8904,15 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   }
                 }
               } else if (st === 'aim-burst') {
+                if (skadiVolleyOn) spawnSkadiVolleyBlades();
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) {
                   patch.bossState = 'burst';
-                  // ヨルムンガルド: 3発×5回。他の裏ボス: 従来の単発×3。
-                  patch.bossBurstLeft = boss.type === 'jormungand' ? HB_JO.burst.volleys : HB_C.burstShots;
-                  patch.bossBurstNextAt = newGameTime;
+                  // ヨルムンガルド: 3発×5回。スカジの氷の連射: 10発。他の裏ボス: 従来の単発×3。
+                  patch.bossBurstLeft = boss.type === 'jormungand' ? HB_JO.burst.volleys : skadiVolleyOn ? SKADI_VOLLEY_SHOTS : HB_C.burstShots;
+                  patch.bossBurstNextAt = skadiVolleyOn ? (boss.skadiVolleyT0 ?? newGameTime) : newGameTime;
                 }
               } else if (st === 'burst') {
+                if (skadiVolleyOn) spawnSkadiVolleyBlades();
                 const left = boss.bossBurstLeft ?? 0;
                 if (left > 0 && newGameTime >= (boss.bossBurstNextAt ?? 0)) {
                   const aimTgt = lockedAttackAim();
@@ -8840,11 +8923,31 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                       const a = ang + k * HB_JO.burst.fanSpread;
                       fireBullet(bcx + Math.cos(a) * 100, bcy + Math.sin(a) * 100);
                     }
+                  } else if (skadiVolleyOn) {
+                    // ★氷の連射(クリエイティブ監査2026-11-30): 音量を0.75〜1.0でゆらす・刃が飛ぶ発は氷の音を重ねる・体の反動(描画のみ)。
+                    const k = SKADI_VOLLEY_SHOTS - left + 1;
+                    playSfx('handgun-fire', 0.75 + Math.random() * 0.25);
+                    addProjectile(createEnemyProjectile(boss, player, aimTgt.x, aimTgt.y));
+                    const bladeShot = k < SKADI_VOLLEY_SHOTS && k % SKADI_VOLLEY_BLADE_EVERY === 0;
+                    if (bladeShot) {
+                      playSfx('skadi-ice', 0.7);
+                      // 刃が飛ぶ瞬間: 刃の元の位置で小さな氷の破片(派手さの絵・判定なし)。
+                      for (const bl of useGameStore.getState().skadiIceBlades) {
+                        if (bl.enemyId === boss.id && bl.volleyBornAt !== undefined && !bl.launched && bl.launchAt <= newGameTime + 1) spawnBurst(bl.x, bl.y, '#bae6fd', 6);
+                      }
+                    }
+                    const rc = skadiVolleyRecoil(k);
+                    const rdx = bcx - aimTgt.x, rdy = bcy - aimTgt.y, rdl = Math.hypot(rdx, rdy) || 1;
+                    patch.skadiRecoilAt = newGameTime; patch.skadiRecoilDx = rdx / rdl; patch.skadiRecoilDy = rdy / rdl;
+                    patch.skadiRecoilPx = rc.backPx; patch.skadiRecoilSinkPx = rc.sinkPx;
                   } else {
                     fireBullet(aimTgt.x, aimTgt.y);
                   }
                   patch.bossBurstLeft = left - 1;
-                  patch.bossBurstNextAt = newGameTime + (boss.type === 'jormungand' ? HB_JO.burst.gapMs : HB_C.burstGapMs);
+                  patch.bossBurstNextAt = skadiVolleyOn
+                    // 氷の連射: 次の弾は1発目の時刻から引く(積み上げない=3発ごとの刃と同じ時刻に撃つ)。
+                    ? skadiVolleyShotAt(boss.skadiVolleyT0 ?? newGameTime, SKADI_VOLLEY_SHOTS - left + 2, HB_C.burstGapMs)
+                    : newGameTime + (boss.type === 'jormungand' ? HB_JO.burst.gapMs : HB_C.burstGapMs);
                   if (left - 1 <= 0) {
                     // §6.28-5/7/9: 硬直(反撃窓)を新設。旧挙動時は現行どおり即chase復帰。
                     if (hiddenScriptOn) {
@@ -8899,6 +9002,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   patch.bossState = 'skadi-ice';
                   patch.bossBurstLeft = HB_SK.ice.count;
                   patch.bossBurstNextAt = newGameTime;
+                  if (boss.skadiTwin) { patch.skadiTwinBladeLeft = HB_SK.blade.count; patch.skadiTwinBladeNextAt = newGameTime + SKADI_TWIN_BLADE_FIRST_DELAY_MS; } // 刃の1本目は氷塊の1個目から300ms遅らせる // 同時: 刃も今から
                 }
               } else if (st === 'skadi-blade-windup') {
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) {
@@ -8909,16 +9013,29 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               } else if (st === 'skadi-ice') {
                 // スカジ: 固定ヘイト対象の足元へ氷塊マーカーを SKADI_ICE_GAP_MS おきに SKADI_ICE_COUNT 個設置。
                 // 各マーカーは設置位置に固定で2秒テレグラフ後に起爆(動けば避けられる)。
+                // 体力半分未満の同時(skadiTwin): 氷塊と並べて、刃を blade の数・間隔で置く(置いてから飛ぶまでは blade と同じ)。
+                const twin = !!boss.skadiTwin;
+                let twinBladeLeft = twin ? (boss.skadiTwinBladeLeft ?? 0) : 0;
+                if (twinBladeLeft > 0 && newGameTime >= (boss.skadiTwinBladeNextAt ?? 0)) {
+                  placeSkadiBladeNearTarget(newGameTime + HB_SK.blade.delayMs);
+                  twinBladeLeft -= 1;
+                  patch.skadiTwinBladeLeft = twinBladeLeft;
+                  patch.skadiTwinBladeNextAt = newGameTime + HB_SK.blade.gapMs;
+                }
                 const left = boss.bossBurstLeft ?? 0;
+                let iceLeft = left;
                 if (left > 0 && newGameTime >= (boss.bossBurstNextAt ?? 0)) {
                   const aimTgt = lockedAttackAim();
                   useGameStore.getState().spawnSkadiIce(aimTgt.x, aimTgt.y, newGameTime, newGameTime + HB_SK.ice.telegraphMs, boss.id);
-                  patch.bossBurstLeft = left - 1;
+                  iceLeft = left - 1;
+                  patch.bossBurstLeft = iceLeft;
                   patch.bossBurstNextAt = newGameTime + HB_SK.ice.gapMs;
-                  if (left - 1 <= 0) {
-                    if (SKADI_SCRIPT_ENABLED) { patch.bossState = 'skadi-ice-recover'; patch.bossStateUntil = newGameTime + choreographyRecoverMs(HB_SK.ice.recover, (boss.bossScriptQueue?.length ?? 0) > 0); }
-                    else { patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(); }
-                  }
+                }
+                // 置き終わり(同時なら両方とも置き終えた時)で硬直へ。同時の硬直は ice / blade の長い方。
+                if (iceLeft <= 0 && twinBladeLeft <= 0) {
+                  const recMs = twin ? Math.max(HB_SK.ice.recover, HB_SK.blade.recover) : HB_SK.ice.recover;
+                  if (SKADI_SCRIPT_ENABLED) { patch.bossState = 'skadi-ice-recover'; patch.bossStateUntil = newGameTime + choreographyRecoverMs(recMs, (boss.bossScriptQueue?.length ?? 0) > 0); }
+                  else { patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(); }
                 }
               } else if (st === 'skadi-blade') {
                 // スカジ: 固定ヘイト対象の周辺ランダム位置に、設置時の対象方向を向いた氷刃を
@@ -9029,11 +9146,15 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   const aimTgt = lockedAttackAim();
                   const bdx = bcx - aimTgt.x, bdy = bcy - aimTgt.y;
                   const bl = Math.hypot(bdx, bdy) || 1;
-                  const back = speed * HB_C.dash.backstepMult * bossMoveDt;
-                  patch.x = boss.x + (bdx / bl) * back; patch.y = boss.y + (bdy / bl) * back;
+                  const st1 = hiddenDashBackstep(speed, MOVE_SPEED_MULT, deltaTime * 1000, bdx / bl, bdy / bl);
+                  patch.x = boss.x + st1.dx; patch.y = boss.y + st1.dy;
+                  // 赤い線も同じだけ平行移動する(線ごと動かす=走り出しの線の終点・止まる点と揃う・2026-11-30)。
+                  if (boss.aiTargetX !== undefined && boss.aiTargetY !== undefined) { patch.aiTargetX = boss.aiTargetX + st1.dx; patch.aiTargetY = boss.aiTargetY + st1.dy; }
+                  if (boss.aiFromX !== undefined && boss.aiFromY !== undefined) { patch.aiFromX = boss.aiFromX + st1.dx; patch.aiFromY = boss.aiFromY + st1.dy; }
                 }
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) {
-                  patch.bossState = 'dash'; patch.bossStateUntil = newGameTime + HB_C.dash.ms;
+                  // 走る時間=全速の時間+止まり際で落とした分(2026-11-30・射程は dash.ms のまま=赤い線の終点と一致)。
+                  patch.bossState = 'dash'; patch.bossStateUntil = newGameTime + HB_C.dash.ms + HIDDEN_DASH_STOP_EXTRA_MS;
                   if (!hiddenScriptOn) {
                     // 旧挙動: windup終了時に再照準(新スクリプト無効時のみ)。有効時はbeginHiddenDashが
                     // windup開始の瞬間に既にbs.dashDirXをロック済みなので、ここでは再照準しない(掟W4)。
@@ -9052,12 +9173,17 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 const dy = bs.dashDirY + (tdy / tl) * HB_C.dash.homing;
                 const dnl = Math.hypot(dx, dy) || 1;
                 bs.dashDirX = dx / dnl; bs.dashDirY = dy / dnl; // 向きを少しずつ更新(累積で緩く曲がる)
-                const mv = speed * HB_C.dash.speedMult * bossMoveDt;
-                patch.x = boss.x + bs.dashDirX * mv; patch.y = boss.y + bs.dashDirY * mv;
-                bs.vx = bs.dashDirX * speed * HB_C.dash.speedMult; // 突進後のチェイスへ慣性を引き継ぐ
-                bs.vy = bs.dashDirY * speed * HB_C.dash.speedMult;
-                // research/TELEGRAPH_FIXES.md N01: 今の速度を描画へ写す(走る道の線の終点=今の中心+速度×残り時間)。同じ patch に相乗り。
-                patch.hbDashVelX = bs.vx; patch.hbDashVelY = bs.vy;
+                // 1フレームの進み=hiddenDashRunStep(2026-11-30): 止まり際の最後の150msだけ速さを 1.0→0.25 へ ease-out。
+                // 倍率は**フレームの中点**の残り時間で引き(newGameTime はフレームの終わり=中点は +deltaTime×500)、
+                // 走りの期限を越えた分は進まない。速さはゲームスピード MOVE_SPEED_MULT 込み(bossMoveDt と同じ)。
+                const dStep = hiddenDashRunStep(boss.x, boss.y, bs.dashDirX, bs.dashDirY, speed, MOVE_SPEED_MULT, boss.bossStateUntil ?? newGameTime, newGameTime, deltaTime * 1000);
+                patch.x = dStep.x; patch.y = dStep.y;
+                bs.vx = bs.dashDirX * speed * HB_C.dash.speedMult * dStep.factor; // 突進後のチェイスへ慣性を引き継ぐ(落とした後の速さ)
+                bs.vy = bs.dashDirY * speed * HB_C.dash.speedMult * dStep.factor;
+                // research/TELEGRAPH_FIXES.md N01: **全速の実際の**速度(MOVE_SPEED_MULT 込み)を描画へ写す。走る道の線の終点=今の中心+これ×
+                // 残りの「全速換算の時間」(hiddenDashRemainFullSpeedMs・止まり際の減速を描画も同じ式で数える)。同じ patch に相乗り。
+                const dFull = hiddenDashFullSpeed(speed, MOVE_SPEED_MULT);
+                patch.hbDashVelX = bs.dashDirX * dFull; patch.hbDashVelY = bs.dashDirY * dFull;
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) {
                   if (hiddenScriptOn) { patch.bossState = 'dash-recover'; patch.bossStateUntil = newGameTime + choreographyRecoverMs(HB_C.dash.recover, (boss.bossScriptQueue?.length ?? 0) > 0); }
                   else { patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(); }
@@ -9166,7 +9292,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 }
               } else if (st === 'bite-recover') {
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) {
-                  patch.mimirBiteReadyAt = newGameTime + HB_MI.bite.cdMs;
+                  patch.mimirBiteReadyAt = newGameTime + HB_MI.bite.cdMs * bossLowHpCdMult(freshBoss());
                   hiddenRecoverAdvance('bite');
                 }
               } else if (st === 'coil-windup') {
@@ -9191,7 +9317,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 }
               } else if (st === 'coil-recover') {
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) {
-                  patch.jormCoilReadyAt = newGameTime + HB_JO.coil.cdMs;
+                  patch.jormCoilReadyAt = newGameTime + HB_JO.coil.cdMs * bossLowHpCdMult(freshBoss());
                   hiddenRecoverAdvance('coil');
                 }
               } else if (st === 'jslam-windup' || st === 'jslam-rewind') {
@@ -9480,13 +9606,13 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 }
               } else if (st === 'jfreeze-recover') {
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) {
-                  patch.jormDanmakuReadyAt = newGameTime + HB_JO.slam.cdMs;
+                  patch.jormDanmakuReadyAt = newGameTime + HB_JO.slam.cdMs * bossLowHpCdMult(freshBoss());
                   patch.jormFreezeRings = undefined;
                   hiddenRecoverAdvance('freeze');
                 }
               } else if (st === 'jwave-recover' || st === 'jrain-recover') {
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) {
-                  patch.jormDanmakuReadyAt = newGameTime + HB_JO.slam.cdMs;
+                  patch.jormDanmakuReadyAt = newGameTime + HB_JO.slam.cdMs * bossLowHpCdMult(freshBoss());
                   patch.jormRainLobs = undefined;
                   hiddenRecoverAdvance(st === 'jwave-recover' ? 'wave' : 'rain');
                 }
@@ -9547,7 +9673,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) hiddenRecoverAdvance('lattice');
               } else if (st === 'cage-recover') {
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) {
-                  patch.skadiCageReadyAt = newGameTime + HB_SK.cage.cdMs;
+                  patch.skadiCageReadyAt = newGameTime + HB_SK.cage.cdMs * bossLowHpCdMult(freshBoss());
                   hiddenRecoverAdvance('cage');
                 }
               } else if (st === 'issen-nihil') {
@@ -9845,7 +9971,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 // (per-handler の thorBodyOverlapNow は撤去=判定の場所を1本にした)。
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) {
                   // §4: 突進の専用CDは硬直明けに置く(ミゲルの mDashReadyAt と同じ作法)。
-                  if (st === 'thor-dash-recover') patch.thorDashReadyAt = newGameTime + HB_TH.dash.cdMs;
+                  if (st === 'thor-dash-recover') patch.thorDashReadyAt = newGameTime + HB_TH.dash.cdMs * bossLowHpCdMult(freshBoss());
                   thorRecoverAdvance();
                 }
               } else if (st === 'thor-dash-windup') {
@@ -9930,7 +10056,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 }
                 if (!dCountered && newGameTime >= (boss.bossStateUntil ?? 0)) {
                   if (THOR_SCRIPT_ENABLED) { patch.bossState = 'thor-dash-recover'; patch.bossStateUntil = newGameTime + choreographyRecoverMs(HB_TH.dash.recover, (boss.bossScriptQueue?.length ?? 0) > 0); }
-                  else { patch.bossState = 'chase'; patch.thorDashReadyAt = newGameTime + HB_TH.dash.cdMs; patch.bossNextActionAt = thorNextActionDelay(); }
+                  else { patch.bossState = 'chase'; patch.thorDashReadyAt = newGameTime + HB_TH.dash.cdMs * bossLowHpCdMult(freshBoss()); patch.bossNextActionAt = thorNextActionDelay(); }
                 }
               } else if (st === 'jump-windup') {
                 // ジャンプ攻撃の溜め(短め)。静止・カウンター可能(社長指示・共通ブロックが解決)。

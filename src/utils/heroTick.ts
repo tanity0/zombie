@@ -6,6 +6,7 @@
 //  - 当たりは全部 pumpkinBlasts へ積む(プレイヤー・守護霊・カウンター・吹き飛ばし・敵への当たりは解決側=combatTick)。
 //  - 赤い予告=heroShape。溜め開始で置き場所を決め、heroHitAt(当たる瞬間)まで動かさない。
 //  - 画面外では技を始めない(始まった技は最後まで出して当てる=赤いのに当たらない、を作らない)。
+import { bossLowHpCdMult } from './bossLowHpCd';
 import { projSeen, projFadeHidden } from './projGameView'; // ★#38=A: ?proj=1 の「見えているか」はゲームの画面(§3-9d)
 import { brawlerHeldNow, brawlerLiftHoldNow } from './brawlerCombo'; // 格闘の食らいの固まり(ボス級も・research/BRAWLER.md §11-1)
 import { bossFaceDeadzonePx } from './bossFacing';
@@ -486,7 +487,7 @@ export const runHeroTick = (
       } else {
         Object.assign(patch, {
           bossState: 'chase', bossStateUntil: undefined, heroMove: undefined, heroStep: undefined, heroStateAt: gt,
-          heroLastMove: move, bossNextActionAt: gt + heroRestMs(hero.heroHitSomething ? 'hit' : 'miss'),
+          heroLastMove: move, bossNextActionAt: gt + heroRestMs(hero.heroHitSomething ? 'hit' : 'miss') * bossLowHpCdMult(hero), // 体力半分未満は×0.7(2026-11-30)
         });
       }
     }

@@ -28,6 +28,22 @@ export const HESITATION_TYPES: ReadonlySet<EnemyType> = new Set<EnemyType>([
 
 /** 叩き台の割合(attack 55% / strafe 20% / watch 12% / backstep 13%)。 */
 export const HES_RATE = { strafe: 0.20, watch: 0.12, backstep: 0.13 } as const;
+export type HesRate = { readonly strafe: number; readonly watch: number; readonly backstep: number };
+/** 3種の比(旋回:様子見:後退)を保ったまま、合計を total にした割合。 */
+export const scaleHesRate = (base: HesRate, total: number): HesRate => {
+  const sum = base.strafe + base.watch + base.backstep;
+  const k = sum > 0 ? total / sum : 0;
+  return { strafe: base.strafe * k, watch: base.watch * k, backstep: base.backstep * k };
+};
+/**
+ * 型ごとの上書き(載っていない型は HES_RATE)。
+ * スカジ: 合計30%(社長指示2026-11-30「ためらいは30%にして」)。比は 20:12:13 のまま。
+ */
+export const HES_RATE_BY_TYPE: Partial<Record<EnemyType, HesRate>> = {
+  skadi: scaleHesRate(HES_RATE, 0.30),
+};
+/** その型のためらいの割合。 */
+export const hesRateFor = (type: EnemyType): HesRate => HES_RATE_BY_TYPE[type] ?? HES_RATE;
 /** 叩き台の長さ(ms)。 */
 export const HES_STRAFE_MS: readonly [number, number] = [500, 1200];
 export const HES_WATCH_MS: readonly [number, number] = [300, 800];
@@ -124,12 +140,13 @@ export const rollHesitation = (i: RollInput): HesFields | null => {
   const bossRange = HES_BOSS_ROLL_RANGE_PX[i.type];
   if (i.bossDist !== undefined && bossRange !== undefined && !(i.bossDist <= bossRange)) return null; // 遠い時は今どおり
   const demo = i.demo ?? HES_DEMO;
-  const hesTotal = HES_RATE.strafe + HES_RATE.watch + HES_RATE.backstep;
+  const rate = hesRateFor(i.type);
+  const hesTotal = rate.strafe + rate.watch + rate.backstep;
   const r0 = i.rand();
   // demo は抽選をためらい側の比へ引き伸ばす(割合の比は保つ)。
   const r = demo ? r0 * hesTotal : r0 - (1 - hesTotal);
   if (r < 0) return null; // attack(55%)
-  const kind: HesKind = r < HES_RATE.strafe ? 'strafe' : r < HES_RATE.strafe + HES_RATE.watch ? 'watch' : 'backstep';
+  const kind: HesKind = r < rate.strafe ? 'strafe' : r < rate.strafe + rate.watch ? 'watch' : 'backstep';
   const durRange = kind === 'strafe' ? HES_STRAFE_MS : kind === 'watch' ? HES_WATCH_MS : HES_BACKSTEP_MS;
   const durMs = Math.round(lerp(durRange, i.rand()));
   const base: HesFields = {

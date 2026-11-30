@@ -15,6 +15,7 @@
 //    werewolf定数)を複製して使う(=誤学習防止。複製である旨は各定数のコメントに明記)。
 //  - ★v0.25.3558: 数値は bountyScript.ts の可変テーブル(BR_T/BM_T/BB_T/MK_T)へ移した。werewolf/
 //    pumpkin 由来の値は**テーブル側で複製**し、実体との一致を bountyScript.test.ts が機械検査する。
+import { bossLowHpCdMult } from './bossLowHpCd';
 import { counterMoveKeyOf } from './postureChip'; // ★体勢の削り: カウンターの技のキー(research/dps-sim/POSTURE_SPEC.md)
 import { brawlerHeldNow, brawlerLiftHoldNow } from './brawlerCombo'; // 格闘の食らいの固まり(ボス級も・research/BRAWLER.md §11-1)
 import { bossHomingSpeed } from './bossHoming';
@@ -646,7 +647,14 @@ const BR_ESCORT_TYPE: EnemyType = 'zombie';
 // (突進=werewolf輸入 / 狙撃=idol snipe輸入。その旨と公平の物差しの検算もテーブル側に書いてある)。
 /** 次の行動抽選までの中立時間(中立の間は追跡・間合い管理が動く=静止しない)。 */
 // ★社長裁定2026-08-27「賞金首2秒・×2は削除」(過去の裁定=v3949: 350→950 / v3954: 950→1900 を上書き)。
-const BOUNTY_NEUTRAL_MS = BOUNTY_NEUTRAL_RULED_MS;
+const BOUNTY_NEUTRAL_MS_BASE = BOUNTY_NEUTRAL_RULED_MS;
+/**
+ * ★体力が半分未満のボスは行動のクールダウン×0.7(bossLowHpCdMult・社長指示2026-11-30)。
+ * 賞金首の待ち・CD は1体ずつ runBountyTick の中で書かれる=頭で今の1体の倍率を1回決めて、
+ * 下の BOUNTY_NEUTRAL_MS と技ごとの CD(三段突き/押しのけ/レーザー)が読む(同期処理なので他の個体へ漏れない)。
+ */
+let bountyLowHpCdMult = 1;
+let BOUNTY_NEUTRAL_MS = BOUNTY_NEUTRAL_MS_BASE;
 
 /** 帯(カプセル)の当たり判定を1件積む(idolTick.hitCapsuleと同型・技ごとにダメージ/KBを持つ)。 */
 const hitCapsule = (
@@ -718,7 +726,7 @@ const beginBrRoll = ({ s, newGameTime, dist, pcx, pcy, bcx, bcy, patch }: Bounty
   patch.bossStateUntil = newGameTime + BR_ROLL_MS;
   // 台本の最後(三段突き)のCDは**台本を選んだ時点で課金**する(押しのけ・三段突きと同じ作法。
   // 途中で崩されても払い戻さない=連発防止)。
-  s.tripleReadyAt = newGameTime + BR_TRIPLE_CD_MS;
+  s.tripleReadyAt = newGameTime + BR_TRIPLE_CD_MS * bountyLowHpCdMult;
 };
 
 /** バス停: 押しのけ(密着への答えその1・カウンター可)。 */
@@ -730,7 +738,7 @@ const beginBrPush = ({ s, newGameTime, pcx, pcy, bcx, bcy, sfx, patch }: BountyB
   patch.aiTargetY = bcy + Math.sin(ang) * BR_T.push.reach;
   patch.bossState = 'br-push-windup';
   patch.bossStateUntil = newGameTime + BR_T.push.windup;
-  s.pushReadyAt = newGameTime + BR_PUSH_CD_MS; // 三段突きと同じ「選択時に課金」の作法
+  s.pushReadyAt = newGameTime + BR_PUSH_CD_MS * bountyLowHpCdMult; // 三段突きと同じ「選択時に課金」の作法
 };
 
 /**
@@ -741,7 +749,7 @@ const beginBrTriple = ({ s, newGameTime, sfx, patch }: BountyBeginCtx, chargeCd 
   sfx.alert();
   patch.bossState = 'br-triple-windup';
   patch.bossStateUntil = newGameTime + BR_TRIPLE_WINDUP_MS;
-  if (chargeCd) s.tripleReadyAt = newGameTime + BR_TRIPLE_CD_MS; // 選択時に課金(中断されても払い戻さない)
+  if (chargeCd) s.tripleReadyAt = newGameTime + BR_TRIPLE_CD_MS * bountyLowHpCdMult; // 選択時に課金(中断されても払い戻さない)
 };
 
 /** バス停: 輸入=ミーミル型レーザー(紫=カウンター不可)。 */
@@ -1044,7 +1052,7 @@ const tickRanged = (
     if (takeBrawlerBeamCut(bounty.id, newGameTime) || newGameTime >= (bounty.bossStateUntil ?? 0)) {
       patch.bossState = 'laser-recover';
       patch.bossStateUntil = newGameTime + BR_T.laser.recover;
-      patch.mimirLaserReadyAt = newGameTime + BR_T.laser.cdMs;
+      patch.mimirLaserReadyAt = newGameTime + BR_T.laser.cdMs * bountyLowHpCdMult;
     }
     return;
   }
@@ -2195,6 +2203,9 @@ export const runBountyTick = (
   counterEnabled = true,
 ): void => {
   if (s.activeId !== bounty.id) { resetBountyRunState(s); s.activeId = bounty.id; }
+  // 体力半分未満の CD×0.7(上の bountyLowHpCdMult の注記)。
+  bountyLowHpCdMult = bossLowHpCdMult(bounty);
+  BOUNTY_NEUTRAL_MS = BOUNTY_NEUTRAL_MS_BASE * bountyLowHpCdMult;
 
   /**
    * ★PACING_PUZZLE.md §16-H(社長指示2026-09-19「硬直中はタイマーがゼロのままストップ」)。

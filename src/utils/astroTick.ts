@@ -6,6 +6,7 @@
 //  - 浮いて見えるのは絵だけ(判定・影・帯の y は地面のまま=上下の5つの副作用に触れない)。
 //  - 投げるのは必ず着地してから・姿が画面に入っている時だけ。投げた物は台帳(store.astroThrows)に置き、
 //    投げ手が倒れても最後まで飛んで当たる。手を離す前に崩されたら、その投げの分を台帳から消す(赤が残って当たらない、を作らない)。
+import { bossLowHpCdMult } from './bossLowHpCd';
 import { projSeen, projViewCam, projGameViewContains, projFadeHidden } from './projGameView'; // ★#38=A: ?proj=1 の「見えているか」はゲームの画面(§3-9d)
 import { brawlerHeldNow } from './brawlerCombo'; // 格闘の食らいの固まり(ボス級も・research/BRAWLER.md §11-1)
 import type { Enemy } from '../types/game';
@@ -219,7 +220,7 @@ export const runAstroTick = (e: Enemy, s: AstroTickState, gt: number, dt: number
   } else if (brHeld) {
     if (s.nextThrowAt !== null) s.nextThrowAt += dt * 1000;
   } else if (alerted) {
-    if (s.nextThrowAt === null && !s.wantThrow && anim0.frame >= ASTRO_HOVER_LOOP_LO) s.nextThrowAt = gt + rand(ASTRO_THROW_GAP_MIN_MS, ASTRO_THROW_GAP_MAX_MS);
+    if (s.nextThrowAt === null && !s.wantThrow && anim0.frame >= ASTRO_HOVER_LOOP_LO) s.nextThrowAt = gt + rand(ASTRO_THROW_GAP_MIN_MS, ASTRO_THROW_GAP_MAX_MS) * bossLowHpCdMult(e); // 体力半分未満は×0.7(2026-11-30)
     if (!s.wantThrow && s.nextThrowAt !== null && gt >= s.nextThrowAt && onScreen && st.player.health > 0) s.wantThrow = true;
     if (s.wantThrow && !onScreen) { s.wantThrow = false; s.chainNext = null; s.nextThrowAt = gt + 800; } // 降りている間に画面の外へ出た=やり直し(台本も旗から)
     if (s.wantThrow) {
@@ -350,7 +351,7 @@ export const runAstroTick = (e: Enemy, s: AstroTickState, gt: number, dt: number
       heroFaceX: bossFaceWant(((e.heroFaceX ?? -1) >= 0 ? 1 : -1), bx, tgt.x, bossFaceDeadzonePx(e.width)),
     });
     s.curThrowId = id; s.released = false; s.lastKind = kind; s.wantThrow = false; s.nextThrowAt = null;
-    if (kind === 'meteor') s.meteorReadyAt = gt + ASTRO_METEOR_COOLDOWN_MS;
+    if (kind === 'meteor') s.meteorReadyAt = gt + ASTRO_METEOR_COOLDOWN_MS * bossLowHpCdMult(e);
   }
 
   if (Object.keys(patch).length > 0) {

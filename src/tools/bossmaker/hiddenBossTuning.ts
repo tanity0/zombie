@@ -435,6 +435,7 @@ const SK_PLAYABLES: readonly PlayableAction[] = [
   play('sk-radial', '全方位', SK_SEC.radial),
   play('sk-dash', '突進', SK_SEC.dash),
   play('sk-lattice', '氷の格子', SK_SEC.lattice),
+  play('sk-volley', '氷の連射(10連射+3発ごとに氷刃)', SK_SEC.burst), // 弾の発数・間隔・溜め・硬直は弾3連と共有
 ];
 const TH_PLAYABLES: readonly PlayableAction[] = [
   play('th-issen', '一閃', TH_SEC.issen),

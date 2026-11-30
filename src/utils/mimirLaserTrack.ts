@@ -8,6 +8,7 @@
 // **発射600〜1800ms前の反転(切り返し)だけが照準を振り切れる**(実測: それより早い反転は再捕捉され、
 // 遅い反転は間に合わない=マタドール)。終段250msでロック(以後発射終了まで固定)。
 // 発射前900msは弱点露出=近接ヒットで中断できる。
+import { bossLowHpCdMult } from './bossLowHpCd';
 import type { Enemy, EnemyType } from '../types/game';
 import { applyBossPostureDamage } from './bossPosture';
 import { counterChip, MIMIR_LASER_BREAK_WEIGHT } from './postureChip'; // ★体勢の削りの台帳(POSTURE_SPEC)
@@ -294,7 +295,7 @@ export const mimirLaserBreakOnMeleeHit = (
       bossState: 'laser-broken',
       bossStateUntil: gameTime + MIMIR_LASER_BROKEN_MS,
       bossScriptQueue: [],
-      mimirLaserReadyAt: gameTime + MIMIR_LASER_INTERRUPTED_CD_MS,
+      mimirLaserReadyAt: gameTime + MIMIR_LASER_INTERRUPTED_CD_MS * bossLowHpCdMult(enemy), // 体力半分未満のボスは×0.7
       // v0.25.3986(描画専用打刻): この経路はdamageEnemyを通らない唯一のカウンター中断なのでここで打つ
       // (pixiSceneのlatch系が「着弾前に中断された技の絵」の破棄に使う。Date.now基準=lastHitと同じ)。
       lastCounteredAt: Date.now(),

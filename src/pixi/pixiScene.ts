@@ -230,7 +230,9 @@ import {
   HIDDEN_JORMUNGAND_TUNING as HB_JO,
   HIDDEN_SKADI_TUNING as HB_SK,
   HIDDEN_THOR_TUNING as HB_TH,
+  hiddenDashRemainFullSpeedMs,
 } from '../utils/hiddenBossScript';
+import { skadiRecoilAmount, skadiBladeSlideIn, skadiBladeLaunchKick } from '../utils/skadiScript';
 import { mimirWheelSpokeAngle, mimirWheelOmega, mimirWheelShotOffsetMs, MIMIR_WHEEL_EYE_UP } from '../utils/mimirWheel';
 import { latticeBands, latticeAxisForStage } from '../utils/skadiLattice';
 import { maikoBoomProgress } from '../utils/maikoBoom'; // 手毬の位置式(判定 bountyTick と同じ式を読む)
@@ -24409,8 +24411,21 @@ export class PixiScene {
           bOffY += Math.sin(b.angle) * kickPx;
         }
       }
+      // 氷の連射の刃(volleyBornAt)だけ: 置いてから200msでフェードイン+外側10pxから滑り込む/飛ぶ瞬間に刃の向きへ8pxの蹴り出し
+      // (クリエイティブ監査2026-11-30・描画のみ=判定の位置と発射時刻は不変)。
+      let volleyIn = 1;
+      if (b.volleyBornAt !== undefined) {
+        if (!b.launched) {
+          const si = skadiBladeSlideIn(gameTime - b.volleyBornAt);
+          volleyIn = si.alpha;
+          bOffX -= Math.cos(b.angle) * si.offPx; bOffY -= Math.sin(b.angle) * si.offPx;
+        } else {
+          const kick = skadiBladeLaunchKick(gameTime - b.launchAt);
+          bOffX += Math.cos(b.angle) * kick; bOffY += Math.sin(b.angle) * kick;
+        }
+      }
       sp.position.set(b.x + bOffX, b.y + bOffY); // proj-lift: exempt(not-height 刃の蹴り出し=地面の向き)
-      sp.alpha = b.launched ? 1 : (0.4 + 0.2 * bPulse); // 設置中は薄い予告→発射後くっきり(A-4=刃の主の型で脈)
+      sp.alpha = (b.launched ? 1 : (0.4 + 0.2 * bPulse)) * volleyIn; // 設置中は薄い予告→発射後くっきり(A-4=刃の主の型で脈)
       if (b.visual === 'grave' && b.grave) {
         // 墓石: 生えていた時と同じ大きさ・同じ夜の色・同じ手前の薄れ。根元の瓦礫は地面に残す(切った上側だけが浮く・クリエイティブ監査#1#2)。
         // 浮く間は地面から剥がれる一瞬に強くガタつき、少し落ち着いてから飛び出す直前にまた強まる(墓石ごとに揺れをずらす・#5)。
@@ -34448,7 +34463,8 @@ export class PixiScene {
         // ★research/TELEGRAPH_FIXES.md N01: 裏ボスの突進は曲がる型(向きを毎フレーム寄せる・溜めで後退り)。走り(dash)の間は
         //   終点=今の中心+今の速度×残りの走り時間(速度は sim が同じ patch に相乗りして写す hbDashVelX/Y)。
         const hbRunEnd = bs === 'dash'
-          ? { x: cx + (e.hbDashVelX ?? 0) * Math.max(0, dRemain) / 1000, y: cy + (e.hbDashVelY ?? 0) * Math.max(0, dRemain) / 1000 }
+          // 2026-11-30: hbDashVel は全速の速度。止まり際の減速を含めた「全速換算の残り時間」を掛ける(判定の移動と同じ式)。
+          ? { x: cx + (e.hbDashVelX ?? 0) * hiddenDashRemainFullSpeedMs(dRemain) / 1000, y: cy + (e.hbDashVelY ?? 0) * hiddenDashRemainFullSpeedMs(dRemain) / 1000 }
           : { x: tx, y: ty };
         this.dashBodyLineTick(o, `${e.id}:hbdash`, dashWindOn ? 'windup' : bs === 'dash' ? 'run' : 'other', gameTime,
           HB_C.dash.windup, e.bossStateUntil ?? gameTime, 'curved', { x: cx, y: cy },
@@ -34783,7 +34799,21 @@ export class PixiScene {
       if (e.type === 'skadi' && (bs === 'skadi-ice-windup' || bs === 'skadi-blade-windup' || bs === 'cage-windup')) {
         const windMs = bs === 'cage-windup' ? HB_SK.cage.windup : HB_SK.preWindup;
         const prog = Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / windMs));
-        view.sprite.position.x += windupTremorPx(prog, now, 1.6, 0.4);
+        // 体力半分未満の「氷塊+氷の刃の同時」だけ震えを強く(2.8・クリエイティブ監査2026-11-30)。
+        view.sprite.position.x += windupTremorPx(prog, now, bs === 'skadi-ice-windup' && e.skadiTwin ? 2.8 : 1.6, 0.4);
+      }
+      // 氷の連射の溜め(aim-burst+印)にも震え(2.0・クリエイティブ監査2026-11-30)。弾3連の溜めは今のまま。
+      if (e.type === 'skadi' && bs === 'aim-burst' && e.skadiVolley) {
+        const prog = Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / HB_C.aimBurstMs));
+        view.sprite.position.x += windupTremorPx(prog, now, 2.0, 0.4);
+      }
+      // 氷の連射の反動(位置のずらしだけ・伸び縮みはしない): 撃つたびに狙いの逆へ反らせ、120msの ease-out で戻す。
+      if (e.type === 'skadi' && e.skadiRecoilAt !== undefined) {
+        const amt = skadiRecoilAmount(gameTime - e.skadiRecoilAt);
+        if (amt > 0) {
+          view.sprite.position.x += (e.skadiRecoilDx ?? 0) * (e.skadiRecoilPx ?? 0) * amt;
+          view.sprite.position.y += (e.skadiRecoilDy ?? 0) * (e.skadiRecoilPx ?? 0) * amt + (e.skadiRecoilSinkPx ?? 0) * amt;
+        }
       }
     }
     // PACING_PUZZLE.md §6.28-20(バッチM64): idol(stage-2隠しボス)。★実機到達経路は未決(?idolnow=1の
@@ -36189,13 +36219,15 @@ export class PixiScene {
         || (e.type === 'uri' && e.bossState === 'firering-orbit'); // ウリの炎輪の周回(2026-11-30・縁を高速で1周)
       const dashing = dashPhase || dashBoss;
       // 蹴り出し: 突進の立ち上がりで、その場(足元)に一発。
+      // 裏ボス3体の突進だけ砂埃・雪煙を1.4倍(2026-11-30・クリエイティブ監査「走行中の雪煙・砂埃を1.4倍」)。
+      const hbDustK = (e.type === 'mimir' || e.type === 'jormungand' || e.type === 'skadi') ? 1.4 : 1;
       const kickL = this.latchFx(`${e.id}:dashkick`, dashing, DUST_MS, now,
-        () => [fb.footX, fb.footY, Math.max(e.width, e.height) * DASH_DUST_SCALE]);
+        () => [fb.footX, fb.footY, Math.max(e.width, e.height) * DASH_DUST_SCALE * hbDustK]);
       if (kickL) this.drawDust(kickL.d[0], kickL.d[1], kickL.d[2], kickL.t, this.dustTintForStage(), this.dustAlpha(kickL.t), kickL.t0);
       // 止まった瞬間: 突進が明けた立ち上がり(=!dashing への遷移)で、止まった位置に一発。
       // `dashEndArmed` は「直前に突進していた」ことを覚えるための1フレーム遅延。
       const stopL = this.latchFx(`${e.id}:dashstop`, !dashing && this.dashWasOn.has(e.id), DUST_MS, now,
-        () => [fb.footX, fb.footY, Math.max(e.width, e.height) * DASH_DUST_SCALE]);
+        () => [fb.footX, fb.footY, Math.max(e.width, e.height) * DASH_DUST_SCALE * hbDustK]);
       if (stopL) this.drawDust(stopL.d[0], stopL.d[1], stopL.d[2], stopL.t, this.dustTintForStage(), this.dustAlpha(stopL.t), stopL.t0);
       if (dashing) this.dashWasOn.add(e.id); else this.dashWasOn.delete(e.id);
       // ★★**突きの砂埃**(クリエイティブ監査2026-09-24・社長指示2026-09-24「削岩やって」)。

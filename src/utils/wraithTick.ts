@@ -1,5 +1,6 @@
 // 亡霊(変異体)の1フレーム(research/WRAITH_MUTANT.md)。useGameLoop が毎フレーム呼ぶ。
 // 移動は宇宙飛行群と同じく行ける帯(clampRectToPlayableArea)だけを通す(`placeAt`・浮いている=障害物は透き通る・§9)。
+import { bossLowHpCdMult } from './bossLowHpCd';
 import { projSeen, projViewCam, projGameViewContains, projGameBandPick, projGameViewRect, type ProjGameView } from './projGameView'; // ★#38=A: ?proj=1 の「見えているか」はゲームの画面(§3-9d)
 import { projFadeHidden } from './projSpawnFade'; // ?proj=1 段階6: フェードイン中(濃さ 0.5 未満)は見えていない
 import { brawlerHeldNow } from './brawlerCombo'; // 格闘の食らいの固まり(ボス級も・research/BRAWLER.md §11-1)
@@ -85,7 +86,9 @@ const FORCE_SKILL: WraithSkill | 'summon' | null = (() => {
   return v === 'fling' || v === 'curse' || v === 'scream' || v === 'summon' ? v : null;
 })();
 /** 次の技までの間隔(5〜8秒)。確認用のつまみがある時は短く(すぐ見られる)。 */
-const skillGapMs = (): number => (FORCE_SKILL ? 1200 : rand(WRAITH_SCREAM_GAP_MIN_MS, WRAITH_SCREAM_GAP_MAX_MS));
+// 体力が半分未満の時は技と技の間・ワープのCDを×0.7(bossLowHpCdMult・社長指示2026-11-30)。runWraithTick の頭で今の1体の値を入れる。
+let wraithLowHpCdMult = 1;
+const skillGapMs = (): number => (FORCE_SKILL ? 1200 : rand(WRAITH_SCREAM_GAP_MIN_MS, WRAITH_SCREAM_GAP_MAX_MS) * wraithLowHpCdMult);
 
 export const pickActiveWraith = (enemies: readonly Enemy[]): Enemy | undefined =>
   enemies.find(e => e.type === 'mutant-wraith' && !isCorpse(e) && e.health > 0);
@@ -129,6 +132,7 @@ const flingCandidates = (e: Enemy, enemies: readonly Enemy[], pcx: number, pcy: 
  * blocked=見失わせる場面(ステージボス戦・カットイン・大きなイベント・屋内・帰還サークル=§8 A5)。
  */
 export const runWraithTick = (e: Enemy, s: WraithTickState, gt: number, dt: number, nowMs: number, blocked: boolean): void => {
+  wraithLowHpCdMult = bossLowHpCdMult(e);
   if (s.activeId !== e.id) Object.assign(s, createWraithTickState(), { activeId: e.id, stuckAt: gt });
   const st = useGameStore.getState();
   const bx = e.x + e.width / 2, by = e.y + e.height / 2;
@@ -407,7 +411,7 @@ export const runWraithTick = (e: Enemy, s: WraithTickState, gt: number, dt: numb
   const brHeld = !warping && !screaming && !summoning && !s.summonThenFling && !pointing && !collapse && !held && brawlerHeldNow(e, gt, nowMs);
   if (brHeld && s.nextScreamAt !== null) s.nextScreamAt += dt * 1000;
   // ---- ワープの抽選(見つけて回っている時だけ・被弾ごと600msに1回・3割・§8 A4) ----
-  if (wasAlerted && alerted && !warping && !screaming && !summoning && !s.summonThenFling && !pointing && !collapse && !held && !brHeld && gt - s.lastWarpAt >= WRAITH_WARP_COOLDOWN_MS
+  if (wasAlerted && alerted && !warping && !screaming && !summoning && !s.summonThenFling && !pointing && !collapse && !held && !brHeld && gt - s.lastWarpAt >= WRAITH_WARP_COOLDOWN_MS * wraithLowHpCdMult
     && nowMs - (e.lastHit ?? 0) <= 120 && nowMs - s.lastRollAt >= WRAITH_WARP_ROLL_GAP_MS) {
     s.lastRollAt = nowMs;
     if (Math.random() < WRAITH_WARP_CHANCE) { startWarp(wraithOppositePoint(tgt.x, tgt.y, bx, by)); warping = true; } // 同じフレームで叫びの溜めに入らない(品質監査 A3)

@@ -6,6 +6,7 @@
 //
 // 状態文法(監査レポート§3-1): NEUTRAL(主戦帯を維持) → STRING(連段) → REST(休符) → NEUTRAL。
 // 懲罰(PUNISH)は中立中いつでも割り込む。**休符は必ず入る**(プレイヤーのターンを消さない)。
+import { bossLowHpCdMult } from './bossLowHpCd';
 import { brawlerStopOnlyNow } from './brawlerCombo'; // 格闘の食らいの固まり(ボス級も・research/BRAWLER.md §11-1)
 import { COUNTER_CUT_GAP_MS } from './counterCut';
 import type { Enemy, EnemyClockStash } from '../types/game';
@@ -482,7 +483,7 @@ export const runIdolTick = (
     // ★社長裁定2026-08-27「アイドル1.2秒。×2は削除」: インターバルは間合い調整の時間=**移動しながら**
     // (下のIDOL_REST_STATEブロックが中立と同じ語彙で動く)。クリのCD倍率(既存仕様v2422)は据え置き。
     // 過去の裁定(事実): v3952=+600 / v3954=×2 / 旧休符1.7秒=完全静止。本裁定が上書き。
-    patch.bossStateUntil = newGameTime + IDOL_NEUTRAL_RULED_MS * bossCritCdMult(fresh(), newGameTime);
+    patch.bossStateUntil = newGameTime + IDOL_NEUTRAL_RULED_MS * bossCritCdMult(fresh(), newGameTime) * bossLowHpCdMult(fresh()); // 体力半分未満は×0.7(2026-11-30)
   };
 
   const toRecover = (m: IdolMove): void => {
@@ -625,12 +626,12 @@ export const runIdolTick = (
     s.leapKind = kind;
     const P = IDOL_TUNING.pounce;
     if (kind === 'orb') {
-      s.leapReadyAt = newGameTime + IDOL_TUNING.leap.cooldownMs;
+      s.leapReadyAt = newGameTime + IDOL_TUNING.leap.cooldownMs * bossLowHpCdMult(fresh()); // 体力半分未満は×0.7(2026-11-30)
       s.pounceReadyAt = Math.max(s.pounceReadyAt, newGameTime + P.crossLockMs);
       // 台本への割り込み: 進行中の段・第二波・懲罰シグナルを持ち越さない(終わったら休符→通常の流れ)。
       s.seq = []; s.step = 0;
     } else {
-      s.pounceReadyAt = newGameTime + P.cooldownMs;
+      s.pounceReadyAt = newGameTime + P.cooldownMs * bossLowHpCdMult(fresh()); // 体力半分未満は×0.7(2026-11-30)
       s.leapReadyAt = Math.max(s.leapReadyAt, newGameTime + P.crossLockMs);
     }
     s.wavePending = false;

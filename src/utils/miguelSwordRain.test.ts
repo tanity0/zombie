@@ -16,6 +16,7 @@ import {
 import { telegraphDodge } from './botSkill';
 import { ANGEL_MIGUEL_TUNING as MG_T } from './angelScript';
 import { counterMoveKeyOf } from './postureChip';
+import { bossLowHpCdMult } from './bossLowHpCd';
 import { useGameStore } from '../store/gameStore';
 import { spawnEnemyAt } from './enemyUtils';
 import { minWindupMs } from './bossTelegraph';
@@ -257,7 +258,8 @@ describe('剣雨十字: 状態機械', () => {
     }
     void prev;
     expect(starts.length).toBeGreaterThanOrEqual(1);
-    expect(starts[0] - t0).toBeGreaterThanOrEqual(MIGUEL_SWORDRAIN_CD_MS);
+    // 体力30%=ボス級の CD7割が掛かる(bossLowHpCdMult・社長指示2026-11-30)。
+    expect(starts[0] - t0).toBeGreaterThanOrEqual(MIGUEL_SWORDRAIN_CD_MS * bossLowHpCdMult(g.boss()));
   });
 });
 

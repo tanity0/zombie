@@ -66,6 +66,76 @@ export interface HiddenCommonTuning {
   turnResponse: number;
 }
 
+/**
+ * ★裏ボスの突進の強化(社長指示2026-11-30「裏ボス全体的に、突進の射程を伸ばしつつ、速度を上げて」)。
+ * 3体共通の突進(ミーミル/ヨルムンガルド/スカジ): 全速の時間(dash.ms)はそのまま・速さ倍率×1.3 = 走る距離(射程)×1.3・速さ×1.3。
+ *   赤い線の終点は beginHiddenDash が hiddenDashTravelPx(=速さ×倍率×ゲームスピード MOVE_SPEED_MULT×dash.ms)から作る。
+ *   判定の1フレームの進み(hiddenDashRunStep)も同じ式(bossMoveDt=deltaTime×MOVE_SPEED_MULT)なので、
+ *   「溜めの線の終点 = 走り出しの線の終点 = 止まる点」になる(hiddenDashStop.test.ts が 60fps / 30fps で固定)。
+ * トールの突進: 終点=溜めの頭の相手の位置(固定の射程を持たない)ので、走る時間を ÷1.3 = 速さ×1.3。
+ */
+export const HIDDEN_DASH_BOOST = 1.3;
+
+/**
+ * ★突進の止まり際(クリエイティブ監査2026-11-30): 最後の HIDDEN_DASH_STOP_MS だけ速さを 1.0→0.25 へ ease-out で落とす。
+ * 落とした分の距離(= 150ms × 平均0.5 → 75ms ぶん)は走る時間を HIDDEN_DASH_STOP_EXTRA_MS 足して取り戻す
+ * =射程(赤い線の終点=速さ×倍率×dash.ms)は変わらない。`dash.ms` は「全速で走った時の時間」のまま読む。
+ */
+export const HIDDEN_DASH_STOP_MS = 150;
+export const HIDDEN_DASH_STOP_END_FACTOR = 0.25;
+export const HIDDEN_DASH_STOP_EXTRA_MS = 75;
+/** 残り時間 → 速さの倍率(残りが HIDDEN_DASH_STOP_MS より多い間は1)。 */
+export const hiddenDashSpeedFactor = (remainMs: number): number => {
+  if (remainMs >= HIDDEN_DASH_STOP_MS) return 1;
+  const u = Math.max(0, Math.min(1, 1 - remainMs / HIDDEN_DASH_STOP_MS));
+  return 1 - (1 - HIDDEN_DASH_STOP_END_FACTOR) * (1 - (1 - u) * (1 - u));
+};
+/**
+ * 残り時間 remainMs のうちに、全速の何ms ぶん進むか(描画の「走る道の線」の終点=今の中心+全速度×これ)。
+ * 閉じた式: 減速区間の倍率 f(u)=1−0.75·(1−(1−u)²)=0.25+0.75(1−u)² の積分。
+ */
+export const hiddenDashRemainFullSpeedMs = (remainMs: number): number => {
+  const r = Math.max(0, remainMs);
+  const T = HIDDEN_DASH_STOP_MS, k = 1 - HIDDEN_DASH_STOP_END_FACTOR;
+  // 減速区間 [0,T] の中で、残り r' = min(r,T) を u=1−r'/T..1 で積分: ∫ f du × T
+  const rIn = Math.min(r, T);
+  const u0 = 1 - rIn / T;
+  // ∫_{u0}^{1} (0.25 + 0.75(1−u)²) du = 0.25(1−u0) + 0.75·(1−u0)³/3
+  const w = 1 - u0;
+  const inStop = T * (HIDDEN_DASH_STOP_END_FACTOR * w + k * w * w * w / 3);
+  return Math.max(0, r - T) + inStop;
+};
+
+/** 赤い線の長さ(=止まる点までの距離)。speed=歩行の速さ(px/s)・moveSpeedMult=ゲームスピード(useGameLoop の MOVE_SPEED_MULT)。 */
+export const hiddenDashTravelPx = (speed: number, moveSpeedMult: number, speedMult: number = HIDDEN_COMMON_TUNING.dash.speedMult, fullMs: number = HIDDEN_COMMON_TUNING.dash.ms): number =>
+  speed * speedMult * moveSpeedMult * (fullMs / 1000);
+/** 描画へ渡す全速の速度(px/ゲーム秒)。走っている間の線の終点=中心+これ×hiddenDashRemainFullSpeedMs(残り)/1000。 */
+export const hiddenDashFullSpeed = (speed: number, moveSpeedMult: number, speedMult: number = HIDDEN_COMMON_TUNING.dash.speedMult): number =>
+  speed * speedMult * moveSpeedMult;
+/**
+ * 走りの1フレーム(判定)。nowMs=このフレームの**終わり**の時刻(useGameLoop の newGameTime)・dtMs=フレームの長さ(deltaTime×1000)。
+ * フレームのうち走りの期限(untilMs)を越えた分は進まない(30fps でも止まる点が揃う)。速さの倍率はフレームの中点の残り時間で引く。
+ */
+export const hiddenDashRunStep = (
+  x: number, y: number, dirX: number, dirY: number,
+  speed: number, moveSpeedMult: number, untilMs: number, nowMs: number, dtMs: number,
+  speedMult: number = HIDDEN_COMMON_TUNING.dash.speedMult,
+): { x: number; y: number; factor: number } => {
+  const frameStart = nowMs - dtMs;
+  const effMs = Math.max(0, Math.min(nowMs, untilMs) - frameStart);
+  const factor = hiddenDashSpeedFactor(untilMs - (frameStart + effMs / 2));
+  const mv = speed * speedMult * moveSpeedMult * factor * (effMs / 1000);
+  return { x: x + dirX * mv, y: y + dirY * mv, factor };
+};
+/** 溜めの後ずさりの1フレーム(px)。away=相手から離れる単位ベクトル。線(aiFrom/aiTarget)も同じだけ平行移動する。 */
+export const hiddenDashBackstep = (
+  speed: number, moveSpeedMult: number, dtMs: number, awayX: number, awayY: number,
+  backstepMult: number = HIDDEN_COMMON_TUNING.dash.backstepMult,
+): { dx: number; dy: number } => {
+  const back = speed * backstepMult * moveSpeedMult * (dtMs / 1000);
+  return { dx: awayX * back, dy: awayY * back };
+};
+
 export const HIDDEN_COMMON_TUNING: HiddenCommonTuning = {
   actionMinMs: 2600,   // = 旧 BOSS_ACTION_MIN_MS
   actionMaxMs: 4600,   // = 旧 BOSS_ACTION_MAX_MS
@@ -77,9 +147,9 @@ export const HIDDEN_COMMON_TUNING: HiddenCommonTuning = {
   dash: {
     windup: 1000,      // = 旧 BOSS_DASH_WINDUP_MS(読める溜めは残すが待たせ過ぎない)
     ms: 700,           // = 旧 BOSS_DASH_MS(実行は短く爆発的)
-    speedMult: 4.4,    // = 旧 BOSS_DASH_SPEED_MULT(歩行の4.4倍で間合いを横断)
+    speedMult: 4.4 * HIDDEN_DASH_BOOST, // 旧 BOSS_DASH_SPEED_MULT 4.4 × 1.3(2026-11-30・射程と速さを1.3倍)。実際の速さ=歩行×これ×MOVE_SPEED_MULT
     homing: 0.05,      // = 旧 BOSS_DASH_HOMING(基本は直進・少しだけ寄せる)
-    backstepMult: 0.4, // = 旧 BOSS_DASH_BACKSTEP_MULT(溜め中にゆっくり後退り)
+    backstepMult: 0.6, // 旧 BOSS_DASH_BACKSTEP_MULT 0.4 → 0.6(2026-11-30・溜めの後ずさりを大きく・クリエイティブ監査)
     recover: withRecoverFloor(800), // = 旧 BOSS_DASH_RECOVER_MS
   },
   turnResponse: 3.2,   // = 旧 BOSS_TURN_RESPONSE
@@ -309,7 +379,8 @@ export const HIDDEN_THOR_TUNING: HiddenThorTuning = {
   jump: { triggerHits: 3, triggerWindowMs: 6000, windup: 700, ms: 360, radius: 70, recover: withRecoverFloor(900) },
   // 突進(新技・§4)。既定は**ミゲルの踏み込みと同値**(ANGEL_MIGUEL_TUNING.dash)=新しい数字を発明しない。
   // 体格も間合いも違うので実機で詰める前提の叩き台。
-  dash: { windup: 700, moveMs: 230, strikeMs: 110, recover: withRecoverFloor(800), cdMs: 6000 },
+  // moveMs: 230 ÷ 1.3 ≒ 177(2026-11-30・速さ1.3倍。終点は相手の位置で決まる=距離はそのまま)。
+  dash: { windup: 700, moveMs: Math.round(230 / HIDDEN_DASH_BOOST), strikeMs: 110, recover: withRecoverFloor(800), cdMs: 6000 },
   counterLeapMs: 260,
 };
 

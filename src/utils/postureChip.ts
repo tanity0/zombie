@@ -251,6 +251,7 @@ export const COUNTER_MOVE_ROWS: readonly CounterMoveRow[] = [
   row('C15', '氷塊', 2, 'skadi-ice'),
   row('C16', '氷結の檻(氷塊の環)', 2, 'skadi-cage'),
   row('C17', '氷の刃', 1, 'skadi-blade'),
+  row('C18', '氷の連射(10連射+3発ごとに氷刃)', 1, 'skadi-volley'),
   // トール
   row('D1', '一閃', 5, 'thor-issen'),
   row('D2', '突き', 3, 'thor-tsuki'),
@@ -385,7 +386,7 @@ export const counterWeightOf = (key: string | null | undefined, strong: boolean)
 // 6. 敵の state → コードのキー(成立の**前**の state で呼ぶ=中断パッチより前・§6 A4)
 // ---------------------------------------------------------------------------------------------
 export type CounterSubject = Pick<Enemy, 'type' | 'aiPhase' | 'bossState'>
-  & Partial<Pick<Enemy, 'gTriJumpIdx' | 'heroMove' | 'heroStep' | 'chaffMove'>>;
+  & Partial<Pick<Enemy, 'gTriJumpIdx' | 'heroMove' | 'heroStep' | 'chaffMove' | 'skadiVolley'>>;
 
 const BOSS_STATE_KEYS: Readonly<Partial<Record<string, Readonly<Record<string, string>>>>> = {
   skadi: { cage: 'skadi-cage' },
@@ -440,6 +441,8 @@ export const counterMoveKeyOf = (e: CounterSubject): string | null => {
     return `hero-${e.heroMove}`;
   }
   const st = e.bossState;
+  // スカジの氷の連射は弾3連と同じ州を通る=印(skadiVolley)で分ける(打ち返した弾・弾いた刃・カウンターが C18 を指す)。
+  if (e.type === 'skadi' && e.skadiVolley && (st === 'aim-burst' || st === 'burst' || st === 'burst-recover')) return 'skadi-volley';
   if (st) {
     const special = BOSS_STATE_KEYS[e.type]?.[st];
     if (special) return special;

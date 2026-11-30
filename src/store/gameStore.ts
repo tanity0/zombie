@@ -1,5 +1,6 @@
 import { gunSlotTap } from '../utils/autoFireToggle'; // 装備中の銃の枠タップ=装備を外す
 import type { MiguelSwordRainLive } from '../utils/miguelScript'; // 剣雨十字の予約の形(型だけ=循環しない)
+import { bossLowHpCdMult, bossNeutralUntil } from '../utils/bossLowHpCd';
 import { MAGNET_PULL_RADIUS_BY_LEVEL } from '../utils/magnetPull'; // スキル マグネット=吸い寄せ半径(社長裁定2026-09-13)
 import { canAdvanceNpcLine, advanceNpcDialogueState } from '../utils/npcDialogueAdvance'; // 会話の窓のタップで一言ずつ送る
 import { projSeen, projSeenPlayer, projViewCam, projViewPlayer, projGameRowHalfW, projGameBandPick, projGameViewContains, projGameScreenCenter, getProjGameView, projGameRecycleRect, projPropRegionRect, projEndingReentryHalfW, projBulletCullRadius, projLabViewCam } from '../utils/projGameView';
@@ -11562,6 +11563,8 @@ export interface SkadiBlade {
   postureKey?: string;
   /** visual='grave' の時だけ: 生えていた墓石の絵(コマ・倍率・左右)と、浮き上がった時刻(gameTime=赤い帯の出始め)。 */
   grave?: { variant: number; scale: number; flip: boolean; liftAt: number; bandPx?: number };
+  /** スカジの氷の連射で置いた刃だけ: 置いた時刻(gameTime)。描画の出方(フェード+滑り込み)と飛ぶ瞬間の蹴り出しに使う(判定は不変)。 */
+  volleyBornAt?: number;
 }
 /** 刀の当たりの体勢の削りの指定(performKatanaStrike・research/dps-sim/POSTURE_SPEC.md §3)。 */
 export interface KatanaPostureOpt {
@@ -11588,6 +11591,8 @@ const iceMarkerPostureKey = (owner: Enemy | undefined): string => {
 /** 飛ぶ刃を撃った瞬間の技のキー(持ち主の state を優先・無ければ絵の種類から)。 */
 const bladePostureKey = (owner: Enemy | undefined, visual: SkadiBladeVisual | undefined): string => {
   const k = owner ? counterMoveKeyOf(owner) : null;
+  // スカジの体力半分未満の「氷塊+氷の刃の同時」は氷塊の州(skadi-ice)で刃も置く=刃は氷の刃のキーを持つ(氷塊のキーにしない)。
+  if (k === 'skadi-ice' && (visual ?? 'ice') === 'ice') return 'skadi-blade';
   if (k) return k;
   return visual === 'bone' ? 'rafi-bone' : visual === 'feather' ? 'phill-feathershot' : visual === 'grave' ? 'wraith-grave' : 'skadi-blade';
 };
@@ -12957,7 +12962,7 @@ interface GameState {
   airShotStopHit: (id: string, speed: number, dirX: number, dirY: number) => boolean;
   // スカジ氷ハザードの設置(裏ボスコントローラから呼ぶ)。判定/移動は updateEnemies が回す。
   spawnSkadiIce: (x: number, y: number, bornAt: number, fireAt: number, enemyId: string) => void;
-  spawnSkadiBlade: (x: number, y: number, angle: number, launchAt: number, enemyId: string, visual?: SkadiBladeVisual, grave?: SkadiBlade['grave']) => void; // visual='bone'=ラフィの骨刃(見た目のみ差し替え・判定/挙動はスカジ刃と同じ)
+  spawnSkadiBlade: (x: number, y: number, angle: number, launchAt: number, enemyId: string, visual?: SkadiBladeVisual, grave?: SkadiBlade['grave'], volleyBornAt?: number) => void; // visual='bone'=ラフィの骨刃(見た目のみ差し替え・判定/挙動はスカジ刃と同じ)
   // NPCセリフ: キューに追加 / 毎フレームの表示進行(useGameLoopから呼ぶ)。
   enqueueNpcDialogue: (lines: { name: string; text: string; portrait?: string; slow?: boolean }[]) => void;
   updateNpcDialogue: (gameTime: number) => void;
@@ -22175,9 +22180,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     // ★体勢(research/dps-sim/POSTURE_SPEC.md §6 A4): 置いた瞬間の持ち主の技(氷塊/檻)を氷に持たせる(起爆の時には別の技へ移っている)。
     skadiIceMarkers: [...s.skadiIceMarkers, { id: `sice${skadiHazardSeq++}`, x, y, bornAt, fireAt, enemyId, postureKey: iceMarkerPostureKey(s.enemies.find(e => e.id === enemyId)) }],
   })),
-  spawnSkadiBlade: (x, y, angle, launchAt, enemyId, visual = 'ice', grave) => set(s => ({
+  spawnSkadiBlade: (x, y, angle, launchAt, enemyId, visual = 'ice', grave, volleyBornAt) => set(s => ({
     // ★体勢(research/dps-sim/POSTURE_SPEC.md §6 A4): 撃った瞬間の持ち主の技(骨刃/刃2連/羽根/氷の刃)を刃に持たせる。
-    skadiIceBlades: [...s.skadiIceBlades, { id: `sbld${skadiHazardSeq++}`, x, y, angle, launchAt, launched: false, vx: 0, vy: 0, expireAt: 0, enemyId, visual, ...(grave ? { grave } : {}), postureKey: bladePostureKey(s.enemies.find(e => e.id === enemyId), visual) }],
+    skadiIceBlades: [...s.skadiIceBlades, { id: `sbld${skadiHazardSeq++}`, x, y, angle, launchAt, launched: false, vx: 0, vy: 0, expireAt: 0, enemyId, visual, ...(grave ? { grave } : {}), ...(volleyBornAt !== undefined ? { volleyBornAt } : {}), postureKey: bladePostureKey(s.enemies.find(e => e.id === enemyId), visual) }],
   })),
 
   enqueueNpcDialogue: (lines) => {
@@ -22845,7 +22850,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
         // CRIT-UNIFY §9.2: 次行動CD専用のatkUntil。クリ窓中のボスは×2(bossCritCdMult)。
         // windup/active/recoverの各durationは従来のatkUntilのまま(予告のリード時間は変えない)。
-        const atkCdUntil = (ms: number) => gameTime + (ms / ENEMY_ATTACK_SPEED_MULT) * bossCritCdMult(enemy, gameTime);
+        // 体力が半分未満のボス級は×0.7(bossLowHpCdMult・社長指示2026-11-30)。雑魚・強個体は1。
+        const atkCdUntil = (ms: number) => gameTime + (ms / ENEMY_ATTACK_SPEED_MULT) * bossCritCdMult(enemy, gameTime) * bossLowHpCdMult(enemy);
         /**
          * v0.25.2603(社長裁定「3秒 + 頻度を実際に半分へ」): クリ窓(黄色)中の**技と技の間のひるみ**。
          *
@@ -23515,7 +23521,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           const finishGiantStageMove = (moveId: GiantStageMoveId, cdMs: number): Partial<Enemy> => ({
             gStageReadyAt: { ...enemy.gStageReadyAt, [moveId]: atkCdUntil(cdMs) },
             ...critFlinchPatch(cdMs), // v0.25.2603: ステージ固有技も同じひるみ(窓外は空=無改変)
-            aiReadyAt: Math.max(enemy.aiReadyAt ?? 0, gameTime + BOSS_NEUTRAL_CASTLE_MS), // ★社長裁定2026-08-27: 城ボス2.5秒(移動は従来どおり=追跡が動く)
+            aiReadyAt: Math.max(enemy.aiReadyAt ?? 0, bossNeutralUntil(enemy, gameTime, BOSS_NEUTRAL_CASTLE_MS)), // ★社長裁定2026-08-27: 城ボス2.5秒(移動は従来どおり=追跡が動く)
             aiPhase: undefined, aiPhaseUntil: undefined, aiStartedAt: undefined,
             aiFromX: undefined, aiFromY: undefined, aiTargetX: undefined, aiTargetY: undefined,
             gQuadIndex: undefined, giantActiveHit: undefined,
@@ -23654,7 +23660,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           const finishGlenMove = (moveId: GlenMoveId, cdMs: number): Partial<Enemy> => ({
             gGlenReadyAt: { ...enemy.gGlenReadyAt, [moveId]: atkCdUntil(cdMs) },
             ...critFlinchPatch(cdMs), // v0.25.2603: グレンの技も同じひるみ(窓外は空=無改変)
-            aiReadyAt: Math.max(enemy.aiReadyAt ?? 0, gameTime + BOSS_NEUTRAL_CASTLE_MS), // ★社長裁定2026-08-27: 城ボス2.5秒(移動は従来どおり=追跡が動く)
+            aiReadyAt: Math.max(enemy.aiReadyAt ?? 0, bossNeutralUntil(enemy, gameTime, BOSS_NEUTRAL_CASTLE_MS)), // ★社長裁定2026-08-27: 城ボス2.5秒(移動は従来どおり=追跡が動く)
             aiPhase: undefined, aiPhaseUntil: undefined, aiStartedAt: undefined,
             aiFromX: undefined, aiFromY: undefined, aiTargetX: undefined, aiTargetY: undefined,
             giantActiveHit: undefined,
@@ -23940,7 +23946,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                   // ★社長指示2026-08-26「技から次の技…間隔をあける」(v0.25.3952): 城ボスの次行動は技ごとの
                   // 独立CD制で全体の仕切りが無かった(v2603と同じ穴の平時版)。全体の仕切り aiReadyAt へ
                   // ★社長裁定2026-08-27: 城ボスの技間=2.5秒(critFlinchPatchのmaxが後勝ち)。
-                  aiReadyAt: Math.max(enemy.aiReadyAt ?? 0, gameTime + BOSS_NEUTRAL_CASTLE_MS),
+                  aiReadyAt: Math.max(enemy.aiReadyAt ?? 0, bossNeutralUntil(enemy, gameTime, BOSS_NEUTRAL_CASTLE_MS)),
                   aiPhase: undefined, aiPhaseUntil: undefined, aiStartedAt: undefined,
                   aiFromX: undefined, aiFromY: undefined, aiTargetX: undefined, aiTargetY: undefined,
                   gStompRadius: undefined, gJumpRadius: undefined, // M65: 溜め開始で毎回上書きされるが後片付けとして明示的にクリア

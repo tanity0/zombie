@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   rollHesitation, hesitationActive, hesitationInterrupted, hesitationVelocity,
   HES_CLEAR, HES_TECHNIQUE_PATCH, HES_STRAFE_PX, HES_BACKSTEP_PX, HES_STRAFE_SPEED_CAP, HES_BACKSTEP_SPEED_CAP,
-  HES_BOSS_ROLL_RANGE_PX, type RollInput, type HesFields,
+  HES_BOSS_ROLL_RANGE_PX, HES_RATE, HES_RATE_BY_TYPE, hesRateFor, type RollInput, type HesFields,
 } from './enemyHesitation';
 import { clampRectToPlayableArea, type PlayableAreaCtx } from '../world/playableArea';
 
@@ -36,6 +36,19 @@ describe('rollHesitation(抽選)', () => {
     expect(count.strafe / N).toBeCloseTo(0.20, 2);
     expect(count.watch / N).toBeCloseTo(0.12, 2);
     expect(count.backstep / N).toBeCloseTo(0.13, 2);
+  });
+  it('スカジだけ合計30%(比 20:12:13 のまま)・ほかの型は45%のまま(社長指示2026-11-30)', () => {
+    const sk = hesRateFor('skadi');
+    expect(sk.strafe + sk.watch + sk.backstep).toBeCloseTo(0.30, 10);
+    expect(sk.strafe / sk.watch).toBeCloseTo(20 / 12, 10);
+    expect(sk.strafe / sk.backstep).toBeCloseTo(20 / 13, 10);
+    expect(Object.keys(HES_RATE_BY_TYPE)).toEqual(['skadi']);
+    for (const t of ['pumpkin', 'mimir', 'jormungand', 'giantbat', 'hunter'] as const) expect(hesRateFor(t)).toBe(HES_RATE);
+    // 抽選でも30%
+    const N = 2000;
+    let hes = 0;
+    for (let i = 0; i < N; i++) if (rollHesitation(base({ type: 'skadi', rand: seq((i + 0.5) / N, 0.5, 0.5, 0.5) }))) hes++;
+    expect(hes / N).toBeCloseTo(0.30, 2);
   });
   it('2回続けて迷わない: 印(hesOwed)があれば必ず技(null)', () => {
     expect(rollHesitation(base({ owed: true, rand: seq(0.99) }))).toBeNull();

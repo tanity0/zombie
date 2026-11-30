@@ -15,6 +15,7 @@
 //
 // 時間の単位(重要・§6.28-1-0): このファイルの天使勢は「壁時計系」。定数はそのまま実効msで書く
 // (giantbatのようにENEMY_ATTACK_SPEED_MULTを掛けも割りもしない)。
+import { bossLowHpCdMult } from './bossLowHpCd';
 import { counterMoveKeyOf } from './postureChip'; // ★体勢の削り: カウンターの技のキー(research/dps-sim/POSTURE_SPEC.md)
 import { brawlerStopOnlyNow } from './brawlerCombo'; // 格闘の食らいの固まり(ボス級も・research/BRAWLER.md §11-1)
 import { COUNTER_CUT_GAP_MS } from './counterCut';
@@ -490,9 +491,11 @@ const takeGhostAngelCounter = (boss: Enemy): GhostCounterFire | null => {
 // 窓外・非ボスは×1=無改変。カウンター成立(angelCounterHit)の直後・同フレームでCDを組む経路が
 // あるため、渡された引数(フレーム先頭のstaleスナップショット)ではなく、その時点の最新状態を
 // idで読み直す(damageEnemyのcrit適用=bossSlowUntilの反映を取りこぼさない)。
+// ★体力が半分未満のボスは×0.7(bossLowHpCdMult・社長指示2026-11-30)も同じ口で掛ける
+// (この関数は天使の「次の行動まで」と技ごとの CD の両方が通る=1箇所で全員に効く)。
 const freshCritCdMult = (bossId: string, t: number): number => {
   const fresh = useGameStore.getState().enemies.find(e => e.id === bossId);
-  return fresh ? bossCritCdMult(fresh, t) : 1;
+  return fresh ? bossCritCdMult(fresh, t) * bossLowHpCdMult(fresh) : 1;
 };
 // 呼び出し側は自分のboss個体を渡す(6体共通のこの1関数だけを直せば全員に効く)。
 const nextActionDelay = (t: number, boss: Enemy): number => {
@@ -2455,7 +2458,7 @@ export const runUriTick = (
     patch.aiStartedAt = newGameTime;
     patch.uriFireRingTheta0 = tgt.theta;
     patch.uriFireRingDir = Math.random() < 0.5 ? 1 : -1; // 回る向きはランダム
-    patch.uriFireRingReadyAt = newGameTime + URI_FIRE.cdMs;
+    patch.uriFireRingReadyAt = newGameTime + URI_FIRE.cdMs * freshCritCdMult(uri.id, newGameTime);
   };
   /** 選ばれた技を始める(予告SEは全技共通=旧実装のとおり分岐の手前で1回)。 */
   const startUriMove = (k: AngelMoveKey): void => {
@@ -2918,7 +2921,7 @@ export const runSurielTick = (
       fromX: suriel.ringX ?? hp.x, fromY: suriel.ringY ?? hp.y,
     };
     patch.bossState = 'quadring-windup'; patch.bossStateUntil = newGameTime + SR_T.quadring.windup;
-    patch.surielQuadReadyAt = newGameTime + SURIEL_QUADRING_CD_MS;
+    patch.surielQuadReadyAt = newGameTime + SURIEL_QUADRING_CD_MS * freshCritCdMult(suriel.id, newGameTime);
   };
   /** 選ばれた技を始める(予告SEは全技共通=旧実装のとおり分岐の手前で1回)。 */
   const startSurielMove = (k: AngelMoveKey): void => {
@@ -3807,7 +3810,7 @@ export const runPhillTick = (
     patch.phillLightrainQueue = [];
     patch.bossState = 'phill-lightrain-windup';
     patch.bossStateUntil = newGameTime + PH_T.lightrain.windup;
-    ph.lightrainReadyAt = newGameTime + PH_T.lightrain.cdMs;
+    ph.lightrainReadyAt = newGameTime + PH_T.lightrain.cdMs * bossLowHpCdMult(phill);
     sfx.skylight(); // ★v0.25.3741: 祝福の天の光スポットライト(社長提供SE)
   };
   const beginLancefan = (): void => {
@@ -3845,13 +3848,13 @@ export const runPhillTick = (
   const beginGoldring = (): void => {
     patch.bossState = 'phill-goldring-windup';
     patch.bossStateUntil = newGameTime + PH_T.goldring.windup;
-    ph.goldringReadyAt = newGameTime + PH_T.goldring.cdMs;
+    ph.goldringReadyAt = newGameTime + PH_T.goldring.cdMs * bossLowHpCdMult(phill);
   };
   const beginJudgment = (): void => {
     // ★v0.25.3740(社長指示「裁きの光の中身を、羽根の檻に差し替え」): 発動内容=檻(cage州)へ委譲。
     // 抽選キー(ph-judgment)・技名「裁きの光」・天の光の予兆はそのまま。judgment側のCDも寝かせる
     // (同じ檻が2枠から連発しないため。cage側のCDはbeginCage内で打刻)。
-    ph.judgmentReadyAt = newGameTime + PH_T.judgment.cdMs;
+    ph.judgmentReadyAt = newGameTime + PH_T.judgment.cdMs * bossLowHpCdMult(phill);
     beginCage();
   };
   const beginCage = (): void => {
@@ -3859,7 +3862,7 @@ export const runPhillTick = (
     patch.bossStateUntil = newGameTime + PH_T.cage.trackMs;
     // §10-9「全方位から羽根の輪が閉じる(逃げ場なし)」=閉じる中心は溜め開始でロック(以後追尾しない)。
     patch.aiTargetX = pcx; patch.aiTargetY = pcy;
-    ph.cageReadyAt = newGameTime + PH_T.cage.cdMs;
+    ph.cageReadyAt = newGameTime + PH_T.cage.cdMs * bossLowHpCdMult(phill);
     sfx.skylightLow(); // ★v0.25.3741: 裁きの光(=檻)の天の光=同SEのピッチ下げ版(社長指示「少し低く」)
   };
   const beginMeteor = (): void => {
@@ -4167,7 +4170,7 @@ export const runPhillTick = (
     } else if (newGameTime >= (phill.bossStateUntil ?? 0)) {
       const tx = phill.aiTargetX ?? pcx, ty = phill.aiTargetY ?? pcy;
       pushBlast(tx, ty, PH_T.judgment.radius, phillRequiredMoveDamage(phill.damage, player.maxHealth), 'phill-judgment');
-      ph.requiredReadyAt = newGameTime + PHILL_REQUIRED_GAP_MS;
+      ph.requiredReadyAt = newGameTime + PHILL_REQUIRED_GAP_MS * bossLowHpCdMult(phill);
       patch.bossState = 'phill-judgment-active'; patch.bossStateUntil = newGameTime + PH_T.judgment.active;
       sfx.beam();
     } else {
@@ -4194,7 +4197,7 @@ export const runPhillTick = (
     } else if (newGameTime >= (phill.bossStateUntil ?? 0)) {
       const tx = phill.aiTargetX ?? pcx, ty = phill.aiTargetY ?? pcy;
       pushBlast(tx, ty, PH_T.cage.closeRadius, phillRequiredMoveDamage(phill.damage, player.maxHealth), 'phill-cage');
-      ph.requiredReadyAt = newGameTime + PHILL_REQUIRED_GAP_MS;
+      ph.requiredReadyAt = newGameTime + PHILL_REQUIRED_GAP_MS * bossLowHpCdMult(phill);
       patch.bossState = 'phill-cage-active'; patch.bossStateUntil = newGameTime + PH_T.cage.active;
       sfx.beam();
     }

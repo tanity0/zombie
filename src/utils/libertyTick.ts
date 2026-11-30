@@ -5,6 +5,7 @@
 // 掟:
 //  - 移動は必ず ①障害物(resolveBountyMove)→ ②行ける帯(clampRectToPlayableArea)の順で通す。
 //  - 旗手の攻撃は旗振りだけ(プレイヤーが体の縁から120px以内・§4b)。叫ぶのは画面に入っている時だけ(見つける条件に「画面内」を含む)。
+import { bossLowHpCdMult } from './bossLowHpCd';
 import { projSeen, projViewCam, projGameBandPick, projFadeHidden } from './projGameView'; // ★#38=A: ?proj=1 の「見えているか」はゲームの画面(§3-9d)
 import { brawlerHeldNow } from './brawlerCombo'; // 格闘の食らいの固まり(ボス級も・research/BRAWLER.md §11-1)
 import type { Enemy } from '../types/game';
@@ -214,7 +215,7 @@ export const runLibertyTick = (bearer: Enemy, s: LibertyTickState, gt: number, d
     }
   } else if (atk === 'hero-windup' || atk === 'hero-strike' || atk === 'hero-recover') {
     if (stunned) {
-      Object.assign(patch, { bossState: undefined, heroShape: undefined, heroHitAt: undefined, libFlagReadyAt: gt + LIB_FLAG_COOLDOWN_MS });
+      Object.assign(patch, { bossState: undefined, heroShape: undefined, heroHitAt: undefined, libFlagReadyAt: gt + LIB_FLAG_COOLDOWN_MS * bossLowHpCdMult(bearer) });
     } else {
       attacking = true;
       if (atk === 'hero-windup' && bearer.heroHitAt !== undefined && gt >= bearer.heroHitAt) {
@@ -223,7 +224,7 @@ export const runLibertyTick = (bearer: Enemy, s: LibertyTickState, gt: number, d
       } else if (atk === 'hero-strike' && gt >= (bearer.bossStateUntil ?? 0)) {
         Object.assign(patch, { bossState: 'hero-recover', heroStateAt: gt, bossStateUntil: gt + LIB_FLAG_RECOVER_MS });
       } else if (atk === 'hero-recover' && gt >= (bearer.bossStateUntil ?? 0)) {
-        Object.assign(patch, { bossState: undefined, libFlagReadyAt: gt + LIB_FLAG_COOLDOWN_MS });
+        Object.assign(patch, { bossState: undefined, libFlagReadyAt: gt + LIB_FLAG_COOLDOWN_MS * bossLowHpCdMult(bearer) });
         attacking = false;
       }
     }
@@ -260,7 +261,7 @@ export const runLibertyTick = (bearer: Enemy, s: LibertyTickState, gt: number, d
     s.volleyQueue.sort((a, b) => a.bornAt - b.bornAt);
     // 技の間=号令から最後の矢が刺さるまで(社長支給の号令の絵は「最後まで再生してまだ技中なら最後の3コマを繰り返す」)。
     const lastHit = arrows.reduce((m, a) => Math.max(m, a.fireAt), gt + LIB_VOLLEY_CAST_MS);
-    Object.assign(patch, { libVolleyCastAt: gt, libVolleyCastUntil: lastHit, libVolleyReadyAt: gt + LIB_VOLLEY_COOLDOWN_MS, vx: 0, vy: 0 });
+    Object.assign(patch, { libVolleyCastAt: gt, libVolleyCastUntil: lastHit, libVolleyReadyAt: gt + LIB_VOLLEY_COOLDOWN_MS * bossLowHpCdMult(bearer), vx: 0, vy: 0 });
     attacking = true;
     // 号令の合図(派手さの絵): 旗の高さから骨色の輪が二重に広がる。声は叫喚の低い遠鳴り(号令の叫び)。
     playSfx('screamer-cry', 0.45, undefined, 0.78);

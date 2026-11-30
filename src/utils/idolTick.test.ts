@@ -25,6 +25,7 @@ import { isEnemyFrozenForClocks } from './enemyClocks';
 import { counterMoveKeyOf } from './postureChip';
 import { HEAVY_GRENADE_FUSE_MS, HEAVY_GRENADE_DAMAGE, HEAVY_GRENADE_SPEED } from './grenadeSpec';
 import type { Enemy } from '../types/game';
+import { bossLowHpCdMult } from './bossLowHpCd';
 
 const mk = (id: string, dormant: boolean): Enemy =>
   ({ id, type: 'idol', dormant } as unknown as Enemy);
@@ -979,7 +980,8 @@ describe('体力半分: 大ジャンプで目の前へ→拳→手榴弾→バ�
       expect(g.state()).toBe('idol-leap-crouch');
       const t = g.now();
       expect(g.st.leapReadyAt).toBeGreaterThanOrEqual(t - 20 + IDOL_TUNING.pounce.crossLockMs);
-      expect(g.st.pounceReadyAt).toBeGreaterThanOrEqual(t - 20 + IDOL_TUNING.pounce.cooldownMs);
+      // 体力40%=ボス級の CD7割が掛かる(bossLowHpCdMult・社長指示2026-11-30)。
+      expect(g.st.pounceReadyAt).toBeGreaterThanOrEqual(t - 20 + IDOL_TUNING.pounce.cooldownMs * bossLowHpCdMult(useGameStore.getState().enemies[0]));
     } finally { rnd.mockRestore(); }
   });
 });

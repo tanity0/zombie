@@ -1949,6 +1949,27 @@ export interface Enemy {
   boomBounceP0?: number;
   jormFreezeRings?: { emitAt: number; cx: number; cy: number; ring: number; theta0: number; ids: string[]; launched: boolean[] }[];
   skadiCageReadyAt?: number;    // スカジ 氷結の檻専用CD(12000ms・Phase3)
+  // スカジの氷の連射(volley・社長指示2026-11-30): 弾3連と同じ州(aim-burst→burst→burst-recover)を通る印・
+  // 溜めの頭の時刻・1発目の時刻(弾と刃の時刻はここから引く)・置いた刃の本数・次に撃てる時刻(CD)。
+  skadiVolley?: boolean;
+  skadiVolleyStartAt?: number;
+  skadiVolleyT0?: number;
+  skadiVolleyBlades?: number;
+  skadiVolleyReadyAt?: number;
+  // スカジ: 直前に始めた技(skadiScript.skadiNeutralDelayMult が次の技までの待ちの倍率を引く)。'ice+blade'=体力半分未満の同時。
+  skadiLastMove?: string;
+  // スカジ: 体力半分未満の「氷塊+氷の刃の同時」(skadi-ice 州で氷塊と並べて刃も置く)。刃の残り本数と次に置く時刻。
+  skadiTwin?: boolean;
+  skadiTwinBladeLeft?: number;
+  skadiTwinBladeNextAt?: number;
+  // スカジの氷の連射の反動(描画だけが読む・判定は不変): 撃った時刻(gameTime)・反らせる向き(狙いの逆の単位ベクトル)・量。
+  skadiRecoilAt?: number;
+  skadiRecoilDx?: number;
+  skadiRecoilDy?: number;
+  skadiRecoilPx?: number;
+  skadiRecoilSinkPx?: number;
+  // ボス級の「体力半分未満で CD7割」が前のフレームで効いていたか(跨いだ瞬間の合図用・utils/bossLowHpCd)。
+  bossLowHpCdOn?: boolean;
   // research/THOR_ISSEN_REWORK.md §4: トール「突進」専用CD(6000ms・ミゲルの mDashReadyAt と同じ作法)。
   thorDashReadyAt?: number;
   /**

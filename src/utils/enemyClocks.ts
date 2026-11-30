@@ -118,6 +118,9 @@ export const isEnemyFrozenForClocks = (e: Enemy, gameTime: number, nowMs: number
  *    `biteRecoverUntil` / `rootUntil` / `liftUntil` / `knockbackUntil`。入れると硬直が明けない。
  *  - 除外3(予告済みの命中予約): `giantDelayedHits[].fireAt/bornAt` / `lanceLanterns[].estFireAt` /
  *    acrasielSpears の `fireAt` / `punisherPendingAt` / `glenVolleyAt` / `bossBurstNextAt` /
+ *    `skadiVolleyStartAt`/`skadiVolleyT0`/`skadiTwinBladeNextAt`(スカジの氷の連射・同時の弾と刃の時刻の基準。硬直では据え置き、
+ *    裏ボスのノックバックだけの停止(useGameLoop の kbOnlyStop)では `bossBurstNextAt` と同じく止まった分だけ繰り下げ、
+ *    まだ飛んでいない刃の `launchAt` も同じだけずらす=skadiScript.skadiKbShift) /
  *    `gpPendingSwingAt`。ずらすと**赤が消えたのに当たる**(★★赤い予告の掟③破り)。
  *    ★`lichWarpAt`(§16-B B-5の転移予約)も同じ理由でここ: **硬直(b)の終わりを待ち時間として
  *    予約済み**(`gameTime + BITE_RECOVER_STILL_MS` を硬直の開始と同じフレームに書く)なので、
@@ -179,6 +182,7 @@ export const ENEMY_ACTION_CLOCKS: readonly EnemyClockEntry[] = [
   { field: 'mimirLaserReadyAt', kind: 'deadline', base: 'game' },
   { field: 'jormCoilReadyAt', kind: 'deadline', base: 'game' },
   { field: 'skadiCageReadyAt', kind: 'deadline', base: 'game' },
+  { field: 'skadiVolleyReadyAt', kind: 'deadline', base: 'game' },
   { field: 'thorDashReadyAt', kind: 'deadline', base: 'game' },
   // ウリの炎輪のCDと、炎を置いている技(周回/大薙ぎ)の始まり(固まりの間は置く時刻も据え置く=本体の動きと炎の並びがずれない)。
   { field: 'uriFireRingReadyAt', kind: 'deadline', base: 'game' },
