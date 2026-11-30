@@ -1,0 +1,198 @@
+// DPSシミュレーションの「場」(research/DPS_SIM_PLAN.md 発注書「場」・監査の反映 3/8/10/11)。
+//
+// useGameLoop の1歩ごと(gameTime を進めた直後)に1回呼ばれ、**本編の入力の関数をそのまま叩く**だけ:
+//  - プレイヤーは区域の帯の中央に置いて動かさない(技の踏み込み・一閃の走りの間だけは本物どおり動き、終わったら戻す)。
+//  - 被弾はしない(damagePlayer の入口で止めている)。体力は設定の割合で固定。
+//  - 弾の予備は無限(弾倉とリロードは本物どおり)。
+//  - 近接は「射程に敵が居れば振る」= beginMeleeSwing(指を離した時と同じ入口)。
+//  - 特殊操作(刀の一閃・格闘の技/気功)は、間隔=その技の最小の間隔(待ち明け)÷0.7(=最適の7割の頻度)。
+//  - カウンターは、来た攻撃(ボットと同じ脅威の見つけ方)の7割で、本編の入力の関数(beginMeleeSwing)を押す。
+//  - 近接に届かず10秒居座る雑魚は記録から外して消す(数は記録・監査の反映 7)。
+// ダメージ・湧き・敵の体力の式には一切触れない(受け入れ条件1)。
+import {
+  useGameStore, isKatanaMode, isBrawlerMode, meleeReachOf, KATANA_DASH_DISTANCE,
+} from '../store/gameStore';
+import { AMMO_FIELD } from './weaponUtils';
+import { isCorpse, isBossType, activeAreaThresholds } from './enemyUtils';
+import { isBrawlerBusy, brawlerTechCost } from './brawler';
+import { createCounterThreatState, decideCounterReaction, type CounterThreatState } from './playtestBot';
+import type { AmmoType, Enemy } from '../types/game';
+
+/** 居座りの判定(監査の反映 7): 当たらないまま10秒。 */
+export const DPS_SIM_SQUAT_MS = 10_000;
+
+/** 区域の帯の中央の距離(湧きの半径が帯からはみ出さない位置=監査の反映 3)。区域4(深層域)は境界の外側 1500。 */
+export const dpsSimAreaAnchorDist = (area: number, thresholds: readonly number[] = activeAreaThresholds()): number => {
+  const a = Math.max(0, Math.min(4, Math.floor(area)));
+  if (a === 0) return thresholds[0] / 2;
+  if (a >= 4) return thresholds[3] + 1500;
+  return (thresholds[a - 1] + thresholds[a]) / 2;
+};
+
+/** 特殊操作1つ分の回し方(待ち明けを観測し、待ちの長さ÷0.7 の間隔で出す)。純関数の状態機械。 */
+export interface SpecialCadence { lastFireAt: number | null; readyAt: number | null }
+export const createSpecialCadence = (): SpecialCadence => ({ lastFireAt: null, readyAt: null });
+/**
+ * 今この技を出すか。`ready`=本編がいま受け付ける状態か。rate=最適に対する頻度(0.7)。
+ * 1回目は待ち明け次第。以降は「前回 → 待ち明け」の長さ(=最小の間隔)÷rate が経ってから。
+ */
+export const specialCadenceDue = (c: SpecialCadence, now: number, ready: boolean, rate: number): boolean => {
+  if (!ready) return false;
+  if (c.lastFireAt === null) return true;
+  if (c.readyAt === null) c.readyAt = now;
+  const minInterval = Math.max(1, c.readyAt - c.lastFireAt);
+  return now >= c.lastFireAt + minInterval / Math.max(0.01, rate);
+};
+export const noteSpecialFired = (c: SpecialCadence, now: number): void => { c.lastFireAt = now; c.readyAt = null; };
+
+export interface DpsSimDriverOpts {
+  anchorX: number;
+  anchorY: number;
+  hpFrac: number;
+  autoSpecials: boolean;
+  /** 特殊操作の頻度(最適の何割か)。 */
+  skillRate: number;
+  /** カウンターを狙う割合。 */
+  counterRate: number;
+  /** 居座りで外した時に呼ぶ(計測へ数を渡す)。 */
+  onSquatRemoved?: (e: Enemy) => void;
+}
+
+interface DriverState {
+  opts: DpsSimDriverOpts;
+  katana: SpecialCadence;
+  brawler: SpecialCadence;
+  /** 格闘の技を出した直後、まだ動作中か(待ち明けの観測用)。 */
+  brawlerWasBusy: boolean;
+  counter: CounterThreatState;
+  /** カウンターの7割を決める積み上げ(乱数を使わない=同じ設定なら同じ結果)。 */
+  counterAcc: number;
+  /** 敵ごとの最後に体力が減った時刻(gameTime)・初めて見た時刻。 */
+  lastHurt: Map<string, { seenAt: number; lastHitAt: number; hp: number }>;
+  counterPresses: number;
+  specials: { katana: number; brawlerTech: number };
+}
+let drv: DriverState | null = null;
+
+export const beginDpsSimDriver = (opts: DpsSimDriverOpts): void => {
+  drv = {
+    opts, katana: createSpecialCadence(), brawler: createSpecialCadence(), brawlerWasBusy: false,
+    counter: createCounterThreatState(), counterAcc: 0, lastHurt: new Map(), counterPresses: 0,
+    specials: { katana: 0, brawlerTech: 0 },
+  };
+};
+export const endDpsSimDriver = (): void => { drv = null; };
+export const dpsSimDriverStats = (): { counterPresses: number; katanaIssen: number; brawlerTech: number } =>
+  ({ counterPresses: drv?.counterPresses ?? 0, katanaIssen: drv?.specials.katana ?? 0, brawlerTech: drv?.specials.brawlerTech ?? 0 });
+/** 置き場所を変える(出撃の直後に区域の帯の中央へ)。 */
+export const setDpsSimAnchor = (x: number, y: number): void => { if (drv) { drv.opts.anchorX = x; drv.opts.anchorY = y; } };
+
+const enemyCenter = (e: Enemy): { x: number; y: number } => ({ x: e.x + e.width / 2, y: e.y + e.height / 2 });
+
+/** useGameLoop が gameTime を進めた直後に1回呼ぶ。sim でなければ drv=null で即 return。 */
+export const dpsSimDriverStep = (gameTime: number): void => {
+  const d = drv;
+  if (!d) return;
+  const store = useGameStore.getState();
+  const now = Date.now();
+  let p = store.player;
+
+  // ── 置き場所・体力・弾 ──────────────────────────────────────────────
+  const moving = (p.katanaDashUntil ?? 0) > now || (p.lungeUntil ?? 0) > now || (p.wireDashUntil ?? 0) > now
+    || (p.wireHopUntil ?? 0) > now || isBrawlerBusy(p.brawler);
+  const hp = Math.max(1, Math.round(p.maxHealth * d.opts.hpFrac));
+  const patch: Partial<typeof p> = {};
+  if (!moving && (p.x !== d.opts.anchorX || p.y !== d.opts.anchorY || p.vx !== 0 || p.vy !== 0)) {
+    patch.x = d.opts.anchorX; patch.y = d.opts.anchorY; patch.vx = 0; patch.vy = 0;
+  }
+  if (p.health !== hp) patch.health = hp;
+  for (const t of Object.keys(AMMO_FIELD) as AmmoType[]) {
+    const f = AMMO_FIELD[t];
+    const max = p.growthAmmoMax?.[t] ?? 0;
+    if (max > 0 && p[f] < max) patch[f] = max;
+  }
+  if (Object.keys(patch).length > 0) {
+    useGameStore.setState(s => ({ player: { ...s.player, ...patch } }));
+    p = useGameStore.getState().player;
+  }
+
+  // ── 居座りの掃除 ──────────────────────────────────────────────────
+  const enemies = useGameStore.getState().enemies;
+  const seen = new Set<string>();
+  for (const e of enemies) {
+    if (isCorpse(e) || e.health <= 0) continue;
+    seen.add(e.id);
+    const rec = d.lastHurt.get(e.id);
+    if (!rec) { d.lastHurt.set(e.id, { seenAt: gameTime, lastHitAt: gameTime, hp: e.health }); continue; }
+    if (e.health < rec.hp) rec.lastHitAt = gameTime;
+    rec.hp = e.health;
+    if (!isBossType(e.type) && !e.fixed && gameTime - rec.lastHitAt >= DPS_SIM_SQUAT_MS) {
+      d.opts.onSquatRemoved?.(e);
+      useGameStore.getState().removeEnemy(e.id);
+      d.lastHurt.delete(e.id);
+    }
+  }
+  for (const id of [...d.lastHurt.keys()]) if (!seen.has(id)) d.lastHurt.delete(id);
+
+  // ── 狙う相手(一番近い生きている敵) ──────────────────────────────────
+  const pcx = p.x + p.width / 2, pcy = p.y + p.height / 2;
+  let best: Enemy | null = null;
+  let bestD = Infinity;
+  for (const e of useGameStore.getState().enemies) {
+    if (isCorpse(e) || e.health <= 0 || e.dormant) continue;
+    const c = enemyCenter(e);
+    const dist = Math.hypot(c.x - pcx, c.y - pcy) - Math.max(e.width, e.height) / 2;
+    if (dist < bestD) { bestD = dist; best = e; }
+  }
+  if (!best) return;
+  const bc = enemyCenter(best);
+  const dl = Math.hypot(bc.x - pcx, bc.y - pcy) || 1;
+  const ux = (bc.x - pcx) / dl, uy = (bc.y - pcy) / dl;
+  if (!p.lastDirection || Math.abs(p.lastDirection.x - ux) > 1e-3 || Math.abs(p.lastDirection.y - uy) > 1e-3) {
+    store.setLastDirection({ x: ux, y: uy });
+  }
+  const st = useGameStore.getState();
+
+  // ── 特殊操作(最適の7割) ─────────────────────────────────────────────
+  if (d.opts.autoSpecials) {
+    if (isKatanaMode(p) && bestD <= KATANA_DASH_DISTANCE) {
+      const ready = now >= (p.katanaDashCooldownEnd ?? 0) && now >= (p.katanaRecoveryUntil ?? 0);
+      if (specialCadenceDue(d.katana, now, ready, d.opts.skillRate) && st.triggerKatanaDash(ux, uy)) {
+        noteSpecialFired(d.katana, now);
+        d.specials.katana++;
+      }
+    }
+    if (isBrawlerMode(p)) {
+      const busy = isBrawlerBusy(p.brawler);
+      const pts = p.brawler?.points ?? 0;
+      // 地割り(↓)が払えれば地割り、気功(←)が払えれば気功。払えない間は「待ち明け」ではない。
+      const stompCost = brawlerTechCost('stomp');
+      const kikoCost = brawlerTechCost('kiko');
+      const kind: 'stomp' | 'kiko' | null = pts >= stompCost ? 'stomp' : pts >= kikoCost ? 'kiko' : null;
+      if (specialCadenceDue(d.brawler, now, !busy && kind !== null && bestD <= meleeReachOf(p) * 2.5, d.opts.skillRate)) {
+        const fired = kind === 'stomp' ? st.brawlerTech(0, 1) : st.brawlerTech(-1, 0);
+        if (fired) { noteSpecialFired(d.brawler, now); d.specials.brawlerTech++; }
+      }
+    }
+  }
+
+  // ── カウンター(来た攻撃の7割) ───────────────────────────────────────
+  // ボットと同じ脅威の見つけ方(decideCounterReaction)。試行の抽選だけを積み上げに差し替えて、ちょうど counterRate の割合にする。
+  const s2 = useGameStore.getState();
+  const counterCdOnGameClock = (s2.player.counterCooldownEnd ?? 0) - now + gameTime;
+  const rand = (): number => {
+    d.counterAcc += d.opts.counterRate;
+    if (d.counterAcc >= 1) { d.counterAcc -= 1; return 0; }
+    return 1;
+  };
+  const wantsCounter = decideCounterReaction('standard', d.counter, pcx, pcy, s2.enemies, s2.projectiles, gameTime, counterCdOnGameClock, rand, 'skilled');
+  if (wantsCounter) {
+    if (s2.beginMeleeSwing()) d.counterPresses++;
+    return;
+  }
+
+  // ── 通常の近接: 射程に敵が居れば振る ──────────────────────────────────
+  if (s2.player.weapons.some(w => w.isMelee) || isKatanaMode(s2.player) || isBrawlerMode(s2.player)) {
+    if (bestD <= meleeReachOf(s2.player)) s2.beginMeleeSwing();
+  }
+};

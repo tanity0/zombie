@@ -1,5 +1,6 @@
 import { Weapon, CharacterClass, WeaponType, Projectile, Player, Enemy, AmmoType } from '../types/game';
 import { useGameStore, notifySkillProcFor, spawnSkillProcFx, bulletBlockersAround, skillLevel, skillBenkeiCritBonus, scavengerGunMult, skillAttackShooterGunMult, skillLastMagazineMult, consumableAttackMult, MELEE_RADIUS, skillOutgoingDamageMult, skillBloodAwakenDamageMult, skillCritMult, CRIT_DAMAGE_MULT } from '../store/gameStore';
+import { dpsSimCrit } from './dpsSimFlag'; // DPSシミュレーション(依存ゼロの葉)
 import { gunMasteryKeyOfWeaponKey, type MasteryKey } from '../data/mastery';
 import { masteryMultOf, guardianMasteryMult, meleeMasteryKeyOf } from './mastery';
 import { withMastery } from './masteryRun';
@@ -1343,7 +1344,7 @@ export const fireWeapon = (weapon: Weapon, player: Player, enemies: Enemy[], opt
       // 着弾時ではなくここで即時に行う。
       const critChanceBase = gunShotCritChance(weapon, player, meleeGt);
       const critChanceEff = projectileHitCritChance(critChanceBase, meleeTarget);
-      const isCrit = Math.random() < critChanceEff;
+      const isCrit = dpsSimCrit(Math.random() < critChanceEff); // DPSシミュレーションのクリの扱い(sim 以外は抽選のまま)
       const critMult = isCrit ? skillCritMult(player, CRIT_DAMAGE_MULT) : 1;
       const gbKey: MasteryKey = gunMasteryKeyOfWeaponKey(weapon.key) ?? 'none'; // 熟練度: ガンブレード(武器ごと)
       const dmg = gunShotBaseDamage(shotWeapon, player, meleeGt) * critMult * skillOutgoingDamageMult(player) * skillBloodAwakenDamageMult(player)

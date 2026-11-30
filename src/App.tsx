@@ -98,9 +98,14 @@ interface AppProps {
    * ゲーム本編は `undefined`(=false)なので、下の描画条件は今までと**完全に同一**に評価される。
    */
   bare?: boolean;
+  /**
+   * ★DPSシミュレーションモード(開発用・research/DPS_SIM_PLAN.md)だけが渡す。出撃の口(本編と同じ startGame・リトライ扱い=開始の会話なし)を
+   * 1回だけ受け取る。本編は undefined=何もしない。
+   */
+  onExternalStart?: (start: (characterClass: string) => Promise<void>) => void;
 }
 
-function App({ playingOverlay, bare = false }: AppProps = {}) {
+function App({ playingOverlay, bare = false, onExternalStart }: AppProps = {}) {
   const [gameState, setGameState] = useState<GameState>('title'); // 最初にタイトル(the ONE)を即表示
   // PC の横長: メニュー(出撃メニュー・リザルト)を HUD と同じ倍率で拡大する(research/PC_SUPPORT.md 段3-2)。スマホは1。
   const [menuScale, setMenuScale] = useState(() => (typeof window === 'undefined' ? 1 : hudScaleFor(window.innerWidth, window.innerHeight)));
@@ -450,6 +455,14 @@ function App({ playingOverlay, bare = false }: AppProps = {}) {
     loadProgressResetWindow();
     setGameState('playing');
   };
+
+  // DPSシミュレーション(開発用): 出撃の口を外へ渡す(本編は onExternalStart が無い=何もしない)。
+  const startGameRef = useRef(startGame);
+  startGameRef.current = startGame;
+  useEffect(() => {
+    onExternalStart?.((cls) => startGameRef.current(cls, false, true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 練習リザルトの「ボスを選ぶ」の戻り先(v0.25.2861)。`?screen=<名前>` があればタイトルを飛ばして
   // メニューを開き、その画面から始める。素材ロードは出撃時の `startGame` が待つので先回り不要。

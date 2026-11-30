@@ -241,6 +241,9 @@ import { stageBossHealthFor, STAGE_BOSS_HEALTH_BY_STAGE, guardianPhantomHealth }
 // research/STAGE_DIFFICULTY.md(ステージ難度の階段): 小ボスのステージ固定割当と、ボス個別適用の係数。
 import { BOUNTY_TYPE_BY_STAGE } from '../config/stageDifficulty';
 import { stageBossDiffMults } from '../utils/stageDiffMults';
+import { makeDpsSimRaf } from '../utils/dpsSimClock';
+import { dpsSimDriverStep } from '../utils/dpsSimDriver';
+import { dpsSimCrit, dpsSimBlocks, takeDpsSimBossRequest, setDpsSimHiddenBossType, dpsSimHiddenBossType, isDpsSimRun } from '../utils/dpsSimFlag'; // DPSシミュレーションモード(依存ゼロの葉・research/DPS_SIM_PLAN.md)
 import { BOT_PARAM } from '../utils/botFlag';
 import { getMasteryReport, withMastery } from '../utils/masteryRun';
 import { masteryMultOf, burnRefreshMastery, objectMasteryMult, guardianMasteryMult, meleeMasteryKeyOf } from '../utils/mastery';
@@ -2591,6 +2594,9 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
 
   // Game loop
   useEffect(() => {
+    // ★DPSシミュレーション(research/DPS_SIM_PLAN.md 監査の反映 6): このループの rAF を仮想の時計へ通す
+    // (1回の描画で固定 dt の1歩を N 回)。sim でない読込では実の関数がそのまま返る=本編は1bitも変わらない。
+    const { raf: requestAnimationFrame, caf: cancelAnimationFrame } = makeDpsSimRaf(window.requestAnimationFrame.bind(window), window.cancelAnimationFrame.bind(window));
     // --- 四神舞(リズム)の攻撃実行ヘルパー(store=判定、loop=実行)。すべて軽量・短命VFX。
     // PACING_PUZZLE.md §9-7#1(四神の対象): driller/logger はpumpkinと同格(isPumpkinTier)なので合流させる。
     const SHIJIN_BOSS_TYPES = new Set(['giantbat', 'pumpkin', 'driller', 'logger', 'reaper']);
@@ -3786,6 +3792,9 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         const newGameTime = gameTime + deltaTime * 1000;
         const newRealGameTime = loopState.realGameTime + baseDeltaTime * 1000;
         setGameTime(newGameTime, newRealGameTime);
+        // ★DPSシミュレーション(research/DPS_SIM_PLAN.md「場」): 置き場所・体力・弾の固定と、本編の入力の関数(近接・特殊操作・カウンター)を
+        // 自動で押す。sim でなければ何もしない(内部の状態が null で即 return)。
+        dpsSimDriverStep(newGameTime);
         // ★刀のオート斬撃は射撃扱い(社長指示2026-11-22「オート斬撃は射撃にする」)。弾で倒した時に
         // 弾の当たり処理(下の enemyKilled の枝)が出している物を、オート斬撃(本人・守護霊)で倒した時も出す:
         // ①射撃のキルのドロップ(dropGunKillLoot。撃破の絵は近接の側が出すので fx:false)
@@ -4069,7 +4078,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           stageId: getSelectedStageId() ?? '',
           welcomeEnabled: WELCOME_ENABLED,
           labTheme, indoor, danceTest, storyBoss, tutorialStage, endingStage,
-          practiceRun: isPracticeRun(),
+          practiceRun: isPracticeRun() || dpsSimBlocks('welcome'), // DPSシミュレーションは既定で止める(research/DPS_SIM_PLAN.md 監査の反映 4)
           retired: useGameStore.getState().welcomeRetired || firstLoop, // 1周目はウェルカム無し(§7.5)=resetGame と同じ答え
         });
         const welcomeActive = welcomeApplicable && welcomeEndedAtRef.current === null;
@@ -4091,7 +4100,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         // その時間帯に境界を跨ぐと発火が丸ごと止まり素通りできた(実測再現)。城ボスは城の固定位置・
         // ゲートは境界=地理的に重ならないため、実戦闘との排他は不要。フェーズ条件だけ外した版を使う。
         // PACING_PUZZLE.md §10-14#4(解放): 同上=storyBoss=falseで自然に解放(中盤スリィエルのゲート発火に必須)。
-        const gateFireOk = PUZZLE_ENABLED && !labTheme && !indoor && !danceTest && !storyBoss && !tutorialStage && !endingStage && !firstLoop;
+        const gateFireOk = PUZZLE_ENABLED && !labTheme && !indoor && !danceTest && !storyBoss && !tutorialStage && !endingStage && !firstLoop
+          && !dpsSimBlocks('gate'); // DPSシミュレーションは既定で止める(監査の反映 4)
 
         const castle = useGameStore.getState().castleEvent;
         // 城のフィナーレボス: 城に近づくと魔法陣の演出(錬金と同じ=magic-circle)で giantbat が出現(社長指示)。
@@ -4113,7 +4123,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         // ANDは時間条件の項にだけ掛ける(★★3巡目 監査A2)。castleBossReady全体に掛けると開発用の
         // 強制出現(?castlenow=1/FORCE_CASTLE_BOSS)まで塞がり、実機確認ができなくなる。
         // PACING_PUZZLE.md §17-11: ランの時計+60秒(素の値=5:00→6:00。CASTLE_BOSS_MIN_TIME_MS自体は不変)。
-        const castleBossReady = FORCE_CASTLE_BOSS || practiceForces('castlenow') || (directorTime >= CASTLE_BOSS_MIN_TIME_MS && questGateOk);
+        const castleBossReady = (FORCE_CASTLE_BOSS || practiceForces('castlenow') || (directorTime >= CASTLE_BOSS_MIN_TIME_MS && questGateOk))
+          && !dpsSimBlocks('castle'); // DPSシミュレーションは既定で止める(ボスはボタンで出す・監査の反映 4)
         // 洋館通路(corridorMode)は城なし(v0.25.2144・社長指示「城も出現しないで。時間で出るのは死神だけ」)
         // =5分の城ボス(giantbat)+バナーを出さない(城の実体もresetGameで遥か遠方に置いている)。
         // v0.25.3054: 別ボスと交戦中は城ボスの時間出現を先送り(出現アテンション/魔法陣がボス戦へ
@@ -4269,7 +4280,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         // このブロック)は廃止した。stage-ex1はstoryBossOnlyを外したのでstoryBoss=falseになり、
         // このブロックはもう実行されない(=stage-7専用に確定)。EXの出現/勝利は専用ブロック
         // (isExStageRun()配下・下記PHILL_SPAWN_DEPTH)へ移した。
-        if (storyBoss && !danceTest) {
+        if (storyBoss && !danceTest && !dpsSimBlocks('castle')) { // DPSシミュレーションは既定で止める(監査の反映 4)
           const sbs = useGameStore.getState();
           // 導入完了 = 登場演出(ヘリ=時間停止)が明けた瞬間。会話自体は通常会話キューで非停止再生する。
           const introDone = !isGameTimeStopped();
@@ -4745,7 +4756,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
            const rqFireGs = useGameStore.getState();
            const rqFireNpc = rqFireGs.eventQuestNpc;
            const rqFireCx = player.x + player.width / 2, rqFireCy = player.y + player.height / 2;
-           const rescueQuestReady = shouldFireRescueQuestArena({
+           const rescueQuestReady = !dpsSimBlocks('quest') && shouldFireRescueQuestArena({ // DPSシミュレーションは既定で止める
              npcStatus: rqFireNpc.status, movePhase: rqFireNpc.movePhase,
              rescueArenaStartedAt: rqFireGs.rescueArenaStartedAt,
              npcX: rqFireNpc.x, npcY: rqFireNpc.y, triggerRadius: rqFireNpc.triggerRadius,
@@ -4938,7 +4949,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             const redNightActiveNowBA = useGameStore.getState().redNight?.phase === 'active';
             const boredomReady = hunterBoredomReady(boredomBonus(upswingRef.current.boredMs, boredStartMsForAggro(currentStageAggro())));
             const fireBoredomArena = shouldFireBoredomArena({
-              enabled: BOREDOM_ARENA_ENABLED,
+              enabled: BOREDOM_ARENA_ENABLED && !dpsSimBlocks('arena'), // DPSシミュレーションは既定で止める
               gameTime: newGameTime,
               nextEligibleAt: boredomArenaNextEligibleAtRef.current,
               bossChasing: useGameStore.getState().bossChasing,
@@ -4997,7 +5008,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             // 賞金首側は元からactiveEvent中に湧かない(bountySpawnBlocked)ので、これで両向きに排他が閉じる。
             const bountyBlocksArena = useGameStore.getState().enemies.some(e => isBountyType(e.type));
             const gateEventReady = pendingGE != null && !useGameStore.getState().bossChasing && !bossEngagedArena && hunterNotBusy(hunterRef.current.phase) && !redNightActiveNow && !bountyBlocksArena;
-            const arenaReady = gateEventReady || ((FORCE_ARENA != null || directorTime >= nextArenaAtRef.current) && !useGameStore.getState().bossChasing && !bossEngagedArena && hunterNotBusy(hunterRef.current.phase) && arenaProducerOk && !bountyBlocksArena);
+            const arenaReady = !dpsSimBlocks('arena') && (gateEventReady || ((FORCE_ARENA != null || directorTime >= nextArenaAtRef.current) && !useGameStore.getState().bossChasing && !bossEngagedArena && hunterNotBusy(hunterRef.current.phase) && arenaProducerOk && !bountyBlocksArena));
             if (arenaReady) {
               const pcx = player.x + player.width / 2;
               const pcy = player.y + player.height / 2;
@@ -5547,7 +5558,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         // 「終了判定」ブロック(ae.policeArena)側で行う。
         // PACING_PUZZLE.md §10-14#4(維持): 警察署アリーナ(固定地点イベント)もEXでは出さない
         // (側イベント抑止・既定は維持側)。
-        if (!danceTest && !indoor && !labTheme && !storyBoss && !isExStageRun()) {
+        if (!danceTest && !indoor && !labTheme && !storyBoss && !isExStageRun() && !dpsSimBlocks('arena')) { // DPSシミュレーションは既定で止める
           const pgs = useGameStore.getState();
           const ppos = pgs.police;
           if (ppos && !pgs.policeTaken && !pgs.activeEvent) {
@@ -5838,7 +5849,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           if (H.phase === 'idle') {
             // 巡回の個体を輪の上(未解放の地域)に置く: 出撃直後から。倒された/退いた後は再出現の間隔を置いてから。
             if (hs.baseSites.length > 0 && open.size > 0 && newGameTime >= HUNTER_PATROL_START_MS && newGameTime >= H.patrolReadyAt && !cinematic
-              && !isBossMakerRun() && !isPracticeRun()) {
+              && !isBossMakerRun() && !isPracticeRun() && !dpsSimBlocks('hunter')) { // DPSシミュレーションは既定で止める
               const at = hunterPatrolSpawnPoint(open, { x: hpx, y: hpy }, ringR, Math.random);
               if (at) {
                 const id = spawnHunter(true, at);
@@ -6179,7 +6190,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             spawnBlocked: bBlocked,
           });
           const bStageType = BOUNTY_TYPE_BY_STAGE[getSelectedStageId()];
-          if (bReady && bStageType) {
+          if (bReady && bStageType && !dpsSimBlocks('bounty')) { // DPSシミュレーションは既定で止める(賞金首はボタンで出す)
             // B-4裁定: 出現した個体は討伐/退場を問わず回数を消費(=消費は出現の瞬間に確定)。
             bountyNaturalRef.current.count += 1;
             spawnBountyEncounter(bStageType, newGameTime);
@@ -7508,7 +7519,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         // まま、このコントローラだけを回す。store へ書くと寄り道POIの「ボスの巣」マーカーや
         // ゲームオーバー画面の表記まで生えて §2-5「部屋にはプレイヤーとボスだけ」が壊れるため、
         // ここのローカル変数だけで補う(通常プレイでは BOSS_MAKER=false なので1バイトも変わらない)。
-        const hiddenBoss = useGameStore.getState().hiddenBoss
+        // DPSシミュレーション: ボタンで出した裏ボスはその型でコントローラを回す(ボスメーカーと同じ手掛かり)。
+        const hiddenBoss = (dpsSimHiddenBossType() as EnemyType | null) ?? useGameStore.getState().hiddenBoss
           ?? (BOSS_MAKER && isHiddenControllerBoss(BOSS_MAKER_BOSS) ? BOSS_MAKER_BOSS : null);
         // §21(1対1): この枠は `?nospawn=1` では止まらない(巣へ近づく/深く潜ると出る)ので別に塞ぐ。
         if (hiddenBoss && !VS_ENTRY && !danceTest && !indoor && !labTheme && !useGameStore.getState().gameWon) {
@@ -7616,7 +7628,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             const keepR = bossRetreatKeepRadiusPx(gb, bossViewZoom);
             const kpcx = player.x + player.width / 2, kpcy = player.y + player.height / 2;
             const onScreen = Math.abs(bcx - kpcx) <= keepR && Math.abs(bcy - kpcy) <= keepR;
-            const inDeep = FORCE_HIDDEN_BOSS || practiceForces('bossnow') || BOSS_MAKER || depth >= BOSS_EXIT_DEPTH; // テスト時/ボスメーカーの部屋は深層域判定を無視(浅い場所でも帰巣しない)
+            const inDeep = FORCE_HIDDEN_BOSS || practiceForces('bossnow') || BOSS_MAKER || (isDpsSimRun() && dpsSimHiddenBossType() !== null) || depth >= BOSS_EXIT_DEPTH; // テスト時/ボスメーカーの部屋は深層域判定を無視(浅い場所でも帰巣しない)
             // v0.25.2971(社長裁定・案A/テストチャット診断): 技の実行中も**離脱の時計は進める**。
             // v0.25.2962の「技中は時計停止」はボスが時間の6〜8割を技で過ごすため時計が実質永久停止し、
             // どれだけ逃げても帰巣しない真因になっていた(実測: 猶予1200msに対し最大到達567ms)。
@@ -10113,7 +10125,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // research/MUTANT_HERO.md §2-1(社長指示2026-10-04): 本編の英雄。ステージ1・3・4・5で、デンジャーゾーンの輪の真ん中
           // (原点からの距離=内縁と外縁の中間)に1体置き、輪を反時計回りにゆっくり回り続ける(heroTick の周回)。置く角度はランごとに無作為。
           // プレイヤーへは寄らない・去らない。体力は固定(上限20000・出てくる時10000=社長指示2026-10-05)。
-          if (!HERO_PATROL_BLOCKED && !heroForceRef.current && newGameTime >= 3000 && !isPracticeRun() && !isBossMakerRun()
+          if (!HERO_PATROL_BLOCKED && !heroForceRef.current && newGameTime >= 3000 && !isPracticeRun() && !isBossMakerRun() && !dpsSimBlocks('mutant')
             && (HERO_PATROL_STAGES.includes(getSelectedStageId() ?? '') && !firstLoop)
             && !loadHeroAscended()) { // 社長指示2026-10-05: 一度昇天させたら本編には二度と出ない(対策室・ボステストには出る)
             heroForceRef.current = true;
@@ -10135,7 +10147,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // 反時計回りに回る(libertyTick)。確認用の枠(?libertynow=1 / 対策室)=プレイヤーの上・画面の端のすぐ外に置き、その場で索敵。
           {
             const forceLib = FORCE_LIBERTY || practiceForces('libertynow');
-            const patrolLib = !HERO_PATROL_BLOCKED && !isPracticeRun() && !isBossMakerRun()
+            const patrolLib = !HERO_PATROL_BLOCKED && !isPracticeRun() && !isBossMakerRun() && !dpsSimBlocks('mutant')
               && (HERO_PATROL_STAGES.includes(getSelectedStageId() ?? '') && !firstLoop);
             // 変異体対策室(練習ラン)だけ: 3秒待たず、主人公の真上で中心点が画面の上の縁のすぐ内側に来る所へ置く(社長指示2026-11-23)。
             const libPractice = forceLib && isPracticeRun();
@@ -10207,7 +10219,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           const patrolHeldByWelcome = patrolSpawnHeldByWelcome({ activeEventKind: useGameStore.getState().activeEvent?.kind, welcomeRunning: welcomeActive });
           // 変異体が出るランは、最初の通信に隊員の一言を混ぜる(社長指示2026-10-30: 亡霊「寒気がする・・・」/宇宙飛行群「通信が少しおかしい？」)。拳鬼の一言は無い。
           // 抽選は下の2つの出現の枠と同じ所で、それより先に1回だけ引く(抽選の結果・確率は変えない)。確認用の枠(?wraithnow=1 等)も本編の出撃なら言う。
-          if (!mutantOmenDoneRef.current && !isPracticeRun() && !isBossMakerRun()) {
+          if (!mutantOmenDoneRef.current && !isPracticeRun() && !isBossMakerRun() && !dpsSimBlocks('mutant')) {
             mutantOmenDoneRef.current = true;
             const mutantStage = !HERO_PATROL_BLOCKED && (HERO_PATROL_STAGES.includes(getSelectedStageId() ?? '') && !firstLoop);
             // 作戦室で引いた結果は、どのステージへ出撃しても出撃した時に消す(徘徊の枠が無いステージでも)=ここは全ステージで引く
@@ -10231,7 +10243,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // そこを下端にした小さな輪を回る(解放軍群と同じ作り・§7)。
           {
             const forceAstro = FORCE_ASTRO || practiceForces('astronow');
-            const patrolAstroStage = !HERO_PATROL_BLOCKED && !isPracticeRun() && !isBossMakerRun()
+            const patrolAstroStage = !HERO_PATROL_BLOCKED && !isPracticeRun() && !isBossMakerRun() && !dpsSimBlocks('mutant')
               && (HERO_PATROL_STAGES.includes(getSelectedStageId() ?? '') && !firstLoop);
             // 本編は20%でどちらか1体だけ(社長指示2026-10-29)。確認用の枠(force)はいつでも出す。
             if (patrolAstroStage && runMutantBossRef.current === null) runMutantBossRef.current = rollPatrolSlot();
@@ -10282,7 +10294,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // 置く POI は宇宙飛行群の居る所から離す(同じ所に2体のボス級を重ねない)。
           {
             const forceWraith = FORCE_WRAITH || practiceForces('wraithnow');
-            const patrolWraithStage = !HERO_PATROL_BLOCKED && !isPracticeRun() && !isBossMakerRun()
+            const patrolWraithStage = !HERO_PATROL_BLOCKED && !isPracticeRun() && !isBossMakerRun() && !dpsSimBlocks('mutant')
               && (HERO_PATROL_STAGES.includes(getSelectedStageId() ?? '') && !firstLoop);
             if (patrolWraithStage && runMutantBossRef.current === null) runMutantBossRef.current = rollPatrolSlot();
             const patrolWraith = patrolWraithStage && runMutantBossRef.current === 'wraith' && !patrolHeldByWelcome;
@@ -10488,7 +10500,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 if (fk) useGameStore.getState().enqueueNpcDialogue([kenkiLevelLine((fk.kenkiLv ?? 1) as KenkiLevel, 'intro')]);
               }
             }
-            const patrolKenkiStage = !HERO_PATROL_BLOCKED && !isPracticeRun() && !isBossMakerRun()
+            const patrolKenkiStage = !HERO_PATROL_BLOCKED && !isPracticeRun() && !isBossMakerRun() && !dpsSimBlocks('mutant')
               && (HERO_PATROL_STAGES.includes(getSelectedStageId() ?? '') && !firstLoop);
             if (patrolKenkiStage && runMutantBossRef.current === null) runMutantBossRef.current = rollPatrolSlot();
             if (patrolKenkiStage && runMutantBossRef.current === 'brawler' && !patrolHeldByWelcome && !phantomBrawlerPatrolRef.current && kenkiPatrolSpawnTimeReached(directorTime)
@@ -10612,9 +10624,18 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             }
           }
           // ボスメーカー(BOSS_MAKER.md): 一騎打ちの部屋を立てて相手を1体だけ出す。休眠は使わない(即戦闘)。
-          if (BOSS_MAKER && !bossMakerReadyRef.current) {
-            bossMakerReadyRef.current = true;
-            useGameStore.getState().setBossMaker({ active: true });
+          // ★DPSシミュレーション(research/DPS_SIM_PLAN.md 監査の反映 12): ボスのボタンもこの出現の作り方を流用する
+          // (倍率の中立化は外す=下の stageBossDiffMults が sim では本編の値を返す)。部屋の立て方(setBossMaker)は sim では使わない。
+          const simBossReq = BOSS_MAKER ? null : takeDpsSimBossRequest();
+          const makerBossNow: EnemyType | null = BOSS_MAKER
+            ? (!bossMakerReadyRef.current ? BOSS_MAKER_BOSS : null)
+            : (simBossReq ? simBossReq.type as EnemyType : null);
+          if (makerBossNow) {
+            const makerGlenForm2 = BOSS_MAKER ? BOSS_MAKER_GLEN_FORM2 : simBossReq?.glenForm2 === true;
+            if (BOSS_MAKER) {
+              bossMakerReadyRef.current = true;
+              useGameStore.getState().setBossMaker({ active: true });
+            }
             const mcx = player.x + player.width / 2, mcy = player.y + player.height / 2;
             // ★★**出現距離は全ボス共通の 300 に戻した**(v0.25.4642)。
             // v0.25.4640 で城ボスだけ 120 にしたが、あれは**横持ち(1280×720)で測った結果**で、
@@ -10622,7 +10643,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             // 縦持ち(430×932)で測り直したら **-120 / -200 / -300 / -400 のどれでも全部入る**
             // (一番大きいステージ4の城ボスでも -300 で上端147・下端318 / canvas 1864)。
             // ⇒ **横持ちでしか起きない問題**だった。120では近すぎるので既定へ戻す。
-            const mk = spawnEnemyAt(BOSS_MAKER_BOSS, mcx - 20, mcy - 300, newGameTime);
+            const mk = spawnEnemyAt(makerBossNow, mcx - 20, mcy - 300, newGameTime);
             mk.fromEvent = true; mk.dormant = false; mk.fixed = false;
             mk.bossState = 'chase'; mk.bossPhase = 1;
             mk.bossNextActionAt = newGameTime + 800;
@@ -10630,21 +10651,22 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             // される。**homeX/homeY が未設定だと「自分の現在地=中心」になり毎フレーム自分から離れ
             // 続ける**(=猛烈にドリフトする)ので、実ゲート2と同じく中心を明示的に置く
             // (拘束サークルそのものは張らない=部屋はプレイヤーとボスだけ・§1-1)。
-            if (isGate2AngelBoss(BOSS_MAKER_BOSS)) {
+            if (isGate2AngelBoss(makerBossNow)) {
               mk.homeX = mcx; mk.homeY = mcy;
             }
             // ★フィル(社長報告2026-10-02「ボスモードのフィルのHPやたら低くない?」): 型の既定HPは仮置きの500で、
             // **出す経路は必ず台帳(stage-ex1)で上書きする**決まり(config/bossHealth.ts)。本編の出現ブロックは
             // 上書きしていたが、部屋のこの経路だけ抜けていて500のまま戦っていた。倍率は計測路なので1.0。
-            if (BOSS_MAKER_BOSS === 'phillboss') {
+            if (makerBossNow === 'phillboss') {
               const phMult = stageBossDiffMults();
               mk.health = mk.maxHealth = Math.round(stageBossHealthFor('stage-ex1') * phMult.hp);
               mk.damage = Math.round(mk.damage * phMult.dmg);
             }
             // 賞金首(§6.38)はHPが「基準値×実効難易度倍率」で後から決まる型なので、自然湧き
             // (spawnBountyEncounter)と同じ式をここでも通す。帰巣(リーシュ)の原点も置いておく。
-            if (isBountyType(BOSS_MAKER_BOSS)) {
-              const mkHp = bountyMaxHealth(areaIndexForPos(mk.x + mk.width / 2, mk.y + mk.height / 2), newGameTime);
+            if (isBountyType(makerBossNow)) {
+              // ステージ係数は本編の自然湧き(spawnBountyEncounter)と同じく掛ける(ボスメーカー=計測路では1.0が返る=従来どおり)。
+              const mkHp = Math.round(bountyMaxHealth(areaIndexForPos(mk.x + mk.width / 2, mk.y + mk.height / 2), newGameTime) * stageBossDiffMults().hp);
               mk.health = mkHp; mk.maxHealth = mkHp;
               mk.homeX = mk.x; mk.homeY = mk.y;
               mk.aggroRange = BOUNTY_AGGRO_RANGE_DEFAULT;
@@ -10660,7 +10682,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             //     (実戦は城で眠って待つが、部屋は即戦闘=`dormant` を立てない・§1-1)。
             // ★技の抽選ゲートは `aiReadyAt`(`bossNextActionAt` は城ボスでは読まれない)。
             //   `spawnEnemyAt` は書かないので未設定=最初の判定でそのまま技へ入れる。
-            if (BOSS_MAKER_BOSS === 'giantbat') {
+            if (makerBossNow === 'giantbat') {
               const cbMult = stageBossDiffMults();
               mk.health = mk.maxHealth = Math.round(stageBossHealthFor(getSelectedStageId()) * cbMult.hp);
               mk.damage = Math.round(mk.damage * cbMult.dmg);
@@ -10676,7 +10698,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               if (getSelectedStageId() === 'stage-7') {
                 mk.isStoryBoss = true;
                 mk.storyBossVariant = 'stage-7';
-                mk.glenForm = BOSS_MAKER_GLEN_FORM2 ? 2 : 1;
+                mk.glenForm = makerGlenForm2 ? 2 : 1;
                 if (mk.glenForm === 1) mk.health = mk.maxHealth = Math.round(mk.maxHealth * GLEN_FORM1_HP_MULT);
                 else mk.glenVolleyAt = newGameTime;
                 const gcx = mk.x + mk.width / 2, gcy = mk.y + mk.height / 2;
@@ -10693,7 +10715,14 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 mk.homeX = mk.x; mk.homeY = mk.y;
               }
             }
-            if (isHiddenControllerBoss(BOSS_MAKER_BOSS)) {
+            // 天使・裏ボス・偶像: 本編の出現と同じステージ係数を掛ける(ボスメーカー=計測路では1.0が返る=従来どおり)。
+            if (isGate2AngelBoss(makerBossNow) || isHiddenControllerBoss(makerBossNow) || makerBossNow === 'idol') {
+              const amMult = stageBossDiffMults();
+              mk.health = mk.maxHealth = Math.round(mk.health * amMult.hp);
+              mk.damage = Math.round(mk.damage * amMult.dmg);
+            }
+            if (!BOSS_MAKER) setDpsSimHiddenBossType(isHiddenControllerBoss(makerBossNow) ? makerBossNow : null);
+            if (isHiddenControllerBoss(makerBossNow)) {
               mk.homeX = mk.x; mk.homeY = mk.y; // 帰巣先=その場(部屋では inDeep 扱いなので帰らない)
               const hbs = bossRef.current;
               hbs.spawned = true; hbs.bossId = mk.id; hbs.retreating = false; hbs.disengageSince = undefined;
@@ -16985,7 +17014,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           const critDecayed = enemyForFx && isDirectWeaponHit && projectile?.weaponKey
             ? critDecayOnHit(`p:${enemyForFx.id}`, projectile.weaponKey, gameTime, critEffective)
             : critEffective;
-          const baseCrit = enemyForFx ? Math.random() < critDecayed : false;
+          const baseCrit = enemyForFx ? dpsSimCrit(Math.random() < critDecayed) : false; // DPSシミュレーションのクリの扱い
           // PHILL銃の頭部命中は確定ヘッドショット=クリティカル扱い(×1.5＋気絶＋headshot SE＋金VFX)。
           // 訓練(M0)の封印(社長指示v0.25.2293/2295): **教わるまでクリティカルは一切出さない**。
           // 実バグだった: 銃には「チャフ(バット/ゾンビ)の武器弱点=銃+10%」(§5.6 M7)があり、

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Application, Assets } from 'pixi.js';
+import { dpsSimRenderSuspended, onDpsSimRenderChange } from '../utils/dpsSimFlag'; // DPSシミュレーションの描画の間引き(依存ゼロの葉)
 import { buildLayers } from './layers';
 import { ensureTextures, loadSpriteGroups } from './pixiTextures';
 import { PixiScene, releaseAllBakedTextures } from './pixiScene';
@@ -246,13 +247,16 @@ const PixiStage: React.FC<PixiStageProps> = ({ width, height, onContextLost }) =
       const applyTickerState = () => {
         const a = appRef.current;
         if (!a) return;
-        const shouldRun = !useGameStore.getState().isPaused && !document.hidden;
+        // DPSシミュレーションの早送り中は描画を止める(research/DPS_SIM_PLAN.md 監査の反映 6「描画は間引いてよい」)。sim 以外は常に false。
+        const shouldRun = !useGameStore.getState().isPaused && !document.hidden && !dpsSimRenderSuspended();
         if (shouldRun) { if (!a.ticker.started) a.ticker.start(); }
         else if (a.ticker.started) a.ticker.stop();
       };
-      pauseUnsubRef.current = useGameStore.subscribe((s, prev) => {
+      const pauseUnsub = useGameStore.subscribe((s, prev) => {
         if (s.isPaused !== prev.isPaused) applyTickerState();
       });
+      const simRenderUnsub = onDpsSimRenderChange(applyTickerState);
+      pauseUnsubRef.current = () => { pauseUnsub(); simRenderUnsub(); };
       const onVis = () => { setAudioSuspended(document.hidden); applyTickerState(); };
       visHandlerRef.current = onVis;
       document.addEventListener('visibilitychange', onVis);

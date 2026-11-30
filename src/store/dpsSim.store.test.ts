@@ -1,0 +1,87 @@
+// DPSシミュレーションモード(research/DPS_SIM_PLAN.md)の出撃時の差し込みの配線テスト(実装精度の規律4)。
+// 受け入れ条件: ②記録に何も書かない ③設定がダメージの材料(熟練度・強化・カード・装備・武器・サブ・スキル・Lv)に反映される。
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+
+const store = new Map<string, string>();
+const storage = {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => { store.set(k, String(v)); },
+  removeItem: (k: string) => { store.delete(k); },
+  clear: () => { store.clear(); },
+  key: (i: number) => [...store.keys()][i] ?? null,
+  get length() { return store.size; },
+} as Storage;
+(globalThis as unknown as { window: unknown }).window = {
+  location: { search: '?dpssim=1' }, localStorage: storage, addEventListener: () => {}, removeEventListener: () => {},
+};
+(globalThis as unknown as { localStorage: Storage }).localStorage = storage;
+
+const { useGameStore } = await import('./gameStore');
+const { installPracticeGuard } = await import('../utils/practiceGuard');
+const flag = await import('../utils/dpsSimFlag');
+const cfg = await import('../utils/dpsSimConfig');
+const { masteryMultOf } = await import('../utils/mastery');
+const { growthAttackMult } = await import('../utils/playerUpgrades');
+const { STAT_CARD_ATK } = await import('../utils/upgradeUtils');
+const { getActiveGun } = await import('../utils/weaponUtils');
+
+const begin = (c: Partial<import('../utils/dpsSimConfig').DpsSimConfig>) => {
+  const conf = cfg.normalizeDpsSimConfig(c);
+  flag.setDpsSimRuntime(cfg.buildDpsSimRuntime(conf));
+  flag.setDpsSimInjection(cfg.buildDpsSimInjection(conf));
+  useGameStore.getState().resetGame(conf.characterClass);
+  return useGameStore.getState().player;
+};
+
+beforeEach(() => { installPracticeGuard(); });
+afterEach(() => { flag.setDpsSimRuntime(null); flag.setDpsSimInjection(null); });
+
+describe('出撃時の差し込み(resetGame の焼き込み)', () => {
+  it('武器・サブ・スキル・装備・Lv・熟練度・強化・カードが設定どおりに焼かれる', () => {
+    const p = begin({
+      characterClass: 'rogue', gunKey: 'rifle-t3', meleeKey: 'machete-t3',
+      subs: [{ key: 'katana', level: 3 }], skills: [{ key: 'berserker', level: 2 }, { key: 'crit-up', level: 3 }],
+      equipment: { body: 'body-protection-2', arms: 'arms-firepower-4', accessory: '' },
+      masteryLevel: 10, upgrades: { attack: 5 }, playerLevel: 12, attackCards: 3,
+    });
+    expect(getActiveGun(p)?.key).toBe('rifle-t3');
+    expect(p.weapons.find(w => w.isMelee)?.key).toBe('machete-t3');
+    expect(p.subWeapons).toEqual(['katana']);
+    expect(p.subWeaponLevels.katana).toBe(3);
+    expect(p.skills).toEqual(['berserker', 'crit-up']);
+    expect(p.skillLevels.berserker).toBe(2);
+    expect(p.equipment.arms).toBe('arms-firepower-4');
+    expect(p.equipment.body).toBe('body-protection-2');
+    expect(p.level).toBe(12);
+    expect(masteryMultOf(p, 'rifle-t3')).toBeCloseTo(1.9);
+    expect(masteryMultOf(p, 'katana')).toBeCloseTo(1.9);
+    expect(p.growthAtkMult).toBeCloseTo(growthAttackMult(5));
+    expect(p.levelAtkMult).toBeCloseTo(1 + 3 * STAT_CARD_ATK);
+    expect(useGameStore.getState().companionSkill).toBeNull();
+  });
+
+  it('★記録に何も書かない: 出撃・経験値・拾い物・被弾のどれも localStorage を1バイトも変えない', () => {
+    store.clear();
+    begin({ stageId: 'stage-3', masteryLevel: 10 });
+    const st = useGameStore.getState();
+    const before = st.player.experience;
+    st.gainExperience(100);
+    st.addPickup({ id: 'x', x: 0, y: 0, type: 'experience', value: 5 });
+    const hp = useGameStore.getState().player.health;
+    const hit = st.damagePlayer(50, 'test');
+    expect(hit).toBe(false);
+    expect(useGameStore.getState().player.health).toBe(hp);
+    expect(useGameStore.getState().player.experience).toBe(before);
+    expect(useGameStore.getState().pickups.some(pk => pk.id === 'x')).toBe(false);
+    expect([...store.keys()]).toEqual([]);
+  });
+
+  it('sim の差し込みが無ければ従来どおり(熟練度・強化の焼き値は保存の段)', () => {
+    flag.setDpsSimInjection(null);
+    flag.setDpsSimRuntime(null);
+    useGameStore.getState().resetGame('warrior');
+    const p = useGameStore.getState().player;
+    expect(p.levelAtkMult).toBe(1);
+    expect(getActiveGun(p)?.key).not.toBe('rifle-t3');
+  });
+});

@@ -31,7 +31,8 @@ import { GLEN_FORM1_HP_MULT } from './glenChain';
 // 「プレイヤーが見る実戦の値」で、計測路の中立化(utils/stageDiffMults)は一覧を出さない場面の話なので
 // ここでは通さない。config/stageDifficulty.ts は依存ゼロの葉=循環importにならない。
 import { BOUNTY_HOME_STAGE } from '../config/stageDifficulty';
-import { isUnlockAllOn } from './unlockAll'; // 開発用「すべて解放」(対策室の枠を全部えらべる。遭遇記録は書き換えない)
+import { isUnlockAllOn } from './unlockAll';
+import { isDpsSimRun } from './dpsSimFlag'; // DPSシミュレーションモード(依存ゼロの葉) // 開発用「すべて解放」(対策室の枠を全部えらべる。遭遇記録は書き換えない)
 
 // ---------------------------------------------------------------------------------------------
 // 出撃の種類(ランのフラグ)
@@ -89,7 +90,8 @@ let noProgressRun = false;
 /** 出撃が「ストーリーではない」かを設定する(App: gameState の遷移で1箇所から呼ぶ)。 */
 export const setNoProgressRun = (on: boolean): void => { noProgressRun = on; };
 /** 進行を1つも残してはいけない出撃か(練習ラン ∪ ストーリー以外の出撃)。 */
-export const isNoProgressRun = (): boolean => isPracticeRun() || noProgressRun;
+// ★DPSシミュレーションモード(開発用・research/DPS_SIM_PLAN.md 監査の反映 1)も記録の関所に入れる。
+export const isNoProgressRun = (): boolean => isPracticeRun() || noProgressRun || isDpsSimRun();
 
 /**
  * 練習で狙っているボスの型(`?practiceboss=`)。**「ラッシュは1体」(社長)の実現に使う。**

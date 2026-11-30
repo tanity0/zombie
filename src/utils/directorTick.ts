@@ -111,6 +111,7 @@ import {
 } from './scriptPuzzle';
 import { setPuzzleDebug, getPuzzleDebug } from './puzzleState';
 import { playSfx } from '../audio/audioManager';
+import { dpsSimFixedRank } from './dpsSimFlag'; // DPSシミュレーションのランク固定(依存ゼロの葉)
 import {
   NAMED_HP_MULT, NAMED_DMG_MULT, NAMED_SIZE_MULT, NAMED_SPAWN_CD_MS, NAMED_POST_HIT_GUARD_MS, normalizeNamedName,
 } from './namedEnemy';
@@ -387,6 +388,15 @@ export interface KomaMaintenanceCtx {
 // 通常湧きスポナー(旧経路。useGameLoop.ts に残置)の代わりにここが型選択と上限を供給する。
 // ボス中(puzzleActiveNow=false)は何もしない=リフを一切触らない(査定・コマ進行を一時停止し、
 // ボス後に続きから再開する。§2「ボス中は査定・台本を停止、ボス後再開」)。
+// ★DPSシミュレーション(research/DPS_SIM_PLAN.md 監査の反映 5): ランクは設定値で固定する(査定の出力を捨てる)。
+// sim でない/「査定に任せる」の時は dpsSimFixedRank()=null で何もしない。
+const applyDpsSimFixedRank = (ref: { current: PuzzleClockState }): void => {
+  const r = dpsSimFixedRank();
+  if (r === null) return;
+  const fixed = clampRank(r);
+  if (ref.current.rank !== fixed) ref.current = { ...ref.current, rank: fixed };
+};
+
 export function runKomaBoardMaintenance(refs: KomaMaintenanceRefs, ctx: KomaMaintenanceCtx): void {
   if (!ctx.puzzleActiveNow) {
     setPuzzleDebug(null);
@@ -492,6 +502,7 @@ export function runKomaBoardMaintenance(refs: KomaMaintenanceRefs, ctx: KomaMain
     puzzleClockRef.current = { ...puzzleClockRef.current, rank: clampRank(rankFloorNow) };
     announceRankChange(prevRank, puzzleClockRef.current.rank);
   }
+  applyDpsSimFixedRank(puzzleClockRef);
 
   // コマ査定の生データ収集(社長指示v0.25.2356)。**記録するだけで誰も読んで分岐しない**
   // (旧査定の正本は assessKomaDelta / combineCycleDelta のまま=挙動は完全に不変。M50では
@@ -620,6 +631,7 @@ export function runKomaBoardMaintenance(refs: KomaMaintenanceRefs, ctx: KomaMain
           announceRankChange(prevRank, puzzleClockRef.current.rank);
         }
         koma.pendingFinalDelta = null;
+        applyDpsSimFixedRank(puzzleClockRef);
       }
       koma.script = null; // 緩明けは新しい台本から(§4-D。次フレームのローテーションが引く)
       koma.scriptSpawned = { ...ZERO_NUISANCE };

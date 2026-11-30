@@ -439,6 +439,7 @@ import {
   type RunTelemetryEquipSnapshot, type RunTelemetryEquipSlotSnapshot,
 } from '../utils/runTelemetry';
 import { isPracticeRun, isNoProgressRun, practiceBossType, GUARDIAN_PHANTOM_LABEL } from '../utils/bossPractice';
+import { isDpsSimRun, dpsSimBlocks, dpsSimHooks, getDpsSimInjection, dpsSimCrit, dpsSimComboFixed } from '../utils/dpsSimFlag'; // DPSシミュレーションモード(依存ゼロの葉・research/DPS_SIM_PLAN.md)
 import { practiceDryAmmoTypes, practiceAmmoTypesToDrop, pickPracticeAmmoSpot, PRACTICE_AMMO_PICKUP_SIZE, PRACTICE_AMMO_EDGE_INSET_X_FRAC, PRACTICE_AMMO_BOTTOM_PAD_PX } from '../utils/practiceAmmoResupply';
 import { renderedViewRect } from '../utils/spawnRefill';
 import { phantomDisplayLabel } from '../utils/phantomIdentity'; // SAME_ARENA O-5: 幻影の表示名はその回の人格 // BOSS_MAKER.md §20-7-c / research/GHOST_BOSS.md
@@ -2859,7 +2860,9 @@ export const skillComboMasterMult = (player: Player, gameTime: number, finishCom
   if (!withinWindow && !held) return 1;
   const rate = [0, 0.02, 0.03, 0.04][cl];
   const cap = [0, 0.50, 0.60, 0.70][cl];
-  return 1 + Math.min(cap, finishComboCount * rate);
+  // DPSシミュレーション: コンボの固定(sim 以外は null=実際に数えた数のまま)。窓の判定は本編どおり。
+  const simCombo = dpsSimComboFixed('comboMaster');
+  return 1 + Math.min(cap, (simCombo ?? finishComboCount) * rate);
 };
 // combo-master: フィニッシュコンボ窓を +1000/1500/2000ms 延長(Lv)。
 export const skillFinishComboWindowBonus = (player: Player): number => {
@@ -5860,7 +5863,8 @@ export const setGhostDeathPose = (p: GhostDeathPose): void => { ghostDeathPoseRe
 export const BOSS_TEST_RUN =
   typeof window !== 'undefined'
   // v0.25.2858: ボスラッシュの練習ラン(`?practice=1`)も同じ扱い=チュートリアルも護衛NPCも出さない。
-  && (['bossnow', 'idolnow', 'gateboss', 'castlenow', 'bossmaker', 'practice']
+  // DPSシミュレーションモード(research/DPS_SIM_PLAN.md)も開発用の出撃=チュートリアル・護衛NPCを出さず、進行を書かない。
+  && (['bossnow', 'idolnow', 'gateboss', 'castlenow', 'bossmaker', 'practice', 'dpssim']
     .some(k => new URLSearchParams(window.location.search).get(k) === '1')
     // BOSS_MAKER.md §21(1対1の間合い): 開発用の枠なので**進行を書かない**
     // (死神を倒すとスキル解放と年表記録が走る=テストのつもりが本編の保存へ入る)。
@@ -16520,7 +16524,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       // (m0CritLocked が false=通常ステージ/解禁後 なら、従来どおり確率で決まる。)
       const crit = m0CritLocked
         ? m0ForceCritNow
-        : Math.random() < meleeHitCritChance(meleeCritChance, player, gameTime, enemy, true);
+        : dpsSimCrit(Math.random() < meleeHitCritChance(meleeCritChance, player, gameTime, enemy, true)); // DPSシミュレーションのクリの扱い
       // ★v0.25.3969: 対人スケール(gpDmgScale)を通常近接にも掛ける——gatePhantomHitの戻り値
       // damageScale は「自前のダメージ計算に掛けるため」に返っているのに、この枝だけ未適用だった
       // (気絶フィニッシュ枝は適用済み=幻影への通常近接だけ対人1/5が効いていない実バグ)。幻影以外は×1で恒等。
@@ -17076,7 +17080,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         cloneMasteryHits.push({ enemy, amount: Math.max(0, enemy.health), execute: true }); // 熟練度: 処刑=直前の残り体力(割り戻さない・守護霊の分は貯める所で落ちる)
         continue;
       }
-      const crit = Math.random() < meleeHitCritChance(meleeCritChance, player, gameTime, enemy);
+      const crit = dpsSimCrit(Math.random() < meleeHitCritChance(meleeCritChance, player, gameTime, enemy)); // DPSシミュレーションのクリの扱い
       const dmg = meleeDamage * (crit ? skillCritMult(player, CRIT_DAMAGE_MULT) : 1) * skillOutgoingDamageMult(player) * meleeComboMult * gpDmgScale * (isGhost ? 1 : BRC.airHitMultFor(enemy, now)) // 空中の敵への倍率(§16・守護霊の分身は対象外) // 分身はサブ武器=血の覚醒の×1.5は掛けない(社長裁定: 与ダメ+50%は近接+銃だけ・検収品質監査C)
         * cloneMmVs; // 熟練度: 分身=shadow-clone(幻影には乗せない)
       damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg, crit, hp: enemy.health });
@@ -18298,7 +18302,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (!isGhost) recordFinisherKill(); // §6.21 M46: 気絶中の敵への近接即死(鞭)
         continue;
       }
-      const crit = Math.random() < meleeHitCritChance(meleeCritChance, player, gameTime, enemy, !isGhost) + (opts?.critBonus ?? 0); // 3連撃の2/3段目は会心率が上がる
+      const crit = dpsSimCrit(Math.random() < meleeHitCritChance(meleeCritChance, player, gameTime, enemy, !isGhost) + (opts?.critBonus ?? 0)); // 3連撃の2/3段目は会心率が上がる
       const whipScanMult = enemy.id === whipScanTargetId ? scanMarkMeleeMult(enemy, gameTime, 'whip') : 1;
       if (whipScanMult !== 1) noteScanDetonation(enemy.id, ecx, ecy); // §4-2: 手動の近接=起爆(重ねを使い切る・消すのは次のフレームの頭)。自動の斬り(刀の自動斬り・分身・追撃・波及)は起爆しない。
       // 先端でボス区分を打った=×2.5(幻影は対人の規則があるので外す)。気絶中の5倍・致命は上の枝(ここへ来ない)=重ねない。
@@ -19707,6 +19711,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // 二人組クエストv2 §2-8(納品ロック): 納品成立後は被弾を入口で無条件に棄却する。
     // invulnerable(INVULN_MS=1000)は自動失効するため使えない(会話は7〜10秒続く)。
     if (get().deliveryLocked) return false;
+    // DPSシミュレーション(research/DPS_SIM_PLAN.md「場」): プレイヤーは被弾しない(体力は設定の割合で固定)。
+    if (isDpsSimRun()) return false;
     // ★格闘の構え(上・research/BRAWLER.md §3-2): この1秒に受けた攻撃は全て無効(紫・持続ダメージを含む)。止めた瞬間に受けの光と音。
     // ダメージを伴わない押し出し・吸い込みはここを通らない=無効にしない(§7-5)。
     if (isBrawlerGuarding(player, get().gameTime)) {
@@ -20130,6 +20136,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   gainExperience: (amount) => {
+    // DPSシミュレーション(監査の反映 8): レベルアップは起きない=経験値を入れない(量だけ記録)。
+    if (isDpsSimRun()) { dpsSimHooks().onXp?.(amount); return; }
     // 消費カード「経験値ブースト」(×1.5・60秒・§23)をここへ合流(経験値付与の唯一の出どころ)。
     // 育成「経験値効率」(社長指示v0.25.3679・+10%×5段)もここで掛ける(焼き値=次の出撃から)。
     const gained = amount * xpGainMultFor(get().farBackdrop === 'tutorial') * consumableXpMult(get().player, get().gameTime) * (get().player.growthXpMult ?? 1); // 全体調整: 本編1/3.5・M0は1/3
@@ -26825,6 +26833,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   // 紅き夜: 警告 → 本番(10秒後) → 終了(20秒間)。
   beginRedNightWarning: (gameTime) => {
+    if (dpsSimBlocks('rednight')) return; // DPSシミュレーションは既定で止める(research/DPS_SIM_PLAN.md 監査の反映 4)
     const activeAt = gameTime + 10000;
     set({
       redNight: { phase: 'warning', activeAt, endAt: activeAt + 20000 },
@@ -27494,6 +27503,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   
   // Pickup actions
   addPickup: (pickup) => {
+    // DPSシミュレーション(監査の反映 8): 拾い物は落とさない。落ちたはずの量だけ記録する。
+    if (isDpsSimRun()) { dpsSimHooks().onDrop?.(pickup.type, pickup.value ?? 0); return; }
     // research/WEAPON_AI_TEST.md S2-a: 武器クレートの合流点。金箱抽選(下)より前の「そもそも武器箱が
     // 落ちた」回数を数える(計測のみ・抽選の結果には触れない)。
     if (pickup.type === 'weapon-crate') recordCrateDropped();
@@ -28912,7 +28923,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   // 呼ぶ場所は startGame の `resetGame()` の**後**(中12: storeに持つ値がresetで消えるのを避ける)。
   // ステージは getSelectedStageId()(練習中は枠が正だが、練習では下のガードで補充自体しない)。
   refillSubquests: () => {
-    if (get().benchmarkRun || isPracticeRun()) { set({ subquests: [] }); return; }
+    if (get().benchmarkRun || isPracticeRun() || dpsSimBlocks('quest')) { set({ subquests: [] }); return; } // DPSシミュレーションは既定で止める
     if (get().stage1Loop !== null) { set({ subquests: [] }); return; } // ステージ1の1周目はサブクエスト無し(STAGE1_FIRST_LOOP.md・社長指示2026-11-19)。補充もしない=プールを減らさない
     const stageId = getSelectedStageId();
     const defs = subquestsForStage(stageId);
@@ -30858,13 +30869,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     // SKILL_BUILD_REDESIGN.md §15-1の2(B0発注文): ボスメーカーの部屋(isBossMakerRun)に限り、
     // スキル/Lv/装備Tier/プレイヤーLvの注入口(bossTest.ts)を読む。
     const skillInjection = isBossMakerRun() ? getBossTestSkillInjection() : null;
+    // ★DPSシミュレーション(research/DPS_SIM_PLAN.md 監査の反映 2): 設定は保存へ書かず、この焼き込みへ差し込む
+    // (前例=上のボスメーカーの注入)。sim でなければ null=以下の分岐は全て従来どおり。
+    const simInj = getDpsSimInjection();
     // SKILL_BUILD_REDESIGN.md §20(B4・配線全列挙): 同行者の選択元はcompanionSkill(正式フィールド・
     // §1-3)。ボスモードのURL注入(testGhostSkill=bossTestGhostSkill())が最優先
     // (bossTest.tsのBossTestSkillInjectionコメント「同行者あり/なしの切替は既存のghostModeを使う=
     // このAPIはプレイヤー本人ビルドだけを扱う」どおり=skillInjectionの有無に関係なくtestGhostSkillが
     // 効く。旧実装はskillInjection側でtestGhostSkillを無視していた=修正対象の黙って壊れる箇所)。
     // 永続保存はしない(下のset()でこのラン限りの実効値として上書きするだけ=装備メニューの選択を汚さない)。
-    const selectedCompanionSkill: SkillKey | null = testGhostSkill ?? state.companionSkill;
+    // DPSシミュレーションは同行者を連れない(プレイヤー本人の火力だけを測る)。
+    const selectedCompanionSkill: SkillKey | null = simInj ? null : (testGhostSkill ?? state.companionSkill);
     // ステージ1の守護霊のマスト化(STAGE1_FIRST_LOOP.md §7.8): ロック中は守護霊を連れていく(下の companionSkill=選択の保存値は変えない)。
     const runCompanionSkill = stage1RunCompanion(selectedCompanionSkill, state.stage1GuardianLock);
     // ステージ1の最初の守護霊は猛者の中からそのボスの1位(stage1BestGuardian.ts): ロック中だけ1位を先に取っておく。
@@ -30930,11 +30945,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     // (持ち替えの挙動もHUDの枯渇表示も、そのまま見たいため)。残弾は下の startAmmo で0にする。
     const noAmmoRun = isNoAmmoRun();
     if (noAmmoRun) startingWeapons = startingWeapons.map(w => (w.ammoType ? { ...w, magazine: 0 } : w));
+    // DPSシミュレーション: 設定の銃と近接武器で出る(本編の createWeapon をそのまま通す)。
+    if (simInj) startingWeapons = [createWeapon(simInj.gunKey), ...(simInj.meleeKey ? [createWeapon(simInj.meleeKey)] : [])];
     const startAmmo = vsStartAmmo(AMMO_INITIAL, noAmmoRun);
     const profile = PLAYER_PROFILES[validClass] ?? PLAYER_PROFILES.warrior;
     // 装備の持ち帰り: localStorage の1件を該当部位へ装備して run 開始(死亡で破棄=ロード時に空なら無装備)。
     const runLoadout = emptyEquipLoadout();
-    if (skillInjection) {
+    if (simInj) {
+      // DPSシミュレーション: 装備3枠(body/arms/accessory・監査の反映 12)を設定どおりに。台帳に無いidは付けない。
+      (['body', 'arms', 'accessory'] as const).forEach(slot => {
+        const def = equipmentById(simInj.equipment[slot]);
+        if (def && def.slot === slot) runLoadout[slot] = def.id;
+      });
+    } else if (skillInjection) {
       // SKILL_BUILD_REDESIGN.md §15-1の2(B0発注文): 基礎装備のスロット別Tierを注入する。系統(line)は
       // 各スロットの先頭系統で固定(体=protection/腕=firepower/アクセ=crit。TTK計測は火力寄りを既定にする
       // 叩き台=bossTest.tsのBossTestSkillInjection.equipTierコメント参照)。持ち帰り(loadCarriedEquip)は
@@ -30970,7 +30993,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       tutorial: state.pendingFarBackdrop === 'tutorial',
       benchmark: state.benchmarkRun,
     });
-    const bakedMasteryMult = masteryMultTable(loadMastery(masteryMeleeKey), masteryIgnored);
+    // DPSシミュレーション(監査の反映 1): 熟練度の中立化は外し、設定の段を焼く(貯める側は masteryIgnored のまま=貯めない)。
+    const bakedMasteryMult = simInj ? simInj.masteryMult as Partial<Record<MasteryKey, number>> : masteryMultTable(loadMastery(masteryMeleeKey), masteryIgnored);
     // 守護霊の記録へ写す熟練度: 無視する出撃のうちボット・ベンチ以外は、本人が持っている段階(保存)を同じ計算で焼いて
     // 記録用の欄にだけ置く(この出撃の与ダメは焼き値 {}=倍率1のまま)。ボット・ベンチは記録を汚さない=写さない({}/1)。
     const recordMasteryMult = masteryIgnored && !isBotRun() && !state.benchmarkRun
@@ -30983,7 +31007,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // 計測路(ボスメーカー / ガントレット)は**0段として焼く**=TTK計測の基準が育成の進みでズレない。
     // 通常のボス練習(isPracticeRunだがガントレットでない)は乗る(プレイヤーの実力扱い)。
     const growthMeterless = isBossMakerRun() || isGauntletRun();
-    const growthMeters = growthMeterless ? emptyPlayerUpgrades() : state.playerUpgrades;
+    // DPSシミュレーション(監査の反映 1): 強化の中立化は外し、設定の段を焼く(保存の段は読まない)。
+    const growthMeters = simInj ? simInj.upgrades as PlayerUpgradeState : growthMeterless ? emptyPlayerUpgrades() : state.playerUpgrades;
     const growthHpBonus = growthMaxHpBonus(activeUpgradeLevel(growthMeters, 'health'));
     const bakedGrowthAtkMult = growthAttackMult(activeUpgradeLevel(growthMeters, 'attack'));
     // AmmoTypeの5キー全部(glauncherを含む)。素値は引数で渡す=utils側はAMMO_MAXをimportしない。
@@ -31008,8 +31033,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // SKILL_BUILD_REDESIGN.md §15-1の2(B0発注文)+§12-2#7: ボスメーカーの部屋はXPが入らないため
     // プレイヤーLvの注入が前提。levelUp()と同じ式(utils/levelCurve.ts)をLv1から反復適用して
     // experienceToNextLevelを算出する(カーブの式を複製しない=TEST_DESIGN.md 型Aの予防と同じ理由)。
-    const runPlayerLevel = skillInjection && skillInjection.playerLevel > 1
-      ? Math.floor(skillInjection.playerLevel) : 1;
+    const injectedLevel = simInj ? simInj.playerLevel : skillInjection ? skillInjection.playerLevel : 1;
+    const runPlayerLevel = injectedLevel > 1 ? Math.floor(injectedLevel) : 1;
     let runExpToNextLevel = 5; // Lv1の初期しきい値(通常出撃と同じ既定値)
     for (let lv = 2; lv <= runPlayerLevel; lv++) runExpToNextLevel = nextLevelThreshold(lv, runExpToNextLevel);
 
@@ -31024,6 +31049,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       const loDedup = loPurchased.filter((k, i) => loPurchased.indexOf(k) === i).slice(0, 1);
       const runSubs: SubWeaponKey[] = state.danceTestMode
         ? ['shijin']
+        // DPSシミュレーション: 設定のサブ(複数可)をそのまま所持する。
+        : simInj ? Array.from(new Set(simInj.subs as SubWeaponKey[]))
         // チュートリアル: 銃と近接以外は強制的に無し(社長指示v0.25.1825)=サブウェポン0
         // (クラス固有サブ・装備サブとも)。レベルアップ候補/商人陳列も所持サブ基準なので自動で絞られる。
         : state.pendingFarBackdrop === 'tutorial' ? []
@@ -31048,6 +31075,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       // 計測用測定路としてそのまま残す(§17-1点4。同行者とは別枠=bossTest.tsのコメントどおり)。
       const runSkills: SkillKey[] = state.danceTestMode
         ? []
+        : simInj ? Array.from(new Set(simInj.skills as SkillKey[]))
         : skillInjection
           ? Array.from(new Set<SkillKey>(skillInjection.skills))
           // MAX_CARRY_SKILLS=0 なので常に空配列になる(定数を残すことで「復活可能な形」を保つ=
@@ -31058,12 +31086,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       // skillInjection.skillLevelsを優先する(未指定キーはownedSkillLevelsへフォールバック)。
       const runSkillLevels: Partial<Record<SkillKey, number>> = Object.fromEntries(
         runSkills.map(k => [k, Math.max(1, Math.min(
-          skillMaxLevel(k), skillInjection?.skillLevels[k] ?? state.ownedSkillLevels[k] ?? 1,
+          skillMaxLevel(k), (simInj ? simInj.skillLevels[k] : undefined) ?? skillInjection?.skillLevels[k] ?? state.ownedSkillLevels[k] ?? 1,
         ))])
       );
       // 旧スキル: スクラップビルダー(出撃開始時の初期スクラップ+50/100/150)は§23-1裁定で退役=削除。
       const runLevels: Partial<Record<SubWeaponKey, number>> = state.danceTestMode
         ? { shijin: state.danceTestLevel }
+        // DPSシミュレーション: サブの各Lv(1..3)を設定どおりに。
+        : simInj ? Object.fromEntries(runSubs.map(k => [k, Math.max(1, Math.min(3, Math.floor(simInj.subLevels[k] ?? 1)))])) as Partial<Record<SubWeaponKey, number>>
         : Object.fromEntries(runSubs.map(k => [k, 1])) as Partial<Record<SubWeaponKey, number>>;
       // 商人の陳列=この出撃のサブのみ。★上限は開発施設で買った陳列Lv(社長裁定v0.25.3189
       // 「スキル上限をGで買う形が正解」): **20G=装備権(Lv1) / 50G=ラン中Lv2まで / 100G=Lv3まで**。
@@ -31353,7 +31383,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         storyBoss: state.pendingStoryBoss && !indoor && stageTheme !== 'lab',
         tutorialStage: farBackdrop === 'tutorial',
         endingStage: farBackdrop === 'ending',
-        practiceRun: isPracticeRun(),
+        practiceRun: isPracticeRun() || dpsSimBlocks('welcome'), // DPSシミュレーションは既定で止める(useGameLoop と同じ答え)
         // 1周目はウェルカムイベントが無い(§7.5)=済んだ扱いと同じ(護衛・商人は出撃の瞬間から居る)。
         retired: welcomeRetiredNow || firstLoop,
       });
@@ -31483,7 +31513,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           ammoGlauncher: startAmmo.glauncher, // ★v0.25.4000: 独立プール(社長指示「グレランは弾を分けて」)
           // 育成の焼き値(上の「★焼き込みの原則」)。ラン中の参照先はここ。
           growthAtkMult: bakedGrowthAtkMult,
-          levelAtkMult: 1, // ラン内の攻撃力カード(stat)の累積は出撃ごとに1へ
+          // ラン内の攻撃力カード(stat)の累積は出撃ごとに1へ。DPSシミュレーションは設定の枚数ぶん(カードを取った時と同じ足し方)。
+          levelAtkMult: simInj ? 1 + STAT_CARD_ATK * Math.max(0, Math.floor(simInj.attackCards)) : 1,
           // 熟練度の焼き値(research/MASTERY.md v2 §3)。出撃の間は変えない。
           masteryMult: bakedMasteryMult,
           masteryLoadoutMult: bakedMasteryLoadoutMult,
@@ -31666,7 +31697,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           // (商人のv3138と同じ扱い。ゲートにisPracticeRun()が漏れていた)。
           // v2 §2-1: ガントレット/EX/フリー(周回)/ベンチ/洋館通路/訓練M0/屋内・ラボ/再訪も追加で除外
           // (以前は4条件しか見ておらず、これらのランでも二人組が出てしまっていた)。
-          const qGone = bossMakerRoom || isPracticeRun() || isGauntletRun() || isExStageRun()
+          const qGone = bossMakerRoom || isPracticeRun() || isGauntletRun() || isExStageRun() || dpsSimBlocks('quest')
             || getSelectedFreeMode() || state.benchmarkRun || corridorMode || indoor
             || stageTheme === 'lab' || farBackdrop === 'tutorial' || state.pendingRevisit
             // §2-10: 完了フラグは delivered 基準(旧 .sub は撤去)。
@@ -32585,6 +32616,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (next.length > 400) next.splice(0, next.length - 400);
       return { effects: next };
     });
+    // DPSシミュレーション(research/DPS_SIM_PLAN.md「計測」): 表示した数字をそのまま数える(値は変えない)。
+    if (isDpsSimRun()) dpsSimHooks().onDamageNumber?.(effect.value ?? value, crit, opts?.enemyId);
   },
 
   // Floating "+N" for ammo pickups, in a distinct cyan so it reads separately

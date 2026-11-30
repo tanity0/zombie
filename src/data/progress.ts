@@ -22,6 +22,7 @@ import { clearReadBossStories } from '../utils/bossStoryArchive';
 // (bossPractice側はprogressを読まない)。逆向き(bossPractice→progress)にすると
 // bossPractice→progress→bossEncounter→bossPractice の循環になるので注意。
 import { practiceActiveSlot } from '../utils/bossPractice';
+import { dpsSimStageOverride } from '../utils/dpsSimFlag'; // DPSシミュレーションの出撃先(依存ゼロの葉)
 import { isUnlockAllOn } from '../utils/unlockAll'; // 開発用「すべて解放」(判定だけ。記録は書き換えない)
 
 const CLEARED_KEY = 'zombie.progress.cleared';
@@ -135,6 +136,8 @@ export const isStageUnlocked = (stage: Stage, cleared: Set<string> = readSet()):
 export const getSelectedStageId = (): string => {
   const slot = practiceActiveSlot();
   if (slot) return slot.stageId; // 練習ラン中は枠の出撃先が正(上の★)
+  const simStage = dpsSimStageOverride();
+  if (simStage) return simStage; // DPSシミュレーション中は設定の出撃先が正(保存は書き換えない=research/DPS_SIM_PLAN.md 監査の反映 2)
   if (typeof localStorage === 'undefined') return '';
   try {
     return localStorage.getItem(SELECTED_KEY) ?? '';
@@ -156,6 +159,7 @@ export const setSelectedStageId = (stageId: string): void => {
 // フリー(周回)出撃フラグ。会話なし & クリア進行に影響させない出撃かどうか。
 export const getSelectedFreeMode = (): boolean => {
   if (practiceActiveSlot()) return false; // 練習ラン中は常にフリーではない(上の★)
+  if (dpsSimStageOverride()) return false; // DPSシミュレーションも同じ(本編のその場の作りで立てる)
   if (typeof localStorage === 'undefined') return false;
   try {
     return localStorage.getItem(FREE_KEY) === '1';
@@ -570,6 +574,7 @@ const SELECTED_MISSION_KEY = 'zombie.progress.selectedMission';
 
 export const getSelectedMission = (): SelectedMission => {
   if (practiceActiveSlot()) return 'main'; // 練習ラン中は常に'main'(上の★・stage-6練習のrevisit化け防止)
+  if (dpsSimStageOverride()) return 'main'; // DPSシミュレーションも同じ
   if (typeof localStorage === 'undefined') return 'main';
   try {
     return localStorage.getItem(SELECTED_MISSION_KEY) === 'revisit' ? 'revisit' : 'main';

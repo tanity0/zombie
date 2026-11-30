@@ -18,7 +18,14 @@ installTextureCensus(); // 「前回最後」の txo(生きている Texture オ
 bootstrapRuntime();
 
 // 同梱書体が揃ってから最初の描画(上限 2.5 秒・bootstrap.ts 参照)。書体が後から差し替わる瞬間を画面に出さないため。
+// ★DPSシミュレーションモード(開発用・research/DPS_SIM_PLAN.md「入口」)。`?dpssim=1` の読込だけ道具の画面を出す。
+// 道具のコードは動的 import=本編のバンドルには入らない(ボスメーカーを本編から切り離したのと同じ考え方)。
+const DPS_SIM_ENTRY = new URLSearchParams(window.location.search).get('dpssim') === '1';
 void fontsReady.then(() => {
+  if (DPS_SIM_ENTRY) {
+    void import('./tools/dpssim/DpsSimRoot').then(({ mountDpsSim }) => mountDpsSim(document.getElementById('root')!));
+    return;
+  }
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

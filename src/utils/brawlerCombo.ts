@@ -12,6 +12,7 @@ import type { BrawlerJuggleFields } from './brawlerJuggleTypes';
 //   固まりは「当たりの瞬間に1回書く(置き換え)」だけ=技ごとの数字(utils/brawler の BRAWLER_HOLD_MS)で決まる。
 import type { EnemyType } from '../types/game';
 import type { BrawlerMoveKey, BrawlerRouteNode } from './brawlerTypes';
+import { dpsSimComboFixed } from './dpsSimFlag'; // DPSシミュレーション(依存ゼロの葉)
 export type { BrawlerMoveKey } from './brawlerTypes';
 import { hasStrongIndividualMark, isBossType, isTerminalReaper } from './enemyUtils';
 import { POSTURE_ELITE_TYPES } from './bossPosture';
@@ -167,8 +168,10 @@ export const brawlerProration = (n: number): number =>
  */
 export const BRAWLER_COMBO_DMG_STEP = 1.1;
 export const BRAWLER_COMBO_DMG_CAP = 2.0;
-export const brawlerComboDamageMult = (n: number): number =>
-  (n > 0 ? Math.min(BRAWLER_COMBO_DMG_CAP, Math.pow(BRAWLER_COMBO_DMG_STEP, n)) : 1);
+export const brawlerComboDamageMult = (nIn: number): number => {
+  const n = dpsSimComboFixed('brawler') ?? nIn; // DPSシミュレーションのコンボの固定(sim 以外は null=実際の数のまま)
+  return (n > 0 ? Math.min(BRAWLER_COMBO_DMG_CAP, Math.pow(BRAWLER_COMBO_DMG_STEP, n)) : 1);
+};
 /** この当たりのコンボ数の倍率(e=当たる直前の敵・linkOnHit=この当たりで何発目になるか=brawlerLinkOnHit の値)。 */
 export const brawlerComboDamageMultOnHit = (linkOnHit: number): number => brawlerComboDamageMult(linkOnHit - 1);
 /** この敵へのいまの当たりの補正(流れが切れていれば1発目から)。 */
