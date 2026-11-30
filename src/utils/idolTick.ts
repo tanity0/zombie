@@ -30,21 +30,23 @@ import { nudgeToClearLabSpot } from '../world/labWalls'; // 大ジャンプの�
 import { distToBandRect } from './geometry'; // v0.25.3496: 帯の判定=描いてある四角
 import { phaseJustChanged } from './bossScript';
 import { IDOL_NEUTRAL_RULED_MS } from './bossRebuild'; // ★社長裁定2026-08-27: 偶像のインターバル=1.2秒(移動しながら)
-import { neutralVerb, pickStringScript, punishTrigger, advanceLingerMs, type NeutralVerb } from './bossSkeleton';
+import { neutralVerb, punishTrigger, advanceLingerMs, type NeutralVerb } from './bossSkeleton';
 import { resolveBossHateAim, resolveBossLockedHateAim, type HateSide } from './bossHate';
 import {
-  IDOL_TUNING, IDOL_STRING_LEN, IDOL_PUNISH, IDOL_NEUTRAL_BAND,
+  IDOL_TUNING, IDOL_PUNISH, IDOL_NEUTRAL_BAND,
   IDOL_VERB_SPEED_MULT, IDOL_TIMING, IDOL_MOVES_ALL, IDOL_ORB_SPREAD_RAD,
   idolZone, idolPhaseForHealth, idolFanCount, idolOrbCount, idolWaveActive,
-  idolStrings, idolShot, idolShotFireMs, idolMoveTiming, isIdolShot, idolGunMuzzle,
+  idolShot, idolShotFireMs, idolMoveTiming, isIdolShot, idolGunMuzzle,
   IDOL_LEAP_CROUCH_STATE, IDOL_LEAP_AIR_STATE, idolLeapLanding, idolLeapGroundEase, idolLeapAirProgress,
   idolLeapReady, idolLeapFar,
+  idolPickString, idolPounceEligible, idolPounceLanding, IDOL_POUNCE_FULL,
   type IdolMove, type IdolShotSlot, type IdolShotSpec,
 } from './idolScript';
 import { HEAVY_GRENADE_FUSE_MS, HEAVY_GRENADE_DAMAGE, HEAVY_GRENADE_SPEED } from './grenadeSpec';
 
 export interface IdolSfx {
-  alert: () => void;
+  /** 予兆SE。gain=音量の倍率(既定1。体力半分からの飛び込みの着地直後の拳は `IDOL_POUNCE_PUNCH_ALERT_GAIN`)。 */
+  alert: (gain?: number) => void;
   counter: (gain?: number) => void;
   reward: (gain?: number) => void;
   // v0.25.3700(社長指示・プレイヤー近似流用): 技SEの追加分。全て () => void。
@@ -60,6 +62,8 @@ export interface IdolSfx {
   /** 大ジャンプの着地(派手さの音・判定なし)。 */
   land?: () => void;
 }
+/** 飛び込みの着地直後の拳の予兆SEの音量(通常の7割)。近距離の拳は音でも読ませる・踏み切りの予兆SEと区別する。 */
+export const IDOL_POUNCE_PUNCH_ALERT_GAIN = 0.7;
 /** 大ジャンプの着地の画面の揺れ(描画のみ・派手さの絵)。小さく短く=ダメージの揺れと取り違えない。 */
 export const IDOL_LEAP_LAND_SHAKE_MS = 220;
 export const IDOL_LEAP_LAND_SHAKE_MAG = 8; // クリエイティブ監査#8: 4では大ジャンプの着地の重さが出ない。向き=着地点→自機
@@ -97,6 +101,11 @@ export interface IdolTickState {
   /** 大ジャンプ(社長指示2026-10-20): 狙いの相手が超遠に居続けた時間(ms・何をしていても数え、超遠を外れたら0)と、次に跳べる時刻(gameTime)。 */
   leapFarMs: number; leapReadyAt: number;
   /**
+   * 体力半分からの飛び込み→拳(社長指示2026-11-30): 次に出せる時刻(gameTime)と、いま跳んでいる大ジャンプの種類
+   * (`orb`=超遠からの大ジャンプ→追尾弾 / `pounce`=目の前へ降りて台本の続き=拳…)。
+   */
+  pounceReadyAt: number; leapKind: 'orb' | 'pounce';
+  /**
    * ★PACING_PUZZLE.md §16-H(硬直中は全ての時計が止まる)。**Enemy に無い時計**
    * (ここの `shotNextAt`)を硬直の間だけ預かる袋。書き手は `tickModuleClockFreeze` だけ。
    */
@@ -115,6 +124,7 @@ export const createIdolTickState = (): IdolTickState => ({
   shotSlot: null, shotWavesLeft: 0, shotNextAt: 0, shotAngle: 0, shotWaveIdx: 0,
   lastPx: 0, lastPy: 0, playerVx: 0, playerVy: 0,
   leapFarMs: 0, leapReadyAt: 0,
+  pounceReadyAt: 0, leapKind: 'orb',
 });
 
 // ============================================================================================
@@ -129,7 +139,7 @@ export const createIdolTickState = (): IdolTickState => ({
 // 掟: 強制発動の前に**進行中のストリング・第二波の予約・懲罰シグナルを必ずリセット**する
 // (中途半端な状態が残ると以後の挙動が「たまに変」になり、原因究明が地獄になる)。
 // ============================================================================================
-interface IdolPlayRequest { move?: IdolMove; verb?: NeutralVerb | null; leap?: boolean; solo: boolean; loop: boolean }
+interface IdolPlayRequest { move?: IdolMove; verb?: NeutralVerb | null; leap?: 'orb' | 'pounce'; solo: boolean; loop: boolean }
 let pendingPlay: IdolPlayRequest | null = null;
 /** 単独再生の実行中(=停止中でも tick を進めてよい)。硬直明けに false へ戻る。 */
 let soloActive = false;
@@ -137,6 +147,8 @@ let soloActive = false;
 let verbHold: NeutralVerb | null = null;
 /** ループ再生中の技(null=1回で止まる)。 */
 let loopMove: IdolMove | null = null;
+/** 単独再生で**台本ごと**見せる(飛び込み→拳→…の▶)。true の間は1段で止めずに台本の終わりまで進める。 */
+let soloSeqPlay = false;
 
 /** 技を1つだけ再生する。solo=停止中でもこの技が終わるまで進めて、終わったらまた止まる。 */
 export const requestIdolMovePlay = (move: IdolMove, opts?: { solo?: boolean; loop?: boolean }): void => {
@@ -145,9 +157,12 @@ export const requestIdolMovePlay = (move: IdolMove, opts?: { solo?: boolean; loo
   if (loopMove === move) { pendingPlay = { verb: null, solo: false, loop: false }; return; }
   pendingPlay = { move, solo: opts?.solo ?? false, loop: opts?.loop ?? false };
 };
-/** 大ジャンプ→即・追尾弾を1回だけ再生する(距離・クールダウンを無視・ループ無し)。 */
-export const requestIdolLeapPlay = (opts?: { solo?: boolean }): void => {
-  pendingPlay = { leap: true, solo: opts?.solo ?? false, loop: false };
+/**
+ * 大ジャンプを1回だけ再生する(距離・クールダウンを無視・ループ無し)。
+ * kind='orb'(既定)=大ジャンプ→即・追尾弾 / 'pounce'=体力半分からの飛び込み→拳→…の台本を頭から(体力の条件も無視)。
+ */
+export const requestIdolLeapPlay = (opts?: { solo?: boolean; kind?: 'orb' | 'pounce' }): void => {
+  pendingPlay = { leap: opts?.kind ?? 'orb', solo: opts?.solo ?? false, loop: false };
 };
 /** 移動語彙を維持する(同じものを再度指定 or null で解除)。終わりが無いので押し続ける形。 */
 export const requestIdolVerbPlay = (verb: NeutralVerb | null): void => {
@@ -157,7 +172,7 @@ export const requestIdolVerbPlay = (verb: NeutralVerb | null): void => {
 export const idolPlaybackActive = (): boolean => soloActive || verbHold !== null || pendingPlay !== null;
 /** 画面表示用(どの語彙を維持中か・どの技をループ中か)。 */
 export const getIdolPlayback = (): { verb: NeutralVerb | null; loop: IdolMove | null } => ({ verb: verbHold, loop: loopMove });
-export const clearIdolPlayback = (): void => { pendingPlay = null; soloActive = false; verbHold = null; loopMove = null; };
+export const clearIdolPlayback = (): void => { pendingPlay = null; soloActive = false; verbHold = null; loopMove = null; soloSeqPlay = false; };
 
 const ORB_ID_PREFIX = 'proj-idolorb-';
 const SHOT_ID_PREFIX = 'proj-idolshot-';
@@ -300,6 +315,7 @@ export const runIdolTick = (
     [
       { key: 'shotNextAt', kind: 'deadline', base: 'game', get: () => s.shotNextAt, set: v => { s.shotNextAt = v; } },
       { key: 'leapReadyAt', kind: 'deadline', base: 'game', get: () => s.leapReadyAt, set: v => { s.leapReadyAt = v; } },
+      { key: 'pounceReadyAt', kind: 'deadline', base: 'game', get: () => s.pounceReadyAt, set: v => { s.pounceReadyAt = v; } },
     ],
     isEnemyFrozenForClocks(idol, newGameTime, Date.now()), newGameTime, Date.now(),
   );
@@ -446,7 +462,9 @@ export const runIdolTick = (
     // ボスメーカーの単独再生: この技だけを見せる約束なので、ストリングへは続けない。
     if (soloActive) {
       if (loopMove !== null) { beginMove(loopMove); return; } // ループ再生(同じ技を繰り返す)
-      soloActive = false;
+      // 台本ごとの再生(飛び込みの▶): 台本の終わりまで進める。
+      if (soloSeqPlay && s.step < s.seq.length) { beginMove(s.seq[s.step++]); return; }
+      soloActive = false; soloSeqPlay = false;
       s.seq = []; s.step = 0;
       patch.bossState = 'chase';
       patch.bossNextActionAt = newGameTime + IDOL_TUNING.neutral.minMs;
@@ -597,17 +615,61 @@ export const runIdolTick = (
       corridorRunInActive: st0.corridorRunInActive,
     };
   };
-  const beginLeap = (): void => {
+  /**
+   * kind='orb'=超遠からの大ジャンプ→追尾弾(台本への割り込み) / 'pounce'=体力半分からの飛び込み台本の1段目
+   * (呼ぶ前に s.seq へ続きの段=拳…を積んでおく。着地でその続きを出す)。CDは別々に持ち、跳んだ直後は
+   * もう一方も `pounce.crossLockMs` だけ出さない(続けて2回跳ばない)。
+   */
+  const beginLeap = (kind: 'orb' | 'pounce' = 'orb'): void => {
     s.leapFarMs = 0;
-    s.leapReadyAt = newGameTime + IDOL_TUNING.leap.cooldownMs;
-    // 台本への割り込み: 進行中の段・第二波・懲罰シグナルを持ち越さない(終わったら休符→通常の流れ)。
-    s.seq = []; s.step = 0; s.wavePending = false;
+    s.leapKind = kind;
+    const P = IDOL_TUNING.pounce;
+    if (kind === 'orb') {
+      s.leapReadyAt = newGameTime + IDOL_TUNING.leap.cooldownMs;
+      s.pounceReadyAt = Math.max(s.pounceReadyAt, newGameTime + P.crossLockMs);
+      // 台本への割り込み: 進行中の段・第二波・懲罰シグナルを持ち越さない(終わったら休符→通常の流れ)。
+      s.seq = []; s.step = 0;
+    } else {
+      s.pounceReadyAt = newGameTime + P.cooldownMs;
+      s.leapReadyAt = Math.max(s.leapReadyAt, newGameTime + P.crossLockMs);
+    }
+    s.wavePending = false;
     s.farSince = 0; s.meleeSince = 0;
     patch.bossState = IDOL_LEAP_CROUCH_STATE;
     patch.bossStateUntil = newGameTime + IDOL_TUNING.leap.crouchMs;
     patch.bossWindupStartAt = newGameTime;
     // しゃがみの頭で予兆SE(クリエイティブ監査#3: 姿も音も無いと超遠からは何も読めない)。1回の跳びにつきここだけ。
     sfx.alert();
+  };
+  /**
+   * 飛び込みの着地点: 目の前(拳の帯の内側)・重ならない・行ける帯の中(壁よけ→帯のクランプを通した点で確かめる)。
+   * 条件を満たす点が無ければ null(=飛び込みはやめる)。
+   */
+  const pounceLandingFor = (aim: { x: number; y: number }): { x: number; y: number } | null => {
+    const st0 = useGameStore.getState();
+    const labOut0 = st0.stageTheme === 'lab' && !st0.indoorMode;
+    return idolPounceLanding(icx, icy, aim.x, aim.y, {
+      standOffPx: IDOL_TUNING.pounce.standOffPx, reachPx: IDOL_TUNING.shape.punchRange,
+      selfW: idol.width, selfH: idol.height, targetW: player.width, targetH: player.height,
+      clamp: (cx, cy) => {
+        let p0 = { x: cx, y: cy };
+        if (labOut0) p0 = nudgeToClearLabSpot(p0.x, p0.y, idol.width, idol.height);
+        const c = clampRectToPlayableArea(p0.x - idol.width / 2, p0.y - idol.height / 2, idol.width, idol.height, playCtx());
+        return { x: c.x + idol.width / 2, y: c.y + idol.height / 2 };
+      },
+    });
+  };
+  /** 通常の台本(飛び込み抜き)を引いて1段目を出す。引けなければ中立へ。 */
+  const pickNormalString = (): void => {
+    const ready = Object.fromEntries(IDOL_MOVES_ALL.map(m => [m, true])) as Record<IdolMove, boolean>;
+    const seq = idolPickString(zone, phase, ready, false);
+    if (seq && seq.length > 0) {
+      s.seq = seq.filter((m): m is IdolMove => m !== 'leap'); s.step = 0;
+      if (s.seq.length > 0) { beginMove(s.seq[s.step++]); return; }
+    }
+    s.seq = []; s.step = 0;
+    patch.bossState = 'chase';
+    patch.bossNextActionAt = newGameTime + IDOL_TUNING.neutral.minMs;
   };
   /** 踏み切り: 着地点をこの瞬間の狙いで決める(しゃがんでいる間に相手が動いても、跳ぶ先は跳ぶ瞬間の相手)。 */
   const takeOffLeap = (): void => {
@@ -623,10 +685,22 @@ export const runIdolTick = (
       const c = clampRectToPlayableArea(p0.x - idol.width / 2, p0.y - idol.height / 2, idol.width, idol.height, playCtx());
       return { x: c.x + idol.width / 2, y: c.y + idol.height / 2 };
     };
-    let land = settle(L.standOffPx);
-    for (const extra of [40, 80, 130, 200]) {
-      if (Math.hypot(land.x - aim.x, land.y - aim.y) >= L.minGapPx) break;
-      land = settle(L.standOffPx + extra);
+    let land: { x: number; y: number };
+    if (s.leapKind === 'pounce') {
+      const pl = pounceLandingFor(aim);
+      if (!pl) {
+        // しゃがんでいる間に相手が動いて降りられる点が無くなった: 飛び込みはやめて通常の台本を引き直す(B2)。
+        s.leapKind = 'orb'; s.seq = []; s.step = 0;
+        pickNormalString();
+        return;
+      }
+      land = pl;
+    } else {
+      land = settle(L.standOffPx);
+      for (const extra of [40, 80, 130, 200]) {
+        if (Math.hypot(land.x - aim.x, land.y - aim.y) >= L.minGapPx) break;
+        land = settle(L.standOffPx + extra);
+      }
     }
     patch.aiFromX = icx; patch.aiFromY = icy;
     patch.aiTargetX = land.x; patch.aiTargetY = land.y;
@@ -678,7 +752,7 @@ export const runIdolTick = (
     if (req.verb !== undefined) {
       // 移動語彙の維持/解除。技は出さない=その動きだけを見る。
       verbHold = req.verb;
-      soloActive = false; loopMove = null;
+      soloActive = false; loopMove = null; soloSeqPlay = false;
       s.seq = []; s.step = 0; s.wavePending = false;
       s.farSince = 0; s.meleeSince = 0; s.angleSince = 0;
       patch.bossState = 'chase';
@@ -694,7 +768,7 @@ export const runIdolTick = (
       s.farSince = 0; s.meleeSince = 0; s.angleSince = 0;
       s.homing = []; s.shotWavesLeft = 0; s.shotSlot = null;
       verbHold = null;
-      soloActive = req.solo;
+      soloActive = req.solo; soloSeqPlay = false;
       loopMove = req.loop ? req.move : null;
       beginMove(req.move); // CD・距離帯・抽選を全部バイパスして即開始
       forcedThisFrame = true;
@@ -705,7 +779,15 @@ export const runIdolTick = (
       s.homing = []; s.shotWavesLeft = 0; s.shotSlot = null;
       verbHold = null; loopMove = null;
       soloActive = req.solo;
-      beginLeap();
+      if (req.leap === 'pounce') {
+        // 飛び込みの▶: 体力・CD・帯を無視して台本を頭から(続く台本=拳→手榴弾→ロール→狙撃線)。
+        s.seq = IDOL_POUNCE_FULL.filter((m): m is IdolMove => m !== 'leap'); s.step = 0;
+        soloSeqPlay = req.solo;
+        beginLeap('pounce');
+      } else {
+        soloSeqPlay = false;
+        beginLeap();
+      }
       forcedThisFrame = true;
     }
   }
@@ -717,6 +799,8 @@ export const runIdolTick = (
     if (stepLeapAir()) {
       patch.bossState = 'chase';
       patch.bossNextActionAt = newGameTime + IDOL_TUNING.neutral.minMs;
+      // 台本へは進まない=飛び込みの続き(拳…)を持ち越さない(B3)。
+      s.seq = []; s.step = 0; s.leapKind = 'orb';
     }
     patch.bossMoveCutPending = undefined;
   } else if (fullStun) {
@@ -740,6 +824,8 @@ export const runIdolTick = (
     patch.bossMoveCutPending = undefined;
     s.wavePending = false;
     s.shotWavesLeft = 0; s.shotSlot = null;
+    // しゃがみ(飛び込みの1段目)を切られたら、続き(拳…)は捨てる=跳ばずに拳だけ出す、にしない(B1)。
+    if (st === IDOL_LEAP_CROUCH_STATE) { s.seq = []; s.step = 0; s.leapKind = 'orb'; }
     patch.bossState = IDOL_REST_STATE;
     patch.bossStateUntil = newGameTime + COUNTER_CUT_GAP_MS;
   } else if ((rooted && st === 'chase') || brHeld) {
@@ -760,7 +846,19 @@ export const runIdolTick = (
     // 空中: カウンターで「技を切る」旗が立っていても空中では受けない(切る技が無い=ただの移動)。
     if (idol.bossMoveCutPending) patch.bossMoveCutPending = undefined;
     // 着地した瞬間に追尾弾の溜め(短い=「すぐ様」)。予告・絵・弾は通常の追尾弾と同じ州・同じ経路。
-    if (stepLeapAir()) beginMove('orb', IDOL_TUNING.leap.orbWindupMs, true);
+    if (stepLeapAir()) {
+      if (s.leapKind === 'pounce') {
+        // 飛び込みの着地: 台本の続き(拳)の溜めをこの瞬間から始める。予兆SE・笑いの数えは踏み切りで済ませてある=quiet。
+        s.leapKind = 'orb';
+        if (s.step < s.seq.length) {
+          beginMove(s.seq[s.step++], undefined, true);
+          // 近距離の拳は音でも読ませる(B5)。踏み切りの予兆SEと区別するため通常の7割。
+          sfx.alert(IDOL_POUNCE_PUNCH_ALERT_GAIN);
+        } else { s.seq = []; s.step = 0; patch.bossState = 'chase'; patch.bossNextActionAt = newGameTime; }
+      } else {
+        beginMove('orb', IDOL_TUNING.leap.orbWindupMs, true);
+      }
+    }
   } else if (st === 'chase') {
     // === NEUTRAL: 主戦帯を維持する(監査レポート§2-5の移動語彙4つ) ===
     // ボスメーカーで語彙を維持中はそれを使う(通常は距離から判断)。
@@ -794,8 +892,18 @@ export const runIdolTick = (
         // CDの概念はまだ無い(全技いつでも使える)。**技の一覧から機械的に組む**ので
         // 射撃枠を足しても取りこぼさない。
         const ready = Object.fromEntries(IDOL_MOVES_ALL.map(m => [m, true])) as Record<IdolMove, boolean>;
-        const seq = pickStringScript(idolStrings(), zone, phase, IDOL_STRING_LEN, ready);
-        if (seq) { s.seq = seq; s.step = 0; beginMove(s.seq[s.step++]); }
+        // 体力半分からは飛び込み→拳の台本も同じ山で引く(社長指示2026-11-30)。アテンション中は跳ばない(大ジャンプと同じ)。
+        const pounceOk = idolPounceEligible(hpFrac, newGameTime, s.pounceReadyAt)
+          && !useGameStore.getState().attention && idol.health > 0;
+        let seq = idolPickString(zone, phase, ready, pounceOk);
+        // 降りられる目の前が無い(帯の端・壁に挟まれた等)なら、飛び込みはやめて通常の台本を引き直す(B2)。
+        if (seq && seq[0] === 'leap' && !pounceLandingFor(hateAim())) seq = idolPickString(zone, phase, ready, false);
+        if (seq && seq[0] === 'leap') {
+          s.seq = seq.slice(1).filter((m): m is IdolMove => m !== 'leap'); s.step = 0;
+          beginLeap('pounce');
+        } else if (seq) {
+          s.seq = seq.filter((m): m is IdolMove => m !== 'leap'); s.step = 0; beginMove(s.seq[s.step++]);
+        }
       }
     }
   } else if (st === IDOL_REST_STATE) {

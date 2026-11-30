@@ -5,6 +5,8 @@ import {
   IDOL_ZONE_EDGES, idolFairnessP1, idolFairnessP2, IDOL_WAVE_MOVES, IDOL_PUNISH,
   IDOL_TUNING, IDOL_TUNING_DEFAULTS, IDOL_MOVES_ALL, IDOL_SHOT_SLOTS,
   idolEnabledShots, idolStrings, idolMoveTiming, idolShotFireMs, idolShotName, idolFistReach,
+  idolPickString, idolPounceEligible, idolPounceLanding, idolBoxesOverlap,
+  IDOL_POUNCE_FULL, IDOL_POUNCE_SHORT, IDOL_POUNCE_CONTINUE_RATE,
   type IdolMove,
 } from './idolScript';
 import { deepCloneTuning } from './deepClone';
@@ -430,5 +432,134 @@ describe('押し出し(moveKnockback)', () => {
     const v = knockbackSpeedFor(200, 260);
     expect(v * 0.26 / 2).toBeCloseTo(200, 6);
     expect(v).toBeLessThan(2000);   // 初速が現実的な範囲に収まる(画面外へ吹き飛ばさない)
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────────
+// 体力半分からの飛び込み→拳(社長指示2026-11-30「アイドルは体力を半分切ると、高速で目の前にジャンプしてきて、
+// パンチ の台本追加。そのあとは高確率で手榴弾、バックロール、狙撃?の台本に繋ぐ」→「その大ジャンプを流用でいいのでは?」)
+// ───────────────────────────────────────────────────────────────────────────
+describe('体力半分からの飛び込み→拳の台本', () => {
+  const P = IDOL_TUNING.pounce;
+  const sweep = (n: number, f: (u: number) => void): void => { for (let i = 0; i < n; i++) f((i + 0.5) / n); };
+
+  it('並び: 大ジャンプ→拳→手榴弾→バックロール→狙撃線(続く) / 大ジャンプ→拳(終わる)の2本だけ', () => {
+    expect([...IDOL_POUNCE_FULL]).toEqual(['leap', 'punch', 'nade', 'roll', 'snipe']);
+    expect([...IDOL_POUNCE_SHORT]).toEqual(['leap', 'punch']);
+    for (const s of P.strings) {
+      const m = [...s.moves];
+      expect(m[0]).toBe('leap');
+      expect([IDOL_POUNCE_FULL.join(','), IDOL_POUNCE_SHORT.join(',')]).toContain(m.join(','));
+    }
+    // 通常の台本・技の一覧には混ざらない(ボスメーカーの台本表・体勢の台帳を汚さない)。
+    expect(IDOL_STRINGS.some(s => (s.moves as readonly string[]).includes('leap'))).toBe(false);
+    expect((IDOL_MOVES_ALL as readonly string[]).includes('leap')).toBe(false);
+  });
+
+  it('★出す帯は中・遠だけ(拳がもう届く近・主戦からは跳び直さない)', () => {
+    expect([...new Set(P.strings.map(s => s.zone))].sort()).toEqual(['far', 'mid']);
+    for (const z of ['melee', 'near'] as BossZone[]) {
+      sweep(500, u => { expect(idolPickString(z, 2, allReady(), true, () => u)?.[0]).not.toBe('leap'); });
+    }
+  });
+
+  it('続く(80%) / 拳で終わる(20%)の比が両帯で同じ・重みは中40/遠50', () => {
+    expect(IDOL_POUNCE_CONTINUE_RATE).toBe(0.8);
+    const want: Partial<Record<BossZone, number>> = { mid: 40, far: 50 };
+    for (const z of ['mid', 'far'] as BossZone[]) {
+      const rows = P.strings.filter(s => s.zone === z);
+      const full = rows.filter(s => s.moves.length === IDOL_POUNCE_FULL.length).reduce((a, s) => a + s.weight, 0);
+      const total = rows.reduce((a, s) => a + s.weight, 0);
+      expect(total).toBeCloseTo(want[z] ?? -1, 6);
+      expect(full / total).toBeCloseTo(0.8, 6);
+    }
+  });
+
+  it('抽選の実測でも 80/20(乱数を等間隔に掃く)・続く台本は段数上限で切られない', () => {
+    expect(IDOL_POUNCE_FULL.length).toBeGreaterThan(IDOL_STRING_LEN.p2); // 切られていないことの前提
+    for (const z of ['mid', 'far'] as BossZone[]) {
+      let full = 0, short = 0;
+      sweep(2000, u => {
+        const seq = idolPickString(z, 2, allReady(), true, () => u);
+        if (!seq || seq[0] !== 'leap') return;
+        if (seq.length === IDOL_POUNCE_FULL.length) { full++; expect(seq).toEqual([...IDOL_POUNCE_FULL]); } else short++;
+      });
+      expect(full + short).toBeGreaterThan(0);
+      expect(full / (full + short)).toBeCloseTo(0.8, 2);
+    }
+  });
+
+  it('体力50%以上では出ない(抽選に乗らない)', () => {
+    expect(idolPounceEligible(1, 1e9, 0)).toBe(false);
+    expect(idolPounceEligible(0.5, 1e9, 0)).toBe(false);
+    expect(idolPounceEligible(0.499, 1e9, 0)).toBe(true);
+    for (const z of ZONES) {
+      sweep(500, u => {
+        const seq = idolPickString(z, 2, allReady(), idolPounceEligible(0.5, 1e9, 0), () => u);
+        expect(seq?.[0]).not.toBe('leap');
+      });
+    }
+  });
+
+  it('CD は12秒(大ジャンプ→追尾弾の7秒とは別)・跳んだ直後はもう一方も3秒出ない', () => {
+    expect(P.cooldownMs).toBe(12000);
+    expect(P.crossLockMs).toBe(3000);
+    expect(IDOL_TUNING.leap.cooldownMs).toBe(7000);
+    expect(idolPounceEligible(0.3, 11999, 12000)).toBe(false);
+    expect(idolPounceEligible(0.3, 12000, 12000)).toBe(true);
+  });
+
+  it('飛び込みを出せない時は従来の抽選と1つも変わらない', () => {
+    for (const z of ZONES) {
+      sweep(400, u => {
+        expect(idolPickString(z, 2, allReady(), false, () => u))
+          .toEqual(pickStringScript(idolStrings(), z, 2, IDOL_STRING_LEN, allReady(), () => u));
+      });
+    }
+  });
+});
+
+describe('飛び込みの着地点(idolPounceLanding)', () => {
+  const P = IDOL_TUNING.pounce;
+  const reach = IDOL_TUNING.shape.punchRange;
+  const W = ENEMY_STATS.idol.width, H = ENEMY_STATS.idol.height;
+  const base = { standOffPx: P.standOffPx, reachPx: reach, selfW: W, selfH: H, targetW: 32, targetH: 32 };
+
+  it('目の前(拳の帯の内側)・偶像が居た側・重ならない', () => {
+    for (const [fx, fy] of [[600, 0], [-400, 30], [0, 500], [200, -200], [10, 0]]) {
+      const p = idolPounceLanding(fx, fy, 0, 0, base)!;
+      expect(p).not.toBeNull();
+      expect(Math.hypot(p.x, p.y)).toBeLessThanOrEqual(reach);
+      expect(idolBoxesOverlap(p, W, H, 0, 0, 32, 32)).toBe(false);
+      expect(p.x * fx + p.y * fy).toBeGreaterThan(0); // 相手から見て偶像の居た側
+    }
+  });
+
+  it('重なっている所からでも、重ならない位置へ離して降りる', () => {
+    const p = idolPounceLanding(0, 0, 0, 0, base)!;
+    expect(p).not.toBeNull();
+    expect(idolBoxesOverlap(p, W, H, 0, 0, 32, 32)).toBe(false);
+    expect(Math.hypot(p.x, p.y)).toBeLessThanOrEqual(reach);
+  });
+
+  it('行ける帯の中(クランプした点で確かめる)。真正面が帯の外なら向きを振って帯の中の目の前に降りる', () => {
+    // 帯=|y|≤40。相手は帯の上端(y=-40)、偶像は真上(帯の外側)から来る=真正面は帯の外。
+    const clamp = (cx: number, cy: number) => ({ x: cx, y: Math.max(-40, Math.min(40, cy)) });
+    const p = idolPounceLanding(0, -400, 0, -40, { ...base, clamp })!;
+    expect(p).not.toBeNull();
+    expect(Math.abs(p.y)).toBeLessThanOrEqual(40);
+    expect(Math.hypot(p.x, p.y + 40)).toBeLessThanOrEqual(reach);
+    expect(idolBoxesOverlap(p, W, H, 0, -40, 32, 32)).toBe(false);
+  });
+
+  it('★条件を満たす点が無ければ null(=飛び込みはやめる)', () => {
+    // 行ける所が相手と同じ1点しか無い(全部そこへ寄せられる)=どこへ降りても重なる。
+    expect(idolPounceLanding(300, 0, 0, 0, { ...base, clamp: () => ({ x: 0, y: 0 }) })).toBeNull();
+    // 拳が届かない所へしか寄せられない。
+    expect(idolPounceLanding(300, 0, 0, 0, { ...base, clamp: () => ({ x: 500, y: 0 }) })).toBeNull();
+  });
+
+  it('着地の距離は拳の帯の長さより短い(=着地の瞬間から拳が届く)', () => {
+    expect(P.standOffPx).toBeLessThan(reach);
   });
 });

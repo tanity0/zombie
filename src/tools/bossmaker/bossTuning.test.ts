@@ -217,8 +217,9 @@ describe('個別再生: スキーマから生成できる形になっている',
     // 中核6技 + 射撃枠8つ(v0.25.2638)。射撃枠は**足していなければ見出しごと画面に出ない**ので、
     // ここに8つ並んでいても余計なボタンは現れない。
     // + 大ジャンプ→追尾弾(leap・社長指示2026-10-20)。台本の段ではないが▶で1回見られる。
+    // + 飛び込み→拳(pounce・社長指示2026-11-30)。体力の条件を無視して台本を頭から見られる。
     expect(moves).toEqual([
-      'aim', 'fan', 'leap', 'nade', 'orb', 'punch', 'roll',
+      'aim', 'fan', 'leap', 'nade', 'orb', 'pounce', 'punch', 'roll',
       's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8',
       'snipe',
     ]);
@@ -243,7 +244,7 @@ describe('個別再生: スキーマから生成できる形になっている',
     const e = getBossTuning('idol');
     expect(typeof e?.onPlay).toBe('function');
     expect(typeof e?.playState).toBe('function');
-    expect(e?.playables?.length).toBe(7 + 1 + 8 + 4); // 中核7(nade含む・v0.25.3442) + 大ジャンプ1(2026-10-20) + 射撃8枠 + 移動語彙4
+    expect(e?.playables?.length).toBe(7 + 1 + 1 + 8 + 4); // 中核7(nade含む・v0.25.3442) + 大ジャンプ1(2026-10-20) + 飛び込み1(2026-11-30) + 射撃8枠 + 移動語彙4
   });
 });
 

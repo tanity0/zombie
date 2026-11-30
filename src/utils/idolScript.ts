@@ -14,7 +14,7 @@
 // 単位: 「壁時計系」(§6.28-1-0)。ここに書くmsは実効msそのもの。
 import { phaseForHealth } from './bossScript';
 import {
-  zoneForDistance, type ZoneEdges, type NeutralBand, type StringScript, type StringLenConfig,
+  zoneForDistance, pickStringScript, type ZoneEdges, type NeutralBand, type StringScript, type StringLenConfig,
   type RestConfig, type PunishConfig, type MoveFairness, type BossZone,
 } from './bossSkeleton';
 import { PLAYER_WALK_PX_PER_SEC } from './bossTelegraph';
@@ -179,6 +179,12 @@ export interface IdolTuning {
    * 発火距離は超遠の境目(`zoneEdges.midMax`)をそのまま読む(数字を二重に持たない)。
    */
   leap: IdolLeapTuning;
+  /**
+   * **体力半分からの飛び込み→拳の台本**(社長指示2026-11-30「アイドルは体力を半分切ると、高速で目の前にジャンプしてきて、
+   * パンチ の台本追加。そのあとは高確率で手榴弾、バックロール、狙撃?の台本に繋ぐ」→「その大ジャンプを流用でいいのでは?」)。
+   * 跳ぶ動き(しゃがみ・空中・高さ)は大ジャンプ(`leap`)をそのまま使い、**着地点だけ**目の前(拳の届く内側)にする。
+   */
+  pounce: IdolPounceTuning;
   /** 射撃部品の8枠(既定は全て `enabled:0` = 何も無い)。 */
   shots: Record<IdolShotSlot, IdolShotSpec>;
   /** 枠に付けた名前(空=`射撃1` のような既定名)。台本に並べた時に読めるようにするためだけの値。 */
@@ -207,6 +213,36 @@ export interface IdolLeapTuning {
   /** 着地直後の追尾弾の溜め(ms)。通常の追尾弾の溜め(`timing.orb.windup`)より短い=「すぐ様」。 */
   orbWindupMs: number;
 }
+
+/** 台本の1段。`'leap'`=大ジャンプで目の前へ降りる(技ではない=判定なし・体勢の台帳にも載らない)。体力半分からの台本の頭だけに置く。 */
+export type IdolStep = IdolMove | 'leap';
+
+/** 体力半分からの飛び込み台本(`IDOL_TUNING.pounce`)。 */
+export interface IdolPounceTuning {
+  /** 体力の割合がこれ**未満**の時だけ抽選に乗る。 */
+  hpBelow: number;
+  /** 次にこの台本が出せるまで(ms)。しゃがみの頭から数える(大ジャンプ→追尾弾の `leap.cooldownMs` とは別に持つ)。 */
+  cooldownMs: number;
+  /** どちらかの大ジャンプを跳んだ直後、もう一方も出さない時間(ms)。続けて2回跳ばないため。 */
+  crossLockMs: number;
+  /** 着地点=狙いの相手の中心からこの距離(px・相手から偶像の居た側)。拳の届く `shape.punchRange` より短く、体が重ならない長さ。 */
+  standOffPx: number;
+  /**
+   * 台本。**段数の上限(`stringLen`)で切り詰めない**(頭の `'leap'` は技ではないので数えると最後の段が落ちる)。
+   * 「80%で手榴弾以降まで続く」は確率の仕組みが無いので、punchで終わる台本(20%)と続く台本(80%)の重みで表す。
+   */
+  strings: StringScript<IdolStep>[];
+}
+
+/** 体力半分からの台本の並び(続く=80% / 拳で終わる=20%)。 */
+export const IDOL_POUNCE_FULL: readonly IdolStep[] = ['leap', 'punch', 'nade', 'roll', 'snipe'];
+export const IDOL_POUNCE_SHORT: readonly IdolStep[] = ['leap', 'punch'];
+/** 続ける確率(=続く台本の重みの割合)。 */
+export const IDOL_POUNCE_CONTINUE_RATE = 0.8;
+const pounceRows = (zone: BossZone, weight: number): StringScript<IdolStep>[] => [
+  { zone, weight: weight * IDOL_POUNCE_CONTINUE_RATE, moves: [...IDOL_POUNCE_FULL] },
+  { zone, weight: weight * (1 - IDOL_POUNCE_CONTINUE_RATE), moves: [...IDOL_POUNCE_SHORT] },
+];
 
 /**
  * 射撃枠の既定値=**「ごく普通の弾を1発」**。社長が枠を足した瞬間に「とりあえず撃つ技」が
@@ -330,6 +366,12 @@ export const IDOL_TUNING: IdolTuning = {
     triggerMs: 800, cooldownMs: 7000, crouchMs: 450, airMs: 750,
     heightPx: 240, standOffPx: 185, minGapPx: 120, orbWindupMs: 300,
   },
+  // 体力半分からの飛び込み→拳(社長指示2026-11-30)。★叩き台。**中・遠の帯だけ**(拳がもう届く近・主戦から跳び直しても
+  // 「目の前に来る」にならない)。重みは中40・遠50。着地60px=拳の帯90の内側・体(40×20)と自機が重ならない長さ。
+  pounce: {
+    hpBelow: 0.5, cooldownMs: 12000, crossLockMs: 3000, standOffPx: 60,
+    strings: [...pounceRows('mid', 40), ...pounceRows('far', 50)],
+  },
   // 射撃部品(v0.25.2638)。**既定は8枠すべて無効**=本編のアイドルの挙動は1ミリも変わらない。
   shots: {
     s1: shotDefault(), s2: shotDefault(), s3: shotDefault(), s4: shotDefault(),
@@ -351,6 +393,7 @@ export const IDOL_STRINGS: readonly StringScript<IdolMove>[] = IDOL_TUNING.strin
 export const IDOL_REST: RestConfig = IDOL_TUNING.rest;
 export const IDOL_PUNISH: PunishConfig<IdolMove> = IDOL_TUNING.punish;
 export const IDOL_LEAP: IdolLeapTuning = IDOL_TUNING.leap;
+export const IDOL_POUNCE: IdolPounceTuning = IDOL_TUNING.pounce;
 
 // ---- 大ジャンプ(社長指示2026-10-20) ------------------------------------------------------------
 // 状態: `idol-leap-crouch`(しゃがむ・その場) → `idol-leap`(空中・地面の座標が着地点へ) → 着地の瞬間に
@@ -414,6 +457,72 @@ export const idolLeapLiftPx = (bossState: string | undefined, untilMs: number | 
 export const idolAirLiftOf = (
   e: { type: string; bossState?: string; bossStateUntil?: number } | undefined, nowMs: number,
 ): number => (e && e.type === 'idol' ? idolLeapLiftPx(e.bossState, e.bossStateUntil, nowMs) : 0);
+
+// ---- 体力半分からの飛び込み→拳(社長指示2026-11-30) ------------------------------------------------
+/** 飛び込みの台本を抽選に乗せてよいか: 体力が `hpBelow` 未満で、CD(と、もう一方の大ジャンプの直後の間)が明けている。 */
+export const idolPounceEligible = (hpFrac: number, nowMs: number, readyAt: number): boolean =>
+  hpFrac < IDOL_TUNING.pounce.hpBelow && nowMs >= readyAt;
+
+/**
+ * 台本の抽選(偶像)。通常の台本(`idolStrings()`)と、`pounceOk` の時だけ飛び込みの台本を**1つの重みの山**で引く。
+ * 通常の台本は今までどおり `pickStringScript`(段数上限で切る)、飛び込みの台本は**切らずに丸ごと**返す。
+ * `pounceOk=false` なら通常の台本だけ=従来と同じ抽選。
+ */
+export const idolPickString = (
+  zone: BossZone, phase: number, ready: Record<IdolMove, boolean>, pounceOk: boolean,
+  rand: () => number = Math.random,
+): IdolStep[] | null => {
+  const base = idolStrings();
+  const normal = base.filter(s => s.zone === zone && s.weight > 0 && s.moves.length > 0 && ready[s.moves[0]]);
+  const low = pounceOk
+    ? IDOL_TUNING.pounce.strings.filter(s => !s.off && s.zone === zone && s.weight > 0 && s.moves.length > 0)
+    : [];
+  const wn = normal.reduce((a, s) => a + s.weight, 0);
+  const wl = low.reduce((a, s) => a + s.weight, 0);
+  if (wn + wl <= 0) return null;
+  const r = rand() * (wn + wl);
+  if (r < wl) {
+    let left = r;
+    for (const s of low) { left -= s.weight; if (left < 0) return [...s.moves]; }
+    return [...low[low.length - 1].moves];
+  }
+  // 残りの区間を 0..1 に戻して通常の抽選へ渡す(乱数は1回だけ引く)。
+  const u = wn > 0 ? Math.min(0.999999, (r - wl) / wn) : 0;
+  return pickStringScript(base, zone, phase, IDOL_TUNING.stringLen, ready, () => u);
+};
+
+/**
+ * 飛び込みの着地点(中心)。狙いの相手(target)の中心から、偶像の居た側(from)へ `standOffPx`。
+ * ①**目の前**=相手との距離が `reachPx`(拳の帯の長さ)以下 ②**重ならない**=偶像の箱と相手の箱が重ならない
+ * ③`clamp`(行ける帯・壁よけ)を通した後の点で①②を確かめる。真正面で①②が満たせなければ、向きを30度ずつ
+ * 左右へ振って探す(帯の端に追い詰められた時など)。**どこも駄目なら null**=飛び込みはやめる(呼び手が通常の台本を引き直す)。
+ */
+export const idolPounceLanding = (
+  fromX: number, fromY: number, targetX: number, targetY: number,
+  o: {
+    standOffPx: number; reachPx: number;
+    selfW: number; selfH: number; targetW: number; targetH: number;
+    clamp?: (cx: number, cy: number) => { x: number; y: number };
+  },
+): { x: number; y: number } | null => {
+  let ux = fromX - targetX, uy = fromY - targetY;
+  const d = Math.hypot(ux, uy);
+  if (d < 0.001) { ux = -1; uy = 0; } else { ux /= d; uy /= d; }
+  const clamp = o.clamp ?? ((cx: number, cy: number) => ({ x: cx, y: cy }));
+  const ok = (p: { x: number; y: number }): boolean =>
+    Math.hypot(p.x - targetX, p.y - targetY) <= o.reachPx && !idolBoxesOverlap(p, o.selfW, o.selfH, targetX, targetY, o.targetW, o.targetH);
+  for (const deg of [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180]) {
+    const a = (deg * Math.PI) / 180;
+    const vx = ux * Math.cos(a) - uy * Math.sin(a), vy = ux * Math.sin(a) + uy * Math.cos(a);
+    const p = clamp(targetX + vx * o.standOffPx, targetY + vy * o.standOffPx);
+    if (ok(p)) return p;
+  }
+  return null;
+};
+/** 中心(px,py)・大きさ(w,h)の箱どうしが重なるか(AABB)。 */
+export const idolBoxesOverlap = (
+  a: { x: number; y: number }, aw: number, ah: number, bx: number, by: number, bw: number, bh: number,
+): boolean => Math.abs(a.x - bx) < (aw + bw) / 2 && Math.abs(a.y - by) < (ah + bh) / 2;
 
 /** 跳んでよいか(純関数): 超遠に居続けた時間がしきい値以上で、クールダウンが明けている。 */
 export const idolLeapReady = (superFarMs: number, nowMs: number, readyAt: number): boolean =>

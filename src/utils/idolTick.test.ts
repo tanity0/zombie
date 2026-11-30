@@ -10,18 +10,19 @@
 //              ②ここで起きている個体を優先して選ぶ(万一2体並んでも動く方が制御される)
 //
 // v0.25.2625: ボスメーカーの「個別再生」を**状態機械ごと**検証する describe を末尾に追加。
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   pickActiveIdol,
-  runIdolTick, createIdolTickState, NOOP_IDOL_SFX,
+  runIdolTick, createIdolTickState, NOOP_IDOL_SFX, IDOL_POUNCE_PUNCH_ALERT_GAIN,
   requestIdolMovePlay, requestIdolVerbPlay, requestIdolLeapPlay, idolPlaybackActive, getIdolPlayback, clearIdolPlayback,
 } from './idolTick';
 import { clampRectToPlayableArea } from '../world/playableArea';
 import { LAB_CORRIDOR_Y_LIMIT_PX, labWallsInRegionRaw, labPropsInRegionRaw, wallRect, propRect } from '../world/labWalls';
 import { useGameStore } from '../store/gameStore';
 import { spawnEnemyAt } from './enemyUtils';
-import { IDOL_TUNING, idolGunMuzzle, idolLeapLanding, idolLeapGroundEase, idolLeapLiftPx, idolAirLiftOf } from './idolScript';
+import { IDOL_TUNING, IDOL_TUNING_DEFAULTS, idolGunMuzzle, idolLeapLanding, idolLeapGroundEase, idolLeapLiftPx, idolAirLiftOf } from './idolScript';
 import { isEnemyFrozenForClocks } from './enemyClocks';
+import { counterMoveKeyOf } from './postureChip';
 import { HEAVY_GRENADE_FUSE_MS, HEAVY_GRENADE_DAMAGE, HEAVY_GRENADE_SPEED } from './grenadeSpec';
 import type { Enemy } from '../types/game';
 
@@ -896,5 +897,214 @@ describe('大ジャンプの純関数(idolScript)', () => {
     expect(idolLeapLiftPx('idol-leap', 1000, 1000)).toBe(0); // 着地の瞬間
     expect(idolLeapLiftPx('idol-leap-crouch', 2000, 1000)).toBe(0);
     expect(idolLeapLiftPx('chase', 2000, 1000)).toBe(0);
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────────
+// 体力半分からの飛び込み→拳(社長指示2026-11-30)。大ジャンプの州をそのまま使い、着地点だけ目の前。
+// ───────────────────────────────────────────────────────────────────────────
+describe('体力半分: 大ジャンプで目の前へ→拳→手榴弾→バックロール→狙撃線', () => {
+  beforeEach(() => { clearIdolPlayback(); vi.useRealTimers(); });
+  const lowHpSetup = (distance: number, hpFrac: number) => {
+    const g = setup(distance);
+    useGameStore.setState(s => ({
+      enemies: s.enemies.map(e => ({ ...e, health: e.maxHealth * hpFrac, bossNextActionAt: 0 })),
+    }));
+    return g;
+  };
+  const run = (g: ReturnType<typeof setup>, pred: () => boolean, maxMs = 6000): void => {
+    const t0 = g.now();
+    while (!pred() && g.now() - t0 < maxMs) g.step();
+  };
+  const center = () => { const b = useGameStore.getState().enemies[0]; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const pc = () => { const p = useGameStore.getState().player; return { x: p.x + p.width / 2, y: p.y + p.height / 2 }; };
+
+  it('★着地点=拳の届く内側・重ならない・その瞬間から拳の溜め(体勢の台帳は G4 の拳のキー)', () => {
+    const rnd = vi.spyOn(Math, 'random').mockReturnValue(0); // 重みの山の先頭=続く台本
+    try {
+      const g = lowHpSetup(500, 0.4);
+      g.step();
+      expect(g.state()).toBe('idol-leap-crouch');
+      expect(counterMoveKeyOf(useGameStore.getState().enemies[0])).toBeNull(); // しゃがみ=技ではない
+      run(g, () => g.state() === 'idol-leap');
+      expect(counterMoveKeyOf(useGameStore.getState().enemies[0])).toBeNull(); // 空中=技ではない
+      const t0 = g.now();
+      run(g, () => g.state() !== 'idol-leap');
+      // 跳ぶ速さは大ジャンプのまま。
+      expect(g.now() - t0).toBeGreaterThanOrEqual(IDOL_TUNING.leap.airMs - 20);
+      expect(g.state()).toBe('idol-punch-windup');
+      const b = useGameStore.getState().enemies[0];
+      expect(b.bossWindupStartAt).toBe(g.now()); // 赤い予告の出る時刻=着地=溜めの頭
+      expect(counterMoveKeyOf(b)).toBe('idol-punch'); // G4(拳)。追尾弾(G5)と取り違えない
+      const c = center(), p = pc();
+      expect(Math.hypot(c.x - p.x, c.y - p.y)).toBeLessThanOrEqual(IDOL_TUNING.shape.punchRange);
+      const pl = useGameStore.getState().player;
+      expect(Math.abs(c.x - p.x) < (b.width + pl.width) / 2 && Math.abs(c.y - p.y) < (b.height + pl.height) / 2).toBe(false);
+      // 行ける帯の中(クランプしても動かない)。
+      const s0 = useGameStore.getState();
+      const cl = clampRectToPlayableArea(b.x, b.y, b.width, b.height, {
+        farBackdrop: s0.farBackdrop, labTheme: s0.stageTheme === 'lab' && !s0.indoorMode, corridorMode: s0.corridorMode,
+        m0AdvanceLimitX: s0.m0AdvanceLimitX, m0LeftLimitX: s0.m0LeftLimitX, corridorRunInActive: s0.corridorRunInActive,
+      });
+      expect(cl.x).toBeCloseTo(b.x, 6); expect(cl.y).toBeCloseTo(b.y, 6);
+      // 続き: 拳 → 手榴弾 → バックロール → 狙撃線 の順に溜めへ入る。
+      const seen: string[] = [];
+      run(g, () => {
+        const st = g.state();
+        if (st.endsWith('-windup') && seen[seen.length - 1] !== st) seen.push(st);
+        return st === 'idol-snipe-windup';
+      }, 12000);
+      expect(seen).toEqual(['idol-punch-windup', 'idol-nade-windup', 'idol-roll-windup', 'idol-snipe-windup']);
+      // 跳んだ直後: 飛び込みのCDは12秒・大ジャンプ→追尾弾も3秒は跳ばない。
+      expect(g.st.pounceReadyAt - IDOL_TUNING.pounce.cooldownMs).toBeLessThanOrEqual(g.now());
+      expect(g.st.leapReadyAt).toBeGreaterThan(0);
+    } finally { rnd.mockRestore(); }
+  });
+
+  it('体力50%以上では飛び込みの台本は出ない(同じ乱数でも通常の台本)', () => {
+    const rnd = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      const g = lowHpSetup(300, 0.6);
+      g.step();
+      expect(g.state()).not.toBe('idol-leap-crouch');
+      expect(g.state().endsWith('-windup')).toBe(true);
+    } finally { rnd.mockRestore(); }
+  });
+
+  it('跳んだ直後は大ジャンプ→追尾弾を3秒出さない(超遠でも)・飛び込みは12秒出さない', () => {
+    const rnd = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      const g = lowHpSetup(500, 0.4);
+      g.step();
+      expect(g.state()).toBe('idol-leap-crouch');
+      const t = g.now();
+      expect(g.st.leapReadyAt).toBeGreaterThanOrEqual(t - 20 + IDOL_TUNING.pounce.crossLockMs);
+      expect(g.st.pounceReadyAt).toBeGreaterThanOrEqual(t - 20 + IDOL_TUNING.pounce.cooldownMs);
+    } finally { rnd.mockRestore(); }
+  });
+});
+
+describe('大ジャンプ→追尾弾を跳んだ直後は、体力半分の飛び込みも3秒出さない', () => {
+  beforeEach(() => { clearIdolPlayback(); vi.useRealTimers(); });
+  it('跳んだ瞬間に飛び込みの次の時刻が3秒先以上になる', () => {
+    const g = setup(900);
+    g.step();
+    requestIdolLeapPlay({ solo: false });
+    g.step();
+    expect(g.state()).toBe('idol-leap-crouch');
+    expect(g.st.pounceReadyAt).toBeGreaterThanOrEqual(g.now() + IDOL_TUNING.pounce.crossLockMs);
+    expect(g.st.leapReadyAt).toBeGreaterThanOrEqual(g.now() + IDOL_TUNING.leap.cooldownMs);
+  });
+});
+
+// 監査後の直し(出す帯・割り込みの後始末・着地点が無い時・着地直後の予兆SE・ボスメーカーの▶)。
+describe('飛び込み: 出す帯・割り込みの後始末・着地点が無い時', () => {
+  let rnd: ReturnType<typeof vi.spyOn> | null = null;
+  beforeEach(() => { clearIdolPlayback(); vi.useRealTimers(); rnd = vi.spyOn(Math, 'random').mockReturnValue(0); });
+  afterEach(() => { rnd?.mockRestore(); rnd = null; IDOL_TUNING.pounce.standOffPx = IDOL_TUNING_DEFAULTS.pounce.standOffPx; });
+  const lowHp = (distance: number, hpFrac = 0.4) => {
+    const g = setup(distance);
+    useGameStore.setState(s => ({ enemies: s.enemies.map(e => ({ ...e, health: e.maxHealth * hpFrac, bossNextActionAt: 0 })) }));
+    return g;
+  };
+  const run = (g: ReturnType<typeof setup>, pred: () => boolean, maxMs = 6000): void => {
+    const t0 = g.now();
+    while (!pred() && g.now() - t0 < maxMs) g.step();
+  };
+  const patchIdol = (p: Partial<Enemy>) =>
+    useGameStore.setState(s => ({ enemies: s.enemies.map(e => ({ ...e, ...p })) }));
+
+  it('★拳がもう届く近・主戦の帯では跳ばない(体力半分・乱数0でも通常の台本)', () => {
+    for (const d of [80, 250]) {
+      const g = lowHp(d);
+      g.step();
+      expect(g.state()).not.toBe('idol-leap-crouch');
+      expect(g.state().endsWith('-windup')).toBe(true);
+    }
+  });
+
+  it('★しゃがみをカウンターで切られたら、続き(拳…)を捨てる=跳ばずに拳だけ出さない(B1)', () => {
+    const g = lowHp(500);
+    g.step();
+    expect(g.state()).toBe('idol-leap-crouch');
+    expect(g.st.seq.length).toBeGreaterThan(0);
+    patchIdol({ bossMoveCutPending: true });
+    g.step();
+    expect(g.state()).toBe('idol-rest');
+    expect(g.st.seq).toEqual([]);
+    expect(g.st.step).toBe(0);
+    expect(g.st.leapKind).toBe('orb');
+  });
+
+  it('★空中で気絶したら、着地しても台本へ進まず続きを捨てる(B3)', () => {
+    const g = lowHp(500);
+    g.step();
+    run(g, () => g.state() === 'idol-leap');
+    patchIdol({ bossFullStunUntil: g.now() + 99999 });
+    run(g, () => g.state() !== 'idol-leap', IDOL_TUNING.leap.airMs + 100);
+    expect(g.state()).toBe('chase');
+    expect(g.st.seq).toEqual([]);
+    expect(g.st.step).toBe(0);
+    expect(g.st.leapKind).toBe('orb');
+  });
+
+  it('★降りられる目の前が無ければ跳ばずに通常の台本を引き直す(B2・抽選の時)', () => {
+    IDOL_TUNING.pounce.standOffPx = 200; // 拳の帯(90)より遠い所にしか降りられない=条件を満たす点が無い
+    const g = lowHp(500);
+    g.step();
+    expect(g.state()).not.toBe('idol-leap-crouch');
+    expect(g.state().endsWith('-windup')).toBe(true);
+    expect(g.st.leapKind).toBe('orb');
+  });
+
+  it('★しゃがむ間に降りられる所が無くなったら、踏み切らずに通常の台本を引き直す(B2・踏み切りの時)', () => {
+    const g = lowHp(500);
+    g.step();
+    expect(g.state()).toBe('idol-leap-crouch');
+    IDOL_TUNING.pounce.standOffPx = 200;
+    run(g, () => g.state() !== 'idol-leap-crouch', IDOL_TUNING.leap.crouchMs + 100);
+    expect(g.state()).not.toBe('idol-leap');
+    expect(g.state().endsWith('-windup')).toBe(true);
+    expect(g.st.leapKind).toBe('orb');
+    // 引き直したのは通常の台本(飛び込みの続き=拳から始まる並びではない)。
+    expect(g.st.seq).not.toEqual(['punch', 'nade', 'roll', 'snipe']);
+  });
+
+  it('★着地直後の拳の予兆SEは通常の7割の音量で1回鳴る(B5)', () => {
+    const g = lowHp(500);
+    const gains: number[] = [];
+    const sfx = { ...NOOP_IDOL_SFX, alert: (gain?: number) => { gains.push(gain ?? 1); } };
+    let gt = g.now();
+    const step = () => {
+      gt += DT * 1000;
+      useGameStore.setState({ gameTime: gt });
+      const cur = useGameStore.getState().enemies[0];
+      if (cur) runIdolTick(cur, g.st, gt, DT, 1, sfx, false, () => {});
+    };
+    step();
+    expect(useGameStore.getState().enemies[0].bossState).toBe('idol-leap-crouch');
+    expect(gains).toEqual([1]); // 踏み切りの予兆SE
+    for (let i = 0; i < 200 && useGameStore.getState().enemies[0].bossState !== 'idol-punch-windup'; i++) step();
+    expect(useGameStore.getState().enemies[0].bossState).toBe('idol-punch-windup');
+    expect(gains).toEqual([1, IDOL_POUNCE_PUNCH_ALERT_GAIN]);
+    expect(IDOL_POUNCE_PUNCH_ALERT_GAIN).toBe(0.7);
+  });
+
+  it('ボスメーカーの▶「飛び込み」: 体力の条件を無視して頭から台本の終わりまで再生する', () => {
+    rnd?.mockRestore(); rnd = null;
+    const g = setup(500); // 体力満タン
+    g.step();
+    requestIdolLeapPlay({ solo: true, kind: 'pounce' });
+    g.step();
+    expect(g.state()).toBe('idol-leap-crouch');
+    const seen: string[] = [];
+    run(g, () => {
+      const st = g.state();
+      if (seen[seen.length - 1] !== st) seen.push(st);
+      return st === 'chase' && seen.length > 2;
+    }, 15000);
+    expect(seen.filter(x => x.endsWith('-windup'))).toEqual(['idol-punch-windup', 'idol-nade-windup', 'idol-roll-windup', 'idol-snipe-windup']);
+    expect(g.state()).toBe('chase');
+    expect(idolPlaybackActive()).toBe(false);
   });
 });

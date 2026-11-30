@@ -1172,7 +1172,7 @@ const ANGEL_SFX: AngelSfx = {
 };
 // idol(stage-2隠しボス)の音。予告SEは全ボス共通の hunter-alert 流用(§6.26-9 #5)。
 const IDOL_SFX: IdolSfx = {
-  alert: () => playSfx(BOSS_ALERT_SFX_KEY),
+  alert: (gain = 1) => playSfx(BOSS_ALERT_SFX_KEY, gain), // gain: 飛び込みの着地直後の拳は通常の7割(idolTick.IDOL_POUNCE_PUNCH_ALERT_GAIN)
   counter: (gain = 1) => playSfx('counter', gain),
   reward: (gain = 1) => playSfx('headshot', gain),
   // v0.25.3700: 技の発動音(プレイヤー近似の流用)。

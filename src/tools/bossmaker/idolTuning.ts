@@ -49,6 +49,28 @@ const leapFields = (): TuningField[] => {
   ];
 };
 
+/** 体力半分からの飛び込み→拳(社長指示2026-11-30)。台本表とは別枠(段数の上限で切らない・頭は大ジャンプ)。 */
+export const POUNCE_SECTION = '飛び込み→拳(体力半分から)';
+/** ▶の key(技の名前・LEAP_PLAY_KEY と被らない文字列)。 */
+export const POUNCE_PLAY_KEY = 'pounce';
+const POUNCE_ZONE_LABEL: Record<string, string> = { melee: '密着', near: '主戦', mid: '遠', far: '超遠' };
+const pounceFields = (): TuningField[] => {
+  const sec = POUNCE_SECTION;
+  return [
+    { path: 'pounce.hpBelow', label: '出し始める体力', group: 'move', section: sec, kind: 'frac', min: 0, max: 1, step: 0.05, hint: '体力の割合がこれ未満の時だけ台本の抽選に乗る' },
+    { path: 'pounce.cooldownMs', label: '次に出せるまで', group: 'move', section: sec, kind: 'ms', min: 0, max: 30000, step: 250, hint: 'しゃがみの頭から数える。大ジャンプ→追尾弾の待ちとは別' },
+    { path: 'pounce.crossLockMs', label: '跳んだ直後の間', group: 'move', section: sec, kind: 'ms', min: 0, max: 10000, step: 100, hint: 'どちらかの大ジャンプを跳んだ直後、もう一方もこの間は出ない(続けて2回跳ばない)' },
+    { path: 'pounce.standOffPx', label: '着地の距離', group: 'move', section: sec, kind: 'px', min: 0, max: 200, step: 5, hint: '相手の中心からこの距離に降りる。拳の帯の長さより短く・体が重ならない長さ' },
+    // 台本の行ごとの重み(帯×続く/拳で終わる)。行の並びは IDOL_TUNING.pounce.strings のまま。
+    ...IDOL_TUNING.pounce.strings.map((row, i): TuningField => ({
+      path: `pounce.strings.${i}.weight`,
+      label: `重み・${POUNCE_ZONE_LABEL[row.zone] ?? row.zone}・${row.moves.length > 2 ? '狙撃線まで続く' : '拳で終わる'}`,
+      group: 'move', section: sec, kind: 'num', min: 0, max: 200, step: 1,
+      hint: row.moves.length > 2 ? '大ジャンプ→拳→手榴弾→ロール→狙撃線' : '大ジャンプ→拳',
+    })),
+  ];
+};
+
 /** 射撃枠の見出し。**固定文字列**にする(社長が付けた名前は `sectionLabel` で後から差し替える)。 */
 const shotSection = (m: IdolShotSlot): string => `射撃枠 ${m}`;
 
@@ -244,7 +266,7 @@ const behaviorFields = (): TuningField[] => [
 ];
 
 export const IDOL_TUNING_FIELDS: readonly TuningField[] = [
-  ...behaviorFields(), ...moveFields(), ...leapFields(), ...shotFields(),
+  ...behaviorFields(), ...moveFields(), ...leapFields(), ...pounceFields(), ...shotFields(),
 ];
 export const IDOL_TUNING_TEXT_FIELDS: readonly TuningTextField[] = shotTextFields();
 
@@ -258,6 +280,7 @@ const VERB_LABEL: Record<NeutralVerb, string> = {
 export const IDOL_PLAYABLES: readonly PlayableAction[] = [
   ...IDOL_ALL_MOVES.map(m => ({ kind: 'move' as const, key: m, label: MOVE_LABEL[m], section: MOVE_LABEL[m] })),
   { kind: 'move' as const, key: LEAP_PLAY_KEY, label: '大ジャンプ→追尾弾', section: LEAP_SECTION },
+  { kind: 'move' as const, key: POUNCE_PLAY_KEY, label: '飛び込み', section: POUNCE_SECTION },
   // 射撃枠にも▶を出す。足していない枠は**見出しごと画面に出ない**(欄が全部隠れる)ので、
   // ここに8つ並べておいても余計なボタンは現れない。
   ...IDOL_SHOT_SLOTS.map(m => ({ kind: 'move' as const, key: m, label: '再生', section: shotSection(m) })),
@@ -297,6 +320,7 @@ const SECTION_HELP: Record<string, string> = {
   [MOVE_LABEL.snipe]: '細長い帯。まっすぐ下がるだけでは避けられない=横に動かせる技。',
   [MOVE_LABEL.orb]: '追いかけてくる弾。走っても振り切れないので、詰めて内側に入るのが答え。',
   [LEAP_SECTION]: '大きく離れていると、跳んで主戦帯の縁まで来て、着地してすぐ追尾弾を撃つ。台本の段ではなく割り込み。\n着地そのものに判定は無い(ただの移動)。▶は距離と待ち時間を無視して1回だけ見せる(ループ無し)。',
+  [POUNCE_SECTION]: '体力が減ると、遠くから大ジャンプで目の前に降りて、すぐ殴る。たいていはそのまま手榴弾・後ろへのロール・狙撃線まで続く。\n跳ぶ動きは大ジャンプと同じ。降りる所が無い時は跳ばずに普通の台本を出す。▶は体力と待ち時間を無視して頭から1回見せる。',
   [VERB_SECTION]: '技を出さず、移動だけを見るための再生ボタン。',
   // 射撃枠は section が `射撃枠 s1`.. と枠ごとに違う文字列なので、8枠ぶんを機械的に展開する。
   ...Object.fromEntries(IDOL_SHOT_SLOTS.map(m => [shotSection(m), '画面から足した弾撃ち技。数字を変えると赤い予告の線も一緒に変わる。'])),
@@ -402,6 +426,7 @@ export const registerIdolTuning = (): void => {
     sectionHelp: SECTION_HELP,
     onPlay: (a, opts) => {
       if (a.kind === 'move' && a.key === LEAP_PLAY_KEY) requestIdolLeapPlay({ solo: opts.solo });
+      else if (a.kind === 'move' && a.key === POUNCE_PLAY_KEY) requestIdolLeapPlay({ solo: opts.solo, kind: 'pounce' });
       else if (a.kind === 'move') requestIdolMovePlay(a.key as IdolMove, opts);
       else requestIdolVerbPlay(a.key as NeutralVerb);
     },
