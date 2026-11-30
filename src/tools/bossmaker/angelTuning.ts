@@ -303,7 +303,7 @@ const UR_HELP: Record<string, string> = {
 // ================================================================================================
 const SR_SEC = {
   move: '動きと環', ringshot: '環の射出(sr-ringshot)', ringspin: '環の回転斬(sr-ringspin)',
-  sweep: '本体の薙ぎ(sr-sweep)', gaze: '凝視(sr-gaze)',
+  sweep: '本体の薙ぎ(sr-sweep)', gaze: '凝視(sr-gaze)', quadring: '四重の金環(sr-quadring)',
 };
 
 const surielFields = (): TuningField[] => {
@@ -312,6 +312,7 @@ const surielFields = (): TuningField[] => {
   const rp = mk(SR_SEC.ringspin, 'move');
   const sw = mk(SR_SEC.sweep, 'move');
   const gz = mk(SR_SEC.gaze, 'move');
+  const qr = mk(SR_SEC.quadring, 'move');
   return [
     mv('ring.hoverOffsetX', '環の待機位置 X', 'px', -200, 200, 2, '本体からのずれ(判定なし)'),
     mv('ring.hoverOffsetY', '環の待機位置 Y', 'px', -300, 300, 4, 'マイナス=頭上'),
@@ -340,6 +341,12 @@ const surielFields = (): TuningField[] => {
 
     gz('gaze.windup', '予告', 'ms', 0, 5000, 50, `${HINT_WINDUP}(終わりに弾を1発)`),
     gz('gaze.recover', '硬直', 'ms', 0, 5000, 50, HINT_RECOVER),
+
+    qr('quadring.windup', '1周目の予告', 'ms', 0, 5000, 50, HINT_WINDUP),
+    qr('quadring.gapMs', '2〜4周目の予告(周の間)', 'ms', 0, 3000, 25, HINT_WINDUP),
+    qr('quadring.lapMs', '1周の時間', 'ms', 50, 3000, 25, HINT_ACTIVE),
+    qr('quadring.recover', '硬直', 'ms', 0, 5000, 50, HINT_RECOVER),
+    qr('quadring.halfWidth', '輪の帯の半幅(2〜4周目)', 'px', 4, 200, 1, '赤い輪=判定。1周目は回転斬の円の半径を使う'),
   ];
 };
 
@@ -349,6 +356,7 @@ const SR_HELP: Record<string, string> = {
   [SR_SEC.ringspin]: '自分中心の円=近接拒否。**円から歩いて出られる予告か**が公平の物差し。',
   [SR_SEC.sweep]: '本体の前方の帯。近づかれた時の答え。',
   [SR_SEC.gaze]: '単眼から弾を1発。溜めの終わりに撃つ。',
+  [SR_SEC.quadring]: '金環が4回、半径を変えて高速で1周する。自分の周り→サークルの縁→少し外→もう少し外。周ごとに予告が流れ、どの周もカウンターできる。',
 };
 
 // ================================================================================================
@@ -570,6 +578,7 @@ const SR_PLAYABLES: readonly PlayableAction[] = [
   play('sr-ringspin', '環の回転斬', SR_SEC.ringspin),
   play('sr-sweep', '本体の薙ぎ', SR_SEC.sweep),
   play('sr-gaze', '凝視', SR_SEC.gaze),
+  play('sr-quadring', '四重の金環', SR_SEC.quadring),
 ];
 const AC_PLAYABLES: readonly PlayableAction[] = [
   play('ac-spike', '放射棘', AC_SEC.spike),

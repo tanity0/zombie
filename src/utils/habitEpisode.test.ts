@@ -52,8 +52,9 @@ describe('EPISODE_KEYS ⊆ 着弾宣言表∪giant表(machine test・counterReac
     expect(missing).toEqual([]);
   });
 
-  it('合計34州(トール3+バス停2+馬乗り4+バランス4+舞子4+天使7+giant10)', () => {
-    expect(EPISODE_KEYS.length).toBe(34);
+  it('合計35州(トール3+バス停2+馬乗り4+バランス4+舞子4+天使8+giant10)', () => {
+    // 天使8=7+スリエルの四重の金環(suriel:quadring-windup・社長指示2026-11-30)。
+    expect(EPISODE_KEYS.length).toBe(35);
   });
 
   it('EPISODE_SHAPE_DECLはEPISODE_KEYSの全キーを1つずつ分類している(漏れ・重複なし)', () => {
@@ -84,10 +85,10 @@ describe('EPISODE_KEYS ⊆ 着弾宣言表∪giant表(machine test・counterReac
     }
   });
 
-  it('分類の内訳: declared17 / live16(天使7+giant9) / body-only1(giantbat:g-bolt-windup)', () => {
+  it('分類の内訳: declared17 / live17(天使8+giant9) / body-only1(giantbat:g-bolt-windup)', () => {
     const counts = { declared: 0, live: 0, 'body-only': 0 };
     for (const category of Object.values(EPISODE_SHAPE_DECL)) counts[category] += 1;
-    expect(counts).toEqual({ declared: 17, live: 16, 'body-only': 1 });
+    expect(counts).toEqual({ declared: 17, live: 17, 'body-only': 1 });
     expect(EPISODE_SHAPE_DECL['giantbat:g-bolt-windup']).toBe('body-only');
   });
 

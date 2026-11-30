@@ -12,13 +12,13 @@ import {
 } from './postureChip';
 import { counterChipFor } from './bossPosture';
 
-describe('COUNTER_WEIGHTS.csv(技143件)とコードの台帳が1行も違わない', () => {
+describe('COUNTER_WEIGHTS.csv(技144件)とコードの台帳が1行も違わない', () => {
   const csv = (csvRaw as string)
     .split(/\r?\n/).slice(1).filter((l: string) => l.trim() !== '')
     .map((l: string) => { const c = l.split(','); return { id: c[1], name: c[2], weight: Number(c[3]), pct: Number(c[4]) }; });
 
   it('行の数・#・重みが一致する(重み×5=削り%も CSV どおり)', () => {
-    expect(csv.length).toBe(143);
+    expect(csv.length).toBe(144);
     expect(COUNTER_MOVE_ROWS.length).toBe(csv.length);
     for (const r of csv) {
       const row = COUNTER_MOVE_ROWS.find(x => x.id === r.id);

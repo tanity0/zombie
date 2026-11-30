@@ -210,6 +210,9 @@ const MELEE_STATE_TO_MOVE: Readonly<Partial<Record<string, Readonly<Record<strin
     'ring-move-windup': 'suriel-ring', 'ring-beam-windup': 'suriel-ring', 'ring-spin-windup': 'suriel-ring',
     'ring-active': 'suriel-ring', 'ring-spin': 'suriel-ring',
     'ring-recover': 'suriel-ring', 'ring-spin-recover': 'suriel-ring',
+    'ring2-tail': 'suriel-ring', // 環の射出 Phase2 の2本目だけが残っている間(社長指示2026-11-30)
+    // 四重の金環(社長指示2026-11-30)も環の技=被弾タグと同じ 'suriel-ring'(体勢の行は postureChip が別に引く)。
+    'quadring-windup': 'suriel-ring', 'quadring-spin': 'suriel-ring', 'quadring-recover': 'suriel-ring',
     'sweep-windup': 'suriel-sweep', sweep: 'suriel-sweep', 'sweep-recover': 'suriel-sweep',
   },
   acrasiel: {

@@ -90,6 +90,7 @@ export const BRAWLER_CUT_BEAMS: readonly { field: 'bossState' | 'aiPhase'; state
   { field: 'bossState', state: 'laser-fire', moves: ['mimir-laser', 'br-laser'], who: 'ミーミル/バス停のレーザー', rest: 'laser-recover(ミーミルの旧挙動は chase)' },
   { field: 'bossState', state: 'wheel-fire', moves: ['mimir-wheel'], who: 'ミーミルの回る光輪', rest: 'wheel-recover' },
   { field: 'bossState', state: 'ring-active', moves: ['suriel-ring'], who: 'スリエルの環の射出', rest: 'ring-recover' },
+  { field: 'bossState', state: 'ring2-tail', moves: ['suriel-ring'], who: 'スリエルの環の射出(Phase2の遅れて撃つ2本目)', rest: 'ring-recover' },
   { field: 'bossState', state: 'idol-snipe', moves: ['idol-snipe'], who: 'アイドルの狙撃', rest: 'idol-snipe-recover' },
   { field: 'bossState', state: 'bm-snipe', moves: ['bm-snipe'], who: '賞金首(近接)の懲罰狙撃', rest: 'bm-snipe-recover' },
   { field: 'aiPhase', state: 'g-sweepbeam-active', moves: ['g-sweepbeam'], who: '城ボス(ステージ5)の掃射', rest: 'g-sweepbeam-recover' },

@@ -173,6 +173,8 @@ export const COUNTER_OPPORTUNITY_STATES: readonly string[] = [
   'bm-charge', 'bm-whip360', 'mk-spin', 'leap',
   // 天使の実行中(判定時置換 or 体当たり)
   'mdash-move', 'tate', 'sweep', 'downslash', 'thrust', 'ring-active', 'ring-spin',
+  'quadring-spin', // スリィエルの四重の金環(社長指示2026-11-30)=回転斬と同じ扱い
+  'ring2-tail',    // スリィエルの環の射出 Phase2 の遅れて撃つ2本目(同日・判定は fireRing2Beam)
 ];
 export const isCounterOpportunityNow = (
   enemy: { type: string; aiPhase?: string; bossState?: string },

@@ -130,10 +130,12 @@ describe('光線の中断の配線の漏れ止め', () => {
   });
   it('noteShieldBeam の呼び出しの数=撃ち続ける光線の数(増えたら表と中断の配線を足す)', () => {
     const calls = entries.reduce((n, [, src]) => n + (src.match(/noteShieldBeam\(/g)?.length ?? 0), 0);
-    // 表は6行。'laser-fire' はミーミルとバス停の2つの更新が持つ(+1)・スリエルは2本目の環の分(+1)。
-    expect(calls).toBe(BRAWLER_CUT_BEAMS.length + 1 + 1);
+    // 表は7行。'laser-fire' はミーミルとバス停の2つの更新が持つ(+1)。
+    // スリエルの2本目(社長指示2026-11-30「0.5秒ずらして」)は自分の行('ring2-tail')を持ち、2本目の判定は1つの関数
+    // (fireRing2Beam=noteShieldBeam 1か所)が 'ring-active' と 'ring2-tail' の両方から呼ばれる。
+    expect(calls).toBe(BRAWLER_CUT_BEAMS.length + 1);
     const takes = entries.reduce((n, [, src]) => n + (src.match(/takeBrawlerBeamCut\(/g)?.length ?? 0), 0);
-    // 中断を読む所=光線の種類ごとに1か所(スリエルは2本で1か所)。
+    // 中断を読む所=光線の州ごとに1か所('laser-fire' は2つの更新で+1)。
     expect(takes).toBe(BRAWLER_CUT_BEAMS.length + 1);
   });
   it('表の状態名は、撃っている最中の州としてソースに実在する', () => {

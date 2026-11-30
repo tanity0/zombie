@@ -19,6 +19,8 @@
 //
 // §2.18「⑩実行=ベスト・ゴール逆算」の適用。乱数は使わない(意思決定の乱数消費順を変えない=CLAUDE.md)。
 
+import { surielRingshotTimes, SURIEL_RING2_DELAY_MS } from './surielScript';
+import { ANGEL_SURIEL_TUNING as SR_T } from './angelScript';
 /**
  * 逆算の基準先行時間(ms)。「ダメージが出る瞬間のこれだけ前に振る」。
  * ★判定時置換ミラー(2026-08-27・GHOST_PARITY_LEDGER.md ★仕様v2/監査R4): 窓が
@@ -137,6 +139,8 @@ export const IMPACT_AT_WINDUP_END_BOSS_STATES: readonly string[] = [
   'miguel:harai-windup', 'miguel:tate-windup',
   'uri:sweep-windup', 'uri:downslash-windup',
   'suriel:sweep-windup', 'suriel:ring-spin-windup', 'suriel:ring-beam-windup',
+  // 四重の金環(社長指示2026-11-30): 周ごとの溜めの終わり=その周の判定の始まり(消費担当=quadring-spin の angel-handler)。
+  'suriel:quadring-windup',
 ];
 /**
  * 社長裁定2026-10-04「5は推薦で」: 英雄(変異)の技と解放軍群(変異)の旗振り(担当=blast)。守護霊が着弾逆算で構える対象。
@@ -157,3 +161,18 @@ export const impactAtWindupEnd = (enemyType: string, bossState: string | undefin
  */
 export const ghostAimSwingNow = (remainMs: number, leadMs: number): boolean =>
   Number.isFinite(remainMs) && remainMs <= leadMs;
+
+/**
+ * 環の射出 Phase2 の2本目(社長指示2026-11-30「2本目を0.5秒ずらして」・品質監査A-1)の着弾時刻。
+ * 2本目は1本目の州(bossStateUntil)とは別の時刻で当たるので、宣言表(州の終わり=着弾)では表せない。
+ * 1本目が撃ち終わって2本目だけが残っている間('ring2-tail')、2本目の判定の始まりを返す(終わるまで)。
+ * 消費担当=2本目のビームの判定(angelBossTick の fireRing2Beam が fireGhostStrikeCounter を呼ぶ)。
+ */
+export const surielRing2ImpactAt = (
+  target: { type: string; bossState?: string; aiStartedAt?: number; surielRing2?: unknown },
+  gameTime: number,
+): number | undefined => {
+  if (target.type !== 'suriel' || target.bossState !== 'ring2-tail' || !target.surielRing2 || target.aiStartedAt === undefined) return undefined;
+  const t = surielRingshotTimes(target.aiStartedAt, SR_T.ringshot.moveMs, SR_T.ringshot.beamWindup, SR_T.ringshot.active, SURIEL_RING2_DELAY_MS);
+  return gameTime < t.activeEnd ? t.activeStart : undefined;
+};

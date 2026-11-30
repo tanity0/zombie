@@ -29,7 +29,7 @@ import { isCounterOpportunityNow, inCounterReach } from './counterReach'; // ★
 import { lungeOutward, type LungeDirClass } from './lungeDodge'; // research/LUNGE_DODGE.md(踏み込み回避)
 import {
   isGiantAimWindup, isGiantDeadWindup, impactAtWindupEnd,
-  ghostAimSwingNow, ghostAimLeadMs, ghostAimSlowness01,
+  ghostAimSwingNow, ghostAimLeadMs, ghostAimSlowness01, surielRing2ImpactAt,
 } from './ghostCounterAim'; // A-2(社長裁定v0.25.2600): 着弾の瞬間から逆算して振る(純関数・store非依存)
 import { ghostExtraTelegraphDodge, isTelegraphActive, type GhostDodgeThreat } from './ghostTelegraph'; // §2.12 要件7: 予告台帳(全ボス)
 import { anyMoveKeyForEnemy, isProjectileMoveKey, type MoveReactionTable, type MoveReactionStat, type DodgeDirStat } from './moveReaction'; // G4b(§2.9(4)): 技キー導出は計測側と同じ純関数を流用(二重実装しない)
@@ -1143,7 +1143,9 @@ export const decideGhost = (input: GhostDriverInput): GhostDecision => {
   const windupImpactAt = impactAtWindupEnd(target.type, target.bossState)
     // 英雄・旗手は当たる時刻を `heroHitAt` に持つ(動いてから当たる技は州の終わりと一致しない)。
     ? (target.heroHitAt ?? target.bossStateUntil)
-    : (aimWindup ? target.aiPhaseUntil : undefined);
+    : (aimWindup ? target.aiPhaseUntil
+      // スリエルの環の射出 Phase2 の2本目(0.5秒遅れて撃つ・品質監査A-1): 州の終わりではなく2本目自身の着弾時刻。
+      : surielRing2ImpactAt(target, gameTime));
   // ★社長報告2026-08-27「やはり守護霊はカウンターを取ってない」(v0.25.3979): 表の予告中の構えを
   // **近接間合い(74px)でゲートしない**——守護霊は普段 preferredDist(180〜300px)で立つため、
   // 帯・円(リーチ170〜310px)の**成立域の中に居ても構えが一度も始まらなかった**(請求ゼロ)。

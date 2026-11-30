@@ -70,7 +70,18 @@ import {
   URI_FIRE, uriRetreatTarget, uriRetreatEase, uriOrbitPosition, planUriRingFlames, planUriSweepFlames,
   takeDueUriFlames, mergeUriFlames, uriFlameHot, uriFireRingReady, uriSweepFlamesEnabled, fitUriFlamesToArena, uriFlameR,
 } from './uriFireRing';
-import { pickSurielMove, surielRingCount, SURIEL_PHASE_HP_THRESHOLD } from './surielScript';
+import {
+  pickSurielMove, surielRingCount, SURIEL_PHASE_HP_THRESHOLD,
+  SURIEL_QUADRING_CD_MS, SURIEL_RING2_DELAY_MS, surielRingshotTimes,
+  surielQuadLaps, surielQuadLapHits, surielQuadStartAngles, surielQuadLapPos, surielQuadGapPos,
+} from './surielScript';
+
+/** 半音→再生速度(四重の金環の周ごとのピッチ・環の射出の2本目)。 */
+const semitoneRate = (n: number): number => Math.pow(2, n / 12);
+/** 四重の金環の周ごとのピッチ(半音・クリエイティブ監査2026-11-30): +0 / +2 / +4 / +7。 */
+const SURIEL_QUAD_PITCH_SEMITONES: readonly number[] = [0, 2, 4, 7];
+/** 環の射出 Phase2 の2本目の発射音(半音・同上): −2。 */
+const SURIEL_RING2_PITCH_SEMITONES = -2;
 import {
   pickAcrasielMove, acrasielPhaseForHealth, isSpikeGapSector, acrasielCounterAccepted,
   planAcrasielPattern, acrasielSectorPolygon, acrasielPolygonHitsCircle, acrasielSpikeGapCount,
@@ -126,11 +137,11 @@ export interface AngelSfx {
   // ラフィの挟み斬りの着地(跳びかかりの着地SE 'jump-land' の流用)。
   land: () => void;
   // v0.25.3700(社長指示・プレイヤー近似流用): 技SEの追加分。全て () => void。
-  shot: () => void;      // 弾発射(playSfx('handgun-fire'))
+  shot: (rate?: number) => void;      // 弾発射(playSfx('handgun-fire'))。rate=再生速度(ピッチ・省略=等倍)
   thrust: () => void;    // 突き(playSfx('thor-thrust'))
   dashSlash: () => void; // ダッシュ斬り(playSfx('katana-dash'))
   slashHit: () => void;  // 斬撃命中(playSfx('slash-damage'))
-  beam: () => void;      // ビーム/凝視発射(playSfx('heavy-impact'))
+  beam: (rate?: number) => void;      // ビーム/凝視発射(playSfx('heavy-impact'))。rate=再生速度(ピッチ・省略=等倍)
   iceBurst: () => void;  // 結晶/氷起爆(playSfx('skadi-ice'))
   throw: () => void;     // 投擲(playSfx('boomerang-throw'))
   summon: () => void;    // ★v0.25.フィルバッチ2: 召喚(playSfx('summon')・§10-3の6)
@@ -259,7 +270,7 @@ export interface AngelBossState {
   jibril: { hits: number; lastHitSeen: number; lastWarpHits: number; volleyMode: 'snipe' | 'close'; lastScriptMove: 'lantern' | 'consecrate' | 'volley' | 'lance' | undefined; shots: number; nextShotAt: number; nextFireAt: number; edgeSince: number | undefined; lanceStartAt: number; lanceLaunched: number };
   rafi: { rejumps: number; boneLeft: number; boneNextAt: number; nextStepAt: number; stepUntil: number; stepDx: number; stepDy: number };
   uri: { shots: number; nextShotAt: number };
-  suriel: { gazeShots: number }; // gazeShots=★v0.25.3590 凝視10連射の発数カウンタ(他はEnemy側のringX/Y等に永続化)
+  suriel: { gazeShots: number; ring2SfxFor?: number; ring2SettledFor?: number }; // ring2SfxFor/ring2SettledFor=環の射出2本目の発射SE・コマ確定を済ませた技(aiStartedAt)。gazeShots=★v0.25.3590 凝視10連射の発数カウンタ(他はEnemy側のringX/Y等に永続化)
   /** フィル(§10・バッチ2)。CDは4大技それぞれ個別+裁きの光/羽根の檻の共通4秒ゲート(§10-14#7)。 */
   phill: {
     lightrainReadyAt: number; goldringReadyAt: number; judgmentReadyAt: number; cageReadyAt: number;
@@ -521,7 +532,7 @@ export type AngelMoveKey =
   | 'jb-volley' | 'jb-lantern' | 'jb-consecrate' | 'jb-lance' | 'jb-warp'
   | 'rf-bone' | 'rf-jump' | 'rf-sweep' | 'rf-roll' | 'rf-flank'
   | 'ur-sweep' | 'ur-downslash' | 'ur-thrust' | 'ur-bolt' | 'ur-firering'
-  | 'sr-ringshot' | 'sr-ringspin' | 'sr-sweep' | 'sr-gaze'
+  | 'sr-ringshot' | 'sr-ringspin' | 'sr-sweep' | 'sr-gaze' | 'sr-quadring'
   | 'ac-spike' | 'ac-spear' | 'ac-warp' | 'ac-burst' | 'ac-gaze'
   | 'ph-lightrain' | 'ph-lancefan' | 'ph-wingslash' | 'ph-wingthrust' | 'ph-wingcombo'
   | 'ph-summon' | 'ph-goldring' | 'ph-judgment' | 'ph-cage' | 'ph-meteor' | 'ph-ringtoss'
@@ -536,7 +547,7 @@ export const ANGEL_MOVES_BY_TYPE: Readonly<Record<string, readonly AngelMoveKey[
   jibril: ['jb-volley', 'jb-lantern', 'jb-consecrate', 'jb-lance', 'jb-warp'],
   rafi: ['rf-bone', 'rf-jump', 'rf-sweep', 'rf-roll', 'rf-flank'], // rf-roll=★v0.25.3592 ロール台本 / rf-flank=挟み斬り
   uri: ['ur-sweep', 'ur-downslash', 'ur-thrust', 'ur-bolt', 'ur-firering'], // ur-firering=炎輪(2026-11-30)
-  suriel: ['sr-ringshot', 'sr-ringspin', 'sr-sweep', 'sr-gaze'],
+  suriel: ['sr-ringshot', 'sr-ringspin', 'sr-sweep', 'sr-gaze', 'sr-quadring'],
   acrasiel: ['ac-spike', 'ac-spear', 'ac-warp', 'ac-burst', 'ac-gaze'],
   // フィル(§10・バッチ2): 技14(実在13・#13は落とされ番号だけ14まで進む。§10-13)。
   phillboss: [
@@ -2797,7 +2808,7 @@ export const runSurielTick = (
       lastDamagedAtGame: player.lastDamagedAtGame,
     });
   };
-  // AI_HUMANIZE.md B2 ★未決#14(社長裁定2026-09-02=(a)): ring-beam-windupの帯(Phase2の2本目=ring2込み)
+  // AI_HUMANIZE.md B2 ★未決#14(社長裁定2026-09-02=(a)): ring-beam-windupの帯(1本目だけ。2本目は settleRing2 が自分の時刻で確定する)
   // は episodeShape.ts の episodeShapeFor へ1本化した(旧 surielRingBeamBands と同一式・数値の複製なし)。
   const surielRingBeamShape = (): CounterReachShape =>
     episodeShapeFor('suriel', 'ring-beam-windup', suriel) ?? { kind: 'body' };
@@ -2812,6 +2823,22 @@ export const runSurielTick = (
     const ringshotAim = resolveBossHateAim(suriel, { x: pcx, y: pcy }, store.summons, newGameTime);
     patch.aiTargetX = 2 * ringshotAim.x - scx; patch.aiTargetY = 2 * ringshotAim.y - scy; // 対象の反対側=挟む
     patch.aiStartedAt = newGameTime; patch.hateTarget = ringshotAim.side;
+    // v0.25.3200(社長指示「後半武器が2つに増えるのであれば、レーザーも2つに増えて。配置を
+    // それぞれ別の場所から狙ってくる感じ」): Phase2は2本目の環を**狙い点の周りへ90°回した別の場所**へ
+    // 展開する(1本目=対象の反対側/2本目=横合い=別角度から挟む)。
+    // 社長指示2026-11-30「2本目を0.5秒タイミングずらして」: 2本目の展開・溜め・判定は全部 SURIEL_RING2_DELAY_MS
+    // 遅れる(時刻は surielRingshotTimes)。展開先と始点は技の開始時に決めておく(1本目の州が進むと aiTarget が
+    // ビームのロック点へ書き換わるため)。始点=2本目のいまの位置(遅れて動き出すまでその場に留まる)。
+    if (surielRingCount(phase) === 2) {
+      // 旧式(ring-move-windup 内の毎tick計算)と同じ: rv=1本目の到達点−狙い点(=狙い点−本体中心)、2本目=狙い点+rvを+90°。
+      const rvx = ringshotAim.x - scx, rvy = ringshotAim.y - scy;
+      patch.surielRing2 = {
+        fromX: suriel.ring2X ?? patch.aiFromX, fromY: suriel.ring2Y ?? patch.aiFromY,
+        toX: ringshotAim.x - rvy, toY: ringshotAim.y + rvx,
+      };
+    } else {
+      patch.surielRing2 = undefined;
+    }
   };
   const beginSurielRingspin = (): void => {
     patch.bossState = 'ring-spin-windup'; patch.bossStateUntil = newGameTime + SR_T.ringspin.windup;
@@ -2831,6 +2858,20 @@ export const runSurielTick = (
     const gazeAim = resolveBossHateAim(suriel, { x: pcx, y: pcy }, store.summons, newGameTime);
     patch.aiTargetX = gazeAim.x; patch.aiTargetY = gazeAim.y; patch.hateTarget = gazeAim.side;
   };
+  // 四重の金環(社長指示2026-11-30): 4周の形は技の開始時に決める(本体は技の間その場に留まる)。
+  // 環の回り始めの角度=いまの相手の方向(4周とも同じ角度から回り、同じ角度で止まる=次の周へは半径方向に移る)。
+  const beginSurielQuadring = (): void => {
+    const hp = surielHoverPoint(scx, scy);
+    const laps = surielQuadLaps(scx, scy, sHomeX, sHomeY, GATE_ARENA_RADIUS, SR_T.ringspin.radius, SR_T.quadring.halfWidth);
+    patch.surielQuad = {
+      laps, lap: 0,
+      // 1周目は相手の方向から、2周目以降は前の周の終点に一番近い点から回り始める(周ごとに向きが反転)。
+      startAngs: surielQuadStartAngles(laps, Math.atan2(pcy - scy, pcx - scx)),
+      fromX: suriel.ringX ?? hp.x, fromY: suriel.ringY ?? hp.y,
+    };
+    patch.bossState = 'quadring-windup'; patch.bossStateUntil = newGameTime + SR_T.quadring.windup;
+    patch.surielQuadReadyAt = newGameTime + SURIEL_QUADRING_CD_MS;
+  };
   /** 選ばれた技を始める(予告SEは全技共通=旧実装のとおり分岐の手前で1回)。 */
   const startSurielMove = (k: AngelMoveKey): void => {
     sfx.alert();
@@ -2838,7 +2879,81 @@ export const runSurielTick = (
     if (k === 'sr-ringshot') beginSurielRingshot(hp0.x, hp0.y);
     else if (k === 'sr-ringspin') beginSurielRingspin();
     else if (k === 'sr-sweep') beginSurielSweep();
+    else if (k === 'sr-quadring') beginSurielQuadring();
     else beginSurielGaze();
+  };
+
+  // ---- 環の射出 Phase2 の2本目(社長指示2026-11-30「2本目を0.5秒タイミングずらして出現させて」) ----
+  // 2本目の時刻は技の開始(aiStartedAt)から surielRingshotTimes(…, SURIEL_RING2_DELAY_MS) で決まる=1本目の州の
+  // 進み方に引きずられない。予告(pixiScene)も同じ関数を読む=「予告が消え切る=判定が始まる」が2本目自身の時刻で揃う。
+  // 狙い(ロック点)は1本目と同じ点(aiTargetX/Y)=挟み撃ちの形を保つ(1本目のロックは2本目の溜めより前に済んでいる)。
+  const r2 = suriel.surielRing2;
+  const r2Times = r2
+    ? surielRingshotTimes(suriel.aiStartedAt ?? newGameTime, SR_T.ringshot.moveMs, SR_T.ringshot.beamWindup, SR_T.ringshot.active, SURIEL_RING2_DELAY_MS)
+    : null;
+  /** 2本目の環の位置(遅れて動き出すまで始点に留まる→展開先へ直線で移る→展開先に留まる)。 */
+  const placeRing2 = (): void => {
+    if (!r2 || !r2Times) return;
+    const t2 = Math.max(0, Math.min(1, (newGameTime - r2Times.moveStart) / SR_T.ringshot.moveMs));
+    patch.ring2X = r2.fromX + (r2.toX - r2.fromX) * t2; patch.ring2Y = r2.fromY + (r2.toY - r2.fromY) * t2;
+  };
+  /** 2本目の判定が出ている間か。 */
+  const ring2Live = (): boolean => r2Times !== null && newGameTime >= r2Times.activeStart && newGameTime < r2Times.activeEnd;
+  /**
+   * research/AI_HUMANIZE.md B1(コマ台帳・記録専用・品質監査A-3): 2本目の溜めの満了(=2本目の判定の始まりを
+   * またいだ最初のフレーム)に、**2本目の帯1本だけ**でコマを確定する(1本目は ring-beam-windup の満了で確定済み)。
+   * 中断(force)の時は T=2本目の判定の始まり(他の溜めの中断と同じ)。1技1回。
+   */
+  const settleRing2 = (force: boolean): void => {
+    if (!r2 || !r2Times || s.suriel.ring2SettledFor === suriel.aiStartedAt) return;
+    if (!force && newGameTime < r2Times.activeStart) return;
+    s.suriel.ring2SettledFor = suriel.aiStartedAt;
+    const tx0 = suriel.aiTargetX ?? scx, ty0 = suriel.aiTargetY ?? scy;
+    let dx = tx0 - r2.toX, dy = ty0 - r2.toY; const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+    settleSurielHabit(
+      'ring-beam-windup',
+      { kind: 'band', bands: [{ fx: r2.toX, fy: r2.toY, tx: r2.toX + dx * SR_T.beam.range, ty: r2.toY + dy * SR_T.beam.range, halfWidth: SR_T.beam.halfWidth }] },
+      force ? r2Times.activeStart : newGameTime, r2.toX, r2.toY, tx0, ty0,
+    );
+  };
+  /**
+   * 2本目のビームの判定(判定・威力・カウンターとも1本目と同一。二重ヒットは被弾i-frameが吸収)。
+   * カウンター成立なら技を中断して true。
+   */
+  const fireRing2Beam = (srShield: ReturnType<typeof currentFriendlyShield>, pr: number): boolean => {
+    if (!r2 || !ring2Live()) return false;
+    if (s.suriel.ring2SfxFor !== suriel.aiStartedAt) { s.suriel.ring2SfxFor = suriel.aiStartedAt; sfx.beam(semitoneRate(SURIEL_RING2_PITCH_SEMITONES)); }
+    const tx0 = suriel.aiTargetX ?? scx, ty0 = suriel.aiTargetY ?? scy;
+    const f2x = r2.toX, f2y = r2.toY;
+    let countered = false;
+    let d2x = tx0 - f2x, d2y = ty0 - f2y; const dl2 = Math.hypot(d2x, d2y) || 1; d2x /= dl2; d2y /= dl2;
+    const full2x = f2x + d2x * SR_T.beam.range, full2y = f2y + d2y * SR_T.beam.range;
+    const srSplit2 = srShield ? splitBeamAtShield(f2x, f2y, full2x, full2y, SR_T.beam.halfWidth, srShield, true) : null; // 2本目も盾が壁
+    const reaches2 = (x: number, y: number, r: number): boolean =>
+      srSplit2 ? beamStripsHit(srSplit2.strips, x, y, r, false)
+        : distToSegment({ x, y }, { x: f2x, y: f2y }, { x: full2x, y: full2y }) <= SR_T.beam.halfWidth + r;
+    if (srSplit2 && srShield) noteShieldBeam(srShield, srSplit2, deltaTime, suriel);
+    if (reaches2(pcx, pcy, pr)) {
+      const cp2 = useGameStore.getState().player;
+      if (isCounterActive(cp2, Date.now())) {
+        surielCounterHit(pcx, pcy); countered = true;
+        patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
+      } else {
+        const died = useGameStore.getState().damagePlayer(suriel.damage, `${enemyDeathLabel(suriel.type)}の環の射出`, pcx, pcy, undefined, undefined, 'suriel-ring', undefined, undefined, { type: suriel.type, id: suriel.id }); // G4a計測タグ(記録専用)
+        if (died) onPlayerDeath(pcx, pcy);
+      }
+    }
+    // ★写し修正(2026-08-27裁定「はい」): 2本目のビームも守護霊で同じ判定時置換(プレイヤー優先)。
+    if (!countered) {
+      const gb = ghostAllyBodyFor(suriel.id);
+      if (gb && reaches2(gb.x, gb.y, gb.r) && fireGhostStrikeCounter(suriel, gb.x, gb.y, sfx)) {
+        countered = true;
+        patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
+      }
+    }
+    // research/MUTANT_HERO.md §4-2: 同じ形で守護霊と英雄にも当てる。
+    hitOthers(countered, { kind: 'test', hits: (hx, hy, hr) => reaches2(hx, hy, hr), fx: f2x, fy: f2y }, suriel.damage, suriel.id, 'suriel-ring');
+    return countered;
   };
 
   const deployed = surielRingDeployed(suriel.ringX, suriel.ringY, scx, scy);
@@ -2847,8 +2962,9 @@ export const runSurielTick = (
   let sGhostFire: GhostCounterFire | null = null;
   if (surielFull) {
     patch.bossState = 'chase'; patch.bossNextActionAt = newGameTime + AN_C.stunNextActionMs;
-  } else if ((sGhostFire = takeGhostAngelCounter(suriel)) !== null) {
+  } else if (!(st === 'ring2-tail' && !ring2Live()) && (sGhostFire = takeGhostAngelCounter(suriel)) !== null) {
     // v0.25.2480: 守護霊カウンター成立(効果=プレイヤー成立の各州分岐と同一のchase復帰)。
+    // ring2-tail は2本目の判定が出ている間だけ成立する(2本目の溜めの間は1本目の溜めと同じく不成立=2巡目監査A-2)。
     surielCounterHit(scx, scy, sGhostFire);
     patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
   } else if (takeAngelPlay(suriel, 'suriel', startSurielMove)) {
@@ -2867,14 +2983,16 @@ export const runSurielTick = (
     }
     if (newGameTime >= (suriel.bossNextActionAt ?? 0)) {
       const dist = Math.hypot(pcx - scx, pcy - scy);
-      const scripted = chooseScriptMove(suriel, 'suriel', phase, () => pickSurielMove(dist, deployed));
+      const quadReady = newGameTime >= (suriel.surielQuadReadyAt ?? 0);
+      const scripted = chooseScriptMove(suriel, 'suriel', phase, () => pickSurielMove(dist, deployed, Math.random, quadReady));
       const move = scripted.move;
       patch.bossScriptQueue = scripted.remaining;
       if (move) {
         startSurielMove(
           move === 'ringshot' ? 'sr-ringshot'
             : move === 'ringspin' ? 'sr-ringspin'
-              : move === 'sweep' ? 'sr-sweep' : 'sr-gaze',
+              : move === 'sweep' ? 'sr-sweep'
+                : move === 'quadring' ? 'sr-quadring' : 'sr-gaze',
         );
       }
     }
@@ -2887,16 +3005,8 @@ export const runSurielTick = (
       const elapsed = newGameTime - (suriel.aiStartedAt ?? newGameTime);
       const t = Math.max(0, Math.min(1, elapsed / SR_T.ringshot.moveMs));
       patch.ringX = fx0 + (tx0 - fx0) * t; patch.ringY = fy0 + (ty0 - fy0) * t;
-      // v0.25.3200(社長指示「後半武器が2つに増えるのであれば、レーザーも2つに増えて。配置を
-      // それぞれ別の場所から狙ってくる感じ」): Phase2は2本目の環を**狙い点の周りへ90°回した別の場所**へ
-      // 同時展開する(1本目=対象の反対側/2本目=横合い=別角度から挟む)。展開先は
-      // 「到達点=2×狙い−本体中心」の逆算で毎tick決まる(本体はringshot中静止=値は安定)。
-      if (surielRingCount(phase) === 2) {
-        const aimx = (tx0 + scx) / 2, aimy = (ty0 + scy) / 2;
-        const rvx = tx0 - aimx, rvy = ty0 - aimy;
-        const r2tx = aimx - rvy, r2ty = aimy + rvx; // 狙い点まわり+90°
-        patch.ring2X = fx0 + (r2tx - fx0) * t; patch.ring2Y = fy0 + (r2ty - fy0) * t;
-      }
+      // Phase2の2本目(展開先は技の開始時に surielRing2 へ決めてある・SURIEL_RING2_DELAY_MS 遅れて動く)。
+      placeRing2();
       if (elapsed >= SR_T.ringshot.moveMs) {
         patch.bossState = 'ring-beam-windup';
         patch.bossStateUntil = newGameTime + SR_T.ringshot.beamWindup;
@@ -2907,6 +3017,7 @@ export const runSurielTick = (
       }
     }
   } else if (st === 'ring-beam-windup') {
+    placeRing2();
     const { overlap, counterActive } = bodyOverlapNow(suriel);
     if (overlap && counterActive) {
       // ★検収是正(§1-0例外・中6): 溜め中カウンター成立による州中断もコマを確定する
@@ -2919,7 +3030,7 @@ export const runSurielTick = (
     } else if (newGameTime >= (suriel.bossStateUntil ?? 0)) {
       // research/AI_HUMANIZE.md B1(コマ台帳・記録専用・挙動不変): 州満了=ビームの帯('ring-active'で
       // 実際に判定する式と同一——起点=環の到達点[aiFrom]、向き=aiFrom→aiTarget、長さ=SR_T.beam.range)。
-      // ★検収是正(中1): Phase2は2本目(ring2)もbandsへ列挙する(surielRingBeamBands参照)。
+      // 帯は1本目だけ。2本目は settleRing2 が自分の時刻(2本目の判定の始まり)で確定する(社長指示2026-11-30「0.5秒ずらして」)。
       settleSurielHabit(
         'ring-beam-windup', surielRingBeamShape(), newGameTime,
         suriel.aiFromX ?? scx, suriel.aiFromY ?? scy, suriel.aiTargetX ?? scx, suriel.aiTargetY ?? scy,
@@ -2962,39 +3073,34 @@ export const runSurielTick = (
     }
     // research/MUTANT_HERO.md §4-2: 同じ形で守護霊と英雄にも当てる(プレイヤーの判定は不変・プレイヤーの被弾/カウンターに関係なく毎回)。
     hitOthers(countered, { kind: 'test', hits: (hx, hy, hr) => srReaches(srSplit1, fx0, fy0, ex, ey, hx, hy, hr), fx: fx0, fy: fy0 }, suriel.damage, suriel.id, 'suriel-ring');
-    // v0.25.3200: Phase2の2本目のビーム(2本目の環→同じロック対象)。判定・威力・カウンターとも1本目と同一。
-    // 二重ヒットは被弾i-frameが吸収する(1本目と同じ経路)。
-    if (!countered && suriel.ring2X !== undefined && suriel.ring2Y !== undefined) {
-      const f2x = suriel.ring2X, f2y = suriel.ring2Y;
-      let d2x = tx0 - f2x, d2y = ty0 - f2y; const dl2 = Math.hypot(d2x, d2y) || 1; d2x /= dl2; d2y /= dl2;
-      const full2x = f2x + d2x * SR_T.beam.range, full2y = f2y + d2y * SR_T.beam.range;
-      const srSplit2 = srShield ? splitBeamAtShield(f2x, f2y, full2x, full2y, SR_T.beam.halfWidth, srShield, true) : null; // 2本目も盾が壁(上と同じ)
-      const e2x = full2x, e2y = full2y;
-      if (srSplit2 && srShield) noteShieldBeam(srShield, srSplit2, deltaTime, suriel);
-      if (srReaches(srSplit2, f2x, f2y, e2x, e2y, pcx, pcy, pr)) {
-        const cp2 = useGameStore.getState().player;
-        if (isCounterActive(cp2, Date.now())) {
-          surielCounterHit(pcx, pcy); countered = true;
-          patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
-        } else {
-          const died = useGameStore.getState().damagePlayer(suriel.damage, `${enemyDeathLabel(suriel.type)}の環の射出`, pcx, pcy, undefined, undefined, 'suriel-ring', undefined, undefined, { type: suriel.type, id: suriel.id }); // G4a計測タグ(記録専用)
-          if (died) onPlayerDeath(pcx, pcy);
-        }
-      }
-      // ★写し修正(2026-08-27裁定「はい」): 2本目のビームも守護霊で同じ判定時置換(プレイヤー優先)。
-      if (!countered) {
-        const gb = ghostAllyBodyFor(suriel.id);
-        if (gb && srReaches(srSplit2, f2x, f2y, e2x, e2y, gb.x, gb.y, gb.r)
-          && fireGhostStrikeCounter(suriel, gb.x, gb.y, sfx)) {
-          countered = true;
-          patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
-        }
-      }
-      // research/MUTANT_HERO.md §4-2: 同じ形で守護霊と英雄にも当てる(プレイヤーの判定は不変・プレイヤーの被弾/カウンターに関係なく毎回)。
-      hitOthers(countered, { kind: 'test', hits: (hx, hy, hr) => srReaches(srSplit2, f2x, f2y, e2x, e2y, hx, hy, hr), fx: f2x, fy: f2y }, suriel.damage, suriel.id, 'suriel-ring');
-    }
+    // v0.25.3200: Phase2の2本目のビーム(2本目の環→同じロック対象)。社長指示2026-11-30: 2本目は自分の時刻
+    // (1本目+SURIEL_RING2_DELAY_MS)の間だけ判定する。1本目でカウンター中断されたら2本目も出さない。
+    placeRing2();
+    if (!countered) { settleRing2(false); countered = fireRing2Beam(srShield, pr); }
     // ★格闘の構えで受けられた光線はここで中断=満了と同じ処理で技の後の休みへ(research/BRAWLER.md §12-3d・社長指示2026-11-10)。カウンター成立(上)が同じ回にあればそちらが優先(今どおり)。
     if (!countered && (takeBrawlerBeamCut(suriel.id, newGameTime) || newGameTime >= (suriel.bossStateUntil ?? 0))) {
+      if (r2Times && newGameTime < r2Times.activeEnd) {
+        // 1本目は撃ち終わったが2本目がまだ(溜め中/発射中)=2本目が終わるまで技を続ける(社長指示2026-11-30)。
+        patch.bossState = 'ring2-tail'; patch.bossStateUntil = r2Times.activeEnd;
+      } else {
+        patch.bossState = 'ring-recover'; patch.bossStateUntil = newGameTime + choreographyRecoverMs(SR_T.ringshot.recover, (suriel.bossScriptQueue?.length ?? 0) > 0);
+      }
+    }
+  } else if (st === 'ring2-tail') {
+    // 環の射出 Phase2: 1本目は撃ち終わり、2本目の溜め/発射だけが残っている間(社長指示2026-11-30)。
+    placeRing2();
+    let countered = false;
+    if (!ring2Live()) {
+      // 2本目の溜めの間は、他の溜めと同じく本体へのカウンターで技が止まる。
+      const { overlap, counterActive } = bodyOverlapNow(suriel);
+      if (overlap && counterActive) {
+        settleRing2(true);
+        surielCounterHit(scx, scy); countered = true;
+        patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
+      }
+    }
+    if (!countered) { settleRing2(false); countered = fireRing2Beam(currentFriendlyShield(), Math.max(player.width, player.height) / 2); }
+    if (!countered && ((ring2Live() && takeBrawlerBeamCut(suriel.id, newGameTime)) || newGameTime >= (suriel.bossStateUntil ?? 0))) {
       patch.bossState = 'ring-recover'; patch.bossStateUntil = newGameTime + choreographyRecoverMs(SR_T.ringshot.recover, (suriel.bossScriptQueue?.length ?? 0) > 0);
     }
   } else if (st === 'ring-recover') {
@@ -3054,6 +3160,96 @@ export const runSurielTick = (
       patch.bossState = 'ring-spin-recover'; patch.bossStateUntil = newGameTime + choreographyRecoverMs(SR_T.ringspin.recover, (suriel.bossScriptQueue?.length ?? 0) > 0);
     }
   } else if (st === 'ring-spin-recover') {
+    const { overlap, counterActive } = bodyOverlapNow(suriel);
+    if (overlap && counterActive) {
+      surielCounterHit(scx, scy); patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
+    } else if (newGameTime >= (suriel.bossStateUntil ?? 0)) {
+      patch.bossState = 'chase'; patch.bossNextActionAt = scriptOrNeutralAt(newGameTime, suriel);
+    }
+  } else if (st === 'quadring-windup') {
+    // ---- 四重の金環(社長指示2026-11-30): 各周の溜め。1周目=技の溜め / 2〜4周目=周の間(この間に次の周の予告が流れる) ----
+    const q = suriel.surielQuad;
+    const lap = q?.laps[q.lap];
+    if (!q || !lap) {
+      patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
+    } else {
+      const dur = q.lap === 0 ? SR_T.quadring.windup : SR_T.quadring.gapMs;
+      const t = Math.max(0, Math.min(1, 1 - ((suriel.bossStateUntil ?? newGameTime) - newGameTime) / Math.max(1, dur)));
+      if (q.lap === 0) {
+        // 1周目の溜め: 環を回り始めの点へ運ぶ(慣性: 加速して減速して着く=1周目は止まった所から加速して回り出す)。
+        const p0 = surielQuadLapPos(lap, 0, q.startAngs[0], 0);
+        const e = 0.5 - 0.5 * Math.cos(Math.PI * t);
+        patch.ringX = q.fromX + (p0.x - q.fromX) * e; patch.ringY = q.fromY + (p0.y - q.fromY) * e;
+      } else {
+        // 周の間: 前の周の終わりの速度を引き継いで次の周の回り始めへ入る(エルミート補間・判定の時刻は不変)。
+        const gp = surielQuadGapPos(q.laps, q.startAngs, q.lap, t, SR_T.quadring.gapMs, SR_T.quadring.lapMs);
+        patch.ringX = gp.x; patch.ringY = gp.y;
+      }
+      // research/AI_HUMANIZE.md B1(コマ台帳・記録専用): 周ごとの溜めの満了=その周の形(episodeShape の
+      // suriel:quadring-windup)。中断・満了とも T=その周の判定の始まり(他の溜めと同じ)。
+      const settleLap = (T: number): void => settleSurielHabit(
+        'quadring-windup', episodeShapeFor('suriel', 'quadring-windup', suriel) ?? { kind: 'body' },
+        T, lap.cx, lap.cy, lap.cx, lap.cy,
+      );
+      const { overlap, counterActive } = bodyOverlapNow(suriel);
+      if (overlap && counterActive) {
+        settleLap(suriel.bossStateUntil ?? newGameTime);
+        surielCounterHit(scx, scy); patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
+      } else if (newGameTime >= (suriel.bossStateUntil ?? 0)) {
+        settleLap(newGameTime);
+        patch.bossState = 'quadring-spin'; patch.bossStateUntil = newGameTime + SR_T.quadring.lapMs; patch.aiStartedAt = newGameTime;
+        // 回転斬と同じ技SE。周ごとにピッチを上げる(+0/+2/+4/+7 半音・クリエイティブ監査2026-11-30)。
+        sfx.shot(semitoneRate(SURIEL_QUAD_PITCH_SEMITONES[q.lap] ?? 0));
+      }
+    }
+  } else if (st === 'quadring-spin') {
+    // ---- 四重の金環: 1周(判定は回転斬と同じく、回っている間ずっと、その周の円/輪の帯の全体) ----
+    const q = suriel.surielQuad;
+    const lap = q?.laps[q.lap];
+    if (!q || !lap) {
+      patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
+    } else {
+      // 環の位置: 周ごとに向きが反転し、1周目は加速・2/3周目は等速に近く・4周目は減速(surielScript)。
+      const rp = surielQuadLapPos(lap, q.lap, q.startAngs[q.lap] ?? 0, (newGameTime - (suriel.aiStartedAt ?? newGameTime)) / Math.max(1, SR_T.quadring.lapMs));
+      patch.ringX = rp.x; patch.ringY = rp.y;
+      const pr = Math.max(player.width, player.height) / 2;
+      let countered = false;
+      if (surielQuadLapHits(lap, pcx, pcy, pr)
+        && !shieldGuardsPlayerArea(lap.cx, lap.cy, 'suriel')) { // research/SHIELD_BLOCK.md §1(円): 回転斬と同じ(その周の中心から見て盾の影なら防ぐ)
+        const cp = useGameStore.getState().player;
+        if (isCounterActive(cp, Date.now())) {
+          // 回転斬と同じ: カウンター成立で**技を中断**(残りの周も出さない)。
+          surielCounterHit(pcx, pcy); countered = true;
+          patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
+        } else {
+          // 末尾=被弾反撃の相手: 1周目(本体中心の円=近接)だけ渡す。2〜4周目は本体から離れた輪(サークルの縁など)
+          // =近接ではないので渡さない(環の射出と同じ扱い・品質監査A-4)。
+          const died = useGameStore.getState().damagePlayer(suriel.damage, `${enemyDeathLabel(suriel.type)}の四重の金環`, pcx, pcy, undefined, undefined, 'suriel-ring', undefined, q.lap === 0 ? suriel.id : undefined); // G4a計測タグ(記録専用・金環=1つの技)
+          if (died) onPlayerDeath(pcx, pcy);
+        }
+      }
+      // 守護霊も同じ形で判定時置換(プレイヤー優先)。
+      if (!countered) {
+        const gb = ghostAllyBodyFor(suriel.id);
+        if (gb && surielQuadLapHits(lap, gb.x, gb.y, gb.r)
+          && fireGhostStrikeCounter(suriel, gb.x, gb.y, sfx)) {
+          countered = true;
+          patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
+        }
+      }
+      hitOthers(countered, { kind: 'test', hits: (hx, hy, hr) => surielQuadLapHits(lap, hx, hy, hr), fx: lap.cx, fy: lap.cy }, suriel.damage, suriel.id, 'suriel-ring');
+      if (!countered && newGameTime >= (suriel.bossStateUntil ?? 0)) {
+        if (q.lap + 1 < q.laps.length) {
+          // 次の周の溜め(=周の間)。環は今の位置から次の周の回り始めへ移る。
+          patch.surielQuad = { ...q, lap: q.lap + 1, fromX: patch.ringX, fromY: patch.ringY };
+          patch.bossState = 'quadring-windup'; patch.bossStateUntil = newGameTime + SR_T.quadring.gapMs;
+        } else {
+          sfx.beam(); // 4周目の終わりの締めの音(クリエイティブ監査2026-11-30・ビームの音の流用)
+          patch.bossState = 'quadring-recover'; patch.bossStateUntil = newGameTime + choreographyRecoverMs(SR_T.quadring.recover, (suriel.bossScriptQueue?.length ?? 0) > 0);
+        }
+      }
+    }
+  } else if (st === 'quadring-recover') {
     const { overlap, counterActive } = bodyOverlapNow(suriel);
     if (overlap && counterActive) {
       surielCounterHit(scx, scy); patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
@@ -3156,7 +3352,7 @@ export const runSurielTick = (
   // **2本目のビーム**を撃つ(展開/判定は上のringshot各州が書く)。技が終わったら高速で1本目の横へ帰投する
   // (瞬間移動だと「消えて湧いた」に見えるため。既に横に居る平時は従来どおり毎tick即位置=挙動不変)。
   {
-    const inRingshot = st === 'ring-move-windup' || st === 'ring-beam-windup' || st === 'ring-active' || st === 'ring-recover'
+    const inRingshot = st === 'ring-move-windup' || st === 'ring-beam-windup' || st === 'ring-active' || st === 'ring2-tail' || st === 'ring-recover'
       || patch.bossState === 'ring-move-windup';
     if (surielRingCount(phase) === 2) {
       if (!inRingshot) {

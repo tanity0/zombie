@@ -43,6 +43,8 @@ const CLAIM_OWNERS: Record<string, string> = {
   thrust: 'angel-handler(突きカプセル)',
   'ring-active': 'angel-handler(ビーム線分×2本)',
   'ring-spin': 'angel-handler(回転円)',
+  'quadring-spin': 'angel-handler(四重の金環の円/輪の帯・社長指示2026-11-30)',
+  'ring2-tail': 'angel-handler(環の射出 Phase2 の遅れて撃つ2本目のビーム線分)',
 };
 
 describe('守護霊カウンター: 機会州の全数に消費担当がある(担当の無い州を作らない)', () => {
@@ -89,6 +91,7 @@ describe('着弾逆算の宣言表(IMPACT_AT_WINDUP_END_BOSS_STATES)', () => {
     'suriel:sweep-windup': 'sweep',
     'suriel:ring-spin-windup': 'ring-spin',
     'suriel:ring-beam-windup': 'ring-active',
+    'suriel:quadring-windup': 'quadring-spin',
   };
   it('表の全予告に後続判定(機会州 or 爆風)がある', () => {
     for (const w of IMPACT_AT_WINDUP_END_BOSS_STATES) {

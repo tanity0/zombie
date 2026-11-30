@@ -52,6 +52,7 @@ export const LIVE_EPISODE_KEYS: readonly string[] = [
   'miguel:harai-windup', 'miguel:tate-windup',
   'uri:sweep-windup', 'uri:downslash-windup',
   'suriel:sweep-windup', 'suriel:ring-spin-windup', 'suriel:ring-beam-windup',
+  'suriel:quadring-windup',
   'giantbat:g-stomp-windup', 'giantbat:g-sweep-windup', 'giantbat:g-slam-windup',
   'giantbat:g-glide-windup', 'giantbat:g-dive-windup', 'giantbat:g-wing-windup',
   'giantbat:g-trishot-windup', 'giantbat:g-reach-windup', 'giantbat:g-tailslam-windup',
@@ -110,21 +111,25 @@ export const episodeShapeFor = (enemyType: string, state: string, enemy: Enemy):
     case 'suriel:ring-spin-windup':
       // 自分中心(軸退化)。中心はスリィエル本体(scx,scy=ecx,ecy)。
       return { kind: 'circle', cx: ecx, cy: ecy, radius: ANGEL_SURIEL_RINGSPIN_RADIUS };
+    case 'suriel:quadring-windup': {
+      // 四重の金環(社長指示2026-11-30)の今の周。1周目=本体中心の円(判定と同じ)。2〜4周目は輪の帯だが
+      // CounterReachShape に輪が無いため、外縁の円で近似する(コマ台帳・守護霊の位置取りの記録用=判定には使わない)。
+      const q = enemy.surielQuad;
+      const lap = q?.laps[q.lap];
+      if (!lap) return { kind: 'circle', cx: ecx, cy: ecy, radius: ANGEL_SURIEL_RINGSPIN_RADIUS }; // 技の外(1周目の形)
+      return { kind: 'circle', cx: lap.cx, cy: lap.cy, radius: lap.outer };
+    }
     case 'suriel:ring-beam-windup': {
-      // angelBossTick.ts の surielRingBeamBands と同一式。Phase2はring2(2本目)も列挙する(検収是正・中1)。
+      // 1本目のビームの帯(この州の満了=1本目の判定の始まり)。
+      // ★社長指示2026-11-30「2本目を0.5秒タイミングずらして」: Phase2の2本目は1本目より SURIEL_RING2_DELAY_MS 遅れて
+      // 撃つ=この州の満了では当たらない。旧版(検収是正・中1)はここへ2本目も列挙していたが、時刻の違う2本を1つの
+      // 予告(コマ)にまとめないため、1本目だけにした(2本目の時刻は surielScript.surielRingshotTimes が持つ)。
       const rbfx = enemy.aiFromX ?? ecx, rbfy = enemy.aiFromY ?? ecy;
       const rbtx0 = enemy.aiTargetX ?? ecx, rbty0 = enemy.aiTargetY ?? ecy;
       let rbdx = rbtx0 - rbfx, rbdy = rbty0 - rbfy;
       const rbdl = Math.hypot(rbdx, rbdy) || 1; rbdx /= rbdl; rbdy /= rbdl;
       const rbex = rbfx + rbdx * ANGEL_SURIEL_BEAM_RANGE, rbey = rbfy + rbdy * ANGEL_SURIEL_BEAM_RANGE;
-      const bands = [{ fx: rbfx, fy: rbfy, tx: rbex, ty: rbey, halfWidth: ANGEL_SURIEL_BEAM_HALF_WIDTH }];
-      if (enemy.ring2X !== undefined && enemy.ring2Y !== undefined) {
-        let d2x = rbtx0 - enemy.ring2X, d2y = rbty0 - enemy.ring2Y;
-        const dl2 = Math.hypot(d2x, d2y) || 1; d2x /= dl2; d2y /= dl2;
-        const e2x = enemy.ring2X + d2x * ANGEL_SURIEL_BEAM_RANGE, e2y = enemy.ring2Y + d2y * ANGEL_SURIEL_BEAM_RANGE;
-        bands.push({ fx: enemy.ring2X, fy: enemy.ring2Y, tx: e2x, ty: e2y, halfWidth: ANGEL_SURIEL_BEAM_HALF_WIDTH });
-      }
-      return { kind: 'band', bands };
+      return { kind: 'band', bands: [{ fx: rbfx, fy: rbfy, tx: rbex, ty: rbey, halfWidth: ANGEL_SURIEL_BEAM_HALF_WIDTH }] };
     }
 
     // ---- 城ボス(#14の作り方どおり。寸法はこのファイル上の定数) ----

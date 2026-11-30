@@ -18,9 +18,9 @@ const mkEnemy = (overrides: Partial<Enemy> = {}): Enemy => ({
   ...overrides,
 } as Enemy);
 
-describe('LIVE_EPISODE_KEYS ⊆ EPISODE_KEYS(34州のうち16州が対象)', () => {
-  it('16件・全てEPISODE_KEYSに含まれる', () => {
-    expect(LIVE_EPISODE_KEYS.length).toBe(16);
+describe('LIVE_EPISODE_KEYS ⊆ EPISODE_KEYS(35州のうち17州が対象)', () => {
+  it('17件・全てEPISODE_KEYSに含まれる(16+スリエルの四重の金環)', () => {
+    expect(LIVE_EPISODE_KEYS.length).toBe(17);
     for (const k of LIVE_EPISODE_KEYS) expect(EPISODE_KEYS).toContain(k);
   });
 });
@@ -42,7 +42,7 @@ describe('episodeShapeFor: live 16州で期待どおりの図形を返す', () =
     expect(episodeShapeFor('uri', 'downslash-windup', e)?.kind).toBe('band');
   });
 
-  it('suriel:sweep-windup = 帯 / ring-spin-windup = 自分中心円 / ring-beam-windup = 帯(ring2で2本)', () => {
+  it('suriel:sweep-windup = 帯 / ring-spin-windup = 自分中心円 / ring-beam-windup = 帯(1本目だけ。2本目は0.5秒遅れて撃つ)', () => {
     const e = mkEnemy({ type: 'suriel', x: 0, y: 0, width: 40, height: 40, aiFromX: 20, aiFromY: 20, aiTargetX: 220, aiTargetY: 20 });
     expect(episodeShapeFor('suriel', 'sweep-windup', e)?.kind).toBe('band');
     const spin = episodeShapeFor('suriel', 'ring-spin-windup', e);
@@ -52,7 +52,8 @@ describe('episodeShapeFor: live 16州で期待どおりの図形を返す', () =
     if (beam1?.kind === 'band') expect(beam1.bands.length).toBe(1);
     const beam2 = episodeShapeFor('suriel', 'ring-beam-windup', { ...e, ring2X: 400, ring2Y: 20 });
     expect(beam2?.kind).toBe('band');
-    if (beam2?.kind === 'band') expect(beam2.bands.length).toBe(2); // 検収是正・中1: Phase2は2本
+    // 社長指示2026-11-30: 2本目は1本目より遅れて撃つ=1本目の溜めの満了(この州の形)には入れない。
+    if (beam2?.kind === 'band') expect(beam2.bands.length).toBe(1);
   });
 
   it('giantbat:g-stomp-windup = 自分中心円(gStompRadius優先、無ければフォールバック定数)', () => {

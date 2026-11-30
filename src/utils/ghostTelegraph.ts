@@ -238,6 +238,14 @@ put(LEDGER, ['g-nova-windup', 'g-nova-active'], {
   coverage: 'ghost', ghostShape: { kind: 'circle-self', radius: NOVA_RADIUS_END_MIRROR },
   note: '自己中心に広がる輪。終点(aiTarget)を持たないので既存の帯ルールに掛からない=外へ抜ける向きを足す。',
 });
+put(LEDGER, ['ring2-tail'], {
+  coverage: 'none',
+  note: 'スリィエルの環の射出 Phase2 で、遅れて撃つ2本目だけが残っている間(社長指示2026-11-30)。2本目の起点は Enemy.surielRing2 にあり aiFrom ではない=既存の帯ルールでは形が作れない。守護霊は既存の被弾規則で受ける。',
+});
+put(LEDGER, ['quadring-windup', 'quadring-spin'], {
+  coverage: 'none',
+  note: 'スリィエルの四重の金環(社長指示2026-11-30)。周ごとに中心と半径が変わる円/輪の帯(Enemy.surielQuad)=外へ抜ける円1つでも帯1本でもない。守護霊は既存の被弾規則で受ける。',
+});
 put(LEDGER, ['ring-spin-windup', 'ring-spin'], {
   coverage: 'ghost', ghostShape: { kind: 'circle-self', radius: SURIEL_RINGSPIN_RADIUS_MIRROR },
   note: 'スリィエルの回転斬り=本体中心の近接拒否円。',
@@ -341,7 +349,7 @@ put(LEDGER, [
   'idol-aim-recover', 'idol-fan-recover', 'idol-punch-recover', 'idol-roll-recover',
   'idol-snipe-recover', 'idol-orb-recover', 'idol-nade-recover',
   'issen-recover', 'jump-recover', 'lance-recover', 'lantern-recover', 'laser-recover', 'laser-broken', 'mdash-recover',
-  'radial-recover', 'ring-recover', 'ring-spin-recover', 'skadi-blade-recover', 'skadi-ice-recover',
+  'radial-recover', 'ring-recover', 'ring-spin-recover', 'quadring-recover', 'skadi-blade-recover', 'skadi-ice-recover',
   'spear-recover', 'spike-recover', 'sweep-recover', 'tate-recover', 'thrust-recover',
   // v0.25.4204(アクラシエルの実行フェーズ2つ): どちらもこの州自体には避ける図形が無い。
   // 'spear-active'=槍が飛んでいる350ms(危険なのは着地後2秒の起爆円=別の経路)/

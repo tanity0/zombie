@@ -1629,6 +1629,10 @@ export interface Enemy {
     | 'firering-retreat' | 'firering-orbit' | 'firering-recover'
     | 'ring-move-windup' | 'ring-beam-windup' | 'ring-active' | 'ring-recover'
     | 'ring-spin-windup' | 'ring-spin' | 'ring-spin-recover' | 'gaze-windup' | 'gaze-recover'
+    // スリィエル: 環の射出 Phase2 の2本目だけが残っている間(1本目は撃ち終わり・社長指示2026-11-30「2本目を0.5秒ずらして」)
+    | 'ring2-tail'
+    // スリィエル: 四重の金環(社長指示2026-11-30)。windup=各周の溜め / spin=1周 / recover=技の後の休み
+    | 'quadring-windup' | 'quadring-spin' | 'quadring-recover'
     | 'spike-windup' | 'spike' | 'spike-recover' | 'spear-windup' | 'spear-active' | 'spear-recover'
     | 'warp-out' | 'warp-in' | 'warp-active' | 'warp-recover' | 'burst-windup' | 'burst' | 'burst-recover' | 'gaze-active'
     | 'radial-recover' | 'dash-recover' | 'laser-recover'
@@ -1965,6 +1969,22 @@ export interface Enemy {
   ringY?: number;
   ring2X?: number;
   ring2Y?: number;
+  /**
+   * 環の射出 Phase2 の2本目(社長指示2026-11-30「2本目を0.5秒ずらして」)。技の開始時に決める
+   * 展開の始点/終点。時刻は aiStartedAt(=技の開始)+surielScript.surielRingshotTimes(…, SURIEL_RING2_DELAY_MS)。
+   * undefined=2本目なし(Phase1)。
+   */
+  surielRing2?: { fromX: number; fromY: number; toX: number; toY: number };
+  /**
+   * 四重の金環(社長指示2026-11-30)。技の開始時に決める4周の形(surielScript.surielQuadLaps)と
+   * 今の周(0始まり)・各周の環の回り始めの角度(surielScript.surielQuadStartAngles)・1周目の溜めの始めの環の位置。
+   */
+  surielQuad?: {
+    laps: { cx: number; cy: number; radius: number; inner: number; outer: number }[];
+    lap: number; startAngs: number[]; fromX: number; fromY: number;
+  };
+  /** 四重の金環の専用CD(game time)。 */
+  surielQuadReadyAt?: number;
   // §6.28-19(バッチM63): アクラシエル放射棘の「空きセクター」を溜め開始時にロックするビットマスク
   // (8方向=bit0..7、1=空き)。掟W4(テルを出したら必ず撃つ)のため実行まで固定する。
   spikeGapMask?: number;

@@ -1688,11 +1688,18 @@ export const BOSS_PHASE_SHEETS: readonly BossPhaseSheetSpec[] = [
       { state: 'ring-move-windup', seq: [0, 2, 4, 6, 8, 10, 11], mode: 'stretch' },
       { state: 'ring-beam-windup', seq: [12, 13, 14, 15], mode: 'pingpong' },
       { state: 'ring-active', seq: [12, 13, 14, 15], mode: 'pingpong' },
+      // Phase2 で遅れて撃つ2本目だけが残っている間(社長指示2026-11-30)も、掲げたまま。
+      { state: 'ring2-tail', seq: [12, 13, 14, 15], mode: 'pingpong' },
       { state: 'ring-recover', seq: [11, 10, 8, 6, 3, 0], mode: 'stretch' },
       // 環の回転斬: 溜めで掲げ切り、回っている間は掲げたまま、戻りで下ろす。
       { state: 'ring-spin-windup', seq: [0, 2, 4, 6, 8, 10, 11, 12], mode: 'stretch' },
       { state: 'ring-spin', seq: [12, 13, 14, 15], mode: 'pingpong' },
       { state: 'ring-spin-recover', seq: [11, 10, 8, 6, 3, 0], mode: 'stretch' },
+      // 四重の金環(社長指示2026-11-30): 溜め↔1周を4回くり返す技=凝視と同じ `release`(1周目の溜めで掲げ切り、
+      // 以後は4周を終えるまで掲げたまま往復=周ごとに振りかぶり直さない)。戻りで下ろす。
+      { state: 'quadring-windup', seq: [0, 2, 4, 6, 8, 10, 11], loop: [12, 13, 14, 15], mode: 'release', group: 'quadring' },
+      { state: 'quadring-spin', seq: [0, 2, 4, 6, 8, 10, 11], loop: [12, 13, 14, 15], mode: 'release', group: 'quadring' },
+      { state: 'quadring-recover', seq: [11, 10, 8, 6, 3, 0], mode: 'stretch' },
     ],
   },
   // ★スリィエルの詠唱2・手を前へ(社長支給2026-09-29「**スリィエルの演唱2**」)。16コマ(支給 1472×152 → 上の空き2行を落として **92×150**・0.88MB)。

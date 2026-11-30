@@ -64,6 +64,7 @@ const ENTRY_STATE: Readonly<Record<AngelMoveKey, string>> = {
   'sr-ringspin': 'ring-spin-windup',
   'sr-sweep': 'sweep-windup',
   'sr-gaze': 'gaze-windup',
+  'sr-quadring': 'quadring-windup',
   'ac-spike': 'spike-windup',
   'ac-spear': 'spear-windup',
   'ac-warp': 'warp-out',

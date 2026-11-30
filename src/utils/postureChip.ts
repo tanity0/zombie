@@ -276,6 +276,7 @@ export const COUNTER_MOVE_ROWS: readonly CounterMoveRow[] = [
   row('E16', 'スリエル 環の回転斬', 3, 'suriel-ring#spin'),
   row('E17', 'スリエル 本体の薙ぎ', 2, 'suriel-sweep'),
   row('E18', 'スリエル 凝視', 1, 'suriel-gaze'),
+  row('E27', 'スリエル 四重の金環(1周ごと)', 3, 'suriel-quadring'), // 社長指示2026-11-30「スリィエル新技」(重み=回転斬と同じ3)
   row('E19', 'アクラシエル 放射棘', 1, 'acrasiel-spike'),
   row('E20', 'アクラシエル 結晶の槍(1本ごと)', 1, 'acrasiel-spear'),
   row('E21', 'アクラシエル 結晶の槍の起爆の破片弾', 1, 'acrasiel-spear#shard'),
@@ -392,7 +393,10 @@ const BOSS_STATE_KEYS: Readonly<Partial<Record<string, Readonly<Record<string, s
   acrasiel: { 'spear-active': 'acrasiel-spear', 'gaze-active': 'acrasiel-gaze', 'warp-active': 'acrasiel-warp' },
   jibril: { 'lance-windup': 'jibril-lance', lance: 'jibril-lance', 'lance-recover': 'jibril-lance' },
   rafi: { backroll: 'rafi-quickblades', 'quickblades-windup': 'rafi-quickblades', 'quickblades-recover': 'rafi-quickblades' },
-  suriel: { 'ring-spin-windup': 'suriel-ring#spin', 'ring-spin': 'suriel-ring#spin', 'ring-spin-recover': 'suriel-ring#spin' },
+  suriel: {
+    'ring-spin-windup': 'suriel-ring#spin', 'ring-spin': 'suriel-ring#spin', 'ring-spin-recover': 'suriel-ring#spin',
+    'quadring-windup': 'suriel-quadring', 'quadring-spin': 'suriel-quadring', 'quadring-recover': 'suriel-quadring',
+  },
   phillboss: {
     'phill-wingcombo-gap': 'phill-wingcombo#2', 'phill-wingcombo-active2': 'phill-wingcombo#2',
     'phill-ringtoss-back': 'phill-ringtoss#back',

@@ -1165,11 +1165,11 @@ const ANGEL_SFX: AngelSfx = {
   alert: (gain = 1) => playSfx(BOSS_ALERT_SFX_KEY, gain),
   land: () => playSfx('jump-land'),             // ラフィの挟み斬りの着地(跳びかかり系の着地SEの流用)
   // v0.25.3700(社長指示「ボスの技にも対応するSEを・プレイヤー側の近似値を流用」):
-  shot: () => playSfx('handgun-fire'),          // 弾の発射(全ボス共通の赤弾=音も共通)
+  shot: (rate = 1) => playSfx('handgun-fire', 1, undefined, rate), // 弾の発射(全ボス共通の赤弾=音も共通)。rate=ピッチ(スリエルの四重の金環が周ごとに上げる)
   thrust: () => playSfx('thor-thrust'),         // 突き(トールと同じ動作=同じ音)
   dashSlash: () => playSfx('katana-dash'),      // 踏み込みダッシュ斬り(プレイヤーの刀ダッシュ近似)
   slashHit: () => playSfx('slash-damage'),      // 斬撃の命中(プレイヤー斬撃の命中音近似)
-  beam: () => playSfx('heavy-impact'),          // ビーム/凝視の発射(ミーミルレーザー発射と同じ流用)
+  beam: (rate = 1) => playSfx('heavy-impact', 1, undefined, rate), // ビーム/凝視の発射(ミーミルレーザー発射と同じ流用)。rate=ピッチ(スリエルの2本目は下げる)
   iceBurst: () => playSfx('skadi-ice'),         // 結晶/氷の起爆(スカディ氷と同じ)
   throw: () => playSfx('boomerang-throw'),      // 骨/刃の投擲(プレイヤーのブーメラン投げ近似)
   summon: () => playSfx('summon'),              // ★フィルバッチ2(§10-3の6): 召喚(既存SEをそのまま流用)
