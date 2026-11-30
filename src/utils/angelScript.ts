@@ -24,6 +24,7 @@
 //    役目なので、可変化しない。
 import { deepCloneTuning } from './deepClone';
 import { withRecoverFloor } from './bossTelegraph';
+import { URI_FIRE, type UriFireTuning } from './uriFireRing'; // 依存ゼロの葉(型だけ import)
 
 // =================================================================================================
 // 6体共通(★複製して分岐を作らない=共有のまま1箇所に置く)
@@ -203,6 +204,8 @@ export interface AngelUriTuning extends AngelSharedHolder {
   bolt: { windup: number; recover: number };
   /** 大薙ぎの踏み込み(詰める先=帯の始点=内径の位置。上限は内径の maxFrac 倍)。 */
   lunge: { standoffPx: number; maxFrac: number };
+  /** 炎輪と炎の床(uriFireRing.ts の URI_FIRE と**同じ実体**=画面で動かすと判定と描画の両方に効く)。 */
+  firering: UriFireTuning;
 }
 
 export const ANGEL_URI_TUNING: AngelUriTuning = {
@@ -217,6 +220,7 @@ export const ANGEL_URI_TUNING: AngelUriTuning = {
   thrust: { windup: 450, moveMs: 150, strikeMs: 220, recover: withRecoverFloor(580), range: 190, halfWidth: 40 },
   bolt: { windup: 225, recover: withRecoverFloor(500) },
   lunge: { standoffPx: 40, maxFrac: 0.5 },
+  firering: URI_FIRE, // ★同じ実体(複製しない)
 };
 
 // =================================================================================================

@@ -4,6 +4,7 @@
 //
 // 当たるのは **見えている範囲(ズーム込みの可視域ぴったり)** に居て、倒れていなくて、無敵でない軍人だけ(§7 項17)。
 // 被弾の量=プレイヤー向けの値そのまま。無敵(被弾後1秒/起き上がり後2秒)・倒れ中・体力なしは damageEscort が弾く。
+import { isUriFireRingNoContactState } from './uriFireRing';
 import { useGameStore, SCREAMER_BUFF_MULT, type PumpkinBlast } from '../store/gameStore';
 import type { Enemy } from '../types/game';
 import { checkCollision, enemyContactBox } from './collisionUtils';
@@ -61,6 +62,8 @@ export const enemyDealsContactToAllies = (e: Enemy, gameTime: number): boolean =
   // トールの技の最中は本体接触を落とす(技自身の判定に委ねる)。突進の走り(thor-dash-move)だけは本体接触が生きている。
   if (e.type === 'thor' && e.bossState && e.bossState !== 'chase' && e.bossState !== 'return' && e.bossState !== 'thor-dash-move') return false;
   if (isBiteSubject(e, isBiteExemptType, gameTime)) return false;
+  // ウリの炎輪の後退・周回は本体に当たり判定が無い(プレイヤーへの接触 combatTick と同じ絞り方)。
+  if (isUriFireRingNoContactState(e.type, e.bossState)) return false;
   return true;
 };
 

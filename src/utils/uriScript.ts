@@ -11,8 +11,10 @@
 // 対策: 城ボス裁定(BOSS_RANGE_REWORK.md v0.25.2455)の「ゾーン×重み表」を適用し、
 // thrust は「遠まで届く踏み込み技」=**追いつき技**として近ゾーンから重みを与える。
 import { pickWeightedMove, bossZoneForDistance, type BossMoveWeights } from './bossScript';
+import { URI_FIRERING_WEIGHTS } from './uriFireRing';
 
-export type UriMove = 'sweep' | 'downslash' | 'thrust' | 'bolt';
+// firering=炎輪(社長指示2026-11-30)。体力100%から・CD16秒・炎輪の炎が残っている間は選ばない(ready は呼び出し側が渡す)。
+export type UriMove = 'sweep' | 'downslash' | 'thrust' | 'bolt' | 'firering';
 
 export const URI_PHASE_HP_THRESHOLD = 0.5; // §6.28-17: フェーズ2 = HP50%
 // §6.28-17 #1「大薙ぎの内径」: Phase1=140px / Phase2=90px(技は増やさず精度だけ上げる)。不変。
@@ -34,6 +36,7 @@ export const URI_MOVE_WEIGHTS: BossMoveWeights<UriMove> = {
   downslash: { melee: 35, near: 30, mid: 30, far: 10 },
   thrust:    { melee: 0,  near: 10, mid: 25, far: 60 },
   bolt:      { melee: 45, near: 25, mid: 15, far: 15 },
+  firering:  { ...URI_FIRERING_WEIGHTS }, // 炎輪: 中・遠だけ(uriFireRing.ts が正本)
 };
 
 /** 技×距離→実効重み。0=出ない。 */
@@ -46,18 +49,23 @@ export const uriMoveWeight = (
 /** 各技の適格判定=「現在ゾーンの重み>0」(旧ハードゲートの後継)。 */
 export const uriMoveEligible = (move: UriMove, distance: number): boolean => uriMoveWeight(move, distance) > 0;
 
-const ALL_MOVES: UriMove[] = ['sweep', 'downslash', 'thrust', 'bolt'];
-const ALL_READY: Record<UriMove, boolean> = { sweep: true, downslash: true, thrust: true, bolt: true };
+const ALL_MOVES: UriMove[] = ['sweep', 'downslash', 'thrust', 'bolt', 'firering'];
 
 /**
  * 現在ゾーンの重み>0の技から重み比例で1つ。該当無しはnull。
  * ウリは技ごとの個別CDを持たない(呼び出し側=angelBossTick.tsが単一の行動ゲートだけを見る)ので、
- * ready は常に全true(既存シグネチャを保つ)。
+ * ready は4技が常にtrue。炎輪だけは個別CD(16秒)と「炎輪の炎が残っていない」を呼び出し側が
+ * `fireRingReady` で渡す(省略=選ばない=従来の4技の抽選のまま)。
  */
 export const pickUriMove = (
   distance: number,
   rand: () => number = Math.random,
-): UriMove | null => pickWeightedMove(ALL_MOVES, m => uriMoveWeight(m, distance), ALL_READY, rand);
+  opts?: { fireRingReady?: boolean },
+): UriMove | null => pickWeightedMove(
+  ALL_MOVES, m => uriMoveWeight(m, distance),
+  { sweep: true, downslash: true, thrust: true, bolt: true, firering: opts?.fireRingReady === true },
+  rand,
+);
 
 // §6.28-17 連携: ①大薙ぎ→②振り下ろし(60%)。「懐に入って避けた直後、同じ場所に内径なしが降る」ため、
 // 追撃の振り下ろしは通常の間合いゲート(中320〜620)を適用しない(★未決事項に記録・rafiScript.tsの

@@ -241,7 +241,7 @@ const RF_HELP: Record<string, string> = {
 // ================================================================================================
 const UR_SEC = {
   move: '動き', sweep: '大薙ぎ(ur-sweep)', downslash: '振り下ろし(ur-downslash)',
-  thrust: '踏み込み突き(ur-thrust)', bolt: '雷弾(ur-bolt)',
+  thrust: '踏み込み突き(ur-thrust)', bolt: '雷弾(ur-bolt)', firering: '炎輪(ur-firering)',
 };
 
 const uriFields = (): TuningField[] => {
@@ -249,6 +249,7 @@ const uriFields = (): TuningField[] => {
   const dn = mk(UR_SEC.downslash, 'move');
   const th = mk(UR_SEC.thrust, 'move');
   const bl = mk(UR_SEC.bolt, 'move');
+  const fr = mk(UR_SEC.firering, 'move');
   return [
     stunField(UR_SEC.move),
 
@@ -279,6 +280,12 @@ const uriFields = (): TuningField[] => {
     bl('bolt.recover', '硬直', 'ms', 0, 5000, 50, HINT_RECOVER),
     bl('common.burst.shots', '発数', 'num', 1, 12, 1, `${HINT_SHARED}(ミゲル弾幕/ウリ雷弾)`),
     bl('common.burst.gapMs', '発の間隔', 'ms', 50, 3000, 50, `${HINT_SHARED}(ミゲル/ジブリル/ウリ)`),
+
+    fr('firering.ringCount', '炎の数(1周)', 'num', 8, 48, 1, '縁の帯に並ぶ炎の数。大薙ぎの炎の間隔もこの密度に揃う'),
+    fr('firering.telegraphMs', '予告', 'ms', 100, 2000, 50, '紫の予告が出てから燃え上がる(=当たり始める)まで'),
+    fr('firering.burnMs', '燃える時間', 'ms', 1000, 15000, 250, '燃え上がってから消え始める(=当たらなくなる)まで'),
+    fr('firering.bandPx', '帯の幅', 'px', 20, 150, 5, '縁から内側への幅。炎1つの判定の直径もこの値'),
+    fr('firering.cdMs', 'クールダウン', 'ms', 4000, 40000, 500, '炎輪の炎が残っている間はクールダウン明けでも出ない'),
   ];
 };
 
@@ -288,6 +295,7 @@ const UR_HELP: Record<string, string> = {
   [UR_SEC.downslash]: '前方の細長い帯。横へ避ける技。',
   [UR_SEC.thrust]: '一直線に踏み込んで突く。カウンターすると来た方向へ弾き返す(素通り事故の対策)。',
   [UR_SEC.bolt]: '距離が空いた時の弾。発数と間隔は6体共通の設定を読む。',
+  [UR_SEC.firering]: '縁まで下がって1周し、通った縁の帯に炎を並べる。体力半分以下の大薙ぎにも同じ炎が付く。',
 };
 
 // ================================================================================================
@@ -555,6 +563,7 @@ const UR_PLAYABLES: readonly PlayableAction[] = [
   play('ur-downslash', '振り下ろし', UR_SEC.downslash),
   play('ur-thrust', '踏み込み突き', UR_SEC.thrust),
   play('ur-bolt', '雷弾', UR_SEC.bolt),
+  play('ur-firering', '炎輪', UR_SEC.firering),
 ];
 const SR_PLAYABLES: readonly PlayableAction[] = [
   play('sr-ringshot', '環の射出', SR_SEC.ringshot),

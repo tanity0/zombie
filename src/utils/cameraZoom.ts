@@ -269,10 +269,15 @@ export const bossDistanceZoomTarget = (
 //   スカジの氷刃(溜め skadi-blade-windup / 発射 skadi-blade)・ラフィの骨刃(bone)。
 // ※氷塊/氷檻(地面に置く)や、他の突進・薙ぎ払いは対象外(画面内に収める必要が無い)。
 export const BOSS_WIDE_SHOT_ZOOM = 0.55; // この技の間はここまで引く(1.8倍引き)
-export const bossWideShotZoom = (type: EnemyType, bossState?: string): number | null => {
+export const bossWideShotZoom = (type: EnemyType, bossState?: string, uriRingBurning = false): number | null => {
+  // ウリの炎輪の炎が燃えている間(最後の炎が消え始めるまで)も引いたまま=輪の全体を画面に収め続ける。
+  if (type === 'uri' && uriRingBurning) return BOSS_WIDE_SHOT_ZOOM;
   if (bossState === undefined) return null;
   if (type === 'skadi' && (bossState === 'skadi-blade' || bossState === 'skadi-blade-windup')) return BOSS_WIDE_SHOT_ZOOM;
   if (type === 'rafi' && bossState === 'bone') return BOSS_WIDE_SHOT_ZOOM;
+  // ウリの炎輪(2026-11-30): 拘束サークル(半径300=幅600)の縁を1周して炎を並べる=縦持ちの画面幅(430)に輪が収まらない。
+  // 後退〜周回〜硬直の間は引いて、輪が描かれていく所を画面に収める。
+  if (type === 'uri' && (bossState === 'firering-retreat' || bossState === 'firering-orbit' || bossState === 'firering-recover')) return BOSS_WIDE_SHOT_ZOOM;
   return null;
 };
 

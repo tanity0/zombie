@@ -41,7 +41,7 @@ import {
   VisualEffect, SatsujinState, AmmoType, Direction, SubWeaponKey, SkillKey, CastleEvent, DifficultyRank, EnemyColorTier,
   WeaponMerchant, ShopItemKey, StageTheme, EventQuestNpc, Summon,
   RhythmState, RhythmArrow, ShijinGod, RhythmPending, IntroLine, LabDoor, LabButton, LabProp,
-  ActiveEvent, ShadowCloneState, BaseSite, EscortSoldier, JunDeparture, EnemyType, Weapon, RedNight, GroundFire, BossFire, RescueAlly, ThrownBag, AcrasielSpear,
+  ActiveEvent, ShadowCloneState, BaseSite, EscortSoldier, JunDeparture, EnemyType, Weapon, RedNight, GroundFire, BossFire, UriFlame, RescueAlly, ThrownBag, AcrasielSpear,
   DashLocomotionState, EquipLoadout, EquipSlot, ConsumableKey,
   BloodSpike, GravityWell, // SKILL_BUILD_REDESIGN.md §28(B7): 血の履帯/グラビティショットの状態
   PauseReason, // ★なぜ止まっているか(テストブリッジ用・遊びの仕様には使わない)
@@ -12099,6 +12099,9 @@ interface GameState {
   gravityWells: GravityWell[];
   // ジブリルのランタン攻撃の紫の単発火(プレイヤー被弾)。判定/寿命は useGameLoop、描画は pixiScene が直読み。
   bossFires: BossFire[];
+  // ウリの炎の床(炎輪 / HP50%以下の大薙ぎ・utils/uriFireRing.ts)。置くのは angelBossTick.runUriTick、
+  // 寿命と判定は angelBossTick.tickUriFlames(useGameLoop が毎フレーム呼ぶ=ウリ本体の tick と独立)、描画は pixiScene が直読み。
+  uriFlames: UriFlame[];
   // §6.28-19(バッチM63): アクラシエルの結晶の槍(設置→2秒後に円形AoEへ一度だけ起爆)。
   // 判定/寿命は angelBossTick.ts(tickAcrasielSpears)、描画は pixiScene が直読み。
   acrasielSpears: AcrasielSpear[];
@@ -12735,6 +12738,7 @@ interface GameState {
   spawnGravityWell: (x: number, y: number, radius: number, durationMs?: number) => void; // durationMs=覚醒(Lv3)の2倍渦
   tickGravityWells: () => void;
   spawnBossFire: (x: number, y: number, spawnAt: number, activateAt: number, expireAt: number) => void; // ジブリルの紫の単発火を1つ設置(useGameLoopから呼ぶ)
+  setUriFlames: (flames: UriFlame[]) => void;                  // ウリの炎の床の配列を差し替え
   setBossFires: (fires: BossFire[]) => void;                   // ジブリル火の配列を差し替え(useGameLoopのtickが枝刈り/被弾処理後に反映)
   spawnAcrasielSpear: (x: number, y: number, angle: number, bornAt: number, fireAt: number, damage: number, enemyId: string) => void; // §6.28-19: 結晶の槍を1本設置(angelBossTick.tsから呼ぶ)
   setAcrasielSpears: (spears: AcrasielSpear[]) => void;         // §6.28-19: 槍配列を差し替え(tickAcrasielSpearsが起爆消化後に反映)
@@ -13805,6 +13809,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   bloodSpikes: [],
   gravityWells: [],
   bossFires: [],
+  uriFlames: [],
   acrasielSpears: [],
   gateActive: false,
   deepZoneLocked: false,
@@ -17413,6 +17418,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }));
   },
   setBossFires: (fires) => set({ bossFires: fires }),
+  setUriFlames: (flames) => set({ uriFlames: flames }),
 
   // §6.28-19: 結晶の槍を1本設置(見た目のみ・非ダメージ)。2秒後に tickAcrasielSpears が円形AoEへ起爆する。
   spawnAcrasielSpear: (x, y, angle, bornAt, fireAt, damage, enemyId) => {
@@ -31751,6 +31757,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         bloodSpikes: [],
         gravityWells: [],
         bossFires: [],
+        uriFlames: [],
         acrasielSpears: [],
         gateActive: false,
         deepZoneLocked: false,

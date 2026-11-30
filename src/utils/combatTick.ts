@@ -24,6 +24,7 @@
 // no-op(何もしない関数)を渡す=ヘッドレスでは判定条件はそのまま評価されるが、見た目/音/
 // gameOver遷移だけが起きない。
 
+import { isUriFireRingNoContactState } from './uriFireRing';
 import { biteFxRect, playerArtRect, rectsOverlap } from './biteFxHit';
 import { biteTelegraphLine } from './biteTelegraph';
 import type { Enemy, Player } from '../types/game';
@@ -2104,6 +2105,8 @@ export const applyContactDamage = (
     // ★死神本体は触れても痛くない(社長指示2026-11-08「死神触れるとダメージ は無くす」)。幻影と同じく接触は演出ごと素通り
     // (damage>0 のまま落とすと神付き(§14-4-8)の覆いと被弾が起きるため、ここで返す)。使者(hangedman)は今どおり痛い。
     if (isReaperFamily(enemy.type)) return;
+    // ★ウリの炎輪(2026-11-30): 後退と周回の間は本体に当たり判定が無い(位置取りだけ・痛いのは置かれた炎)。
+    if (isUriFireRingNoContactState(enemy.type, enemy.bossState)) return;
     // 被弾しない(ダメージ=赤い帯のカプセル爆発+終点二撃目のみ)。カウンターは赤い帯の中でだけ。
     if (enemy.aiPhase === 'jump' || enemy.aiPhase === 'g-jump-air' || enemy.aiPhase === 'g-trijump-air'
       || (enemy.type === 'giantbat' && enemy.aiPhase === 'g-glide-active')

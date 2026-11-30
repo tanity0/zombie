@@ -1,3 +1,4 @@
+import { uriRingFlamesBurning } from '../utils/uriFireRing';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { counterMoveKeyOf } from '../utils/postureChip'; // ★体勢の削り: カウンターの技のキー(research/dps-sim/POSTURE_SPEC.md)
 import { playerAutoFireAllowed } from '../utils/autoFireToggle'; // 銃の装備を外している間は撃たない(装備中の銃の枠タップ)
@@ -531,7 +532,7 @@ import {
 } from '../utils/playtestBot';
 import { pickUpgradeByPolicy, mulberry32 } from '../utils/botUpgradePolicy';
 import {
-  runAngelBossTick, tickAngelBossFires, tickAcrasielSpears, createAngelBossState,
+  runAngelBossTick, tickAngelBossFires, tickUriFlames, tickAcrasielSpears, createAngelBossState,
   angelPlaybackActive, clearAngelPlayback, type AngelSfx,
 } from '../utils/angelBossTick';
 // ボスメーカー第4弾(BOSS_MAKER.md §6 フェーズ4・v0.25.3573): 裏ボス4体の可変テーブルと▸の要求箱。
@@ -11534,7 +11535,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               // 浅くなり、カメラ下げ(均衡)も北先読みも実画角に対して大幅に不足していた。
               const tDist = bossDistanceZoomTarget(e.type, aabbGapDistance(player, e), e.isStoryBoss === true, fr);
               // v0.25.3081: 描画側(pixiScene)と**同じ式**で技ドリブンの引きを掛ける(推定と実画角を割らない)。
-              const tWide = bossWideShotZoom(e.type, e.bossState);
+              const tWide = bossWideShotZoom(e.type, e.bossState, e.type === 'uri' && uriRingFlamesBurning(useGameStore.getState().uriFlames, e.id, useGameStore.getState().gameTime));
               const t = tWide != null ? Math.min(tDist, tWide) : tDist;
               bossTargetNow = bossTargetNow == null ? t : Math.min(bossTargetNow, t);
               const tDistLegacy = bossDistanceZoomTarget(e.type, aabbGapDistance(player, e), e.isStoryBoss === true, fr, BOSS_LEGACY_FRAMING_TUNING);
@@ -15035,6 +15036,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
 
         // ジブリルのランタン火(紫の単発火): M26 Step3で angelBossTick.ts へ移設(挙動不変・ヘッドレス共用)。
         tickAngelBossFires(newGameTime, triggerPlayerDeath);
+        // ウリの炎の床(炎輪/HP50%以下の大薙ぎ): 本体の tick と独立(倒れても・固まっても予定どおり燃えて消える)。
+        tickUriFlames(newGameTime, triggerPlayerDeath);
         // §6.28-19(バッチM63): アクラシエルの結晶の槍(設置→2秒後に一度だけ起爆)。
         tickAcrasielSpears(newGameTime, triggerPlayerDeath, ANGEL_SFX);
 

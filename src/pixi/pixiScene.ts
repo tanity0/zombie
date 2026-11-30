@@ -42,7 +42,7 @@ import { shadowProbeCount, shadowProbeMode, shadowProbeStretch, noteShadowProbeF
 import { SKILL_ICON_INDEX, skillSheetGeometry } from '../data/skillIcons';
 import type {
   BreakableProp, CastleEvent, Enemy, SatsujinState, EventQuestNpc, Pickup, Player, Projectile, VisualEffect, WeaponMerchant, Summon, StageTheme,
-  ActiveEvent, ShadowCloneState, BaseSite, EscortSoldier, JunDeparture, GroundFire, BossFire, RescueAlly, ThrownBag, AcrasielSpear,
+  ActiveEvent, ShadowCloneState, BaseSite, EscortSoldier, JunDeparture, GroundFire, BossFire, UriFlame, RescueAlly, ThrownBag, AcrasielSpear,
   BloodSpike, // SKILL_BUILD_REDESIGN.md §28(B7): 血の履帯(blood-treads)の棘
   GravityWell, // SKILL_BUILD_REDESIGN.md §28(B7): グラビティショットの渦(v0.25.3276)
   SkillKey, // スキル取得の頭上マーク(v0.25.4342)がアイコンを引くのに使う
@@ -446,6 +446,10 @@ import { multiHitMilestoneTier, comboMilestoneAmp, milestoneSpring, milestoneTin
 // research/CREATIVE_AUDIT_2026-09-11.md #25(b): 赤予告の「呼吸」を敵の区分で3種に。純関数1本
 // (敵の型→見え方の時間配分/質感)を読むだけ。判定に関わる値はここでは1つも動かさない。
 import { telegraphStyleFor, type TelegraphStyle, meteorPhase as tgMeteorPhase, TELEGRAPH_STYLE_BOSS } from '../utils/telegraphStyle';
+import {
+  uriFlameStage, uriFlameTelegraphProgress, uriRingFlamesBurning, uriFlameBandEdges, uriFlameSeed, uriFlameLook, uriFlameFadeShape, URI_FIRE,
+  uriOrbitMotion, URI_ORBIT_LEAD_PX,
+} from '../utils/uriFireRing';
 import { hunterWarpAlpha } from '../utils/hunterPatrol'; // research/HUNTER_PATROL.md
 import { astroLiftPx, astroMeteorView, astroThrowArtFrame, ASTRO_THROW_ART_FRAMES, ASTRO_THROW_FRAMES, astroThrowFrame, ASTRO_THROW_HAND, ASTRO_THROW_TOP_FRAME, ASTRO_HOVER_FRAMES, ASTRO_FLAG_STUCK_MS, ASTRO_DEBRIS_LIE_MS, ASTRO_BOUQUET_LIE_MS, ASTRO_MISSILE_SCORCH_MS, ASTRO_METEOR_CRATER_MS, astroHoverFrameF, ASTRO_HOVER_ALIGN, ASTRO_HOVER_FRAME_W, ASTRO_SHEET_H, ASTRO_RAIN_SINK_MS, ASTRO_DEBRIS_FIRST_MS, type AstroThrowEntry, type AstroScatterPiece } from '../utils/astroScript'; // research/ASTRONAUT_HORDE.md
 import { heroFrameFor, heroLiftPx, heroAscendLook, heroZoomEligible, heroFocusEligible, heroSwingArc, HERO_SHEETS, HERO_STRIKE_MS, HERO_ROAR_RISE_MS, HERO_ROAR_HOLD_MS, type HeroShape, type HeroMoveKey } from '../utils/heroScript'; // research/MUTANT_HERO.md
@@ -5485,6 +5489,8 @@ export class PixiScene {
   private bloodSpikeGfx = new Graphics();
   private turretTeleGfx = new Graphics();                  // research/TELEGRAPH_FIXES.md N12: 幻影のタレットの消滅爆発(紫の円窓)を全部まとめて1枚
   private bossFireGfx = new Graphics();                    // ジブリルのランタン火(紫の単発火)を一括描画(予告=赤円/有効=紫火)
+  private uriFlameGfx = new Graphics();                    // ウリの炎の床(炎輪/HP50%以下の大薙ぎ)の予告と縁を一括描画
+  private uriFlameSprites: Sprite[] = [];                  // ウリの炎の絵(props/flame の使い回しスプライト・数十個)
   private sensorMineGfx = new Graphics();                  // センサー地雷(sensor-mine)を一括描画(待機=ディスク+ランプ/感知=赤点滅テレグラフ)
   private supportSniperSprite: Sprite | null = null;       // 援護射撃(support-sniper)のNPC(同時1人・護衛軍人スプライト流用のプールSprite)
   private flareGunViews = new Map<string, { container: Container; flameArt: Sprite; flame: Graphics; light: Sprite }>(); // フレアガン(flare-gun)の火(makeGroundFireView流用・同時1-2個)
@@ -10774,6 +10780,7 @@ export class PixiScene {
     gfx('eggArmBlinkGfx', this.eggArmBlinkGfx);
     gfx('sensorMineGfx', this.sensorMineGfx);
     gfx('bossFireGfx', this.bossFireGfx);
+    gfx('uriFlameGfx', this.uriFlameGfx);
     gfx('turretTeleGfx', this.turretTeleGfx);
     gfx('baseSitesGfx', this.baseSitesGfx);
     gfx('merchantGfx', this.merchantGfx);
@@ -13769,7 +13776,7 @@ export class PixiScene {
       const distTarget = bossDistanceZoomTarget(e.type, bodyDistance, e.isStoryBoss === true,
         bossFramingFor(e, zpx, zpy, s.gameBounds));
       // v0.25.3081(社長指示): 刃を撒く技の間は**距離に関わらず引く**(飛んでくる刃を画面内に収める)。
-      const wide = bossWideShotZoom(e.type, e.bossState);
+      const wide = bossWideShotZoom(e.type, e.bossState, e.type === 'uri' && uriRingFlamesBurning(s.uriFlames, e.id, s.gameTime));
       const target = wide != null ? Math.min(distTarget, wide) : distTarget;
       bossDistanceTarget = bossDistanceTarget == null ? target : Math.min(bossDistanceTarget, target);
     }
@@ -14879,6 +14886,7 @@ export class PixiScene {
     this.syncGroundFires(s.groundFires, now, s.gameTime); // 火炎瓶(molotov)の地面の火(松明と同じ炎を流用)
     this.syncBloodSpikes(s.bloodSpikes, s.gameTime, now); // SKILL_BUILD_REDESIGN.md §28(B7): 血の履帯(blood-treads)の棘
     this.syncBossFires(s.bossFires, s.gameTime, now); // ジブリルのランタン火(紫の単発火・0.7秒予告→2秒)
+    this.syncUriFlames(s.uriFlames, s.gameTime, now); // ウリの炎の床(紫の流星の予告→炎→順に消える)
     this.syncSensorMines(s.sensorMines, s.gameTime, now); // センサー地雷(待機ディスク/感知後2秒の赤点滅テレグラフ)
     this.syncFlareGun(s.flareGunFlares, s.gameTime, now); // フレアガン(飛翔→着弾中3秒の火・molotovの火を流用)
     this.syncGoldRings(s.goldRings, s.gameTime, now); // 金環(UNIQUE_WEAPONS.md §19・展開→照射→フェード)
@@ -26903,6 +26911,140 @@ export class PixiScene {
     for (const [id, sp] of this.jibrilLanternFirePool) { if (!seenLanterns.has(id)) { sp.destroy(); this.jibrilLanternFirePool.delete(id); } }
   }
 
+  /**
+   * ウリの炎の床(炎輪 / HP50%以下の大薙ぎ・utils/uriFireRing.ts)。判定は angelBossTick.tickUriFlames=ここは読むだけ。
+   *  - 予告(置かれた瞬間→燃え上がる瞬間): **紫の流星**(外から内へ流れ、消え切った瞬間に燃え上がる=判定の始まり)。
+   *    カウンターできない床なので紫(色と形の文法)。縁は流星の位相に合わせて薄くなる。半径=判定の半径(1類)。
+   *  - 燃えている間: 炎輪は帯の外側と内側の線だけ(判定の帯の端)。大薙ぎの炎は輪にならないので1つずつの薄い縁。
+   *    炎の絵は足元の幅=判定の円の直径。高さ・幅・揺れの周期は炎ごとに少しずつ違う(判定の円は同じ)。
+   *  - 輪を閉じる炎が燃え上がった瞬間、その輪の炎が一度明るくなる(加算の重ね・250ms で戻る)。
+   *  - 消える間(判定は消え始めの瞬間に切れている): 縁は出さない。前半は高さだけ下がり、後半で薄くなって消える。
+   *  - 上限で消された「一度も燃えていない」炎は、予告ごと静かに消える(消える炎としては描かない)。
+   * 層: 予告・縁・照り返し=地面の層(uriFlameGfx・加算) / 炎の絵=アクターの層(zIndex=根元のY)。
+   * 負荷: 共有Graphics1枚+使い回しスプライト(炎×数十+明るくする重ね×数十)。強glow・投影影は使わない。
+   */
+  private static readonly URI_TG_STYLE = telegraphStyleFor('uri');
+  private static readonly URI_CLOSE_FLASH_MS = 250;
+  private uriFlameFlashSprites: Sprite[] = [];
+  private syncUriFlames(flames: readonly UriFlame[], gameTime: number, now: number) {
+    const g = this.uriFlameGfx;
+    if (!g.parent) { g.blendMode = 'add'; this.L.groundLayer.addChild(g); }
+    g.clear();
+    let used = 0, usedFlash = 0;
+    const frames = flames.length > 0 ? this.flameFrames() : null;
+    const pf = this.projFrame;
+    // 輪を閉じた瞬間の明るさ(置いたウリごと): 1 → 1.4 → 250ms で 1 へ。
+    const closeFlash = new Map<string, number>();
+    for (const f of flames) {
+      if (!f.closer) continue;
+      const el = gameTime - f.igniteAt;
+      if (el < 0 || el >= PixiScene.URI_CLOSE_FLASH_MS) continue;
+      const k = 1 - el / PixiScene.URI_CLOSE_FLASH_MS;
+      closeFlash.set(f.ownerId, Math.max(closeFlash.get(f.ownerId) ?? 0, k * k));
+    }
+    const edges = uriFlameBandEdges();
+    const arcStroke = (cx: number, cy: number, r: number, a0: number, a1: number, alpha: number) => {
+      const SEG = 5;
+      const n0 = pf ? projCmdCount(g) : 0;
+      for (let i = 0; i <= SEG; i++) {
+        const a = a0 + (a1 - a0) * (i / SEG);
+        let x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+        if (pf) { const q = projectInto(pf, x, y, this.projScratch2); x = q.x; y = q.y; }
+        if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      }
+      g.stroke({ width: 2.5, color: 0xc084fc, alpha: Math.min(1, alpha) });
+      if (pf) projKeepFrom(g, n0); // 投影済みの表示座標=二重に投影しない
+    };
+    for (const f of flames) {
+      const stage = uriFlameStage(f, gameTime);
+      if (stage === 'gone' || gameTime < f.placedAt) continue;
+      if (!pf && this.distanceOutsideViewport(f.x, f.y, f.r + 110) > 0) continue;
+      const seed = uriFlameSeed(f);
+      const look = uriFlameLook(seed);
+      if (stage === 'telegraph' || stage === 'quiet') {
+        const p = uriFlameTelegraphProgress(f, gameTime);
+        // 静かに消える(上限で消された予告): 予告の絵ごと quietMs で薄くなる。
+        const q = stage === 'quiet' ? Math.max(0, 1 - (gameTime - f.fadeAt) / Math.max(1, f.goneAt - f.fadeAt)) : 1;
+        const mask = CIRCLE_SWEEP_ON
+          ? this.drawSweepCircleFill(g, f.x, f.y, f.r, p, 0x9333ea, 0.36 * TELEGRAPH_FILL_MULT * q, PixiScene.URI_TG_STYLE)
+          : (pf ? projCircle(g, pf, f.x, f.y, f.r, { color: 0x9333ea, alpha: (0.10 + 0.24 * p) * TELEGRAPH_FILL_MULT * q }) : g.circle(f.x, f.y, f.r).fill({ color: 0x9333ea, alpha: (0.10 + 0.24 * p) * TELEGRAPH_FILL_MULT * q }), 1);
+        // 縁は流星の位相に合わせて薄くなる(消え切る=燃え上がる)。
+        const rimA = 0.6 * (1 - p) * mask * q;
+        if (rimA > 0.01) {
+          if (pf) projCircle(g, pf, f.x, f.y, f.r, undefined, { width: 2, color: 0xa855f7, alpha: rimA });
+          else g.circle(f.x, f.y, f.r).stroke({ width: 2, color: 0xa855f7, alpha: rimA });
+        }
+        continue;
+      }
+      const flash = 1 + 0.4 * (closeFlash.get(f.ownerId) ?? 0);
+      let hScale = 1, alpha = 1;
+      const flick = 0.9 + 0.07 * Math.sin(now / (83 * look.period) + seed * 20) + 0.03 * Math.sin(now / (41 * look.period) + seed * 7);
+      if (stage === 'burn') {
+        const el = gameTime - f.igniteAt;
+        const fu = Math.max(0, Math.min(1, el / 280));
+        const lit = 1 + 0.6 * (1 - fu) * (1 - fu); // 火が点いた一拍
+        if (f.src === 'ring' && f.ringCx !== undefined && f.ringCy !== undefined) {
+          // 炎輪: 1つずつの縁は描かず、帯の外側と内側の線だけ(この炎が受け持つ角度ぶん)。
+          const a = Math.atan2(f.y - f.ringCy, f.x - f.ringCx);
+          const half = Math.PI / Math.max(1, URI_FIRE.ringCount) * 1.02;
+          const la = 0.6 * flick * lit * flash;
+          arcStroke(f.ringCx, f.ringCy, edges.outer, a - half, a + half, la);
+          arcStroke(f.ringCx, f.ringCy, edges.inner, a - half, a + half, la);
+        } else {
+          // 大薙ぎの炎: 輪にならないので1つずつの縁(薄く)。
+          const ra = 0.3 * flick * lit * flash;
+          if (pf) projCircle(g, pf, f.x, f.y, f.r, undefined, { width: 2, color: 0xc084fc, alpha: Math.min(1, ra) });
+          else g.circle(f.x, f.y, f.r).stroke({ width: 2, color: 0xc084fc, alpha: Math.min(1, ra) });
+        }
+        // 地面の照り返し(橙・弱い)。光源ではない=投影影は落とさない。
+        if (pf) projCircle(g, pf, f.x, f.y, f.r * 1.1, { color: 0xff7a18, alpha: 0.10 * flick * flash });
+        else g.ellipse(f.x, f.y, f.r * 1.15, f.r * 0.75).fill({ color: 0xff7a18, alpha: 0.10 * flick * flash });
+        // 燃え上がり: 根元から伸びる(行き過ぎて戻る=慣性)。
+        const ru = Math.max(0, Math.min(1, el / 240));
+        hScale = ru >= 1 ? 1 : 0.35 + 0.65 * (1 + 2.2 * Math.pow(ru - 1, 3) + 1.2 * Math.pow(ru - 1, 2));
+      } else {
+        // 消える(判定はもう無い=縁は出さない): 前半は高さだけ下がり、後半で薄くなる。尺は炎ごとに±15%。
+        const shape = uriFlameFadeShape(f, gameTime, look.fade);
+        if (shape.done) continue;
+        hScale = shape.h; alpha = shape.alpha;
+        if (pf) projCircle(g, pf, f.x, f.y, f.r * 1.1, { color: 0xff7a18, alpha: 0.10 * alpha * hScale });
+        else g.ellipse(f.x, f.y, f.r * 1.15, f.r * 0.75).fill({ color: 0xff7a18, alpha: 0.10 * alpha * hScale });
+      }
+      // 炎の絵: 足元の幅=判定の円の直径(2r)×幅のばらつき。根元は円の中心より少し手前(下)=円の上に立つ。
+      const baseY = f.y + f.r * 0.45;
+      const fullH = f.r * 2 * (FLAME_FRAME_H / FLAME_FRAME_W) * look.h;
+      if (frames) {
+        let sp = this.uriFlameSprites[used];
+        if (!sp) { sp = new Sprite(frames[0]); this.uriFlameSprites.push(sp); }
+        if (sp.parent !== this.L.actorLayer) this.L.actorLayer.addChild(sp);
+        used++;
+        this.placeFlame(sp, frames, f.x, baseY, fullH * hScale, now / look.period, seed * 8);
+        sp.width = f.r * 2 * look.w * (0.75 + 0.25 * hScale);
+        sp.alpha = alpha;
+        sp.zIndex = baseY;
+        if (pf) this.projFxAt(sp, f.x, baseY, 'fx');
+        // 輪が閉じた瞬間: 同じ絵を加算で重ねて一度だけ明るくする(1.4倍→戻る)。
+        if (flash > 1.001) {
+          let fs = this.uriFlameFlashSprites[usedFlash];
+          if (!fs) { fs = new Sprite(frames[0]); fs.blendMode = 'add'; fs.anchor.set(0.5, 1); this.uriFlameFlashSprites.push(fs); }
+          if (fs.parent !== this.L.actorLayer) this.L.actorLayer.addChild(fs);
+          usedFlash++;
+          fs.texture = sp.texture;
+          fs.position.copyFrom(sp.position);
+          fs.scale.copyFrom(sp.scale);
+          fs.skew.copyFrom(sp.skew);
+          fs.alpha = (flash - 1) * alpha;
+          fs.zIndex = baseY + 0.01;
+          fs.visible = true;
+        }
+      } else {
+        this.drawFlameShape(g, f.x, baseY, f.r * 0.32 * hScale * look.h, Math.sin(now / (150 * look.period) + seed) * 4, f.x, f.y, now, alpha * flash);
+      }
+    }
+    for (let i = used; i < this.uriFlameSprites.length; i++) this.uriFlameSprites[i].visible = false;
+    for (let i = usedFlash; i < this.uriFlameFlashSprites.length; i++) this.uriFlameFlashSprites[i].visible = false;
+  }
+
   // センサー地雷(sensor-mine): 待機=暗色の小型ディスク+琥珀ランプの明滅 / 感知後2秒=赤点滅テレグラフ
   // (爆発範囲の赤円+ランプ赤点滅)。ジブリル火(syncBossFires)と同系の「共有Graphics1枚へ一括描画」方式
   // (同時最大5個+小プリミティブ数個=軽い。新規の強glowは使わない)。設置/感知/起爆の判定は sim 側
@@ -31896,8 +32038,15 @@ export class PixiScene {
     }
     // 亡霊の指差しで飛ばされる雑魚は浮いたまま飛ぶ(§16・絵だけ持ち上げる=判定・影は地面のまま)。
     const flingLift = e.escortToss?.free ? wraithFlingLiftPx(gameTime, e.escortToss.startAt, e.escortToss.endAt) : 0; // 影へ渡す値と同じ物差し(監査#7)
-    view.sprite.position.set(Math.round(fb.footX + liftShake + sweepWindupTremor + wraithTremor + wraithPush),
-      Math.round(fb.footY - liftHop - aiHop - kbHop - motBob + eggSinkPx - heroLift - flingLift));
+    // ウリの炎輪の周回: 体の絵を進む向きへ先行させる(速さに比例・最高速で URI_ORBIT_LEAD_PX。位置だけ=伸び縮みしない・判定は不変)。
+    let uriLeadX = 0, uriLeadY = 0;
+    if (e.type === 'uri' && e.bossState === 'firering-orbit') {
+      const om = uriOrbitMotion(e.uriFireRingTheta0 ?? 0, e.uriFireRingDir ?? 1,
+        (gameTime - (e.aiStartedAt ?? gameTime)) / Math.max(1, URI_FIRE.orbitMs));
+      uriLeadX = om.tx * URI_ORBIT_LEAD_PX * om.speedFrac; uriLeadY = om.ty * URI_ORBIT_LEAD_PX * om.speedFrac;
+    }
+    view.sprite.position.set(Math.round(fb.footX + liftShake + sweepWindupTremor + wraithTremor + wraithPush + uriLeadX),
+      Math.round(fb.footY - liftHop - aiHop - kbHop - motBob + eggSinkPx - heroLift - flingLift + uriLeadY));
     view.sprite.rotation = motRot; // 足元アンカー(0.5,1)なので回転=足元支点の傾ぎ。毎フレーム代入=OFF時は0へ戻る
     // ★スープレックスの投げ越し(research/BRAWLER.md §34-3・§34-7・社長実機報告2026-11-19): 掴まれた相手の絵だけを、頭の上を越えて背中側へ運び、
     //   反りの頂点で逆さまに叩きつけ、起き上がりながら元の位置へ戻す。体の中心で回す(足元の anchor から中心へ補う)。判定・位置・影は動かさない。
@@ -35856,7 +36005,8 @@ export class PixiScene {
         // ★v0.25.3584: ロール系は idol-roll / idol-nade / br-roll / bb-backroll / mk-backroll の**5つ**
         // (bb-backrollはv3581で足した時にここへ登録し忘れていた=v3521と同型の漏れ。今回併修)。
         || e.bossState === 'br-roll' || e.bossState === 'bb-backroll' || e.bossState === 'mk-backroll'
-        || e.bossState === 'backroll'; // ★v0.25.3592 ラフィ(ロール系は6つ目)
+        || e.bossState === 'backroll' // ★v0.25.3592 ラフィ(ロール系は6つ目)
+        || (e.type === 'uri' && e.bossState === 'firering-orbit'); // ウリの炎輪の周回(2026-11-30・縁を高速で1周)
       const dashing = dashPhase || dashBoss;
       // 蹴り出し: 突進の立ち上がりで、その場(足元)に一発。
       const kickL = this.latchFx(`${e.id}:dashkick`, dashing, DUST_MS, now,
@@ -35928,7 +36078,12 @@ export class PixiScene {
       // ※アイドルの大ジャンプは速度線を出さない(線は足元=床に引かれ、宙の体と離れて見える・クリエイティブ監査#6)。
       if (dashing || airborneCommit) {
         let mdx = e.vx ?? 0, mdy = e.vy ?? 0;
-        if (Math.hypot(mdx, mdy) < 1) {
+        if (e.type === 'uri' && e.bossState === 'firering-orbit') {
+          // 周回は円の接線が進む向き(aiFrom→aiTarget は後退の向きなので使わない)。
+          const om = uriOrbitMotion(e.uriFireRingTheta0 ?? 0, e.uriFireRingDir ?? 1,
+            (gameTime - (e.aiStartedAt ?? gameTime)) / Math.max(1, URI_FIRE.orbitMs));
+          mdx = om.tx; mdy = om.ty;
+        } else if (Math.hypot(mdx, mdy) < 1) {
           mdx = (e.aiTargetX ?? fb.footX) - (e.aiFromX ?? fb.footX);
           mdy = (e.aiTargetY ?? fb.footY) - (e.aiFromY ?? fb.footY);
         }

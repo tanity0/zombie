@@ -404,6 +404,11 @@ put(LEDGER, [
   note: '危険が**別エンティティ**(骨/刃/氷/火)として撒かれる技。Enemyの予告フィールドに乗らないので、'
     + 'この表では扱えない(拾うならエンティティ側の回避=別バッチ)。',
 });
+put(LEDGER, ['firering-retreat', 'firering-orbit', 'firering-recover'], {
+  coverage: 'none',
+  note: 'ウリの炎輪(2026-11-30)。後退と周回は本体に判定なし(位置取りだけ)・硬直は技が終わっている。'
+    + '危険は置かれた炎(store の uriFlames=別エンティティ族の床)で、この表では扱えない。',
+});
 put(LEDGER, ['phill-summon-windup'], {
   coverage: 'none',
   note: 'フィルの召喚。判定を持たない技(EX雑魚を呼ぶだけ)=避ける図形がそもそも無い。',

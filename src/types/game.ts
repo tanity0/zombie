@@ -1482,6 +1482,15 @@ export interface Enemy {
   // 継続判定技(氷結波の輪/三連突進の吐息/掃射)が「このactiveフェーズで既に1回命中させたか」。
   // 回転/拡大する図形は毎フレーム自己検出するため、多重ヒットを防ぐ1回きりフラグ(windup開始でfalseへ)。
   giantActiveHit?: boolean;
+  // ★ウリの炎の床(炎輪 uri-firering / HP50%以下の大薙ぎ・utils/uriFireRing.ts が正本)。
+  // 置かれた炎そのものは store の `uriFlames`(本体の tick と独立=倒れても・固まっても予定どおり燃えて消える)。
+  // ここはこれから置く炎(技の始まり uriFlamePlanAt からの経過 dt で1つずつ置く)。技が途切れたら捨てる。
+  uriFlamePlan?: { x: number; y: number; dt: number; src: UriFlameSrc; closer?: true }[];
+  uriFlamePlanAt?: number;
+  // 炎輪のクールダウン明け(gameTime)・周回の始点の角度と向き(+1/-1)。
+  uriFireRingReadyAt?: number;
+  uriFireRingTheta0?: number;
+  uriFireRingDir?: 1 | -1;
   // ハンター変異体: 撤退中フラグ。true の間は updateEnemies の通常追跡から除外し、専用イベント
   // コントローラ(useGameLoop)がプレイヤーから離れる方向へ移動させ、画面外で消滅させる。
   hunterFleeing?: boolean;
@@ -1616,6 +1625,8 @@ export interface Enemy {
     | 'lance-windup' | 'lance' | 'lance-recover'
     | 'sweep' | 'sweep-windup' | 'sweep-recover' | 'downslash' | 'downslash-windup' | 'downslash-recover'
     | 'thrust' | 'thrust-windup' | 'thrust-recover' | 'bolt' | 'bolt-windup' | 'bolt-recover'
+    // ウリの炎輪(2026-11-30): 後退→周回→硬直(utils/uriFireRing.ts)。
+    | 'firering-retreat' | 'firering-orbit' | 'firering-recover'
     | 'ring-move-windup' | 'ring-beam-windup' | 'ring-active' | 'ring-recover'
     | 'ring-spin-windup' | 'ring-spin' | 'ring-spin-recover' | 'gaze-windup' | 'gaze-recover'
     | 'spike-windup' | 'spike' | 'spike-recover' | 'spear-windup' | 'spear-active' | 'spear-recover'
@@ -2596,6 +2607,29 @@ export interface GravityWell {
 // ジブリルのランタン攻撃が足元に落とす紫の単発火(社長指示v0.25.1664)。groundFire(molotov)と違い
 // 「プレイヤーに」当たるボスのハザード。0.7秒の赤い予告フェードイン→有効化→2秒で消滅。プレイヤーに触れると
 // 30固定ダメージを与えてその火は即消える(単発)。判定/寿命は useGameLoop(tick)、描画は pixiScene が直読み。
+/** ウリの炎の床がどの技から置かれたか(ring=炎輪 / sweep=HP50%以下の大薙ぎ)。 */
+export type UriFlameSrc = 'ring' | 'sweep';
+/**
+ * ウリの炎の床1つ(utils/uriFireRing.ts)。時刻はすべて gameTime。
+ * placedAt〜igniteAt=紫の流星の予告(判定なし) / igniteAt〜fadeAt=燃えている(判定あり) / fadeAt〜goneAt=消えていく(判定なし)。
+ */
+export interface UriFlame {
+  x: number; y: number; r: number;
+  placedAt: number; igniteAt: number; fadeAt: number; goneAt: number;
+  src: UriFlameSrc;
+  /** 置いたウリ(id)と、その時のダメージ(倒れた後も同じ量で燃える)。 */
+  ownerId: string;
+  damage: number;
+  /** 炎輪の炎だけ: 輪の中心(帯の内外の線を引く中心)。 */
+  ringCx?: number; ringCy?: number;
+  /** 炎輪の最後(輪を閉じる)炎。燃え上がった瞬間に輪全体が一度明るくなる。 */
+  closer?: true;
+  /** 上限で消された、一度も燃えていない炎=予告ごと静かに消える(消える炎としては描かない)。 */
+  quiet?: true;
+  /** 燃え上がりの火の粉を出し済み(1回だけ出すための印)。 */
+  lit?: true;
+}
+
 export interface BossFire {
   id: string;
   x: number;

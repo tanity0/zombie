@@ -178,6 +178,9 @@ export const ENEMY_ACTION_CLOCKS: readonly EnemyClockEntry[] = [
   { field: 'jormCoilReadyAt', kind: 'deadline', base: 'game' },
   { field: 'skadiCageReadyAt', kind: 'deadline', base: 'game' },
   { field: 'thorDashReadyAt', kind: 'deadline', base: 'game' },
+  // ウリの炎輪のCDと、炎を置いている技(周回/大薙ぎ)の始まり(固まりの間は置く時刻も据え置く=本体の動きと炎の並びがずれない)。
+  { field: 'uriFireRingReadyAt', kind: 'deadline', base: 'game' },
+  { field: 'uriFlamePlanAt', kind: 'start', base: 'game' },
   // ---- 守護霊ボス「幻影」 ----------------------------------------------------------------------
   { field: 'gpParryCdUntil', kind: 'deadline', base: 'game' },
   { field: 'gpLastSubUseAt', kind: 'start', base: 'now' },

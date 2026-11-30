@@ -250,6 +250,12 @@ describe('bossWideShotZoom — 技で決まる引き(距離に関わらず)', ()
     expect(bossWideShotZoom('skadi', 'skadi-blade-windup')).toBe(BOSS_WIDE_SHOT_ZOOM);
     expect(bossWideShotZoom('skadi', 'skadi-blade')).toBe(BOSS_WIDE_SHOT_ZOOM);
     expect(bossWideShotZoom('rafi', 'bone')).toBe(BOSS_WIDE_SHOT_ZOOM);
+    for (const st of ['firering-retreat', 'firering-orbit', 'firering-recover']) expect(bossWideShotZoom('uri', st)).toBe(BOSS_WIDE_SHOT_ZOOM);
+    expect(bossWideShotZoom('uri', 'sweep')).toBeNull();
+    // 炎輪の炎が燃えている間は、技が終わっても引いたまま
+    expect(bossWideShotZoom('uri', 'chase', true)).toBe(BOSS_WIDE_SHOT_ZOOM);
+    expect(bossWideShotZoom('uri', 'chase', false)).toBeNull();
+    expect(bossWideShotZoom('miguel', 'chase', true)).toBeNull();
   });
   it('それ以外の技/状態では効かない(通常の距離カーブのまま)', () => {
     expect(bossWideShotZoom('skadi', 'skadi-ice')).toBeNull();

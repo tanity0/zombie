@@ -66,6 +66,10 @@ import {
   rafiFlankSlashCount, rafiFlankSlashWindupMs,
 } from './rafiScript';
 import { pickUriMove, uriSweepInnerRadius, URI_PHASE_HP_THRESHOLD } from './uriScript';
+import {
+  URI_FIRE, uriRetreatTarget, uriRetreatEase, uriOrbitPosition, planUriRingFlames, planUriSweepFlames,
+  takeDueUriFlames, mergeUriFlames, uriFlameHot, uriFireRingReady, uriSweepFlamesEnabled, fitUriFlamesToArena, uriFlameR,
+} from './uriFireRing';
 import { pickSurielMove, surielRingCount, SURIEL_PHASE_HP_THRESHOLD } from './surielScript';
 import {
   pickAcrasielMove, acrasielPhaseForHealth, isSpikeGapSector, acrasielCounterAccepted,
@@ -516,7 +520,7 @@ export type AngelMoveKey =
   | 'mg-harai' | 'mg-dash' | 'mg-volley'
   | 'jb-volley' | 'jb-lantern' | 'jb-consecrate' | 'jb-lance' | 'jb-warp'
   | 'rf-bone' | 'rf-jump' | 'rf-sweep' | 'rf-roll' | 'rf-flank'
-  | 'ur-sweep' | 'ur-downslash' | 'ur-thrust' | 'ur-bolt'
+  | 'ur-sweep' | 'ur-downslash' | 'ur-thrust' | 'ur-bolt' | 'ur-firering'
   | 'sr-ringshot' | 'sr-ringspin' | 'sr-sweep' | 'sr-gaze'
   | 'ac-spike' | 'ac-spear' | 'ac-warp' | 'ac-burst' | 'ac-gaze'
   | 'ph-lightrain' | 'ph-lancefan' | 'ph-wingslash' | 'ph-wingthrust' | 'ph-wingcombo'
@@ -531,7 +535,7 @@ export const ANGEL_MOVES_BY_TYPE: Readonly<Record<string, readonly AngelMoveKey[
   miguel: ['mg-harai', 'mg-dash', 'mg-volley'],
   jibril: ['jb-volley', 'jb-lantern', 'jb-consecrate', 'jb-lance', 'jb-warp'],
   rafi: ['rf-bone', 'rf-jump', 'rf-sweep', 'rf-roll', 'rf-flank'], // rf-roll=★v0.25.3592 ロール台本 / rf-flank=挟み斬り
-  uri: ['ur-sweep', 'ur-downslash', 'ur-thrust', 'ur-bolt'],
+  uri: ['ur-sweep', 'ur-downslash', 'ur-thrust', 'ur-bolt', 'ur-firering'], // ur-firering=炎輪(2026-11-30)
   suriel: ['sr-ringshot', 'sr-ringspin', 'sr-sweep', 'sr-gaze'],
   acrasiel: ['ac-spike', 'ac-spear', 'ac-warp', 'ac-burst', 'ac-gaze'],
   // フィル(§10・バッチ2): 技14(実在13・#13は落とされ番号だけ14まで進む。§10-13)。
@@ -617,7 +621,7 @@ const settleAngelPlayback = (bossState: string | undefined): void => {
   else angelSoloActive = false;
 };
 
-/** 今の「行ける帯」の文脈(applyPatch のクランプと、挟み斬りの着地点の先読みが同じ1本を読む)。 */
+/** 今の「行ける帯」の文脈(applyPatch のクランプ・挟み斬りの着地点の先読み・ウリの炎の置き場所が同じ1本を読む)。 */
 const currentPlayableCtx = (): PlayableAreaCtx => {
   const st0 = useGameStore.getState();
   return {
@@ -2381,14 +2385,50 @@ export const runUriTick = (
     patch.bossState = 'bolt-windup'; patch.bossStateUntil = newGameTime + UR_T.bolt.windup;
     patch.hateTarget = aim.side;
   };
+  // ★炎輪(社長指示2026-11-30「近くのサークル端まで後退し、サークルを一周するようにぐるっと高速で移動。
+  //   通った道沿いのサークルに火が量産され、ダメージ床になる。5秒で順番に消えていく」)。
+  //   後退(一番近い縁へ・判定なし)→ 周回(1周・本体の接触なし・通った所の縁の帯に炎)→ 硬直 → 中立。
+  //   弾ける/カウンターできる技ではない(体勢の台帳に行を足さない・州は counterMoveKeyOf が null を返す)。
+  const beginUriFireRing = (): void => {
+    const tgt = uriRetreatTarget(uHomeX, uHomeY, ucx, ucy, maxR, pcx, pcy);
+    patch.bossState = 'firering-retreat'; patch.bossStateUntil = newGameTime + URI_FIRE.retreatMs;
+    patch.aiFromX = ucx; patch.aiFromY = ucy; patch.aiTargetX = tgt.x; patch.aiTargetY = tgt.y;
+    patch.aiStartedAt = newGameTime;
+    patch.uriFireRingTheta0 = tgt.theta;
+    patch.uriFireRingDir = Math.random() < 0.5 ? 1 : -1; // 回る向きはランダム
+    patch.uriFireRingReadyAt = newGameTime + URI_FIRE.cdMs;
+  };
   /** 選ばれた技を始める(予告SEは全技共通=旧実装のとおり分岐の手前で1回)。 */
   const startUriMove = (k: AngelMoveKey): void => {
     sfx.alert();
     if (k === 'ur-sweep') beginUriSweep();
     else if (k === 'ur-downslash') beginUriDownslash();
     else if (k === 'ur-thrust') beginUriThrust();
+    else if (k === 'ur-firering') beginUriFireRing();
     else beginUriBolt();
   };
+
+  // ★炎の床(炎輪/HP50%以下の大薙ぎ・utils/uriFireRing.ts が正本)。ここは**置くだけ**:
+  //   技(周回/大薙ぎの斬撃)の進みに合わせて、置く時刻の来た炎を store の uriFlames へ足す。
+  //   置き場所は拘束サークルの中→行ける帯の中へ寄せ(大薙ぎでサークルの外に出るものは置かない)、近すぎるものは間引く。
+  //   寿命・燃え上がり・判定は tickUriFlames(useGameLoop が毎フレーム呼ぶ=本体の tick と独立)。
+  {
+    const plan = uri.uriFlamePlan;
+    if (plan && plan.length > 0) {
+      const { due, rest } = takeDueUriFlames(plan, uri.uriFlamePlanAt ?? newGameTime, newGameTime,
+        { id: uri.id, damage: uri.damage, ringCx: uHomeX, ringCy: uHomeY });
+      if (due.length > 0) {
+        patch.uriFlamePlan = rest;
+        const ctx = currentPlayableCtx();
+        const fitted = fitUriFlamesToArena(due, uHomeX, uHomeY, (x, y, r) => {
+          const c = clampRectToPlayableArea(x - r, y - r, r * 2, r * 2, ctx);
+          return { x: c.x + r, y: c.y + r };
+        });
+        const st1 = useGameStore.getState();
+        st1.setUriFlames(mergeUriFlames(st1.uriFlames, fitted, newGameTime));
+      }
+    }
+  }
 
   const uriFull = uri.bossFullStunUntil !== undefined && newGameTime < uri.bossFullStunUntil;
   let uGhostFire: GhostCounterFire | null = null;
@@ -2404,14 +2444,17 @@ export const runUriTick = (
     chaseMove(uri.speed);
     if (newGameTime >= (uri.bossNextActionAt ?? 0)) {
       const dist = Math.hypot(pcx - ucx, pcy - ucy);
-      const scripted = chooseScriptMove(uri, 'uri', phase, () => pickUriMove(dist));
+      const scripted = chooseScriptMove(uri, 'uri', phase, () => pickUriMove(dist, Math.random, {
+        fireRingReady: uriFireRingReady(uri.uriFireRingReadyAt, store.uriFlames, newGameTime, uri.id),
+      }));
       const move = scripted.move;
       patch.bossScriptQueue = scripted.remaining;
       if (move) {
         startUriMove(
           move === 'sweep' ? 'ur-sweep'
             : move === 'downslash' ? 'ur-downslash'
-              : move === 'thrust' ? 'ur-thrust' : 'ur-bolt',
+              : move === 'thrust' ? 'ur-thrust'
+                : move === 'firering' ? 'ur-firering' : 'ur-bolt',
         );
       }
     }
@@ -2449,6 +2492,12 @@ export const runUriTick = (
       settleUriHabit('sweep-windup', uriSweepBand, newGameTime);
       patch.bossState = 'sweep'; patch.bossStateUntil = newGameTime + UR_T.sweep.active;
       sfx.sweep(); // v0.25.3700: 技SE(社長指示・プレイヤー近似流用)
+      // ★社長指示2026-11-30「HPが半分以下になると、全ての薙ぎ払い系の技にこの火の床が追加される」:
+      //   判定の帯(内径の外=aiFrom→aiTarget)に沿って、斬撃が当たる瞬間から始まり→終わりの順に炎を置く。
+      if (uriSweepFlamesEnabled(healthFrac)) {
+        patch.uriFlamePlan = planUriSweepFlames(uri.aiFromX ?? ucx, uri.aiFromY ?? ucy, uri.aiTargetX ?? ucx, uri.aiTargetY ?? ucy, UR_T.sweep.active);
+        patch.uriFlamePlanAt = newGameTime;
+      }
     }
   } else if (st === 'sweep') {
     // ★踏み込みの続き(v0.25.3524): 溜めの終盤で始めた1本の動きを振り切りまで出し切る。
@@ -2612,6 +2661,37 @@ export const runUriTick = (
     } else if (newGameTime >= (uri.bossStateUntil ?? 0)) {
       patch.bossState = 'chase'; patch.bossNextActionAt = scriptOrNeutralAt(newGameTime, uri);
     }
+  } else if (st === 'firering-retreat') {
+    // 一番近い縁へ後ろ向きに下がる(加減速つき)。判定なし・カウンターなし。
+    const fx0 = uri.aiFromX ?? ucx, fy0 = uri.aiFromY ?? ucy, tx0 = uri.aiTargetX ?? ucx, ty0 = uri.aiTargetY ?? ucy;
+    const k = uriRetreatEase((newGameTime - (uri.aiStartedAt ?? newGameTime)) / URI_FIRE.retreatMs);
+    patch.x = fx0 + (tx0 - fx0) * k - uri.width / 2; patch.y = fy0 + (ty0 - fy0) * k - uri.height / 2;
+    if (newGameTime >= (uri.bossStateUntil ?? 0)) {
+      patch.x = tx0 - uri.width / 2; patch.y = ty0 - uri.height / 2;
+      patch.bossState = 'firering-orbit'; patch.bossStateUntil = newGameTime + URI_FIRE.orbitMs;
+      patch.aiStartedAt = newGameTime;
+      patch.uriFlamePlan = planUriRingFlames(uHomeX, uHomeY, uri.uriFireRingTheta0 ?? 0, uri.uriFireRingDir ?? 1);
+      patch.uriFlamePlanAt = newGameTime;
+      sfx.dashSlash(); // 走り出し(既存SEの流用)
+    }
+  } else if (st === 'firering-orbit') {
+    // 縁に沿って1周(台形の速さ=加速→巡航→減速)。本体の接触なし(combatTick が州で外す)。
+    const u = (newGameTime - (uri.aiStartedAt ?? newGameTime)) / URI_FIRE.orbitMs;
+    const pos = uriOrbitPosition(uHomeX, uHomeY, maxR, uri.uriFireRingTheta0 ?? 0, uri.uriFireRingDir ?? 1, Math.min(1, u));
+    patch.x = pos.x - uri.width / 2; patch.y = pos.y - uri.height / 2;
+    if (newGameTime >= (uri.bossStateUntil ?? 0)) {
+      patch.bossState = 'firering-recover';
+      // 硬直は大薙ぎの硬直と同じ値(既存の硬直の流用)。体当てでカウンターできる(ほかの硬直と同じ)。
+      patch.bossStateUntil = newGameTime + choreographyRecoverMs(UR_T.sweep.recover, (uri.bossScriptQueue?.length ?? 0) > 0);
+    }
+  } else if (st === 'firering-recover') {
+    // 硬直はウリのほかの硬直と同じ「カウンターできる隙」(区分の仕様)。後退・周回の州は判定なし=ここだけ。
+    const { overlap, counterActive } = bodyOverlapNow(uri);
+    if (overlap && counterActive) {
+      uriCounterHit(ucx, ucy); patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, uri);
+    } else if (newGameTime >= (uri.bossStateUntil ?? 0)) {
+      patch.bossState = 'chase'; patch.bossNextActionAt = scriptOrNeutralAt(newGameTime, uri);
+    }
   } else if (st === 'bolt-windup') {
     const { overlap, counterActive } = bodyOverlapNow(uri);
     if (overlap && counterActive) {
@@ -2639,6 +2719,12 @@ export const runUriTick = (
     }
   } else {
     patch.bossState = 'chase'; patch.bossNextActionAt = newGameTime + AN_C.stunNextActionMs;
+  }
+  // 炎を置いている技(周回/大薙ぎの斬撃)が途切れたら、まだ置いていない炎は捨てる(止まった所から先へは燃え広がらない)。
+  {
+    const finalSt = patch.bossState ?? st;
+    const pendingPlan = 'uriFlamePlan' in patch ? patch.uriFlamePlan : uri.uriFlamePlan;
+    if (finalSt !== 'firering-orbit' && finalSt !== 'sweep' && (pendingPlan?.length ?? 0) > 0) patch.uriFlamePlan = undefined;
   }
 
   applyPatch(uri.id, patch);
@@ -4089,6 +4175,51 @@ export const tickAngelBossFires = (newGameTime: number, onPlayerDeath: (x: numbe
     survivors.push(f);
   }
   if (survivors.length !== bf.length) useGameStore.getState().setBossFires(survivors);
+};
+
+// --- ウリの炎の床(uriFlames)のtick(2026-11-30・ジブリルのランタン火と同じ形=ウリ本体の tick と独立) ---
+// ①消え切った炎を捨てる ②燃え上がった瞬間の火の粉(派手さの絵=2類・判定より大きく)。輪を閉じる炎(closer)が
+// 燃え上がったら輪の中心にリングを1つ(判定なし) ③燃えている炎の判定(1類・踏んでいる間ダメージ)。
+// 判定はグレンの血溜まり(combatTick.applyGlenFloorDamage)と同じ作法: 円(中心距離 <= 炎の半径+プレイヤーの当たり半径)・
+// ダメージ=置いた時の本体の damage・1フレーム1ヒット・連続ヒットは被弾無敵(INVULN_MS)が間引く・格闘のレバーガードの対象外。
+// ウリが倒れた後・固まっている間・拘束中も、炎は予定どおり燃えて当たり、順に消える。
+export const tickUriFlames = (newGameTime: number, onPlayerDeath: (x: number, y: number) => void): void => {
+  const st = useGameStore.getState();
+  let flames = st.uriFlames;
+  if (flames.length === 0) return;
+  let changed = false;
+  if (flames.some(f => newGameTime >= f.goneAt)) { flames = flames.filter(f => newGameTime < f.goneAt); changed = true; }
+  if (flames.some(f => !f.lit && !f.quiet && newGameTime >= f.igniteAt && newGameTime < f.fadeAt)) {
+    const fxNow = Date.now();
+    flames = flames.map(f => {
+      if (f.lit || f.quiet || newGameTime < f.igniteAt || newGameTime >= f.fadeAt) return f;
+      st.spawnBurst(f.x, f.y, '#fb923c', 10);
+      st.spawnEffect({
+        kind: 'explosion', id: `uri-flame-${f.ownerId}-${f.placedAt}-${Math.round(f.x)}-${Math.round(f.y)}`,
+        x: f.x, y: f.y + f.r * 0.45, radius: f.r * 1.35, createdAt: fxNow, duration: 420,
+      });
+      if (f.closer && f.ringCx !== undefined && f.ringCy !== undefined) {
+        // 輪が閉じた瞬間: 輪の中心から縁まで広がるリング(判定なし・派手さの絵)。
+        st.spawnRing(f.ringCx, f.ringCy, uriFlameR(), URI_FIRE.arenaR, 'rgba(251,146,60,0.85)', 5, 520);
+      }
+      return { ...f, lit: true as const };
+    });
+    changed = true;
+  }
+  if (changed) st.setUriFlames(flames);
+  const pl = st.player;
+  const pcx = pl.x + pl.width / 2, pcy = pl.y + pl.height / 2;
+  const pr = Math.max(pl.width, pl.height) / 2;
+  let struck = false;
+  for (const f of flames) {
+    if (!uriFlameHot(f, newGameTime)) continue;
+    hitThirdParties({ kind: 'circle', cx: f.x, cy: f.y, r: f.r }, f.damage, f.ownerId, 'floor:uri-firering');
+    if (struck || Math.hypot(pcx - f.x, pcy - f.y) > f.r + pr) continue;
+    struck = true; // 1フレーム1ヒット
+    const died = useGameStore.getState().damagePlayer(f.damage, `${enemyDeathLabel('uri')}の炎`, f.x, f.y, undefined, undefined, 'uri-firering', undefined, undefined, { type: 'uri', id: f.ownerId },
+      { leverGuard: 'none' }); // 床(踏んでいる間ダメージを受け続ける物)は格闘のレバーガードの対象外
+    if (died) onPlayerDeath(pcx, pcy);
+  }
 };
 
 // --- アクラシエルの結晶の槍(acrasielSpears)のtick(§6.28-19 バッチM63・新規) ---------------------

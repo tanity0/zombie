@@ -59,6 +59,7 @@ const ENTRY_STATE: Readonly<Record<AngelMoveKey, string>> = {
   'ur-downslash': 'downslash-windup',
   'ur-thrust': 'thrust-windup',
   'ur-bolt': 'bolt-windup',
+  'ur-firering': 'firering-retreat',
   'sr-ringshot': 'ring-move-windup',
   'sr-ringspin': 'ring-spin-windup',
   'sr-sweep': 'sweep-windup',
