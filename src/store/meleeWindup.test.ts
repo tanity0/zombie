@@ -159,10 +159,10 @@ describe('★近接の前隙(SAME_ARENA.md §7)', () => {
     expect(useGameStore.getState().player.lungeVx).toBe(0);
   });
 
-  it('★ナイフの3連撃(社長指示2026-11-26「ナイフは3段目だけもう少し前に出て」): その場で3段振ると3段目だけ大きく踏み込む', () => {
+  it('★ナイフの2連撃(社長指示2026-11-30「ナイフは2連撃までにする」・旧「3段目だけもう少し前に出て」を締めの2段目へ): その場で2段振ると2段目だけ大きく踏み込む', () => {
     setup();
     const speeds: number[] = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       useGameStore.setState(s => ({ player: { ...s.player, lastDirection: { x: 1, y: 0 }, vx: 0, vy: 0, counterCooldownEnd: 0, pendingSwingAt: 0, lungeVx: 0, lungeVy: 0, lungeUntil: 0 } }));
       useGameStore.getState().beginMeleeSwing();
       const p = useGameStore.getState().player;
@@ -171,9 +171,8 @@ describe('★近接の前隙(SAME_ARENA.md §7)', () => {
     }
     const w = useGameStore.getState().player.width;
     expect(speeds[0]).toBeCloseTo(knockbackSpeedFor(knifeComboStepPx(w, 0, 1), MELEE_LUNGE_MS), 6);
-    expect(speeds[1]).toBeCloseTo(speeds[0], 6); // 1・2段目は同じ
-    expect(speeds[2]).toBeCloseTo(knockbackSpeedFor(knifeComboStepPx(w, 0, 3), MELEE_LUNGE_MS), 6);
-    expect(speeds[2]).toBeGreaterThan(speeds[1]);
+    expect(speeds[1]).toBeCloseTo(knockbackSpeedFor(knifeComboStepPx(w, 0, 2), MELEE_LUNGE_MS), 6);
+    expect(speeds[1]).toBeGreaterThan(speeds[0]);
   });
 
   // ★社長指示2026-08-24「鞭は踏み込み20で」。武器ごとの値は meleeLungePx に集約する

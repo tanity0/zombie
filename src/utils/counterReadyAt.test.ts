@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { counterReadyAt, counterRingFade, COUNTER_RING_FADE_MS } from './counterReadyAt';
 import { whipComboCounterPlan, WHIP_COMBO_RESET_MS } from './whipCombo';
-import { knifeComboCounterPlan, KNIFE_COMBO_RESET_MS } from './knifeCombo';
+import { knifeComboCounterPlan } from './knifeCombo';
 
 describe('counterReadyAt', () => {
   const p = { counterCooldownEnd: 1500, whipCounterReadyAt: 2740, knifeCounterReadyAt: 2520 };
@@ -29,7 +29,7 @@ describe('counterReadyAt', () => {
   it('ナイフ: 同じ規則', () => {
     const cd = 820;
     const s1 = knifeComboCounterPlan(1, 0, 0, false, cd);
-    expect(counterReadyAt({ counterCooldownEnd: 500, knifeCounterReadyAt: s1.readyAt }, 'knife')).toBe(KNIFE_COMBO_RESET_MS + cd);
+    expect(counterReadyAt({ counterCooldownEnd: 500, knifeCounterReadyAt: s1.readyAt }, 'knife')).toBe(cd); // 1段目で止めた時の連撃の終わり=その振り(社長指示2026-11-30)
   });
 });
 

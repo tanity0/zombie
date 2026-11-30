@@ -29,7 +29,7 @@ export const performTapAction = () => {
   const isWhip = useGameStore.getState().player.subWeapons.includes('whip');
   if ((counter.swung || counter.katanaSwing) && !isWhip) playSfx('melee'); // 刀を持っている時の振りも振りの音(社長報告2026-11-02)
   if (counter.finish) playSfx('melee-finish');
-  else if (counter.hit && !isWhip) playSfxLayers('slash-damage', knifeComboSfxLayers(meleeHitSfxLayers(counter.hits ?? 1), counter.knifeStage, Math.random())); // ナイフの3連撃は段で高さを変える
+  else if (counter.hit && !isWhip) playSfxLayers('slash-damage', knifeComboSfxLayers(meleeHitSfxLayers(counter.hits ?? 1), counter.knifeStage, Math.random())); // ナイフの連撃は段で高さを変える
   if (counter.killed > 0) playEnemyDeath(); // slain enemies grunt
 };
 

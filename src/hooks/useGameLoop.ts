@@ -366,7 +366,7 @@ import {
   pickNearestTarget, // UNIQUE_WEAPONS.md §19-3: 金環の対象取得(各金環が独立に最寄りの敵を取る)
   countsTowardEnemyCap, blastAnchorOf, isLabCrawlerProxyType, bandHitsBox, // blastAnchorOf=変異塊の代理の爆発・手応えの点(LAB_CRAWLER §4) / research/MUTANT_HERO.md §2-1: 英雄は湧き上限に数えない
 } from '../utils/enemyUtils';
-import { knifeComboSfxLayers } from '../utils/knifeCombo'; // ナイフの3連撃の命中音の高さ(段ごと)
+import { knifeComboSfxLayers } from '../utils/knifeCombo'; // ナイフの連撃の命中音の高さ(段ごと)
 import { killChainSfxRate, meleeHitSfxLayers, recoilSpecForWeapon, casingSpecFor , GUN_STOP_BASE_MS, GUN_STOP_MAX_MULT, GUN_STOP_AWAKEN_MULT, GUN_STOP_DUTY } from '../utils/combatFeel';
 import { comboMilestoneCrossed, milestoneSfxRate } from '../utils/comboMilestone';
 // 戦闘の手触り②: 撃破SEのピッチはstoreの段(killChainTier)から。audioManagerはstoreをimportできないので登録式。
@@ -9980,7 +9980,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             if ((counter.swung || counter.katanaSwing) && !isWhip && !killFxJustFired && swingSfxPlayedForRef.current !== pendAt) playSfx('melee');
             if (counter.finish && !killFxJustFired) playSfx('melee-finish');
             // 命中音: 毎回わずかに音程を揺らし、同時に切った数だけ(3層まで)重ねる(combatFeel.meleeHitSfxLayers)。
-            else if (counter.hit && !isWhip && !killFxJustFired) playSfxLayers('slash-damage', knifeComboSfxLayers(meleeHitSfxLayers(counter.hits ?? 1), counter.knifeStage, Math.random())); // ナイフの3連撃は段で高さを変える
+            else if (counter.hit && !isWhip && !killFxJustFired) playSfxLayers('slash-damage', knifeComboSfxLayers(meleeHitSfxLayers(counter.hits ?? 1), counter.knifeStage, Math.random())); // ナイフの連撃は段で高さを変える
             if (counter.killed > 0) playEnemyDeath();
           }
         }
@@ -13577,7 +13577,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
 
         // ★スラッシャーの追い打ち(0.1秒おきの自動の当たり・utils/slasherFollowup)。予約なしなら即return=実質ゼロコスト。
         useGameStore.getState().pumpSlasherFollowups();
-        useGameStore.getState().pumpKnifeQueuedTap(); // ★ナイフの3連撃の先行入力(0.5秒の間隔が明けたら出す)。予約なしなら即return。
+        useGameStore.getState().pumpKnifeQueuedTap(); // ★ナイフの連撃の先行入力(0.5秒の間隔が明けたら出す)。予約なしなら即return。
         useGameStore.getState().pumpWhipQueuedTap(); // ★鞭の3連撃の先行入力(0.3秒の間隔が明けたら出す)。予約なしなら即return。
         // Update enemies
         // 敵の移動のみ MOVE_SPEED_MULT 倍速(攻撃タイマー等はtimestamp基準で影響なし)。

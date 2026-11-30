@@ -93,8 +93,8 @@ describe('攻撃の後で止まっている間は振り返らない', () => {
     for (let i = 0; i < 5; i++) useGameStore.getState().movePlayer(LEFT, 0.016);
     expect(useGameStore.getState().player.lastDirection!.x).toBeLessThan(0);
   });
-  it('ナイフ3段目: 後の隙の間は振り返らない', () => {
-    useGameStore.setState(s => ({ player: { ...s.player, meleeSwingAt: 0, knifeComboStage: 3, knifeComboAt: Date.now() - PLAYER_MELEE_SWING_MS - 100 } }));
+  it('ナイフ2段目(締め・2連撃): 後の隙の間は振り返らない', () => {
+    useGameStore.setState(s => ({ player: { ...s.player, meleeSwingAt: 0, knifeComboStage: 2, knifeComboAt: Date.now() - PLAYER_MELEE_SWING_MS - 100 } }));
     useGameStore.getState().setLastDirection({ x: -1, y: 0 });
     for (let i = 0; i < 5; i++) useGameStore.getState().movePlayer(LEFT, 0.016);
     expect(useGameStore.getState().player.lastDirection).toEqual({ x: 1, y: 0 });

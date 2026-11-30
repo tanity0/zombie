@@ -148,8 +148,8 @@ import {
   katanaSlashIntScale, katanaSlashJitter, katanaSlashPose, katanaSlashVisibleMid, katanaWhiteRgba, KATANA_SLASH_TIMING,
 } from '../utils/katanaSlashSheet'; // プレイヤーの刀の斬撃シート(社長支給2026-11-22)
 import { whipComboBodyRecover } from '../utils/whipCombo'; // 鞭の3段目の後の隙の姿勢
-import { counterReadyAt, counterRingFade } from '../utils/counterReadyAt'; // カウンターのクールダウンの輪(鞭・ナイフの3連撃は連撃の終わり+CDまで)
-import { knifeComboBodyEndMs, knifeComboBodyT, knifeComboSwingDir, knifeComboWpnAlpha } from '../utils/knifeCombo'; // ナイフの3連撃の段の向き・3段目の後の隙の姿勢
+import { counterReadyAt, counterRingFade } from '../utils/counterReadyAt'; // カウンターのクールダウンの輪(鞭・ナイフの連撃は連撃の終わり+CDまで)
+import { knifeComboBodyEndMs, knifeComboBodyT, knifeComboSwingDir, knifeComboWpnAlpha, KNIFE_COMBO_STAGES } from '../utils/knifeCombo'; // ナイフの連撃の段の向き・3段目の後の隙の姿勢
 import {
   KNIFE_SWING_SWITCH as KNIFE_SWING_SWITCH_U, KNIFE_SWING_START_BACK_RAD as KNIFE_SWING_START_BACK_RAD_U, knifeSwingCircle as knifeSwingCircleU,
   knifeCircleAngle, meleeSwingEase as meleeSwingEaseU, MELEE_POSE_PREFIX as MELEE_POSE_PREFIX_U, PLAYER_MELEE_FISTS as PLAYER_MELEE_FISTS_U,
@@ -28856,7 +28856,7 @@ export class PixiScene {
       : PLAYER_MELEE_SWING_MS;
     // ★格闘中はナイフの振りの絵(ポーズ・踏み込み・構え武器)を出さない(ナイフを持っていない=research/BRAWLER.md §7-6)。
     // カウンター成立の演出(markMeleeSwingFx)が meleeSwingAt を書いても、ここで素振りの絵を止める。
-    // ★ナイフの3連撃の自分の振りの止め(ヒットストップの本体・utils/knifeCombo knifeSwingDrawSince): 当たった所で振りの時計を止める。
+    // ★ナイフの連撃の自分の振りの止め(ヒットストップの本体・utils/knifeCombo knifeSwingDrawSince): 当たった所で振りの時計を止める。
     // 体の姿勢・踏み込み・手のナイフ・手元の弧はすべてこの sinceSwing で進む=同じ時計で止まる。描画だけ(判定・移動・段の間隔・窓・隙は store のまま)。
     const sinceSwingRaw = isBrawlerMode(p) ? Infinity : now - (p.meleeSwingAt || 0);
     const knifeHsAt = p.knifeHitstopAt ?? 0;
@@ -28866,7 +28866,7 @@ export class PixiScene {
     // ★当たった時だけ自分の止め(長さは MELEE_HIT_HOLD_MIN_MS と長い方・utils/meleeHitstopTiming meleePoseSince)。描画だけ。
     //   空振りは止めない=生の時計のまま(社長指示2026-11-27「空振りは止めない。止めてと言ったのは、キャラの絵が攻撃時に揺れているところだけ」)。
     const whipNowP = isWhipMode(p);
-    const knifeStageP = isKnifeComboMode(p) ? Math.max(1, Math.min(3, p.knifeComboStage ?? 1)) : 0;
+    const knifeStageP = isKnifeComboMode(p) ? Math.max(1, Math.min(KNIFE_COMBO_STAGES, p.knifeComboStage ?? 1)) : 0;
     const poseHit = knifeStageP > 0 && knifeHsAt > 0 && p.meleeSwingAt > 0 && knifeHsAt >= p.meleeSwingAt
       ? { stopSince: knifeHsAt - p.meleeSwingAt, selfMs: p.knifeHitstopMs ?? 0 }
       : whipNowP && whipHsAt > 0 && p.meleeSwingAt > 0 && whipHsAt >= p.meleeSwingAt
@@ -28905,9 +28905,9 @@ export class PixiScene {
     // 3段目の後の隙(utils/whipCombo): 振り抜いた底で粘ってからゆっくり立ち上がる(隙が目で分かる)。1・2段目は今の戻り。
     const whipRecover = isWhipMode(p) ? whipComboBodyRecover(p.whipComboStage ?? 0, MELEE_WINDUP_MS) : null;
     const whipSwingPose = ohPose ? ohPose.pose : isWhipMode(p) ? whipBodyPose(sinceSwing, MELEE_WINDUP_MS, whipRecover?.recoverMs, whipRecover?.holdMs) : null;
-    // ★ナイフの3連撃(utils/knifeCombo): 1・3段目=振り上げ(しゃがみ→振り上げ)・2段目=振り上げた所からの振り下ろし(振り上げ→しゃがみ)。
-    // 3段目の後の隙は踏み込みの頂点で粘ってから減速してゆっくり戻る。体の動き(踏み込み・傾き)は bodyT で進める。描画だけ。
-    const knifeStageNow = isKnifeComboMode(p) ? Math.max(1, Math.min(3, p.knifeComboStage ?? 1)) : 0;
+    // ★ナイフの2連撃(utils/knifeCombo): 1段目=振り上げ(しゃがみ→振り上げ)・2段目(締め)=振り上げた所からの振り下ろし(振り上げ→しゃがみ)。
+    // 2段目(締め)の後の隙は踏み込みの頂点で粘ってから減速してゆっくり戻る。体の動き(踏み込み・傾き)は bodyT で進める。描画だけ。
+    const knifeStageNow = isKnifeComboMode(p) ? Math.max(1, Math.min(KNIFE_COMBO_STAGES, p.knifeComboStage ?? 1)) : 0;
     const knifeBody = knifeStageNow > 0 && p.meleeSwingAt > 0 ? knifeComboBodyT(sinceSwing, swingWindowMs, knifeStageNow) : null;
     // ★刀のタップは攻撃しない(カウンターの窓だけ)ので、ナイフの振りの絵(しゃがみ→振り上げ・踏み込み・手のナイフ・弧)は出さない。
     // 代わりに居合の構え(しゃがみ+背負い刀を腰の横へ)を出す(utils/katanaIaiStance・社長指示2026-11-27)。描画だけ。
@@ -29846,7 +29846,7 @@ export class PixiScene {
           const a3 = 1 - t3;
           place(knife, KNIFE_F1, false, 0);
           place(slash, KNIFE_F2, false, 0);
-          // 到着(振り上げた拳)で止まる。ナイフの3連撃=体の姿勢が立ち姿へ戻るまで残す(knifeWpnA)。追い打ち・ナイフ以外=弧の残光と一緒に引く(今まで通り)。
+          // 到着(振り上げた拳)で止まる。ナイフの連撃=体の姿勢が立ち姿へ戻るまで残す(knifeWpnA)。追い打ち・ナイフ以外=弧の残光と一緒に引く(今まで通り)。
           const wa = knifeStageNow > 0 && !echoOn ? knifeWpnA : meleeArcWpnAlpha(kt);
           if (!placeKnifeCircle(meleeArcT(kt), wa)) placeMeleeArcWpn(kt, 0, knifeStageNow > 0 && !echoOn ? knifeWpnA : undefined);
           placeMeleeArc(trail, knifeArcKt, a3);
@@ -52898,7 +52898,7 @@ export class PixiScene {
     // 消え切り、判定(押して200ms後)の前に居なくなっていた。窓が開いている間(前隙中)は他の輪を出さないのは従来どおり。
     const reachRingAt = player.meleeSwingCommitAt || 0;
     const reachRingOn = reachRingAt > 0 && now >= reachRingAt && now - reachRingAt < 140;
-    // カウンターが次に使える時刻(下のクールダウンの輪が消える時刻)。鞭・ナイフの3連撃は段の間隔ではなく連撃の終わり+クールダウン。
+    // カウンターが次に使える時刻(下のクールダウンの輪が消える時刻)。鞭・ナイフの連撃は段の間隔ではなく連撃の終わり+クールダウン。
     const cdReadyAt = counterReadyAt(player, isWhipMode(player) ? 'whip' : isKnifeComboMode(player) ? 'knife' : 'other');
     if ((now <= player.counterWindowEnd || reachRingOn) && counterFxVisible && !this.killFxActive()) {
       // 元の黄色い攻撃範囲テレグラフ(社長指示で復活)。細いリーチリング + さっと出て
@@ -52982,7 +52982,7 @@ export class PixiScene {
         .stroke({ width: 0.8, color: 0xffffff, alpha: 0.12 + 0.04 * pulse });
       }
     } else if (!katana && now < cdReadyAt) {
-      // カウンターのクールダウン中の印。鞭・ナイフの3連撃は連撃の終わり+クールダウンまで(utils/counterReadyAt)・消える前に短くフェード。
+      // カウンターのクールダウン中の印。鞭・ナイフの連撃は連撃の終わり+クールダウンまで(utils/counterReadyAt)・消える前に短くフェード。
       const cdA = 0.2 * counterRingFade(cdReadyAt, now);
       if (pf) projCircle(g, pf, cx, cy, r, undefined, { width: 1.5, color: 0x94a3b8, alpha: cdA }, 's'); // C6②(TI:I14)・縁=段階3の線の規則
       else g.circle(cx, cy, r).stroke({ width: 1.5, color: 0x94a3b8, alpha: cdA });

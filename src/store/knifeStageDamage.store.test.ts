@@ -1,5 +1,5 @@
-// ★ナイフの3連撃の段ごとのダメージの倍率(社長裁定2026-11-27・utils/knifeCombo knifeStageDamageMult)。
-// 実際のストア(triggerCounter=PC/ボットの直呼び)で 1→2→3段目を振り、当たりのダメージ=振りの素ダメージ×段の倍率・数字も掛けた後の値・止めの重さは素のまま、を固定する。
+// ★ナイフの2連撃の段ごとのダメージの倍率(社長指示2026-11-30「0.7 1.0がいいかも」・utils/knifeCombo knifeStageDamageMult)。
+// 実際のストア(triggerCounter=PC/ボットの直呼び)で 1→2段目を振り、当たりのダメージ=振りの素ダメージ×段の倍率・数字も掛けた後の値・止めの重さは素のまま、を固定する。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useGameStore, meleeSwingBaseDamage } from './gameStore';
 import { spawnEnemyAt } from '../utils/enemyUtils';
@@ -16,7 +16,7 @@ const place = (id: string): Enemy => {
 };
 const hp = (id: string) => st().enemies.find(e => e.id === id)!.health;
 const lastNumber = () => { const n = st().effects.filter(x => x.kind === 'damageNumber'); return n[n.length - 1]; };
-/** 1振り(段の間隔が明けた所で振る=段は 1→2→3 と進む)。毎回、素の敵へ戻してから当てる(空中の倍率などを混ぜない)。 */
+/** 1振り(段の間隔が明けた所で振る=段は 1→2→1 と進む)。毎回、素の敵へ戻してから当てる(空中の倍率などを混ぜない)。 */
 const swing = (): { dmg: number; stage: number } => {
   useGameStore.setState(s => ({ enemies: [{ ...place('z'), health: s.enemies[0]?.health ?? 999999 }], player: { ...s.player, counterCooldownEnd: 0, pendingSwingAt: 0 } }));
   const h0 = hp('z');
@@ -36,8 +36,8 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
-describe('ナイフの3連撃: 段ごとのダメージの倍率', () => {
-  it('1〜3段目の当たり=振りの素ダメージ×段の倍率(0.55 / 0.55 / 0.88)・次の1段目は 0.55 に戻る', () => {
+describe('ナイフの2連撃: 段ごとのダメージの倍率', () => {
+  it('1・2段目の当たり=振りの素ダメージ×段の倍率(0.7 / 1.0)・次の1段目は 0.7 に戻る', () => {
     const p = st().player;
     const base = meleeSwingBaseDamage(p.weapons.find(w => w.isMelee), p);
     expect(base).toBeGreaterThan(0);
@@ -46,9 +46,10 @@ describe('ナイフの3連撃: 段ごとのダメージの倍率', () => {
       out.push(swing());
       now += KNIFE_COMBO_INTERVAL_MS;
     }
-    expect(out.map(o => o.stage)).toEqual([1, 2, 3, 1]);
+    expect(out.map(o => o.stage)).toEqual([1, 2, 1, 2]);
     for (const o of out) expect(o.dmg).toBeCloseTo(base * knifeStageDamageMult(o.stage), 6);
-    expect(out[2].dmg / out[0].dmg).toBeCloseTo(0.88 / 0.55, 6); // 締めが重い
+    expect(out[0].dmg).toBeCloseTo(base * 0.7, 6);
+    expect(out[1].dmg).toBeCloseTo(base * 1.0, 6); // 締めが重い
   });
   it('ダメージの数字は掛けた後の値(切り上げ)', () => {
     const p = st().player;
@@ -59,7 +60,7 @@ describe('ナイフの3連撃: 段ごとのダメージの倍率', () => {
   it('止め・のけぞりの重さ(lastHitDmg)は段の倍率を掛ける前の値のまま', () => {
     const p = st().player;
     const base = meleeSwingBaseDamage(p.weapons.find(w => w.isMelee), p);
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       const { stage } = swing();
       expect(st().enemies.find(e => e.id === 'z')!.lastHitDmg).toBeCloseTo(base, 6);
       expect(stage).toBe(i + 1);

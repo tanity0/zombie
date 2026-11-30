@@ -1,10 +1,10 @@
 // カウンターが次に使える時刻(近接を振った後の薄い灰色の輪=カウンターのクールダウン中の印が、いつまで出るか)。
-// 鞭・ナイフの3連撃では counterCooldownEnd は「段の間隔」だけを持ち、カウンターの本当の待ちは
+// 鞭・ナイフの連撃では counterCooldownEnd は「段の間隔」だけを持ち、カウンターの本当の待ちは
 // whipCounterReadyAt / knifeCounterReadyAt(連撃の終わり+クールダウン・連撃が続く間は振るたびに後ろへずれる)にある
 // (utils/whipCombo の whipComboCounterPlan・utils/knifeCombo の knifeComboCounterPlan)。表示だけの純関数(規則は変えない)。
 import type { Player } from '../types/game';
 
-/** 近接の型: whip=鞭の3連撃 / knife=ナイフの3連撃 / other=それ以外(格闘など・今まで通り counterCooldownEnd)。 */
+/** 近接の型: whip=鞭の3連撃 / knife=ナイフの連撃 / other=それ以外(格闘など・今まで通り counterCooldownEnd)。 */
 export type CounterRingMode = 'whip' | 'knife' | 'other';
 
 /** カウンターが次に使える時刻(同じ時計)。 */

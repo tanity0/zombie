@@ -110,8 +110,10 @@ export const isMeleeShake = (f: HitShakeFields): boolean =>
 export const HITSTOP_MOVE_K = { light: 0.8, normal: 1.0, finisher: 1.3, whipTip: 1.6 } as const;
 export type HitstopMoveKind = keyof typeof HITSTOP_MOVE_K;
 
-/** 3連撃(ナイフ・鞭)の段の係数。1段目=軽い・2段目=通常・3段目=締め。段の外は通常。 */
+/** 鞭の3連撃の段の係数(ナイフは2連撃=knifeComboStageMoveKind)。1段目=軽い・2段目=通常・3段目=締め。段の外は通常。 */
 export const comboStageMoveKind = (stage: number): HitstopMoveKind => (stage === 1 ? 'light' : stage === 3 ? 'finisher' : 'normal');
+/** ナイフの2連撃の段の係数(社長指示2026-11-30「ナイフは2連撃までにする」)。1段目=軽い・2段目=締め(旧3段目の係数を移した)。段の外は通常。鞭は comboStageMoveKind のまま。 */
+export const knifeComboStageMoveKind = (stage: number): HitstopMoveKind => (stage === 1 ? 'light' : stage === 2 ? 'finisher' : 'normal');
 /** 刀の技の係数。一閃・燕返し(一閃の派生)=締め・それ以外(連撃・殺陣・自動斬り)=通常。 */
 export const katanaMoveKind = (move: string): HitstopMoveKind => (move === 'issen' || move === 'tsubame' ? 'finisher' : 'normal');
 

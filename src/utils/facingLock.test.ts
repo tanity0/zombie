@@ -20,17 +20,17 @@ const input = (weapon: MeleeAfterWeapon, since: number, stage = 1, over: Partial
 });
 
 describe('facingLockedAfterAttack(攻撃の後で止まっている間は向きを変えない)', () => {
-  it('ナイフ1・2段目: 振りの後の硬直(止まり)の間だけ止める・明けて動き出したら向ける', () => {
-    for (const stage of [1, 2]) {
+  it('ナイフ1段目: 振りの後の硬直(止まり)の間だけ止める・明けて動き出したら向ける', () => {
+    for (const stage of [1]) {
       expect(facingLockedAfterAttack(input('knife', SWING, stage))).toBe(true);
       expect(facingLockedAfterAttack(input('knife', KEND - 1, stage))).toBe(true);
       expect(facingLockedAfterAttack(input('knife', KEND + MELEE_AFTER_STOP_RAMP_MS / 2, stage))).toBe(false);
       expect(facingLockedAfterAttack(input('knife', KEND + MELEE_AFTER_STOP_RAMP_MS + 1, stage))).toBe(false);
     }
   });
-  it('ナイフ3段目: 後の隙の間ずっと止める', () => {
-    for (let t = 0; t < KNIFE_COMBO_FINISH_RECOVERY_MS; t += 50) expect(facingLockedAfterAttack(input('knife', t, 3))).toBe(true);
-    expect(facingLockedAfterAttack(input('knife', KNIFE_COMBO_FINISH_RECOVERY_MS + 30, 3, { swingStartAt: 0 }))).toBe(false);
+  it('ナイフ2段目(締め・2連撃): 後の隙の間ずっと止める', () => {
+    for (let t = 0; t < KNIFE_COMBO_FINISH_RECOVERY_MS; t += 50) expect(facingLockedAfterAttack(input('knife', t, 2))).toBe(true);
+    expect(facingLockedAfterAttack(input('knife', KNIFE_COMBO_FINISH_RECOVERY_MS + 30, 2, { swingStartAt: 0 }))).toBe(false);
   });
   it('鞭: 3段目の後の隙の前半(止まり)だけ止める・後半の戻り(動ける)と振りの後の重い硬直(動ける)は止めない', () => {
     expect(facingLockedAfterAttack(input('whip', 10, 3, { swingStartAt: 0 }))).toBe(true);

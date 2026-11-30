@@ -233,7 +233,7 @@ import {
 } from '../utils/slasherFollowup';
 import {
   knifeComboNextStage, knifeComboGapMs, knifeNextSwingAt, knifeComboTapAction, knifeComboQueuedAction, knifeComboCounterPlan, knifeComboStepPx,
-  knifeComboSwingDir, knifeComboFeel, knifeComboHitStop, knifeStageDamageMult,
+  knifeComboSwingDir, knifeComboFeel, knifeComboHitStop, knifeStageDamageMult, isKnifeComboFinish, knifeFinishKnockbackMult,
 } from '../utils/knifeCombo';
 import { multiHitFeel, multiHitStopExtendPatch, multiHitFxSpot, multiHitStagger, multiHitSfxLayers, multiHitReleaseDelay, multiHitBurstRings, multiHitLinePath, multiHitArcPath } from '../utils/multiHitFeel'; // まとめて当てた時の手応え(止め・揺れ・大きめの輪と光・重ねる命中音)
 import type { AstroThrowEntry, AstroScatterPiece } from '../utils/astroScript'; // research/ASTRONAUT_HORDE.md
@@ -2602,7 +2602,7 @@ export const SHOP_SAGE_STONE_COST = 100;                         // 賢者の石
 export const hasWhip = (player: Player): boolean => player.subWeapons.includes('whip');
 // 鞭モード = 鞭所持 かつ 刀モードでない(刀優先)。取得段階で排他だが二重防御。
 export const isWhipMode = (player: Player): boolean => hasWhip(player) && !isMeleeOnlyMode(player); // 格闘中も鞭は動かない(research/BRAWLER.md §7-2)
-/** ★ナイフ(近接)の3連撃を使う振りか(utils/knifeCombo)。刀・鞭・格闘はそれぞれの振り=対象外。 */
+/** ★ナイフ(近接)の連撃を使う振りか(utils/knifeCombo)。刀・鞭・格闘はそれぞれの振り=対象外。 */
 export const isKnifeComboMode = (player: Player): boolean => !isKatanaMode(player) && !isWhipMode(player) && !isBrawlerMode(player);
 /** 攻撃後の歩く速さ(utils/meleeAfterMove)の入力をプレイヤーから組む。movePlayer の速さと向きの止め(utils/facingLock)が同じ値を読む。 */
 const playerMeleeAfterMoveInput = (player: Player, nowMs: number): MeleeAfterMoveInput => ({
@@ -3475,7 +3475,7 @@ const enemyDrawnCenter = (e: Enemy): { x: number; y: number } => {
   return { x: fb.footX, y: fb.footY - ((fb.footY - head) / 0.86) * 0.5 };
 };
 /**
- * ナイフの3連撃の自分の振りの止めの段取り(描画だけ)。stopAt=止める時刻(Date.now)・enemyMs=当たった敵の止め(当たった瞬間から)。
+ * ナイフの連撃の自分の振りの止めの段取り(描画だけ)。stopAt=止める時刻(Date.now)・enemyMs=当たった敵の止め(当たった瞬間から)。
  * 当たった敵のうち自分に一番近い1体の体の中心へ、手のナイフの刃先が一番近づく振りの経過を求める(pixi の手のナイフと同じ円・同じ時計)。
  */
 const knifeHitstopPlan = (
@@ -3507,11 +3507,11 @@ const knifeHitstopPlan = (
   return { stopAt: swingAt + plan.stopSince, enemyMs: plan.enemyMs };
 };
 /**
- * ★ナイフの3連撃の段ごとの手応え(社長「ナイフ攻撃のあたり感が弱い。ヒットストップかな」・派手さの絵=判定なし・既存の素材の組み合わせ)。
- * 1段目=軽く鋭い・2段目=少し重い・3段目=一番重い(utils/knifeCombo の KNIFE_COMBO_FEEL)。今の命中の絵(斬撃・血・炸裂)と揺れはそのまま=ここは足すだけ。
+ * ★ナイフの連撃の段ごとの手応え(社長「ナイフ攻撃のあたり感が弱い。ヒットストップかな」・派手さの絵=判定なし・既存の素材の組み合わせ)。
+ * 1段目=軽く鋭い・2段目(締め)=一番重い(utils/knifeCombo の KNIFE_COMBO_FEEL・2連撃)。今の命中の絵(斬撃・血・炸裂)と揺れはそのまま=ここは足すだけ。
  *  - 当たった敵だけの止め(上乗せ・全体は止めない=近接の止めの規約)と、自分の振りの絵の止め(knifeHitstopAt/Ms・描画だけ=pixi が振りの時計から差し引く)。
- *  - 粒は刃の向き(自分→当たった所)へ散らす。2段目から輪と白い光・3段目は輪と粒を多めにして周りへも散らす。会心は金の光と輪。
- *  - 音: 今の命中音(呼び出し側の slash-damage)は段で高さを変える(knifeComboSfxLayers)。3段目はここで重い命中音を重ねる(処刑の回は処刑の音に任せる)。
+ *  - 粒は刃の向き(自分→当たった所)へ散らす。2段目(締め)は輪と白い光に加えて、輪と粒を多めにして周りへも散らす。会心は金の光と輪。
+ *  - 音: 今の命中音(呼び出し側の slash-damage)は段で高さを変える(knifeComboSfxLayers)。2段目(締め)はここで重い命中音を重ねる(処刑の回は処刑の音に任せる)。
  * ids=当たった敵・pts=当たった位置・pcx,pcy=自分の中心・fallback=狙いの向き(当たった所が自分と重なる時)。
  */
 const spawnKnifeComboHitFx = (
@@ -3541,10 +3541,10 @@ const spawnKnifeComboHitFx = (
     const ux = dl > 4 ? dx / dl : fallback.x / fl, uy = dl > 4 ? dy / dl : fallback.y / fl;
     sx += ux; sy += uy;
     g.spawnBurst(p.x, p.y, '#ffffff', f.burst, ux, uy);
-    if (f.ringR > 0) g.spawnRing(p.x, p.y, 3, f.ringR, 'rgba(226,232,240,0.9)', stage === 3 ? 3 : 2, stage === 3 ? 280 : 180, true);
+    if (f.ringR > 0) g.spawnRing(p.x, p.y, 3, f.ringR, 'rgba(226,232,240,0.9)', isKnifeComboFinish(stage) ? 3 : 2, isKnifeComboFinish(stage) ? 280 : 180, true);
     if (f.glow >= 1) g.spawnGlow(p.x, p.y, f.glow === 2 ? GLOW_R_M : GLOW_R_S, 'rgba(240,249,255,', f.glow === 2 ? 200 : 120, true);
-    if (stage === 3) {
-      // 一番重い段: 刃の向きへ細い筋を走らせ(既存の dash-wind・素材の先は -x 側)、外側の輪と周りへの粒を足す。
+    if (isKnifeComboFinish(stage)) {
+      // 一番重い段(締め=2段目・旧3段目の演出): 刃の向きへ細い筋を走らせ(既存の dash-wind・素材の先は -x 側)、外側の輪と周りへの粒を足す。
       g.spawnImageMark(p.x, p.y, 'fx/dash-wind', { scale: 0.3, scaleX: 1.6, rot: Math.atan2(uy, ux) + Math.PI, duration: 200, fadeFrom: 0.15, moveX: ux * 110, moveY: uy * 110, alpha: 0.95, additive: true, noPop: true, tint: 0xffffff });
       g.spawnRing(p.x, p.y, 8, f.ringR + 40, 'rgba(203,213,225,0.7)', 2, 360, true);
       g.spawnBurst(p.x, p.y, '#cbd5e1', 10);
@@ -12904,7 +12904,7 @@ interface GameState {
   applyDrillerRetreat: (id: string) => void;
   openCounterWindow: () => void;
   pumpSlasherFollowups: () => void; // スラッシャーの追い打ち(0.1秒おきの自動の当たり・utils/slasherFollowup)を時刻が来た分だけ出す(毎フレーム・useGameLoopから)
-  pumpKnifeQueuedTap: () => void; // ナイフの3連撃の先行入力の自動発動(毎フレーム・useGameLoopから)
+  pumpKnifeQueuedTap: () => void; // ナイフの連撃の先行入力の自動発動(毎フレーム・useGameLoopから)
   pumpWhipQueuedTap: () => void; // 鞭の3連撃の先行入力の自動発動(毎フレーム・useGameLoopから)
   markMeleeSwingFx: () => void; // 近接スイング演出の起点を更新(描画のみ)。追撃など別経路から呼ぶ。
   // ★近接スイング確定の専用打刻(player.meleeSwingCommitAt)。**近接を振った箇所だけ**が呼ぶ
@@ -15728,7 +15728,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       set(state => ({ player: { ...state.player, whipQueuedAt: now } }));
       return false;
     }
-    // ★ナイフの3連撃(社長指示2026-11-26「ナイフは標準で3回振りにする。0.5秒」): 鞭と同じ作り(間隔の前・前隙中のタップは1つだけ予約・3段目の後の隙の間は捨てる)。
+    // ★ナイフの連撃(社長指示2026-11-26「ナイフは標準で3回振りにする。0.5秒」): 鞭と同じ作り(間隔の前・前隙中のタップは1つだけ予約・締め(2段目)の後の隙の間は捨てる)。★2連撃(社長指示2026-11-30「ナイフは2連撃までにする」)。
     const knifeNow = isKnifeComboMode(p);
     const knifeTap = knifeNow ? knifeComboTapAction(now, p.counterCooldownEnd, p.pendingSwingAt > 0, p.knifeComboStage ?? 0) : 'swing';
     if (knifeTap === 'drop') return false;
@@ -15743,7 +15743,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // ★鞭のカウンターは1段目だけ・クールダウンは連撃の終わりから(社長指示2026-11-26)。鞭以外は今まで通り毎振り開く。
     const whipPlan = whipNow ? whipComboCounterPlan(whipStage, now, p.whipCounterReadyAt ?? 0, !!p.whipComboCounter, whipCounterCooldownMs(p)) : null;
     // ナイフの段: タップごとに 1→2→3→1…(最後の振りから戻る時間を過ぎたら1段目)。カウンターは1段目だけ・クールダウンは連撃の終わりから(鞭と同じ規則)。
-    const knifeStage = knifeNow ? knifeComboNextStage(p.knifeComboStage ?? 0, p.knifeComboAt ?? -Infinity, now) : 0;
+    const knifeStage = knifeNow ? knifeComboNextStage(p.knifeComboStage ?? 0, p.knifeComboAt ?? -Infinity, now, p.knifeCounterReadyAt) : 0;
     const knifePlan = knifeNow ? knifeComboCounterPlan(knifeStage, now, p.knifeCounterReadyAt ?? 0, !!p.knifeComboCounter, knifeCounterCooldownMs(p)) : null;
     // ★止まり中に入れた向きへ振る(社長裁定2026-11-27・utils/facingLock): 振りの最中・攻撃の後の止まり中に覚えた向きがあれば、振り始めの向きをそれにする。
     // 踏み込み・鞭のしなり・判定(triggerCounter)は全部 lastDirection を読むので、ここで先に書き換える。
@@ -15762,7 +15762,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           counterWindowStart: now, // 隻狼型(v0.25.3943): 受付は押した瞬間から
           counterWindowEnd: now + counterAcceptMsOf(state.player), // 強化で延びる(社長指示2026-10-28)
         } : {}),
-        // 鞭・ナイフ: 段の間隔(3段目の後は隙)。★ナイフの3段目の後は、さらにカウンター窓が開ける時刻まで次の振りを出さない(utils/knifeCombo の knifeNextSwingAt)。
+        // 鞭・ナイフ: 段の間隔(鞭=3段目・ナイフ=2段目の後は隙)。★ナイフの締め(2段目)の後は、さらにカウンター窓が開ける時刻まで次の振りを出さない(utils/knifeCombo の knifeNextSwingAt)。
         counterCooldownEnd: knifePlan
           ? knifeNextSwingAt(knifeStage, now, knifeComboGapMs(knifeStage) * meleeCooldownMult(state.player), knifePlan.readyAt)
           : now + (whipNow ? whipComboGapMs(whipStage) : COUNTER_WINDOW + COUNTER_COOLDOWN) * meleeCooldownMult(state.player),
@@ -15782,7 +15782,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         // swipeDirection/swipeStrength は release() が状態を消す**前**にここへ来る(VirtualJoystickの順序)。
         const runningNow = isRunningForMeleeLunge(p, get().swipeDirection, get().swipeStrength);
         runningSwingAt = runningNow ? now : 0; // 移動近接の印(判定時にノックバックを伸ばす)
-        // ★ナイフの3連撃はどの段も少し踏み込む(社長指示2026-11-26「どれも少し踏み込み」・体の幅×KNIFE_COMBO_STEP_FRAC。3段目だけ×KNIFE_COMBO_FINISH_STEP_FRAC=「3段目だけもう少し前に出て」。走りの踏み込みの方が大きければそちら)。
+        // ★ナイフの連撃はどの段も少し踏み込む(社長指示2026-11-26「どれも少し踏み込み」・体の幅×KNIFE_COMBO_STEP_FRAC。締め(2段目)だけ×KNIFE_COMBO_FINISH_STEP_FRAC=「3段目だけもう少し前に出て」の役を2連撃の締めへ。走りの踏み込みの方が大きければそちら)。
         // 体ごと動く=前隙の明けの判定(triggerCounter)は踏み込んだ位置から測る=判定が絵とずれない。
         const lungePx = knifeNow ? knifeComboStepPx(p.width, meleeLungePx(p, runningNow), knifeStage) : meleeLungePx(p, runningNow);
         const spd = knockbackSpeedFor(lungePx, MELEE_LUNGE_MS); // 武器別(走り: 鞭=20px/ナイフ=30px、立ち/歩き=0=その場で振る・ナイフは段の踏み込み)
@@ -15906,7 +15906,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (isWhipMode(player) && !get().whipSwing && whipComboTapAction(now, player.counterCooldownEnd, player.pendingSwingAt > 0, player.whipComboStage ?? 0) === 'queue') {
         set(state => ({ player: { ...state.player, whipQueuedAt: now } }));
       }
-      // ★ナイフの3連撃も同じ(間隔の前のタップは1つだけ予約・3段目の後の隙の間は捨てる)。
+      // ★ナイフの連撃も同じ(間隔の前のタップは1つだけ予約・締め(2段目)の後の隙の間は捨てる)。
       if (isKnifeComboMode(player) && knifeComboTapAction(now, player.counterCooldownEnd, player.pendingSwingAt > 0, player.knifeComboStage ?? 0) === 'queue') {
         set(state => ({ player: { ...state.player, knifeQueuedAt: now } }));
       }
@@ -15923,13 +15923,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     // これをしないと窓が200ms後ろへずれ、CDも1周期あたり200ms伸びてしまう(実質の弱体化)。
     // 演出の時刻(エフェクトのcreatedAt等)は従来どおり `now` のまま=絵は今この瞬間に出る。
     const swingAt = swingStartAt ?? now;
-    // ★ナイフの3連撃(utils/knifeCombo): 前隙つき(タッチ)は指を離した時に beginMeleeSwing が進めた段。直呼び(PC/ボット)はここで決める。
+    // ★ナイフの連撃(utils/knifeCombo): 前隙つき(タッチ)は指を離した時に beginMeleeSwing が進めた段。直呼び(PC/ボット)はここで決める。
     // 被弾反撃・格闘・刀・鞭は対象外(段 0)。段は当たりのダメージの倍率(knifeStageDamageMult)にも使うので、当たりの計算より前に決める。
     const knifeNow = !ret && isKnifeComboMode(player);
     const knifeViaPress = knifeNow && swingStartAt !== undefined && (player.knifeComboStage ?? 0) >= 1;
     const knifeStage = !knifeNow ? 0 : knifeViaPress
       ? (player.knifeComboStage as number)
-      : knifeComboNextStage(player.knifeComboStage ?? 0, player.knifeComboAt ?? -Infinity, now);
+      : knifeComboNextStage(player.knifeComboStage ?? 0, player.knifeComboAt ?? -Infinity, now, player.knifeCounterReadyAt);
     // ★段ごとのダメージの倍率(社長裁定2026-11-27・1/2段目 0.55・3段目 0.88=時間あたりを旧の1振りへ揃える)。通常の当たりだけ(処刑・気絶中の3倍/5倍・バッシュ・振りから出る他のものは素のまま)。
     const knifeDmgMult = knifeStageDamageMult(knifeStage);
     // ★空中の敵に当てた時に自分の絵も浮いて追うか(utils/playerAirFollow meleeHitLiftsPlayer): 格闘の指定打撃=浮く・それ以外のこの振り(ナイフ)=浮かない。
@@ -16644,7 +16644,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         const norm = Math.max(0.001, Math.hypot(dx, dy));
         const falloff = 1 - dist / meleeRange;
         // v0.25.3260: 50px化(3257)を社長指示で撤回=従来値へ。2026-11-07: 移動近接は ×MOVING_MELEE_KB_MULT。
-        const speed = meleeKnockbackSpeed(falloff, false, movingSwing);
+        // ★ナイフの2段目(締め)が空中の敵に当たった時だけ押しを強める(社長指示2026-11-30・utils/knifeCombo knifeFinishKnockbackMult)。
+        //   空中か=当たる前の敵(浮きの決めと同じ brawlerJudgedAirborne)。押しの減速・長さ・浮きの高さは今のまま=速さだけ倍。
+        const speed = meleeKnockbackSpeed(falloff, false, movingSwing) * (knifeNow ? knifeFinishKnockbackMult(knifeStage, BRC.brawlerJudgedAirborne(enemy, now)) : 1);
         survivors.push(meleeStopFreezeLift(enemy, {
           ...enemy,
           health: newHealth,
@@ -16698,7 +16700,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     recordDamageDealt('melee', meleeSwingDamage);
     for (const h of swingMasteryHits) noteMasteryDirectHits(player, h.key, [h], bs ? `triggerCounter:brawler-strike:${bs.finish ? `finish-${String(bs.finish)}` : bs.combo ? bs.combo.move : 'tech'}` : retaliateOne ? 'triggerCounter:hit-retaliate' : 'triggerCounter:swing'); // 熟練度(v2.1 A-9): 当たりごとのキーで貯める
     recordMeleeSwing(slashAt.length);
-    // ★ナイフの3連撃のカウンターの可否(段は振りの頭で決めてある=knifeStage)。
+    // ★ナイフの連撃のカウンターの可否(段は振りの頭で決めてある=knifeStage)。
     // カウンター窓は1段目だけ・カウンターのクールダウンは連撃の終わりから・次の振りまでは段の間隔(3段目の後は隙)。被弾反撃・格闘は対象外(今のまま)。
     const knifePlan = !knifeNow ? null : knifeViaPress
       ? { open: player.counterWindowStart === swingAt, comboCounter: !!player.knifeComboCounter, readyAt: player.knifeCounterReadyAt ?? 0 }
@@ -16750,11 +16752,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         // ★SAME_ARENA §9(検収監査 重大②): この振りの最中に紫へ入った(幻影のパリィ等)なら、
         // 破棄した窓をここで開き直さない(旧: 無条件書き=紫入り直後300ms弾パリィが生きていた)。
         // ★被弾反撃(ret)は窓もCDも張らない・開き直さない(近接/カウンターの待ち時間は変えない=CDの影響を受けず、CDも進めない)。
-        // ★ナイフの3連撃の2・3段目は窓を開かない(1段目の窓のまま=開き直さない)。
+        // ★ナイフの連撃の2段目は窓を開かない(1段目の窓のまま=開き直さない)。
         counterWindowStart: ret || !knifeWindowOpen ? state.player.counterWindowStart : isPvpIncapacitated(state.player.pvpPosture, state.gameTime) ? 0 : swingAt, // 隻狼型(v0.25.3943)
         counterWindowEnd: ret || !knifeWindowOpen ? state.player.counterWindowEnd : isPvpIncapacitated(state.player.pvpPosture, state.gameTime) ? 0 : swingAt + counterAcceptMsOf(state.player),
-        // タイムキーパー覚醒(Lv3・v0.25.3300): 近接CD-10%。ナイフ=段の間隔(3段目の後は隙)。
-        // ★ナイフの3段目の後は、隙に加えてカウンター窓が開ける時刻まで次の振りを出さない(utils/knifeCombo の knifeNextSwingAt)。
+        // タイムキーパー覚醒(Lv3・v0.25.3300): 近接CD-10%。ナイフ=段の間隔(締め=2段目の後は隙)。
+        // ★ナイフの締め(2段目)の後は、隙に加えてカウンター窓が開ける時刻まで次の振りを出さない(utils/knifeCombo の knifeNextSwingAt)。
         counterCooldownEnd: ret ? state.player.counterCooldownEnd : knifePlan
           ? knifeNextSwingAt(knifeStage, swingAt, knifeComboGapMs(knifeStage) * meleeCooldownMult(state.player), knifePlan.readyAt)
           : swingAt + (counterWindowMs + COUNTER_COOLDOWN) * meleeCooldownMult(state.player),
@@ -16837,7 +16839,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       get().spawnMeleeBlood(s.x, s.y); // 近接の血飛沫(社長指摘v0.25.2060: メイン近接3経路に未配線だった)
       if (!bs) get().spawnMeleeHit(s.x, s.y);   // v0.25.4334: 近接ヒットの炸裂(社長支給VFXの試し)
     }
-    // ★ナイフの3連撃の段ごとの手応え(spawnKnifeComboHitFx・今の命中の絵は上のまま=足すだけ)。プレイヤー本人のナイフ3連撃の命中だけ。
+    // ★ナイフの連撃の段ごとの手応え(spawnKnifeComboHitFx・今の命中の絵は上のまま=足すだけ)。プレイヤー本人のナイフ連撃の命中だけ。
     const knifeCrit = knifeNow && meleeDamageNumbers.some(n => n.crit);
     if (knifeNow && knifeStage >= 1 && slashAt.length > 0) {
       spawnKnifeComboHitFx(get, set, knifeStage, meleeHitEnemyIds, slashAt, knifeCrit, pcx, pcy, player.lastDirection ?? { x: 1, y: 0 }, finisherHit || bossFinishHit);
@@ -26679,7 +26681,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (act === 'fire') get().beginMeleeSwing();
   },
   pumpKnifeQueuedTap: () => {
-    // ★ナイフの3連撃の先行入力(utils/knifeCombo・鞭の pumpWhipQueuedTap と同じ)。予約が無ければ即return=実質ゼロコスト。
+    // ★ナイフの連撃の先行入力(utils/knifeCombo・鞭の pumpWhipQueuedTap と同じ)。予約が無ければ即return=実質ゼロコスト。
     const p = get().player;
     const q = p.knifeQueuedAt ?? 0;
     if (!(q > 0)) return;

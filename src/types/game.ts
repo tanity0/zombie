@@ -432,14 +432,14 @@ export interface Player extends DashLocomotionState {
   shukuchiTargetId?: string;
   shukuchiStrikeMult?: number;    // この一撃のダメージ倍率(連鎖の上乗せ)
   shukuchiStriking?: boolean;
-  /** ★ナイフ(近接)の3連撃(社長指示2026-11-26・utils/knifeCombo): 最後に振った段(1..3)と時刻(Date.now)・先行入力の予約の時刻(Date.now・0/未定義=予約なし)。 */
+  /** ★ナイフ(近接)の連撃(社長指示2026-11-26・utils/knifeCombo): 最後に振った段(1..2・2連撃)と時刻(Date.now)・先行入力の予約の時刻(Date.now・0/未定義=予約なし)。 */
   knifeComboStage?: number;
   knifeComboAt?: number;
   knifeQueuedAt?: number;
   /** ★ナイフのカウンターは1段目だけ・クールダウンは連撃の終わりから(utils/knifeCombo の knifeComboCounterPlan)。 */
   knifeCounterReadyAt?: number;
   knifeComboCounter?: boolean;
-  /** ★ナイフの3連撃の自分の振りの止め(描画だけ・utils/knifeCombo knifeSwingDrawSince): 当たった時刻(Date.now)と止める長さ(ms)。判定・移動・段の間隔は読まない。 */
+  /** ★ナイフの連撃の自分の振りの止め(描画だけ・utils/knifeCombo knifeSwingDrawSince): 当たった時刻(Date.now)と止める長さ(ms)。判定・移動・段の間隔は読まない。 */
   knifeHitstopAt?: number;
   knifeHitstopMs?: number;
   /** ★鞭の3連撃の自分の振りの止め(描画だけ・utils/meleeHitstopTiming): 止める時刻(Date.now・振りの絵の中で先端が当たった敵の中心に一番近い時刻)と長さ(ms)。 */
@@ -454,7 +454,7 @@ export interface Player extends DashLocomotionState {
   /** ★スラッシャーの追い打ちの絵(描画だけ・utils/slasherFollowup): 最後に出た追い打ちの時刻(Date.now)と何回目か(1始まり)。 */
   slasherEchoAt?: number;
   slasherEchoK?: number;
-  /** ★鞭の3連撃(社長指示2026-11-26・utils/whipCombo): 最後に振った段(1..3)と時刻(Date.now)・先行入力の予約の時刻(Date.now・0/未定義=予約なし)。 */
+  /** ★鞭の3連撃(社長指示2026-11-26・utils/whipCombo): 最後に振った段(1..2・2連撃)と時刻(Date.now)・先行入力の予約の時刻(Date.now・0/未定義=予約なし)。 */
   whipComboStage?: number;
   whipComboAt?: number;
   whipQueuedAt?: number;

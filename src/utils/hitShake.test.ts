@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   HIT_SHAKE_AIR_MIN_PX, HIT_SHAKE_ZOOM_MAX_MUL, HITSTOP_CREEP_RATE, HITSTOP_MOVE_K,
   enemyDrawLiftPx, isDrawnAirborne, hitShakeZoomMul, hitShakeOffset, meleeShakePatch, extendMeleeShake, isMeleeShake,
-  applyHitstopK, comboStageMoveKind, katanaMoveKind, creepDrawSince, WHIP_TIP_SHAKE,
+  applyHitstopK, comboStageMoveKind, knifeComboStageMoveKind, katanaMoveKind, creepDrawSince, WHIP_TIP_SHAKE,
 } from './hitShake';
 import { whipTipHitApplies, whipTipDamageMult, WHIP_TIP_BOSS_MULT, WHIP_TIP_MOB_MULT, WHIP_TIP_FRAC } from './whipSwing';
 import { brawlerShakeWave } from './enemyAirPose';
@@ -119,6 +119,8 @@ describe('止めの長さの係数(表と掛ける順)', () => {
     expect(comboStageMoveKind(2)).toBe('normal');
     expect(comboStageMoveKind(3)).toBe('finisher');
     expect(comboStageMoveKind(0)).toBe('normal');
+    // ナイフは2連撃(社長指示2026-11-30): 2段目=締め。鞭(comboStageMoveKind)は3段目=締めのまま。
+    expect([0, 1, 2, 3].map(knifeComboStageMoveKind)).toEqual(['normal', 'light', 'finisher', 'normal']);
     expect(katanaMoveKind('issen')).toBe('finisher');
     expect(katanaMoveKind('tsubame')).toBe('finisher');
     expect(katanaMoveKind('swing')).toBe('normal');
@@ -132,10 +134,10 @@ describe('止めの長さの係数(表と掛ける順)', () => {
   });
   it('ナイフの段の止め(敵・自分)に係数が掛かる', () => {
     expect(knifeComboHitStop(1, false).enemyMs).toBe(Math.round(stretchStopMs(KNIFE_COMBO_FEEL[1].stopMs) * 0.8));
-    expect(knifeComboHitStop(2, false).enemyMs).toBe(stretchStopMs(KNIFE_COMBO_FEEL[2].stopMs));
-    expect(knifeComboHitStop(3, false).selfMs).toBe(Math.round(stretchStopMs(KNIFE_COMBO_FEEL[3].selfStopMs) * 1.3));
+    expect(knifeComboHitStop(2, false).enemyMs).toBe(Math.round(stretchStopMs(KNIFE_COMBO_FEEL[2].stopMs) * 1.3));
+    expect(knifeComboHitStop(2, false).selfMs).toBe(Math.round(stretchStopMs(KNIFE_COMBO_FEEL[2].selfStopMs) * 1.3));
     // 会心は係数の後に足す(係数で増減しない)
-    expect(knifeComboHitStop(3, true).enemyMs - knifeComboHitStop(3, false).enemyMs).toBe(KNIFE_COMBO_CRIT_STOP_MS);
+    expect(knifeComboHitStop(2, true).enemyMs - knifeComboHitStop(2, false).enemyMs).toBe(KNIFE_COMBO_CRIT_STOP_MS);
   });
   it('鞭の先端の当たりは段に依らず 1.6', () => {
     for (const st of [1, 2, 3]) {

@@ -160,8 +160,8 @@ describe('スラッシャーの追い打ち: 格闘・鞭・刀', () => {
   });
 });
 
-describe('ナイフの3連撃(配線)', () => {
-  it('タップごとに段が 1→2→3→1・間隔は 0.4秒・3段目の後は隙・カウンター窓は1段目だけ', () => {
+describe('ナイフの2連撃(配線・社長指示2026-11-30「ナイフは2連撃までにする」)', () => {
+  it('タップごとに段が 1→2→1→2・間隔は 0.4秒・2段目(締め)の後は隙・カウンター窓は1段目だけ', () => {
     useGameStore.setState({ enemies: [place('zombie', 40, 0, 'z')] });
     const stages: number[] = [];
     const gaps: number[] = [];
@@ -176,21 +176,21 @@ describe('ナイフの3連撃(配線)', () => {
       gaps.push(p.counterCooldownEnd - now);
       windows.push(p.counterWindowStart === now);
     }
-    expect(stages).toEqual([1, 2, 3, 1]);
-    // ★3段目の後: 体は隙(0.7秒)で動けるが、次の振りはカウンター窓が開ける時刻(連撃の終わり+ナイフのクールダウン)まで出ない
+    expect(stages).toEqual([1, 2, 1, 2]);
+    // ★2段目(締め)の後: 体は隙(0.7秒)で動けるが、次の振りはカウンター窓が開ける時刻(連撃の終わり+ナイフのクールダウン)まで出ない
     // (社長指示2026-11-27「カウンター窓開くまで振れるようにはしないで」・utils/knifeCombo の knifeNextSwingAt)。
     expect(KNIFE_COMBO_FINISH_RECOVERY_MS).toBeLessThan(COUNTER_WINDOW + COUNTER_COOLDOWN);
-    expect(gaps).toEqual([KNIFE_COMBO_INTERVAL_MS, KNIFE_COMBO_INTERVAL_MS, COUNTER_WINDOW + COUNTER_COOLDOWN, KNIFE_COMBO_INTERVAL_MS]);
-    // 4回目の1段目: 明けた瞬間に振ってもカウンター窓が必ず開く。
-    expect(windows).toEqual([true, false, false, true]);
+    expect(gaps).toEqual([KNIFE_COMBO_INTERVAL_MS, COUNTER_WINDOW + COUNTER_COOLDOWN, KNIFE_COMBO_INTERVAL_MS, COUNTER_WINDOW + COUNTER_COOLDOWN]);
+    // 3回目の1段目: 明けた瞬間に振ってもカウンター窓が必ず開く。
+    expect(windows).toEqual([true, false, true, false]);
     expect(st().player.knifeCounterReadyAt).toBeGreaterThan(0);
   });
-  it('3段目の後、ナイフのクールダウン(連撃の終わりから)が明けてからの1段目はカウンター窓が開く', () => {
+  it('2段目(締め)の後、ナイフのクールダウン(連撃の終わりから)が明けてからの1段目はカウンター窓が開く', () => {
     useGameStore.setState({ enemies: [place('zombie', 40, 0, 'z')] });
-    for (let i = 0; i < 3; i++) { now = Math.max(now, st().player.counterCooldownEnd); st().triggerCounter(); }
-    expect(st().player.knifeComboStage).toBe(3);
-    const at3 = now;
-    now = Math.max(st().player.counterCooldownEnd, at3 + COUNTER_WINDOW + COUNTER_COOLDOWN);
+    for (let i = 0; i < 2; i++) { now = Math.max(now, st().player.counterCooldownEnd); st().triggerCounter(); }
+    expect(st().player.knifeComboStage).toBe(2);
+    const at2 = now;
+    now = Math.max(st().player.counterCooldownEnd, at2 + COUNTER_WINDOW + COUNTER_COOLDOWN);
     st().triggerCounter();
     expect(st().player.knifeComboStage).toBe(1);
     expect(st().player.counterWindowStart).toBe(now);
@@ -199,12 +199,12 @@ describe('ナイフの3連撃(配線)', () => {
     st().triggerCounter();
     const at1 = now;
     expect(st().player.knifeComboStage).toBe(1);
-    expect(st().player.knifeCounterReadyAt).toBe(at1 + 900 + COUNTER_WINDOW + COUNTER_COOLDOWN);
+    expect(st().player.knifeCounterReadyAt).toBe(at1 + COUNTER_WINDOW + COUNTER_COOLDOWN); // 1段目で止めた時の連撃の終わり=その振り(社長指示2026-11-30「ひと振り目はそれに合わせる」)
     now += 1000;
     st().triggerCounter();
     expect(st().player.knifeComboStage).toBe(1);
   });
-  it('前隙つき(タッチ): 間隔の前のタップは1つだけ予約し、明けたら出す・3段目の後の隙の間は捨てる', () => {
+  it('前隙つき(タッチ): 間隔の前のタップは1つだけ予約し、明けたら出す・2段目(締め)の後の隙の間は捨てる', () => {
     expect(st().beginMeleeSwing()).toBe(true);
     expect(st().player.knifeComboStage).toBe(1);
     now += 100;
@@ -217,11 +217,7 @@ describe('ナイフの3連撃(配線)', () => {
     expect(st().player.knifeComboStage).toBe(2);
     expect(st().player.knifeQueuedAt).toBe(0);
     useGameStore.setState(s => ({ player: { ...s.player, pendingSwingAt: 0 } }));
-    now += KNIFE_COMBO_INTERVAL_MS;
-    expect(st().beginMeleeSwing()).toBe(true);
-    expect(st().player.knifeComboStage).toBe(3);
-    useGameStore.setState(s => ({ player: { ...s.player, pendingSwingAt: 0 } }));
-    now += 300; // 3段目の後の隙の中
+    now += 300; // 2段目(締め)の後の隙の中
     expect(st().beginMeleeSwing()).toBe(false);
     expect(st().player.knifeQueuedAt ?? 0).toBe(0); // 予約しない(捨てる)
   });

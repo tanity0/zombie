@@ -202,7 +202,7 @@ describe('覚醒中の倍率の配線', () => {
     st().triggerCounter();
     const base = 99999 - st().enemies[0].health;
     expect(base).toBeGreaterThan(0);
-    useGameStore.setState(s => ({ player: { ...s.player, counterCooldownEnd: 0, pendingSwingAt: 0, bloodMeter: 0 } }));
+    useGameStore.setState(s => ({ player: { ...s.player, counterCooldownEnd: 0, pendingSwingAt: 0, bloodMeter: 0, knifeComboStage: 0, knifeComboAt: 0 } })); // 同じ段(1段目)同士で比べる(ナイフの2連撃は段で倍率が違う)
     const e2 = spawnInFront(99999);
     expect(e2.id).not.toBe(e.id);
     awaken();

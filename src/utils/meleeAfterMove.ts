@@ -9,7 +9,7 @@
 //  - ダッシュ系・スライドには掛からない(utils/playerMoveSpeed の meleeRecoverMult と同じ枝に乗る=今どおり)。
 import { meleeRecoverSpeedMult } from './meleeRecover';
 import { whipComboFinishMoveMult, WHIP_COMBO_FINISH_RECOVERY_MS } from './whipCombo';
-import { knifeComboFinishMoveMult, KNIFE_COMBO_FINISH_RECOVERY_MS } from './knifeCombo';
+import { knifeComboFinishMoveMult, KNIFE_COMBO_FINISH_RECOVERY_MS, isKnifeComboFinish } from './knifeCombo';
 
 /** 近接の種類(プレイヤーの今の近接)。 */
 export type MeleeAfterWeapon = 'knife' | 'whip' | 'katana' | 'brawler';
@@ -70,6 +70,6 @@ export const meleeAfterMoveMult = (i: MeleeAfterMoveInput): number => {
   const wAt = i.whipComboAt ?? 0;
   const w = i.whipComboStage === 3 && wAt > 0 ? stopRegionMult(i.nowMs - wAt, 0, WHIP_COMBO_FINISH_RECOVERY_MS, ramp) : 1;
   const kAt = i.knifeComboAt ?? 0;
-  const k = i.knifeComboStage === 3 && kAt > 0 ? stopRegionMult(i.nowMs - kAt, 0, KNIFE_COMBO_FINISH_RECOVERY_MS, ramp) : 1;
+  const k = isKnifeComboFinish(i.knifeComboStage) && kAt > 0 ? stopRegionMult(i.nowMs - kAt, 0, KNIFE_COMBO_FINISH_RECOVERY_MS, ramp) : 1;
   return Math.min(a, w, k);
 };

@@ -23,8 +23,8 @@ describe('meleeAfterMoveMult(攻撃後の歩く速さ・ナイフは重い区間
     expect(MELEE_AFTER_STOP_END_MS.brawler).toBeUndefined();
   });
 
-  it('ナイフ1・2段目: 振りの絵の間は1・硬直の間は0・振り始めから0.5秒で明ける・後ろに立ち上がり', () => {
-    for (const stage of [1, 2]) {
+  it('ナイフ1段目: 振りの絵の間は1・硬直の間は0・振り始めから0.5秒で明ける・後ろに立ち上がり', () => {
+    for (const stage of [1]) {
       expect(meleeAfterMoveMult(input('knife', SWING - 1, stage))).toBe(1);
       expect(meleeAfterMoveMult(input('knife', SWING, stage))).toBe(0);
       expect(meleeAfterMoveMult(input('knife', KEND - 1, stage))).toBe(0);
@@ -40,14 +40,14 @@ describe('meleeAfterMoveMult(攻撃後の歩く速さ・ナイフは重い区間
     }
   });
 
-  it('ナイフ3段目: 隙の終わりまで全部0(後半の戻りも0)・明けの後ろに立ち上がり', () => {
+  it('ナイフ2段目(締め・2連撃): 隙の終わりまで全部0(後半の戻りも0)・明けの後ろに立ち上がり', () => {
     for (let t = 0; t < KNIFE_COMBO_FINISH_RECOVERY_MS; t += 16) {
-      expect(meleeAfterMoveMult(input('knife', t, 3))).toBe(0);
+      expect(meleeAfterMoveMult(input('knife', t, 2))).toBe(0);
     }
     const end = KNIFE_COMBO_FINISH_RECOVERY_MS;
-    expect(meleeAfterMoveMult(input('knife', end, 3))).toBe(0);
-    expect(meleeAfterMoveMult(input('knife', end + 20, 3))).toBeGreaterThan(0);
-    expect(meleeAfterMoveMult(input('knife', end + MELEE_AFTER_STOP_RAMP_MS, 3))).toBe(1);
+    expect(meleeAfterMoveMult(input('knife', end, 2))).toBe(0);
+    expect(meleeAfterMoveMult(input('knife', end + 20, 2))).toBeGreaterThan(0);
+    expect(meleeAfterMoveMult(input('knife', end + MELEE_AFTER_STOP_RAMP_MS, 2))).toBe(1);
   });
 
   it('ナイフの立ち上がりは単調に増え、加減速つき(出だしと終わりが緩い)', () => {
