@@ -50,13 +50,14 @@ const stunField = (section: string): TuningField =>
 // ================================================================================================
 // ミゲル(miguel)
 // ================================================================================================
-const MG_SEC = { move: '動き', harai: '払い→縦払い(mg-harai)', volley: '弾幕(mg-volley)', dash: '踏み込み(mg-dash)' };
+const MG_SEC = { move: '動き', harai: '払い→縦払い(mg-harai)', volley: '弾幕(mg-volley)', dash: '踏み込み(mg-dash)', swordrain: '剣雨十字(mg-swordrain)' };
 
 const miguelFields = (): TuningField[] => {
   const mv = mk(MG_SEC.move, 'behavior');
   const hr = mk(MG_SEC.harai, 'move');
   const vl = mk(MG_SEC.volley, 'move');
   const ds = mk(MG_SEC.dash, 'move');
+  const sr = mk(MG_SEC.swordrain, 'move');
   return [
     mv('orbit.speed', '旋回の速さ', 'pxs', 0, 400, 10, '中心のまわりを回る速さ。プレイヤーは104.4px/s'),
     mv('slowWalk.ms', 'ゆっくり歩く時間', 'ms', 0, 8000, 50, 'たまに歩みを緩める(読ませる間)'),
@@ -88,6 +89,11 @@ const miguelFields = (): TuningField[] => {
     ds('dash.recover', '硬直', 'ms', 0, 5000, 50, HINT_RECOVER),
     ds('dash.cdMs', 'クールダウン', 'ms', 0, 30000, 500, '短いほど頻繁に踏み込む'),
     ds('common.dashCounterPushbackPx', 'カウンター時に弾く距離', 'px', 0, 600, 10, `素通り事故の防止。${HINT_SHARED}(ミゲル/ウリ)`),
+
+    sr('swordrain.count', '剣の本数', 'num', 1, 20, 1, '2本はプレイヤーの近くへ落ちる'),
+    sr('swordrain.radius', '剣1本の円の半径', 'px', 10, 160, 5, '紫の円=判定。絵もこの値で描く'),
+    sr('swordrain.spreadMs', 'ばらす時間', 'ms', 0, 5000, 50, '1本目から最後の剣が刺さるまで'),
+    sr('swordrain.damageMult', '威力の倍率', 'frac', 0, 3, 0.05, '本体の威力に掛ける'),
   ];
 };
 
@@ -96,6 +102,7 @@ const MG_HELP: Record<string, string> = {
   [MG_SEC.harai]: '横に払ってから縦に振り下ろす2段。溜めの終わりに**踏み込む**(判定は動かない=動くのは本体だけ)。',
   [MG_SEC.volley]: '距離が空いた時の弾。発数と間隔は6体共通の設定を読む。',
   [MG_SEC.dash]: '一直線に飛び込んで斬り抜ける。カウンターすると来た方向へ弾き返す(素通り事故の対策)。',
+  [MG_SEC.swordrain]: '体力が半分以下で出す。天から剣が降り(紫=返せない)、同時に縦→横の十文字で斬る。斬りの数値は払いの節を読む。',
 };
 
 // ================================================================================================
@@ -551,6 +558,7 @@ const MG_PLAYABLES: readonly PlayableAction[] = [
   play('mg-harai', '払い→縦払い', MG_SEC.harai),
   play('mg-volley', '弾幕', MG_SEC.volley),
   play('mg-dash', '踏み込み', MG_SEC.dash),
+  play('mg-swordrain', '剣雨十字', MG_SEC.swordrain), // HP50%以下の技(▸は条件をバイパスして出す)
 ];
 const JB_PLAYABLES: readonly PlayableAction[] = [
   play('jb-volley', '連射', JB_SEC.volley),

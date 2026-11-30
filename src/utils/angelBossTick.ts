@@ -58,7 +58,10 @@ import { isBodySlamNow } from './enemyBite'; // ★カウンター憲法(v0.25.3
 import { npcSfxDistGain } from './npcSfx'; // v0.25.2480: 守護霊カウンターSEの距離減衰
 import { hitThirdParties, hitHeroShape, type ThirdPartyShape } from './heroBlast';
 import { hitEscortShape } from './escortHit'; // research/MUTANT_HERO.md §4-2: 守護霊と英雄にも同じ形で当てる
-import { pickMiguelMove } from './miguelScript';
+import {
+  pickMiguelMoveWithRain, miguelSwordRainReady, planMiguelSwordRain, stepMiguelSwordRain,
+  MIGUEL_SWORDRAIN_CD_MS, type MiguelSwordRainLive,
+} from './miguelScript';
 import { pickJibrilMove, jibrilVolleyMode, JIBRIL_PHASE_HP_THRESHOLD, JIBRIL_EDGE_STICK_MS } from './jibrilScript';
 import {
   pickRafiMove, RAFI_PHASE_HP_THRESHOLD, type RafiMove,
@@ -144,6 +147,7 @@ export interface AngelSfx {
   beam: (rate?: number) => void;      // ビーム/凝視発射(playSfx('heavy-impact'))。rate=再生速度(ピッチ・省略=等倍)
   iceBurst: () => void;  // 結晶/氷起爆(playSfx('skadi-ice'))
   throw: () => void;     // 投擲(playSfx('boomerang-throw'))
+  swordRise: () => void; // ミゲル「剣雨十字」の始まり: 剣が空へ上がる音(playSfx('whip-swing'))
   summon: () => void;    // ★v0.25.フィルバッチ2: 召喚(playSfx('summon')・§10-3の6)
   // ★v0.25.3741(社長提供SE): フィルの天の光スポットライト予兆。skylight=祝福 / skylightLow=裁きの光
   // (同素材のピッチ下げ=「少し音を低く(音量ではなく)」)。
@@ -153,7 +157,7 @@ export interface AngelSfx {
 export const NOOP_ANGEL_SFX: AngelSfx = {
   counter: () => {}, reward: () => {}, sweep: () => {}, alert: () => {},
   shot: () => {}, thrust: () => {}, dashSlash: () => {}, slashHit: () => {}, beam: () => {}, iceBurst: () => {}, throw: () => {},
-  summon: () => {}, skylight: () => {}, skylightLow: () => {}, land: () => {},
+  summon: () => {}, skylight: () => {}, skylightLow: () => {}, land: () => {}, swordRise: () => {},
 };
 void BOSS_ALERT_SFX_KEY; // (呼び出し側=useGameLoop.tsがplaySfx(BOSS_ALERT_SFX_KEY)をalertへ配線する)
 
@@ -528,7 +532,7 @@ const scriptOrNeutralAt = (t: number, boss: Enemy): number =>
 
 /** ▸で再生できる技のキー(パネルのボタンと1対1)。 */
 export type AngelMoveKey =
-  | 'mg-harai' | 'mg-dash' | 'mg-volley'
+  | 'mg-harai' | 'mg-dash' | 'mg-volley' | 'mg-swordrain'
   | 'jb-volley' | 'jb-lantern' | 'jb-consecrate' | 'jb-lance' | 'jb-warp'
   | 'rf-bone' | 'rf-jump' | 'rf-sweep' | 'rf-roll' | 'rf-flank'
   | 'ur-sweep' | 'ur-downslash' | 'ur-thrust' | 'ur-bolt' | 'ur-firering'
@@ -543,7 +547,7 @@ export type AngelMoveKey =
  * (1つの出どころ=「ボタンは出ているのに何も起きない」を原理的に作らない)。
  */
 export const ANGEL_MOVES_BY_TYPE: Readonly<Record<string, readonly AngelMoveKey[]>> = {
-  miguel: ['mg-harai', 'mg-dash', 'mg-volley'],
+  miguel: ['mg-harai', 'mg-dash', 'mg-volley', 'mg-swordrain'], // mg-swordrain=剣雨十字(HP50%以下)
   jibril: ['jb-volley', 'jb-lantern', 'jb-consecrate', 'jb-lance', 'jb-warp'],
   rafi: ['rf-bone', 'rf-jump', 'rf-sweep', 'rf-roll', 'rf-flank'], // rf-roll=★v0.25.3592 ロール台本 / rf-flank=挟み斬り
   uri: ['ur-sweep', 'ur-downslash', 'ur-thrust', 'ur-bolt', 'ur-firering'], // ur-firering=炎輪(2026-11-30)
@@ -719,6 +723,8 @@ export const runMiguelTick = (
   };
 
   const miguelCounterHit = (hitX: number, hitY: number, ghost?: GhostCounterFire): boolean => {
+    // 剣雨十字: 斬りをカウンターされたら2段目は出さない(降り始めた剣の雨はそのまま降らせる)。
+    if (miguel.mCrossCombo) patch.mCrossCombo = false;
     if (angelCounterHit(miguel, mcx, hitX, hitY, sfx, ghost)) {
       // 居合一閃(§5-5 の 2): 技は中断するが跳び退かない(主を通り道から外さない)。
       patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, miguel);
@@ -760,6 +766,7 @@ export const runMiguelTick = (
     patch.aiTargetX = dashAim.x; patch.aiTargetY = dashAim.y; patch.hateTarget = dashAim.side;
   };
   const beginMiguelHarai = (): void => {
+    patch.mCrossCombo = false;
     patch.bossState = 'harai-windup';
     patch.bossStateUntil = newGameTime + MG_T.harai.windup;
     lockHaraiLine();
@@ -770,11 +777,46 @@ export const runMiguelTick = (
     patch.bossStateUntil = newGameTime + MG_T.volley.windup;
     patch.hateTarget = volleyAim.side;
   };
+  /** 縦払いの溜めを始める(狙いは溜め開始のプレイヤーでロック=掟W4)。払い→縦払い/剣雨十字の1段目が共有する1本。 */
+  const beginMiguelTateWindup = (): void => {
+    patch.bossState = 'tate-windup';
+    patch.bossStateUntil = newGameTime + MG_T.harai.windup;
+    const tateAim = miguelHateAim();
+    patch.aiFromX = tateAim.x;
+    patch.aiFromY = tateAim.y - MG_T.harai.range / 2;
+    patch.aiTargetX = tateAim.x;
+    patch.aiTargetY = tateAim.y + MG_T.harai.range / 2;
+    patch.hateTarget = tateAim.side;
+  };
+  /**
+   * 剣雨十字(miguelScript.ts): ①7本の剣の雨の予約(紫・カウンター不可・剣ごとに別の時刻)
+   * ②十文字の1段目=縦払いの溜め。2段目(横払い)は縦払いが振り切った所で始める(mCrossCombo)。
+   */
+  const beginMiguelSwordRain = (): void => {
+    // 落とす範囲=今プレイヤーを閉じ込めている拘束サークル(本編のゲート2は home 中心・GATE_ARENA_RADIUS と同じ)。
+    // 練習/デバッグの出現経路はサークルの中心・半径が違うので、在ればそれを読む(無ければ home と GATE_ARENA_RADIUS)。
+    const ae = store.activeEvent;
+    const arena = ae && ae.kind !== 'rescue' && ae.confinesPlayer !== false
+      ? { x: ae.x, y: ae.y, r: ae.radius } : { x: mHomeX, y: mHomeY, r: GATE_ARENA_RADIUS };
+    // 予約は store の配列へ**追加で積む**(ボスメーカーで連打しても、溜め途中の紫を消さない)。威力は予約の時点で焼く。
+    const dmg = Math.max(1, Math.round(miguel.damage * MG_T.swordrain.damageMult));
+    const planned: MiguelSwordRainLive[] = planMiguelSwordRain(newGameTime, { x: arena.x, y: arena.y }, arena.r, { x: pcx, y: pcy })
+      .map(sw => ({ ...sw, id: miguelSwordRainSeq++, enemyId: miguel.id, damage: dmg }));
+    const allRain = [...useGameStore.getState().miguelSwordRain, ...planned];
+    useGameStore.setState({ miguelSwordRain: allRain });
+    patch.mSwordRainThreats = swordRainThreatsFor(allRain, miguel.id);
+    sfx.swordRise();
+    patch.mSwordRainReadyAt = newGameTime + MIGUEL_SWORDRAIN_CD_MS * freshCritCdMult(miguel.id, newGameTime);
+    patch.mCrossCombo = true;
+    beginMiguelTateWindup();
+  };
   /** 選ばれた技を始める(予告SEは全技共通=旧実装のとおり分岐の手前で1回)。 */
   const startMiguelMove = (k: AngelMoveKey): void => {
     sfx.alert();
+    if (k !== 'mg-swordrain') patch.mCrossCombo = false;
     if (k === 'mg-dash') beginMiguelDash();
     else if (k === 'mg-harai') beginMiguelHarai();
+    else if (k === 'mg-swordrain') beginMiguelSwordRain();
     else beginMiguelVolley();
   };
 
@@ -794,11 +836,12 @@ export const runMiguelTick = (
     if (newGameTime >= (miguel.bossNextActionAt ?? 0)) {
       const dist = Math.hypot(pcx - mcx, pcy - mcy);
       const dashReady = newGameTime >= (miguel.mDashReadyAt ?? 0);
-      const scripted = chooseScriptMove(miguel, 'miguel', 2, () => pickMiguelMove(dist, dashReady));
+      const rainReady = miguelSwordRainReady(miguel.health, miguel.maxHealth, newGameTime, miguel.mSwordRainReadyAt);
+      const scripted = chooseScriptMove(miguel, 'miguel', 2, () => pickMiguelMoveWithRain(dist, dashReady, rainReady));
       const move = scripted.move;
       patch.bossScriptQueue = scripted.remaining;
       if (!move) { applyPatch(miguel.id, patch); return; }
-      startMiguelMove(move === 'dash' ? 'mg-dash' : move === 'harai' ? 'mg-harai' : 'mg-volley');
+      startMiguelMove(move === 'dash' ? 'mg-dash' : move === 'harai' ? 'mg-harai' : move === 'swordrain' ? 'mg-swordrain' : 'mg-volley');
     }
   } else if (st === 'volley-windup') {
     const { overlap, counterActive } = bodyOverlapNow(miguel);
@@ -895,28 +938,33 @@ export const runMiguelTick = (
         && fireGhostStrikeCounter(miguel, gb.x, gb.y, sfx)) {
         countered = true;
         patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, miguel);
+        if (miguel.mCrossCombo) patch.mCrossCombo = false; // 剣雨十字: 守護霊が止めた時も2段目を出さない
       }
     }
     // research/MUTANT_HERO.md §4-2: 同じ形で守護霊と英雄にも当てる(プレイヤーの判定は不変・プレイヤーの被弾/カウンターに関係なく毎回)。
     hitOthers(countered, { kind: 'capsule', fx: fx0, fy: fy0, tx: tx0, ty: ty0, hw: MG_T.harai.halfWidth }, miguel.damage, miguel.id, st === 'harai' ? 'miguel-harai' : 'miguel-tate');
     if (!countered && newGameTime >= (miguel.bossStateUntil ?? 0)) {
-      if (st === 'harai') {
+      if (st === 'harai' && miguel.mCrossCombo) {
+        // 剣雨十字の締め(縦→横の2段目が振り切った)。横払いの硬直で締める。
+        patch.mCrossCombo = false;
+        patch.bossState = 'harai-recover';
+        patch.bossStateUntil = newGameTime + choreographyRecoverMs(MG_T.harai.tateRecover, (miguel.bossScriptQueue?.length ?? 0) > 0);
+      } else if (st === 'tate' && miguel.mCrossCombo) {
+        // 剣雨十字の2段目=横払いの溜め(狙いは今=溜め開始のプレイヤーでロック)。
         sfx.alert();
-        patch.bossState = 'tate-windup';
+        patch.bossState = 'harai-windup';
         patch.bossStateUntil = newGameTime + MG_T.harai.windup;
+        lockHaraiLine();
+      } else if (st === 'harai') {
+        sfx.alert();
         // 縦払いも同じ狙いロック(掟W4)。BOT_AND_GHOST.md §2.8 G2.5。
-        const tateAim = miguelHateAim();
-        patch.aiFromX = tateAim.x;
-        patch.aiFromY = tateAim.y - MG_T.harai.range / 2;
-        patch.aiTargetX = tateAim.x;
-        patch.aiTargetY = tateAim.y + MG_T.harai.range / 2;
-        patch.hateTarget = tateAim.side;
+        beginMiguelTateWindup();
       } else {
         patch.bossState = 'tate-recover';
         patch.bossStateUntil = newGameTime + choreographyRecoverMs(MG_T.harai.tateRecover, (miguel.bossScriptQueue?.length ?? 0) > 0);
       }
     }
-  } else if (st === 'tate-recover') {
+  } else if (st === 'tate-recover' || st === 'harai-recover') { // harai-recover=剣雨十字の締め
     const { overlap, counterActive } = bodyOverlapNow(miguel);
     if (overlap && counterActive) {
       miguelCounterHit(mcx, mcy);
@@ -4288,10 +4336,46 @@ export const runPhillTick = (
 };
 
 // --- ディスパッチャ(両呼び出し側の入口) -----------------------------------------------------
+/** 剣雨十字の剣の通し番号(描画の鍵)。 */
+let miguelSwordRainSeq = 1;
+/** まだ刺さっていない剣の円(ボット・守護霊の回避が読む写し=Enemy.mSwordRainThreats)。 */
+const swordRainThreatsFor = (rain: readonly MiguelSwordRainLive[], enemyId: string): { x: number; y: number; radius: number }[] | undefined => {
+  const t = rain.filter(sw => sw.enemyId === enemyId && !sw.landed).map(sw => ({ x: sw.x, y: sw.y, radius: sw.radius }));
+  return t.length > 0 ? t : undefined;
+};
+
+/**
+ * ミゲル「剣雨十字」の剣の雨の消化(store.miguelSwordRain)。**ボスの体・州とは独立に、時計だけで降る**:
+ * 格闘の固まり・拘束・カウンター中断・ボスメーカーの停止・ミゲルが倒れた後も、紫が消え切る瞬間(impactAt)に当たる。
+ * 当たりは既存の爆風の配管(pumpkinBlasts)へ noParry で積む=紫の文法(弾けない)・盾は防ぐ。
+ * 呼び出し: runAngelBossTick の先頭(早期 return より前)+ ボスメーカー停止中は useGameLoop が直接呼ぶ。
+ * 1フレームに2回呼ばれても、2回目は積む物が無い(landed で止まる)。
+ */
+export const tickMiguelSwordRain = (newGameTime: number): void => {
+  const st0 = useGameStore.getState();
+  const rain = st0.miguelSwordRain;
+  if (rain.length === 0) return;
+  const { next, due } = stepMiguelSwordRain(rain, newGameTime);
+  if (next === rain) return;
+  const owners = new Set(rain.map(sw => sw.enemyId));
+  useGameStore.setState(state => ({
+    miguelSwordRain: [...next],
+    pumpkinBlasts: due.length === 0 ? state.pumpkinBlasts : [...state.pumpkinBlasts, ...due.map(sw => ({
+      x: sw.x, y: sw.y, radius: sw.radius, damage: sw.damage, enemyId: sw.enemyId,
+      moveKey: 'miguel-swordrain', noParry: true as const,
+    }))],
+    enemies: state.enemies.some(e => owners.has(e.id))
+      ? state.enemies.map(e => (owners.has(e.id) ? { ...e, mSwordRainThreats: swordRainThreatsFor(next, e.id) } : e))
+      : state.enemies,
+  }));
+};
+
 export const runAngelBossTick = (
   s: AngelBossState, newGameTime: number, deltaTime: number, moveSpeedMult: number,
   sfx: AngelSfx, onPlayerDeath: (x: number, y: number) => void,
 ): void => {
+  // 剣の雨はボスの tick の止め方(拘束・格闘の固まり・中断・不在)に関係なく降らせる=早期 return より前。
+  tickMiguelSwordRain(newGameTime);
   const angel = useGameStore.getState().enemies.find(e => isGate2AngelBoss(e.type) && e.bossState != null);
   if (!angel) return;
   // ★カウンターで「出していた1手だけ」を終わらせる(社長指示2026-10-01・counterCut.ts)。

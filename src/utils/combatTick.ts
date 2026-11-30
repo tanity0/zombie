@@ -295,7 +295,9 @@ export const applyPumpkinBlastDamage = (fx: CombatEffects, tunables: Pick<Combat
   // スカジ氷=専用SE(社長提供) / それ以外(パンプキン着地等)=heavy-impact。
   // research/MUTANT_HERO.md: 英雄の斬撃・タックルは自分の音(下)。叩きつけ(棹立ち・跳躍)は重い音のまま。
   // ステージ2の這う塊(crawler-slam)は自分の配線(labCrawlerTick)が距離で弱めて鳴らすので、ここでは鳴らさない。
-  if (blasts.some(b => !b.ice && !b.moveKey?.startsWith('hero-') && b.moveKey !== 'liberty-flag' && b.moveKey !== 'liberty-arrow' && b.moveKey !== 'crawler-slam' && b.moveKey !== 'astro-flag' && b.moveKey !== 'astro-debris' && b.moveKey !== 'wraith-scream')) fx.playSfx('heavy-impact');
+  if (blasts.some(b => !b.ice && !b.moveKey?.startsWith('hero-') && b.moveKey !== 'liberty-flag' && b.moveKey !== 'liberty-arrow' && b.moveKey !== 'crawler-slam' && b.moveKey !== 'astro-flag' && b.moveKey !== 'astro-debris' && b.moveKey !== 'wraith-scream' && b.moveKey !== 'miguel-swordrain')) fx.playSfx('heavy-impact');
+  // ミゲル「剣雨十字」の剣が地面に刺さる音(爆発ではない)。同じフレームに何本刺さっても1回。
+  if (blasts.some(b => b.moveKey === 'miguel-swordrain')) fx.playSfx('anchor-plant', 0.6);
   // research/ASTRONAUT_HORDE.md §4: 宇宙飛行群の投げ物。爆発(ミサイル・隕石)は爆発音を重ね、国旗・残骸は地面に刺さる音。
   if (blasts.some(b => b.moveKey === 'astro-missile' || b.moveKey === 'astro-meteor')) fx.playSfx('bomb');
   if (blasts.some(b => b.moveKey === 'astro-flag')) fx.playSfx('anchor-plant', 0.8);
@@ -396,6 +398,21 @@ export const applyPumpkinBlastDamage = (fx: CombatEffects, tunables: Pick<Combat
       }
       fx.spawnBurst(b.x, b.y, '#fff7ed', 30);
       fx.spawnGlow(b.x, b.y, b.radius * 1.5, 'rgba(196,160,255,', 900);
+    } else if (b.moveKey === 'miguel-swordrain') {
+      // ミゲル「剣雨十字」の剣が地面に突き刺さる(紫=弾けない)。主役は土煙と土くれ(派手さの絵=判定より大きく外まで):
+      // 土煙の輪を二重(太さ・速さを変える)+土くれ+紫の残響の輪。白い粒は切っ先に3〜4粒だけ。全画面の明滅は出さない
+      // (何本も続くので爆発扱いにしない)。光は小さく薄く(強glow未満=投影影を落とさない)。
+      // 輪は白い芯を持つ(加算)ので2本だけ: 広がる土煙の輪と、判定の円と同じ紫の残響。土は切っ先の周りの数か所から散らす。
+      fx.spawnRing(b.x, b.y, 10, b.radius * 2.2, 'rgba(210,190,160,0.85)', 8, 560);
+      fx.spawnRing(b.x, b.y, 4, b.radius * 1.15, 'rgba(196,160,255,0.85)', 3, 300); // 判定の円と同じ紫の残響
+      fx.spawnBurst(b.x, b.y, '#b9a58c', 18 + Math.floor(Math.random() * 10));
+      for (let i = 0; i < 3; i++) { // 土煙の塊を角度も距離もばらして3か所(等間隔に並べない)
+        const a = Math.random() * Math.PI * 2, r = b.radius * (0.35 + Math.random() * 0.5);
+        fx.spawnBurst(b.x + Math.cos(a) * r, b.y + Math.sin(a) * r * 0.6, i === 0 ? '#c9b593' : '#a08a70', 8 + Math.floor(Math.random() * 8));
+      }
+      fx.spawnBurst(b.x, b.y, '#5a4636', 10 + Math.floor(Math.random() * 6)); // 土くれ
+      fx.spawnBurst(b.x, b.y, '#f5f3ff', 3 + Math.floor(Math.random() * 2));
+      fx.spawnGlow(b.x, b.y, 20, 'rgba(110,96,140,', 200); // 加算なので暗い色=薄い光(小glowはαを持たない)
     } else if (b.moveKey === 'wraith-scream') {
       // research/WRAITH_MUTANT.md §4 亡霊の叫び(紫=弾けない): 声の衝撃が紫がかった灰色の輪になって外へ何重にも広がる(派手さの絵=判定より外まで)。
       // 爆発ではない=全画面の橙のフラッシュは出さない。輪は太さ・速さ・色をばらす(等間隔の波紋にしない)。
@@ -495,7 +512,7 @@ export const applyPumpkinBlastDamage = (fx: CombatEffects, tunables: Pick<Combat
         const blastEnemyType = useGameStore.getState().enemies.find(e => e.id === b.enemyId)?.type;
         // ステージ2の這う塊は敵配列に居ない=型の代わりに持ち主の名札で名前を引く(「変異塊の叩きつけ」)。
         // 宇宙飛行群の投げ物は投げ手が倒れた後も当たる=持ち主が居なくても名前を空にしない(ASTRONAUT_HORDE §9)。
-        const blastOwnerLabel = blastEnemyType ?? (b.moveKey === 'crawler-slam' ? b.enemyId : b.moveKey?.startsWith('astro-') ? 'mutant-astro' : b.moveKey === 'wraith-scream' ? 'mutant-wraith' : '');
+        const blastOwnerLabel = blastEnemyType ?? (b.moveKey === 'crawler-slam' ? b.enemyId : b.moveKey?.startsWith('astro-') ? 'mutant-astro' : b.moveKey === 'wraith-scream' ? 'mutant-wraith' : b.moveKey === 'miguel-swordrain' ? 'miguel' : ''); // 剣の雨はミゲルが倒れた後も降る
         // G4a: b.moveKey=どの技の爆発か(記録専用タグ・未設定なら従来どおりundefined)。
         // 検収監査#6: 死因の技名はmoveKeyで分ける(削岩型の突きが「落下攻撃」と表示されていた)。
         // 検収監査#6の継承(§14-2): 死因の技名はmoveKeyで分ける(伐採人の薙ぎ払いが「落下攻撃」と
@@ -503,7 +520,7 @@ export const applyPumpkinBlastDamage = (fx: CombatEffects, tunables: Pick<Combat
         const deathMoveLabel = b.moveKey === 'driller-thrust' ? '突き' : b.moveKey === 'logger-sweep' ? '薙ぎ払い'
           : b.moveKey === 'hero-slash' ? '斬撃' : b.moveKey === 'hero-slam' ? '叩きつけ' : b.moveKey === 'hero-tackle' ? '体当たり'
           : b.moveKey === 'jo-slam' || b.moveKey === 'crawler-slam' ? '叩きつけ' : b.moveKey === 'liberty-flag' ? '旗の一振り' : b.moveKey === 'liberty-arrow' ? '矢の雨'
-          : b.moveKey === 'astro-missile' ? 'ミサイル' : b.moveKey === 'astro-flag' ? '国旗' : b.moveKey === 'astro-debris' ? '残骸' : b.moveKey === 'astro-meteor' ? '隕石' : b.moveKey === 'wraith-scream' ? '叫び' : b.moveKey === 'wraith-grave' ? '墓石' : '落下攻撃'; // jo-slam=ヨルムンガルドの弾幕の導入(research/JORM_DANMAKU.md・検収監査 B-4)
+          : b.moveKey === 'astro-missile' ? 'ミサイル' : b.moveKey === 'astro-flag' ? '国旗' : b.moveKey === 'astro-debris' ? '残骸' : b.moveKey === 'astro-meteor' ? '隕石' : b.moveKey === 'wraith-scream' ? '叫び' : b.moveKey === 'wraith-grave' ? '墓石' : b.moveKey === 'miguel-swordrain' ? '剣の雨' : '落下攻撃'; // jo-slam=ヨルムンガルドの弾幕の導入(research/JORM_DANMAKU.md・検収監査 B-4)
         const hurtAtBefore = useGameStore.getState().player.lastHurtAt; // この一撃で段が付いたかを見分ける(下の押し出し)
         const armoredAtBefore = useGameStore.getState().player.hurtArmoredAt; // B12: アーマーで受けたかを見分ける(下の押し出し)
         const leverGuardBefore = leverGuardCount(useGameStore.getState().player); // 格闘のレバーガードで受けたかを見分ける(下の押し出し・research/BRAWLER.md §12-1c)

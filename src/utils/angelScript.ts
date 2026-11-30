@@ -80,6 +80,12 @@ export interface AngelMiguelTuning extends AngelSharedHolder {
   dash: { windup: number; moveMs: number; strikeMs: number; recover: number; cdMs: number };
   /** 剣を振る間合いまで詰める踏み込み(判定は動かない・見た目と本体だけ)。 */
   lunge: { standoffPx: number; maxPx: number };
+  /**
+   * 剣雨十字(HP50%以下・miguelScript.ts)の剣の雨。count=本数 / radius=剣1本の当たりの半径(紫の円も同じ値) /
+   * spreadMs=1本目〜最後の命中の間 / damageMult=本体の威力に掛ける倍率。予約した時点の値で1本ずつ焼くので、
+   * 降っている途中に動かしても、その剣の円と当たりは食い違わない。
+   */
+  swordrain: { count: number; radius: number; spreadMs: number; damageMult: number };
 }
 
 export const ANGEL_MIGUEL_TUNING: AngelMiguelTuning = {
@@ -95,6 +101,8 @@ export const ANGEL_MIGUEL_TUNING: AngelMiguelTuning = {
   dash: { windup: 700, moveMs: 230, strikeMs: 110, recover: withRecoverFloor(800), cdMs: 6000 },
   // 詰める先=帯の中点(狙いをロックした点)から80px手前。上限150px=「踏み込みであって突進ではない」。
   lunge: { standoffPx: 80, maxPx: 150 },
+  // radius 40 = 払いの帯の半幅を流用(刃の危険幅を斬りと揃える)。威力は払いの7割。
+  swordrain: { count: 7, radius: 40, spreadMs: 1200, damageMult: 0.7 },
 };
 
 // =================================================================================================

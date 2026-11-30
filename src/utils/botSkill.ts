@@ -348,6 +348,9 @@ export const telegraphDodge = (pcx: number, pcy: number, e: Enemy, excludeMoveKe
     if (h.capsule) push(bandThreat(pcx, pcy, h.capsule.fx, h.capsule.fy, h.capsule.tx, h.capsule.ty, h.capsule.halfWidth));
     else push(circleThreat(pcx, pcy, h.x, h.y, h.radius));
   }
+  // ミゲル「剣雨十字」のまだ刺さっていない剣(紫の円=当たりと同じ中心・半径)。十文字の斬りとは別に同時進行するので、
+  // 遅延ダメージと同じく州単位の抑止(excludeMoveKey)では落とさない。写しは angelBossTick が刺さるたびに書き直す。
+  for (const sw of e.mSwordRainThreats ?? []) push(circleThreat(pcx, pcy, sw.x, sw.y, sw.radius));
 
   if (!excludeCurrentMove) {
     // --- 帯(溜め中/実行中で始点・終点を持つ技すべて) ---

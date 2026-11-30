@@ -532,7 +532,7 @@ import {
 } from '../utils/playtestBot';
 import { pickUpgradeByPolicy, mulberry32 } from '../utils/botUpgradePolicy';
 import {
-  runAngelBossTick, tickAngelBossFires, tickUriFlames, tickAcrasielSpears, createAngelBossState,
+  runAngelBossTick, tickAngelBossFires, tickUriFlames, tickAcrasielSpears, tickMiguelSwordRain, createAngelBossState,
   angelPlaybackActive, clearAngelPlayback, type AngelSfx,
 } from '../utils/angelBossTick';
 // ボスメーカー第4弾(BOSS_MAKER.md §6 フェーズ4・v0.25.3573): 裏ボス4体の可変テーブルと▸の要求箱。
@@ -1173,6 +1173,7 @@ const ANGEL_SFX: AngelSfx = {
   iceBurst: () => playSfx('skadi-ice'),         // 結晶/氷の起爆(スカディ氷と同じ)
   throw: () => playSfx('boomerang-throw'),      // 骨/刃の投擲(プレイヤーのブーメラン投げ近似)
   summon: () => playSfx('summon'),              // ★フィルバッチ2(§10-3の6): 召喚(既存SEをそのまま流用)
+  swordRise: () => playSfx('whip-swing', 0.9),  // ミゲル「剣雨十字」の始まり: 剣が空へ上がる風切り(既存の素材を流用)
   skylight: () => playSfx('phill-skylight'),         // ★v0.25.3741: 祝福の天の光(社長提供SE)
   skylightLow: () => playSfx('phill-skylight-low'),  // ★v0.25.3741: 裁きの光=同SEのピッチ下げ版
 };
@@ -10975,6 +10976,9 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // bossMaker.paused は部屋以外では常に false なので、通常プレイの挙動は変わらない。
           if (!useGameStore.getState().bossMaker.paused || angelPlaybackActive()) {
             runAngelBossTick(angelStateRef.current, newGameTime, deltaTime, MOVE_SPEED_MULT, ANGEL_SFX, triggerPlayerDeath);
+          } else {
+            // ボスが止まっていても、既に予告を出した剣の雨は時計どおりに降らせる(紫が消え切る瞬間=当たる)。
+            tickMiguelSwordRain(newGameTime);
           }
          } catch (err) {
           if (!angelCtrlErrLogged) { angelCtrlErrLogged = true; console.error('[angel] controller error (suppressed after first):', err); }

@@ -1,11 +1,11 @@
 // ★ミゲルの爪・剣のシート(社長支給2026-09-28「魔法系(爪を出す)/剣撃系(剣を振る)」)。州→コマの割り付け。
 import { describe, it, expect } from 'vitest';
 import angelTickSrc from './angelBossTick.ts?raw';
-import { BOSS_PHASE_SHEETS, ENEMY_FRAME_OFFSETS, bossPhaseFor, bossPhaseFrame, idleSheetName } from './enemySheets';
+import { BOSS_PHASE_SHEETS, ENEMY_FRAME_OFFSETS, bossPhaseFor, bossPhaseStateOf, bossPhaseFrame, idleSheetName } from './enemySheets';
 
 const MIGUEL_TECH_STATES = [
   'volley-windup', 'volley', 'volley-recover',
-  'harai-windup', 'harai', 'tate-windup', 'tate', 'tate-recover',
+  'harai-windup', 'harai', 'tate-windup', 'tate', 'tate-recover', 'harai-recover',
   'mdash-windup', 'mdash-move', 'mdash-recover',
 ];
 
@@ -25,7 +25,9 @@ describe('ミゲルの爪・剣のシート', () => {
     // 天使の台本(angelBossTick)に載る個体だけ(賞金首は bountyTick 側=bountyMeleeLash.test.ts が見る)。
     for (const spec of BOSS_PHASE_SHEETS.filter(sp => ['miguel', 'jibril', 'rafi', 'uri', 'suriel'].includes(sp.idle))) for (const ph of spec.phases) {
       if (ph.drawOnly) continue; // 描画だけの行(台本には無い州名・描画が読み替えて引く)
-      expect(src.includes(`'${ph.state}'`), ph.state).toBe(true);
+      // `cross:` は剣雨十字の時だけの引き分け(bossPhaseStateOf)。元の州名が台本に実在すること。
+      const st = ph.state.startsWith('cross:') ? ph.state.slice('cross:'.length) : ph.state;
+      expect(src.includes(`'${st}'`), ph.state).toBe(true);
     }
   });
   it('コマは全部シートの範囲内・胴のずらしはコマ数ぶんある', () => {
@@ -51,6 +53,15 @@ describe('ミゲルの爪・剣のシート', () => {
     expect(bossPhaseFrame(ph, 5, 0, 90)).toBe(8);
     expect(bossPhaseFrame(ph, -1, 0, 90)).toBe(6);
     expect(bossPhaseFrame(ph, Number.NaN, 0, 90)).toBe(6);
+  });
+  it('剣雨十字の時だけ、縦の溜めは構えから・横の溜めは縦を振り切った姿から', () => {
+    const tate = bossPhaseFor('miguel', bossPhaseStateOf({ bossState: 'tate-windup', mCrossCombo: true }))!.phase;
+    const harai = bossPhaseFor('miguel', bossPhaseStateOf({ bossState: 'harai-windup', mCrossCombo: true }))!.phase;
+    expect(tate.seq).toEqual([0, 1, 1]);
+    expect(harai.seq).toEqual([6, 7, 8, 0, 1, 1]);
+    // 通常の払い→縦払いは今までどおり
+    expect(bossPhaseFor('miguel', bossPhaseStateOf({ bossState: 'tate-windup' }))!.phase.seq).toEqual([6, 7, 8, 0, 1, 1]);
+    expect(bossPhaseFor('miguel', bossPhaseStateOf({ bossState: 'harai-windup', mCrossCombo: false }))!.phase.seq).toEqual([0, 1, 1]);
   });
   it('pingpong は並びを往復する(継ぎ目で同じコマが2回続かない)', () => {
     const ph = bossPhaseFor('miguel', 'volley')!.phase;

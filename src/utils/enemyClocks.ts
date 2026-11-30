@@ -170,6 +170,7 @@ export const ENEMY_ACTION_CLOCKS: readonly EnemyClockEntry[] = [
   { field: 'bossWindupStartAt', kind: 'start', base: 'game' },
   { field: 'acrasielStateAt', kind: 'start', base: 'game' },
   { field: 'mDashReadyAt', kind: 'deadline', base: 'game' },
+  { field: 'mSwordRainReadyAt', kind: 'deadline', base: 'game' },
   { field: 'jConsecrateReadyAt', kind: 'deadline', base: 'game' },
   { field: 'rSweepReadyAt', kind: 'deadline', base: 'game' },
   { field: 'rFlankReadyAt', kind: 'deadline', base: 'game' },

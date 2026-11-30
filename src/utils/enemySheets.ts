@@ -1593,6 +1593,12 @@ export const BOSS_PHASE_SHEETS: readonly BossPhaseSheetSpec[] = [
       { state: 'tate-windup', seq: [6, 7, 8, 0, 1, 1], mode: 'stretch' },
       { state: 'tate', seq: [2, 3, 4, 5], mode: 'stretch' },
       { state: 'tate-recover', seq: [6, 7, 8, 8, 8], mode: 'stretch' },
+      // 剣雨十字(縦→横)の締め=横払いの硬直。縦払いの締めと同じ振り残し。
+      { state: 'harai-recover', seq: [6, 7, 8, 8, 8], mode: 'stretch' },
+      // 剣雨十字の時だけの並び(`bossPhaseStateOf` が `cross:` を付けて引く)。1段目の縦払いは前に振っていない=構えから
+      // (払いの溜めと同じ)。2段目の横払いは縦を振り切った姿から振りかぶり直す(通常の縦払いの溜めと同じ)。
+      { state: 'cross:tate-windup', seq: [0, 1, 1], mode: 'stretch' },
+      { state: 'cross:harai-windup', seq: [6, 7, 8, 0, 1, 1], mode: 'stretch' },
       { state: 'mdash-windup', seq: [0, 1, 1], mode: 'stretch' },
       // 移動(230ms)+斬り抜け(110ms)=340ms。14等分の10コマぶん(≒230ms)は振りかぶったまま、残りで振り抜く。
       { state: 'mdash-move', seq: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 4, 5], mode: 'stretch' },
@@ -2168,6 +2174,17 @@ export const bossIntroFrame = (phase: BossPhase, sinceStartMs: number, frameMs: 
 };
 
 /** その立ち絵・その州が使うシートとコマの並び(無ければ null)。州は完全一致。 */
+/**
+ * 州のシートを引く時のキー。ミゲルの剣雨十字(`mCrossCombo`)の溜めだけ `cross:` を付けて別の並びを引く
+ * (同じ州名でも、払い→縦払いと縦→横の十文字では直前の姿が違う)。それ以外は州名そのまま。
+ */
+export const bossPhaseStateOf = (e: { type?: string; bossState?: string; mCrossCombo?: boolean; rFlankStep?: number }): string | undefined => {
+  // ラフィ「挟み斬り」の2回目の宙だけ、低く鋭い跳びの行(flank-hop-low・描画だけ)を引く。
+  if (e.type === 'rafi' && e.bossState === 'flank-hop' && e.rFlankStep === 2) return 'flank-hop-low';
+  // ミゲル「剣雨十字」の十文字の溜めだけ、`cross:` の行を引く。
+  return e.mCrossCombo && (e.bossState === 'tate-windup' || e.bossState === 'harai-windup') ? `cross:${e.bossState}` : e.bossState;
+};
+
 export const bossPhaseFor = (idle: string, bossState: string | undefined): { spec: BossPhaseSheetSpec; phase: BossPhase } | null => {
   if (!bossState) return null;
   for (const spec of BOSS_PHASE_SHEETS) {

@@ -1883,6 +1883,12 @@ export interface Enemy {
   // だけ明記のCD値を持つため)。ウリ/スリィエル/アクラシエル(§6.28-17/18/19)はCD列が設計書に無く、
   // 既存の一般行動ゲートのみで足りる(帯の出し分けだけで駆動=新規CDフィールド不要)。
   mDashReadyAt?: number;        // ミゲル 踏み込み(dash)専用CD(6000ms)
+  // ミゲル「剣雨十字」(miguelScript.ts): 専用CD(14000ms) / 十文字の最中か(縦→横の順に出す印) /
+  // まだ刺さっていない剣の円の写し(ボット・守護霊の回避=botSkill.telegraphDodge が読む。予約の正本は store の
+  // miguelSwordRain で、刺さる/増えるたびに angelBossTick が書き直す=判定はこの写しを読まない)。
+  mSwordRainReadyAt?: number;
+  mCrossCombo?: boolean;
+  mSwordRainThreats?: { x: number; y: number; radius: number }[];
   jConsecrateReadyAt?: number;  // ジブリル 聖別専用CD(8000ms・Phase2)
   rSweepReadyAt?: number;       // ラフィ 薙ぎ専用CD(7000ms・Phase2)
   rFlankReadyAt?: number;       // ラフィ 挟み斬り専用CD(12000ms)

@@ -47,6 +47,7 @@ const ENTRY_STATE: Readonly<Record<AngelMoveKey, string>> = {
   'mg-harai': 'harai-windup',
   'mg-dash': 'mdash-windup',
   'mg-volley': 'volley-windup',
+  'mg-swordrain': 'tate-windup', // 剣雨十字=十文字の1段目(縦払い)から入る
   'jb-volley': 'volley-windup',
   'jb-lantern': 'lantern-windup',
   'jb-consecrate': 'consecrate-windup',

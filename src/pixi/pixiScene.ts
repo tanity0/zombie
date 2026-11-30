@@ -205,7 +205,7 @@ const CASTLE_BOSS_GPU_PREWARM_MS = 45_000;
 import { sheetHeightFix } from '../utils/sheetFit';
 import { bossFaceWant, bossFaceDeadzonePx, BOSS_TURN_MIN_MS } from '../utils/bossFacing';
 import { bossStoppedForArt } from '../utils/bossStopArt';
-import { ENEMY_FRAME_OFFSETS, ENEMY_IDLE_BODY_H, ENEMY_IDLE_HOP, SHEET_TIP_GLOW, SHEET_FRAME_LIFT, sheetArtFacesRight, BOSS_PHASE_SHEETS, bossPhaseFor, bossPhaseFrame, bossPhaseTremble, bossReleaseFrame, bossIntroFrame, PHILL_CAST_SHEETS, phillCastSpecFor, phillCastFrame, phillReleaseFrame, attackSheetFrames, attackSheetName, attackImpactFrame, hasAnimSheet, sheetFacesRight, walkStrideMul, shotSheetFrames, shotSheetName, idleSheetFrames, idleSheetName, idleSheetPeriodMs, idleSheetPlayback, jumpSheetSplit, jumpSheetName, jumpSheetBodyH, jumpLandMs, sweepSheetSplit, sweepSheetName, sweepSheetBodyH, giantMotionSkipFor, giantAltSweepFor, giantAltSweepSheets, giantNoActiveExtraFor, giantActiveLoopMsFor } from '../utils/enemySheets';
+import { ENEMY_FRAME_OFFSETS, ENEMY_IDLE_BODY_H, ENEMY_IDLE_HOP, SHEET_TIP_GLOW, SHEET_FRAME_LIFT, sheetArtFacesRight, BOSS_PHASE_SHEETS, bossPhaseFor, bossPhaseStateOf, bossPhaseFrame, bossPhaseTremble, bossReleaseFrame, bossIntroFrame, PHILL_CAST_SHEETS, phillCastSpecFor, phillCastFrame, phillReleaseFrame, attackSheetFrames, attackSheetName, attackImpactFrame, hasAnimSheet, sheetFacesRight, walkStrideMul, shotSheetFrames, shotSheetName, idleSheetFrames, idleSheetName, idleSheetPeriodMs, idleSheetPlayback, jumpSheetSplit, jumpSheetName, jumpSheetBodyH, jumpLandMs, sweepSheetSplit, sweepSheetName, sweepSheetBodyH, giantMotionSkipFor, giantAltSweepFor, giantAltSweepSheets, giantNoActiveExtraFor, giantActiveLoopMsFor } from '../utils/enemySheets';
 import { enemyIdleFrame, enemyIdleLoopPos, idleHopLift } from '../utils/enemyIdleSheet';
 import { eggTrembleAt, EGG_TREMBLE_LEAD_MS, EGG_TREMBLE_PX, EGG_TREMBLE_SPAWN_GUARD_MS } from '../utils/eggTremble';
 import { enemyScreamFrame, enemyScreamLastFrame, enemyScreamReleaseFrame } from '../utils/enemyScreamSheet';
@@ -283,6 +283,9 @@ import { rafiFlankSlashWindupMs, rafiSweepTelegraphProg } from '../utils/rafiScr
 import { phillCageInitialRadiusPx, phillWingcomboRed, phillRingtossRed, phillGoldringProg, phillLightrainDrawAt, phillLightrainProg } from '../utils/phillScript';
 // スリィエル: 環の射出 Phase2 の2本目の時刻(社長指示2026-11-30「0.5秒ずらして」)=判定(angelBossTick)と同じ関数を読む。
 import { surielRingshotTimes, SURIEL_RING2_DELAY_MS, surielQuadLapPos, surielQuadGapPos, surielQuadLapAngle } from '../utils/surielScript';
+import {
+  miguelSwordRainTelegraphProg, MIGUEL_SWORDRAIN_LINGER_MS, MIGUEL_SWORDRAIN_FADE_MS, type MiguelSwordRainLive,
+} from '../utils/miguelScript'; // ミゲル「剣雨十字」の剣の雨(予告=紫の流星・影・剣の絵)
 import { computeTimeSlowScale } from '../utils/timeSlowCurve';
 import { pickImageEffectFrame } from '../utils/killSlashFx'; // 'image'エフェクトの横並びシート・コマ送り(kill-slash用に追加)
 import { cineToggle, cineToggleOn } from '../utils/cineToggles'; // 寄り演目の部品スイッチ(URL+タイトル画面)
@@ -2805,6 +2808,11 @@ const MIGUEL_SWORD_BLADE_LEN_FRAC = Math.hypot(
   MIGUEL_SWORD_TIP_FRAC.x - MIGUEL_SWORD_GRIP_FRAC.x,
   MIGUEL_SWORD_TIP_FRAC.y - MIGUEL_SWORD_GRIP_FRAC.y,
 ); // 柄→切っ先の距離(画像サイズに対する比率)
+// ミゲル「剣雨十字」で空から降る剣(miguel-sword を流用)。柄→切っ先の表示長さ。
+// ミゲルの体に描かれている剣(歩き/斬りのシート上で約110px)の0.8倍=社長の言葉「少し小さくした剣」。
+// 手の別スプライト(MIGUEL_SWORD_LENGTH=40)を基準にすると半径40の紫の円に対して小さすぎて剣と読めない。
+// 降り始めの高さ・落下の時間・揺れ・傾きは剣ごとに予約が持つ(miguelScript.planMiguelSwordRain)。
+const MIGUEL_RAIN_SWORD_LEN = 88;
 const MIGUEL_SWORD_LENGTH = 40; // 表示上の柄→切っ先の長さ(px・見た目のみ=当たり判定はMIGUEL_HARAI_RANGE。社長指示: v1597「大きすぎる」で260→160、v1600「まだ大きい・半分の半分くらい」で160→40。叩き台=実機調整前提)
 
 // PACING_PUZZLE.md §6.28-16(バッチM61: 掟W9=武器絵は構え+実行の両方に出す)。
@@ -4487,9 +4495,6 @@ const rafiFlankLandSinkPx = (e: Enemy, gameTime: number): number => {
   const start = (e.bossStateUntil ?? gameTime) - rafiFlankSlashWindupMs(e.rFlankStep ?? 0, RF_T.sweep.windup, RF_T.flank.thirdExtraWindupMs);
   return RAFI_FLANK_LAND_SINK_PX * Math.sin(Math.PI * (gameTime - start) / RAFI_FLANK_LAND_MS);
 };
-/** 州ごとのシートを引く州名。挟み斬りの2回目の宙だけ、低く鋭い跳びの行(flank-hop-low)を引く(絵だけ・尺は同じ)。 */
-const bossPhaseStateOf = (e: Enemy): string | undefined =>
-  (e.type === 'rafi' && e.bossState === 'flank-hop' && e.rFlankStep === 2 ? 'flank-hop-low' : e.bossState);
 /** 挟み斬りの宙で、プレイヤーの頭上を越える間(弧の真ん中)=手前に描く(鞭の叩きつけの ohV.front と同じ扱い)。 */
 const rafiFlankOverhead = (e: Enemy, gameTime: number): boolean => {
   if (e.type !== 'rafi' || e.bossState !== 'flank-hop') return false;
@@ -10800,6 +10805,8 @@ export class PixiScene {
     gfx('astroGroundGfx', this.astroGroundGfx);
     gfx('playerRainGroundGfx', this.playerRainGroundGfx);
     gfx('wraithTeleGfx', this.wraithTeleGfx);
+    gfx('miguelRainGfx', this.miguelRainGfx);
+    gfx('miguelRainTrailGfx', this.miguelRainTrailGfx);
     gfx('jormRainGround', this.jormRainGround);
     // 段階4の残り(作る物6 の入れ物の外の円・床の印・I/J/K系)
     gfx('projShapeFront', this.projShapeFront);
@@ -14890,6 +14897,7 @@ export class PixiScene {
     this.syncLibertyArrows(s.enemies, s.gameTime, zoomedViewportBounds(s.camera, s.gameBounds, s.viewZoom).top, s.libertyOrphanArrows); // research/LIBERTY_HORDE.md §4c: 矢の雨(旗手が画面外でも描く)
     this.syncAstroThrows(s.astroThrows, s.astroScatter, s.gameTime, zoomedViewportBounds(s.camera, s.gameBounds, s.viewZoom).top, now); // research/ASTRONAUT_HORDE.md §4: 投げた物(投げ手が画面外・倒れた後でも描く)・§11 周りの残骸
     this.syncWraithTelegraph(s.enemies, s.gameTime); // research/WRAITH_MUTANT.md §4: 亡霊の叫びの紫の円
+    this.syncMiguelSwordRain(s.miguelSwordRain, s.gameTime, zoomedViewportBounds(s.camera, s.gameBounds, s.viewZoom).top); // ミゲル「剣雨十字」: 剣ごとの紫の予告・影+降る剣
     this.syncPlayerArrowRain(s.arrowRainShots, s.arrowRainStuck, s.gameTime); // research/ARROW_RAIN.md
     this.syncGroundFires(s.groundFires, now, s.gameTime); // 火炎瓶(molotov)の地面の火(松明と同じ炎を流用)
     this.syncBloodSpikes(s.bloodSpikes, s.gameTime, now); // SKILL_BUILD_REDESIGN.md §28(B7): 血の履帯(blood-treads)の棘
@@ -20312,7 +20320,7 @@ export class PixiScene {
     const ranges: [number, number][] = [];
     const take = (gg: Graphics | null | undefined) => { if (!gg) return; const r = projDrawStat(gg); if (r && r.wyMax >= r.wyMin) ranges.push([r.wyMin, r.wyMax]); };
     take(this.pumpkinTelegraph); take(this.skadiHazardGfx); take(this.graveBandGfx); take(this.astroGroundGfx); take(this.libArrowGroundGfx);
-    take(this.wraithTeleGfx); take(this.jormRainGround); take(this.bossFireGfx); take(this.acrasielSpearGfx);
+    take(this.wraithTeleGfx); take(this.miguelRainGfx); take(this.jormRainGround); take(this.bossFireGfx); take(this.acrasielSpearGfx);
     for (const v of this.enemies.values()) { take(v.tele); take(v.overlayTop); }
     if (this.projShapeFront) take(this.projShapeFront);
     const covered = (y0: number, y1: number) => ranges.some(([a, b]) => b >= y0 - 2 && a <= y1 + 2);
@@ -35223,9 +35231,10 @@ export class PixiScene {
         }
       }
       // ---- ミゲル: 硬直中も武器を消さない(掟W9)。振り切った姿勢のまま静止させる。 ----
-      else if (scriptActive && e.type === 'miguel' && (bs === 'tate-recover' || bs === 'mdash-recover')) {
+      // harai-recover=剣雨十字(縦→横)の締め(横払いを振り切った姿勢)。
+      else if (scriptActive && e.type === 'miguel' && (bs === 'tate-recover' || bs === 'mdash-recover' || bs === 'harai-recover')) {
         const tx = e.aiTargetX ?? cx, ty = e.aiTargetY ?? cy;
-        const recoverStyle: SwordSwingStyle = bs === 'tate-recover' ? 'overhead' : 'draw';
+        const recoverStyle: SwordSwingStyle = bs === 'tate-recover' ? 'overhead' : bs === 'harai-recover' ? 'wide' : 'draw';
         const swordAlpha = swordFadeOutAlpha((e.bossStateUntil ?? gameTime) - gameTime);
         const fx = e.aiFromX ?? cx, fy = e.aiFromY ?? cy;
         this.drawMiguelKatanaReady(
@@ -49820,6 +49829,125 @@ export class PixiScene {
    * ★予兆のリング・SE・揺れには一切触っていない(「元々のエフェクトは消さない」)。
    */
   private screamEndMemo = new Map<string, number>();
+
+  /**
+   * ミゲル「剣雨十字」の剣の雨(miguelScript.ts・予約の正本は store.miguelSwordRain=ボスが倒れた後も降り切る)。剣1本ごとに:
+   *  - 予告=紫の円(弾けない=色の文法)。**その剣の溜めの開始(startAt)に出て外から内へ流れ、刺さる瞬間(impactAt)に
+   *    消え切る**(赤い予告の掟①②③=剣ごとに別の時刻)。中心と半径は当たりと同じ(予約に焼いた radius)。
+   *  - 刺さる点の影=黒(危険の色ではない)。予告と同じ startAt から出て、進みに連れて縮みながら濃くなる
+   *    =どの剣が先に来るかが地面で読める。
+   *  - 剣の絵=miguel-sword。可視域の上端より上から、剣ごとの落下時間(fallMs)で重力の加速で落ち、刺さる瞬間に止まる。
+   *    落ちている間は切っ先の後ろへ短い残光の尾を引く(effectLayer=空の前)。
+   *    刺さったら奥行き順の層(actorLayer・zIndex=刺さった点のy=アクターと同じ前後)へ移し、剣ごとの振れ幅と減衰で
+   *    揺れて静まり、LINGER_MS 残ってからフェードで消える(刺さった後に当たり判定は無い)。
+   * 負荷 1/10: 剣1本につき Sprite 1枚(予約が消えたら破棄)・予告と影は groundLayer の Graphics 1枚・
+   * 尾は effectLayer の Graphics 1枚(落下中の剣だけ数本の線)。投影影を落とす光は使わない。
+   */
+  private miguelRainGfx = new Graphics();
+  private miguelRainTrailGfx = new Graphics();
+  private miguelRainSprites = new Map<string, Sprite>();
+  private syncMiguelSwordRain(rain: readonly MiguelSwordRainLive[], gameTime: number, viewTop: number): void {
+    const g = this.miguelRainGfx, tg = this.miguelRainTrailGfx;
+    if (g.parent !== this.L.groundLayer) this.L.groundLayer.addChild(g);
+    if (tg.parent !== this.L.effectLayer) this.L.effectLayer.addChild(tg);
+    g.clear(); tg.clear();
+    const seen = new Set<string>();
+    if (rain.length > 0) {
+      const pf = this.projFrame; // ?proj=1: 円と影は頂点ごとに投影・剣と尾は地面の点の真上へ持ち上げて投影(矢の雨と同じ作法)
+      const style = telegraphStyleFor('miguel');
+      const tex = getTexture('miguel-sword');
+      const bladeFrac = MIGUEL_SWORD_TIP_FRAC.y - MIGUEL_SWORD_GRIP_FRAC.y;
+      for (const sw of rain) {
+        const R = sw.radius;
+        // ---- 予告(紫の流星)と影(どれが先に来るか) ----
+        const prog = miguelSwordRainTelegraphProg(sw, gameTime);
+        if (prog !== null) {
+          // 影(先に敷く=紫の下)。剣ごとに溜めの長さが違うので、同じ時刻でも先に来る剣ほど小さく濃い。
+          const sr = R * (0.9 - 0.55 * prog);
+          const sa = 0.16 + 0.42 * prog;
+          if (pf) projFlatEllipse(g, pf, sw.x, sw.y + 1, sr, sr, 0, { color: 0x000000, alpha: sa });
+          else g.ellipse(sw.x, sw.y + 1, sr, sr * 0.4).fill({ color: 0x000000, alpha: sa });
+          const mask = CIRCLE_SWEEP_ON ? this.drawSweepCircleFill(g, sw.x, sw.y, R, prog, 0x9333ea, 0.3, style)
+            : (pf ? projCircle(g, pf, sw.x, sw.y, R, { color: 0x9333ea, alpha: 0.12 + 0.14 * prog }) : g.circle(sw.x, sw.y, R).fill({ color: 0x9333ea, alpha: 0.12 + 0.14 * prog }), 1);
+          if (pf) projCircle(g, pf, sw.x, sw.y, R, undefined, { width: 2.5, color: 0xc084fc, alpha: 0.9 * mask });
+          else g.circle(sw.x, sw.y, R).stroke({ width: 2.5, color: 0xc084fc, alpha: 0.9 * mask });
+        }
+        // ---- 剣の絵 ----
+        const fallStart = sw.impactAt - sw.fallMs;
+        const endAt = sw.impactAt + MIGUEL_SWORDRAIN_LINGER_MS + MIGUEL_SWORDRAIN_FADE_MS;
+        if (!tex || tex.width === 0 || gameTime < fallStart || gameTime >= endAt) continue;
+        const key = String(sw.id);
+        seen.add(key);
+        let sp = this.miguelRainSprites.get(key);
+        if (!sp) { sp = new Sprite(tex); this.miguelRainSprites.set(key, sp); }
+        if (sp.texture !== tex) sp.texture = tex;
+        // 柄が上・切っ先が下の素材。切っ先を刺さる点に置く(MIGUEL_SWORD_TIP_FRAC)。
+        sp.anchor.set(MIGUEL_SWORD_TIP_FRAC.x, MIGUEL_SWORD_TIP_FRAC.y);
+        // 地面の点の真上 h(world px)の表示位置と倍率。?proj=1 は投影(持ち上げは行の σ)、それ以外は遠近スケールで今の見せ方。
+        const ds = this.depthScale(sw.y);
+        const liftAt = (h: number, out: { x: number; y: number; k: number }): { x: number; y: number; k: number } => {
+          if (pf) {
+            const lp = projLiftPointInto(pf, sw.x, sw.y, h, this.projRainLift);
+            out.x = lp.x; out.y = lp.y; out.k = projFxScale(lp.s);
+          } else { out.x = sw.x; out.y = sw.y - h * ds; out.k = ds; }
+          return out;
+        };
+        const lenW = MIGUEL_RAIN_SWORD_LEN; // 剣の長さ(world px・表示は k を掛ける)
+        let h = 0, alpha = pf ? this.projLooseFade(sw.x, sw.y, false) : 1, rot = sw.tilt;
+        if (gameTime < sw.impactAt) {
+          // 可視域の上端より上(剣の全長+余白ぶん)から出す。剣ごとの高さ(dropPx)の方が高ければそちら。
+          const skyH = pf ? projSkyStartH(pf, sw.x, sw.y, lenW + 40)
+            : ((sw.y - viewTop) + lenW * ds + 40) / Math.max(0.01, ds);
+          const H = Math.max(sw.dropPx, skyH);
+          const u = (gameTime - fallStart) / sw.fallMs;
+          h = H * (1 - u * u); // 重力=加速して落ちる(残りの高さ H(1−u²))
+          // 残光の尾: 柄の上から真上へ、今の速さに比例した長さ(加速するほど長い)。上ほど細く薄い。
+          const vW = (2 * H * u) / sw.fallMs; // world px/ms
+          const trailW = Math.min(H - h, vW * 90);
+          if (trailW > 6) {
+            const base = h + lenW * 0.85;
+            const N = 5;
+            const q0 = { x: 0, y: 0, k: 1 }, q1 = { x: 0, y: 0, k: 1 };
+            for (let i = 0; i < N; i++) {
+              const a0 = i / N;
+              liftAt(base + trailW * a0, q0);
+              const x0 = q0.x, y0 = q0.y, k0 = q0.k;
+              liftAt(base + trailW * ((i + 1) / N), q1);
+              tg.moveTo(x0, y0).lineTo(q1.x, q1.y)
+                .stroke({ width: (5 - 4 * a0) * k0, color: i === 0 ? 0xf5f3ff : 0xc4b5fd, alpha: 0.6 * (1 - a0) * Math.min(1, u * 3) * alpha });
+            }
+          }
+          alpha *= Math.min(1, u / 0.08); // 出始めだけ(可視域の外で)フェードイン
+        } else {
+          const age = gameTime - sw.impactAt;
+          // 刺さった直後に剣ごとの振れ幅で揺れて、剣ごとの減衰で静まる(瞬停にしない)。
+          rot = sw.tilt + sw.wobbleRad * Math.sin(age * 0.07) * Math.exp(-age / sw.wobbleDecayMs);
+          if (age > MIGUEL_SWORDRAIN_LINGER_MS) {
+            const f = (age - MIGUEL_SWORDRAIN_LINGER_MS) / MIGUEL_SWORDRAIN_FADE_MS;
+            alpha *= 1 - f * f * (3 - 2 * f); // ゆっくり抜けて最後に速く消える
+          }
+          if (pf) projFlatEllipse(g, pf, sw.x, sw.y + 1, 9, 9, 0, { color: 0x000000, alpha: 0.35 * alpha });
+          else g.ellipse(sw.x, sw.y + 1, 9 * ds, 3.4 * ds).fill({ color: 0x000000, alpha: 0.35 * alpha });
+        }
+        const at = liftAt(h, { x: 0, y: 0, k: 1 });
+        const scale = (lenW * at.k) / (tex.height * bladeFrac);
+        // 落ちている間は空の前(effectLayer)、刺さったら奥行き順の層(actorLayer・アクターと同じ前後=足元のy)。
+        const layer = gameTime < sw.impactAt ? this.L.effectLayer : this.L.actorLayer;
+        if (sp.parent !== layer) layer.addChild(sp);
+        sp.zIndex = sw.y + 1;
+        sp.scale.set(scale, scale);
+        sp.rotation = rot;
+        sp.position.set(at.x, at.y);
+        sp.alpha = alpha;
+        sp.visible = alpha > 0.01;
+      }
+    }
+    for (const [k, sp] of this.miguelRainSprites) {
+      if (seen.has(k)) continue;
+      sp.destroy();
+      this.miguelRainSprites.delete(k);
+    }
+  }
 
   /**
    * research/WRAITH_MUTANT.md §4: 叫びの予告=紫の円(弾けない)。溜めの始まりに出て外から内へ流れ、当たる瞬間(溜め明け)に消え切る。

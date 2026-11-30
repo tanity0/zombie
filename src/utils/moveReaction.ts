@@ -190,6 +190,8 @@ const MELEE_STATE_TO_MOVE: Readonly<Partial<Record<string, Readonly<Record<strin
     'mdash-windup': 'miguel-mdash', 'mdash-move': 'miguel-mdash', 'mdash-recover': 'miguel-mdash',
     'tate-windup': 'miguel-tate', tate: 'miguel-tate', 'tate-recover': 'miguel-tate',
     'harai-windup': 'miguel-harai', harai: 'miguel-harai',
+    // 剣雨十字(縦→横)の締めだけが通る横払いの硬直(通常の払い→縦払いは tate-recover で締まる)。
+    'harai-recover': 'miguel-harai',
   },
   jibril: {
     'consecrate-windup': 'jibril-consecrate', 'consecrate-recover': 'jibril-consecrate',

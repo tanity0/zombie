@@ -1,4 +1,5 @@
 import { gunSlotTap } from '../utils/autoFireToggle'; // 装備中の銃の枠タップ=装備を外す
+import type { MiguelSwordRainLive } from '../utils/miguelScript'; // 剣雨十字の予約の形(型だけ=循環しない)
 import { MAGNET_PULL_RADIUS_BY_LEVEL } from '../utils/magnetPull'; // スキル マグネット=吸い寄せ半径(社長裁定2026-09-13)
 import { canAdvanceNpcLine, advanceNpcDialogueState } from '../utils/npcDialogueAdvance'; // 会話の窓のタップで一言ずつ送る
 import { projSeen, projSeenPlayer, projViewCam, projViewPlayer, projGameRowHalfW, projGameBandPick, projGameViewContains, projGameScreenCenter, getProjGameView, projGameRecycleRect, projPropRegionRect, projEndingReentryHalfW, projBulletCullRadius, projLabViewCam } from '../utils/projGameView';
@@ -12105,6 +12106,9 @@ interface GameState {
   // §6.28-19(バッチM63): アクラシエルの結晶の槍(設置→2秒後に円形AoEへ一度だけ起爆)。
   // 判定/寿命は angelBossTick.ts(tickAcrasielSpears)、描画は pixiScene が直読み。
   acrasielSpears: AcrasielSpear[];
+  // ミゲル「剣雨十字」の剣の雨の予約(utils/miguelScript.ts)。ボスの体・州とは独立に時計だけで降る
+  // (消化は angelBossTick.tickMiguelSwordRain・持ち主が倒れても降り切ってフェードする)。描画は pixiScene が直読み。
+  miguelSwordRain: MiguelSwordRainLive[];
   // 深さの壁ゲート(1/2)の戦闘中か(useGameLoop の activeGateRef を反映)。描画側(深層セピア)がゲート中は
   // エリア切替を凍結するために読む(社長指示v0.25.1667「ゲートを超えるまでエリア切替を発動しない」)。
   gateActive: boolean;
@@ -13811,6 +13815,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   bossFires: [],
   uriFlames: [],
   acrasielSpears: [],
+  miguelSwordRain: [],
   gateActive: false,
   deepZoneLocked: false,
   rescueAllies: [],
@@ -31759,6 +31764,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         bossFires: [],
         uriFlames: [],
         acrasielSpears: [],
+        miguelSwordRain: [],
         gateActive: false,
         deepZoneLocked: false,
         rescueAllies: [],
