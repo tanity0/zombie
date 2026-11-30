@@ -248,12 +248,13 @@ describe('不変条件1: 実効DPS帯(ハンドガン=damage/cooldown/magSize/re
     expect(ratio).toBeLessThanOrEqual(1.10);
   });
 
-  it('T3 パイルドライバー: 既定比 ±10%の+寄り(叩き台+8.7%・射程/KB/体勢は式に出ない別軸)', () => {
+  // 社長決定 2026-11-30「この武器はDPSより削ることに特化した武器なので、それでいい」: 間隔450→700msで
+  // 実効DPSは既定比 約0.85(-15%)になり ±10%帯の外へ出る=意図した例外。帯の代わりに値そのものを固定する。
+  it('T3 パイルドライバー: 削り特化の例外(社長決定2026-11-30・既定比 約0.85=±10%帯の外)', () => {
     const { base, unique, ratio } = band('handgun-t3', 'handgun-t3-piledriver');
     expect(base).toBeCloseTo(37.50, 1);
-    expect(unique).toBeCloseTo(40.75, 1);
-    expect(ratio).toBeGreaterThanOrEqual(0.90);
-    expect(ratio).toBeLessThanOrEqual(1.10);
+    expect(unique).toBeCloseTo(31.76, 1);
+    expect(ratio).toBeCloseTo(0.847, 2);
   });
 });
 

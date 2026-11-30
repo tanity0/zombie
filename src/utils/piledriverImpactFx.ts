@@ -5,7 +5,7 @@
 //   打撃の塊(既存の近接ヒットの実写VFX。鋼の灰紫に寄せ、杭の先を隠さないよう前へずらして撃った向きへ伸ばす)・
 //   敵の足元の砂埃(押される向きへ流れる)・短く重い画面の揺れ(弾の向き)・金属が打ち込まれる音(ワイヤーアンカーの打ち込み音)。
 // 2分類(CLAUDE.md): 全部「派手さの絵」(判定ゼロ)。
-// 負荷: 着弾1回で VFX1+煙2(既存のプール経路)。撃つ間隔450ms。強glow(投影影)は使わない。
+// 負荷: 着弾1回で VFX1+煙2(既存のプール経路)。撃つ間隔700ms。強glow(投影影)は使わない。
 import { useGameStore } from '../store/gameStore';
 import { playSfx } from '../audio/audioManager';
 import { notePileHit } from './pileHitLog';

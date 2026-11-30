@@ -133,8 +133,8 @@ const CATALOG: Record<string, WeaponDef> = {
   // ハンドキャノン(T2): 単発威力高め・同一敵への連続命中で威力が段階的に低下(handcannonDecay.ts。リロードで全リセット)。
   'handgun-t2-handcannon': { key: 'handgun-t2-handcannon', name: 'ハンドキャノン',     type: 'handgun', category: 'handgun', tier: 2, damage: 31, cooldown: 620, projectileSpeed: 560, projectileSize: 11, count: 1, magSize: 6, reloadMs: 1200 },
   // パイルドライバー(T3): 極端な短射程(rangeOverride=導出108px・ズーム非補正)+強ノックバック+高体勢削り。
-  // knockbackMult/postureMultの数値は★未決候補(社長仕様は「強い/非常に高い」という定性表現のみ・#U9/#U10)。
-  'handgun-t3-piledriver': { key: 'handgun-t3-piledriver', name: 'パイルドライバー',   type: 'handgun', category: 'handgun', tier: 3, damage: 36, cooldown: 450, projectileSpeed: 620, projectileSize: 12, count: 1, magSize: 6, reloadMs: 1300, critChance: 0.05, rangeOverride: piledriverRangePx, knockbackMult: 2, postureMult: 2 },
+  // 社長決定 2026-11-30: 間隔0.7秒・体勢5%/発(削り特化の武器)。体勢は 'heavy'(最大値の10%)×postureMult 0.5=5%/発。
+  'handgun-t3-piledriver': { key: 'handgun-t3-piledriver', name: 'パイルドライバー',   type: 'handgun', category: 'handgun', tier: 3, damage: 36, cooldown: 700, projectileSpeed: 620, projectileSize: 12, count: 1, magSize: 6, reloadMs: 1300, critChance: 0.05, rangeOverride: piledriverRangePx, knockbackMult: 2, postureMult: 0.5 },
   // UNIQUE_WEAPONS.md §16(バッチA)。クロスボウ(T1): 1発ごとに装填(magSize:1)する代わりに
   // リザーブが尽きない(infiniteAmmo。実効DPS=16.00・既定比+1.3%・§16-1)。
   'handgun-t1-crossbow':   { key: 'handgun-t1-crossbow',   name: 'クロスボウ',         type: 'handgun', category: 'handgun', tier: 1, damage: 24, cooldown: 300, projectileSpeed: 560, projectileSize: 8, count: 1, magSize: 1, reloadMs: 600, infiniteAmmo: true },

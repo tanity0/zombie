@@ -7,8 +7,10 @@ import {
   resolveShotgunSpreadRad, computeShotDirections, fireWeapon, DUALRANGE_WEAPON_KEY,
   isGrenadeGunKey, isManualOnlyGunKey, hasManualAimGunKey, manualOnlyFallbackWeapon,
   ROCKET_WEAPON_KEY, ALCHEMY_WEAPON_KEY, SIGNAL_WEAPON_KEY, RAILGUN_WEAPON_KEY,
-  ROUNDS_PER_AMMO, weaponRoundsPerAmmo,
+  ROUNDS_PER_AMMO, weaponRoundsPerAmmo, PILEDRIVER_WEAPON_KEY,
 } from './weaponUtils';
+import { applyBossPostureDamage, bossPostureMax } from './bossPosture';
+import type { Enemy } from '../types/game';
 import { spawnEnemyAt } from './enemyUtils';
 import { DUAL_RANGE_STATS } from './dualRangeGun';
 
@@ -643,5 +645,23 @@ describe('変異塊の代理への自動射撃', () => {
     const shots = setup(170, 'lab-crawler');
     const avgX = shots.reduce((a, s) => a + s.direction.x, 0) / shots.length;
     expect(Math.abs(avgX)).toBeLessThan(0.2);
+  });
+});
+
+// 社長決定 2026-11-30「パイルドライバーが5%これを基準にしてみよう」: 削り特化の武器。
+// 体勢の削り=最大値の5%/発('heavy' 0.10 × postureMult 0.5)・撃つ間隔700ms。
+describe('パイルドライバーの間隔と体勢の削り(社長決定2026-11-30)', () => {
+  it('間隔700ms・postureMult 0.5(ノックバック2は据え置き)', () => {
+    const w = createWeapon(PILEDRIVER_WEAPON_KEY);
+    expect(w.cooldown).toBe(700);
+    expect(w.postureMult).toBe(0.5);
+    expect(w.knockbackMult).toBe(2);
+  });
+  it('1発で体勢の最大値の5%を削る', () => {
+    const w = createWeapon(PILEDRIVER_WEAPON_KEY);
+    const e = { id: 'b', type: 'giantbat', x: 0, y: 0, width: 100, height: 100, health: 1000, maxHealth: 1000, damage: 10, speed: 10, lastHit: 0 } as Enemy;
+    const max = bossPostureMax(e);
+    const res = applyBossPostureDamage(e, 'heavy', 0, w.postureMult);
+    expect(res!.patch.bossPosture).toBeCloseTo(max * 0.95, 6);
   });
 });
