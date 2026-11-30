@@ -24,7 +24,7 @@ import { generateEquipmentChoices, generateSkillUpgradeChoices, generateReplacem
 import { canAcquireRunSkill, rerollPrice, MAX_BANISH_PER_RUN, MAX_CARRY_SKILLS, type RunSkillDraftInput } from '../utils/runSkillDraft';
 import { shouldEmitThrottled } from '../utils/emitThrottle';
 import { airHopEase01, airHopEaseD01 } from '../utils/airHop';
-import { groundJumpStep, groundJumpStartCrouch, groundJumpAimPoint, type GroundJumpClampAim } from '../utils/groundJump'; // ジャンプ着地攻撃の一歩(パンプキン/ハンター等と拳鬼で共通・research/BRAWLER_PHANTOM.md §15)
+import { groundJumpStep } from '../utils/groundJump'; // ジャンプ着地攻撃の一歩(パンプキン/ハンター等と拳鬼で共通・research/BRAWLER_PHANTOM.md §15)
 import { bladeNativeAngle } from '../utils/bladeArt';
 import { applyGhostBuildToPlayer, soloGhostRequested } from '../utils/soloGhost';
 import { loadPlayerProfile } from '../utils/playerTraits';
@@ -5064,20 +5064,6 @@ export const pumpkinRecoverMs = (type: Enemy['type']): number => (type === 'pump
  * research/BRAWLER_PHANTOM.md §15: 拳鬼はハンターの跳びを流用する=ここへ 'hunter' を渡す(拳鬼専用の値は作らない)。
  */
 export const groundJumpAirMsRaw = (type: Enemy['type']): number => PUMPKIN_JUMP_MS / (type === 'hunter' ? HUNTER_JUMP_SPEED_MULT : 1);
-/**
- * ジャンプ着地攻撃の着地点の頭打ち(溜めが明けた瞬間の着地点と、溜めの間の予告の円の中心が同じ式を読む)。
- * ハンターは「視界サークルの外には飛ばない」(社長指示): 溜め中にプレイヤーが視界範囲外へ出ても、
- * 着地は視界サークルの縁までにクランプ(プレイヤーを追って円の外まで飛ばない)。
- * §5.16 M16: パンプキン/Lv3 は密着圏で溜めた後に逃げられても、着地は発動位置から最大距離までにクランプ
- * (ハンターの視界サークルクランプと同じ式)。溜め・爆発・行動パターンは不変。
- */
-const groundJumpClampFor = (type: Enemy['type']): GroundJumpClampAim => (cx0, cy0, ax, ay, d) => {
-  const cap = type === 'hunter' ? HUNTER_VISION_RANGE
-    : PUMPKIN_JUMP_CAP_ENABLED && (type === 'pumpkin' || type === 'lab-zombie-3') ? PUMPKIN_JUMP_MAX_DIST : Infinity;
-  if (!(d > cap)) return { x: ax, y: ay };
-  const k = cap / (d || 1);
-  return { x: cx0 + (ax - cx0) * k, y: cy0 + (ay - cy0) * k };
-};
 export const PUMPKIN_COOLDOWN_MS = 800;    // 復帰後、次の溜めまでの猶予
 /**
  * ★硬直が明けた瞬間に**噛みつきへ与える間**(PACING_PUZZLE.md §16-H #H-4 / #H-6)。
@@ -24880,7 +24866,17 @@ export const useGameStore = create<GameState>((set, get) => ({
           const gj = groundJumpStep(enemy, {
             gameTime, aimX: apx, aimY: apy, atkUntil, attackSpeedMult: ENEMY_ATTACK_SPEED_MULT,
             jumpMsRaw: groundJumpAirMsRaw(enemy.type), recoverMsRaw: pumpkinRecoverMs(enemy.type),
-            clampAim: groundJumpClampFor(enemy.type),
+            // ハンターは「視界サークルの外には飛ばない」(社長指示): 溜め中にプレイヤーが視界範囲外へ出ても、
+            // 着地は視界サークルの縁までにクランプ(プレイヤーを追って円の外まで飛ばない)。
+            // §5.16 M16: パンプキン/Lv3 は密着圏で溜めた後に逃げられても、着地は発動位置から最大距離までにクランプ
+            // (ハンターの視界サークルクランプと同じ式)。溜め・爆発・行動パターンは不変。
+            clampAim: (cx0, cy0, ax, ay, d) => {
+              const cap = enemy.type === 'hunter' ? HUNTER_VISION_RANGE
+                : PUMPKIN_JUMP_CAP_ENABLED && (enemy.type === 'pumpkin' || enemy.type === 'lab-zombie-3') ? PUMPKIN_JUMP_MAX_DIST : Infinity;
+              if (!(d > cap)) return { x: ax, y: ay };
+              const k = cap / (d || 1);
+              return { x: cx0 + (ax - cx0) * k, y: cy0 + (ay - cy0) * k };
+            },
             shieldHit: shieldRects.length > 0
               ? (nx, ny) => shieldRects.some(sr => rectsOverlap({ x: nx, y: ny, width: enemy.width, height: enemy.height }, sr))
               : undefined,
@@ -24912,8 +24908,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               ecx, ecy, tx: apx, ty: apy, baseSpeed: enemy.speed, rand: hesRand,
             });
             if (hes) return hesBegin(hes);
-            // 溜めの頭で溜めの長さと「いま溜めが明けたら着く所」を書く=予告の円は溜めの最初のフレームから出る(赤い予告の掟②)。
-            return { ...enemy, ...HES_TECHNIQUE_PATCH, ...groundJumpStartCrouch(atkUntil, PUMPKIN_CROUCH_MS, groundJumpAimPoint(enemy, apx, apy, groundJumpClampFor(enemy.type))) };
+            return { ...enemy, ...HES_TECHNIQUE_PATCH, aiPhase: 'crouch', aiPhaseUntil: atkUntil(PUMPKIN_CROUCH_MS), vx: 0, vy: 0 };
           }
           // それ以外は通常チェイス(下へフォールスルー)。
         }
@@ -24954,8 +24949,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               // ダッシュ頻度を抑える(社長指示): 通常CD(±20%)にランダム追加CD(3〜10秒)を上乗せ=犬と同様。
               return { ...enemy, ...HES_TECHNIQUE_PATCH, aiPhase: 'windup', aiPhaseUntil: atkUntil(WEREWOLF_WINDUP_MS), aiFromX: enemy.x, aiFromY: enemy.y, aiTargetX: 2 * apx - (enemy.x + enemy.width / 2), aiTargetY: 2 * apy - (enemy.y + enemy.height / 2), vx: 0, vy: 0, gbDashReadyAt: atkCdUntil(jitter(GIANTBAT_DASH_CD_MS) + (WEREWOLF_EXTRA_CD_MIN_MS + Math.random() * (WEREWOLF_EXTRA_CD_MAX_MS - WEREWOLF_EXTRA_CD_MIN_MS))) };
             }
-            // 溜めの頭で溜めの長さと狙いを書く(上のパンプキンと同じ=予告の円は溜めの頭から・赤い予告の掟②)。
-            return { ...enemy, ...HES_TECHNIQUE_PATCH, ...groundJumpStartCrouch(atkUntil, PUMPKIN_CROUCH_MS, groundJumpAimPoint(enemy, apx, apy, groundJumpClampFor(enemy.type))), gbJumpReadyAt: atkCdUntil(jitter(GIANTBAT_JUMP_CD_MS)) };
+            return { ...enemy, ...HES_TECHNIQUE_PATCH, aiPhase: 'crouch', aiPhaseUntil: atkUntil(PUMPKIN_CROUCH_MS), vx: 0, vy: 0, gbJumpReadyAt: atkCdUntil(jitter(GIANTBAT_JUMP_CD_MS)) };
           }
           // CD中はフォールスルーして通常チェイス。
         }

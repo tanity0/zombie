@@ -1220,13 +1220,6 @@ export interface Enemy {
   aiFromX?: number;      // ジャンプ開始座標(着地までの補間元)
   aiFromY?: number;
   aiStartedAt?: number;  // ジャンプ開始 gameTime(アーク進行に使用)
-  // ジャンプ着地攻撃(utils/groundJump・パンプキン/研究所Lv3/旧ジャイアントバット/ハンター/拳鬼)の溜めの間の予告に使う。
-  // gjCrouchMs = この溜めの長さ(割った後の ms・溜めの頭で書く)。溜めの頭 = aiPhaseUntil − gjCrouchMs(硬直で aiPhaseUntil が
-  // 据え置かれても一緒にずれる=時計の台帳に載せなくてよい長さ)。gjAimX/Y = 「いま溜めが明けたら着く所」(体の中心)。
-  // 着地点は溜めが明けた瞬間に決まる(以後動かない)ので、溜めの間は毎フレーム判定と同じ式で書き直す。描画は読むだけ。
-  gjCrouchMs?: number;
-  gjAimX?: number;
-  gjAimY?: number;
   // 屋内ステージ用: 固定配置の休眠敵。dormant 中は静止し、aggroRange 内にプレイヤーが
   // 入ると起床(dormant=false)して以後通常追跡。fixed=距離カリングの対象外(常駐)。
   dormant?: boolean;

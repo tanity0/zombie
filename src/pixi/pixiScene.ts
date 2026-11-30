@@ -304,7 +304,6 @@ import {
   type SupportSniperNpcState,
 } from '../utils/supportSniper';
 import type { FlareGunFlare } from '../utils/flareGun';
-import { groundJumpTelegraphProgress } from '../utils/groundJump'; // ジャンプ着地攻撃の予告の進み(溜めの頭=0→着地=1)
 import { m0JumpTelegraphProgress, m0CsGregFallK, m0CsDuoX, M0_TERMINAL_X, M0_TERMINAL_Y, M0_TERMINAL_REACH_PX, type M0CutsceneView } from '../utils/m0Finale';
 // UNIQUE_WEAPONS.md §19: 金環(gold-ring)。位置/ease/レーザー方向は純関数(goldRing.ts)を読むだけ
 // (状態そのものはuseGameLoopが書く。CLAUDE.md「PixiJSは描くだけ」)。
@@ -20379,15 +20378,11 @@ export class PixiScene {
         continue;
       }
       const jStyle = groundJumpStyleOf(e);
-      // ★溜め(crouch)の間も出す(赤い予告の掟②「出る時刻=溜めが始まる時刻」)。溜めの間の中心は store が判定と同じ式で書く
-      //   「いま溜めが明けたら着く所」(gjAimX/Y・溜めが明けた瞬間にその点が着地点として固まる)。進みは溜めの頭=0→着地=1 の1本
-      //   (utils/groundJump.groundJumpTelegraphProgress)。溜めの長さを持たない個体の溜めは null=描かない(跳びの間だけの旧形)。
-      const jCrouchOn = e.aiPhase === 'crouch' && e.gjAimX !== undefined && e.gjAimY !== undefined && e.gjCrouchMs !== undefined;
-      if ((e.aiPhase === 'jump' || jCrouchOn) && jStyle !== null) {
+      if (e.aiPhase === 'jump' && jStyle !== null) {
         const tgStyle = telegraphStyleFor(e.type);
         const pulse = 0.5 + 0.5 * Math.sin(now / tgStyle.pulseMs);
-        const tx = jCrouchOn ? e.gjAimX! : (e.aiTargetX ?? e.x) + e.width / 2;
-        const ty = jCrouchOn ? e.gjAimY! : (e.aiTargetY ?? e.y) + e.height / 2;
+        const tx = (e.aiTargetX ?? e.x) + e.width / 2;
+        const ty = (e.aiTargetY ?? e.y) + e.height / 2;
         const R = PUMPKIN_EXPLOSION_RADIUS;
         // 社長指示v0.25.1612「赤の外=安全」: 当たり判定は世界座標の真円(半径R+自機半径)。縦潰し楕円だと
         // 上下に立つと赤の外でも食らうので真円(ry=R)で判定を覆う(判定は不変=見た目だけ実寸に一致)。
@@ -20400,8 +20395,9 @@ export class PixiScene {
         //   `aiPhaseUntil`(=着地時刻)だけで出せるので、落ちる枝そのものを無くす。
         const jTotal = groundJumpAirMsRaw(jStyle) / ENEMY_ATTACK_SPEED_MULT; // 判定(utils/groundJump)と同じ1本
         const jFillA = telFillA(1, pulse) * TELEGRAPH_FILL_MULT;
-        const jProg = groundJumpTelegraphProgress(e, gameTime, jTotal);
-        if (CIRCLE_SWEEP_ON && jTotal > 0 && jProg !== null) {
+        if (CIRCLE_SWEEP_ON && jTotal > 0) {
+          const jToLand = Math.max(0, (e.aiPhaseUntil ?? gameTime) - gameTime);
+          const jProg = Math.max(0, Math.min(1, 1 - jToLand / jTotal));
           const jMask = this.drawSweepCircleFill(g, tx, ty, R, jProg, 0xff2a2a, jFillA, tgStyle);
           if (pf) projCircle(g, pf, tx, ty, R, undefined, { width: 2, color: 0xff3b3b, alpha: telStrokeA(1, pulse) * jMask }); else g.circle(tx, ty, R).stroke({ width: 2, color: 0xff3b3b, alpha: telStrokeA(1, pulse) * jMask });
         } else {
