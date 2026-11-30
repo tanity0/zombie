@@ -1,5 +1,11 @@
 # Development Log
 
+## v0.25.5981 — 裏ボス戦の間は深層域のセピアを抜く【2026-11-30 18:23 JST】
+- 社長「裏ボスと戦闘中は深層域でもセピアやめる」。
+- 新規 utils/deepZoneSepia.ts(isUraBossForSepia=isHiddenControllerBoss+偶像 / uraBossFightNow=bossFightNow かつ裏ボスが休眠でなく交戦の抜け距離内 / deepSepiaMult=裏ボス戦は0)。pixiScene は syncDeepZoneGrade の係数の引数を差し替えただけ=約1秒のフェード・ゲートの凍結・ゲート2未クリアの強制OFF・紅き夜の赤・隠しPOIの弱め・逆再生BGMは不変。
+- 確認: typecheck/lint 0エラー/新規テスト4件。深層域(?deepzone=1)の「裏ボス無し=セピア」「ミーミル戦=色が戻る(強さ 0.64→0.44→0.04→0 で段階的)」を目視。実装は Opus サブエージェント。
+- 憲法第4条・第5条: 描画のみ=抵触なし。
+
 ## v0.25.5980 — 体勢を削る攻撃の全一覧(research/dps-sim/POSTURE_SOURCES.md)【2026-11-30 18:20 JST】
 - 社長「では削る方の話に映ってみましょう」の材料。約85件(削らない攻撃も含む)。調査は Opus サブエージェント(読むだけ)。
 - 社長の実機: 搬送体に1分でカウンター10回(打ち返し2回含む)・100%成功、カウンターだけで6回で崩れた。

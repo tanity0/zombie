@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.5981', items: ['裏ボスと戦っている間は、深い場所でも画面のくすみが抜けて色が戻る']},
   { version: '0.25.5980', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.5979', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.5978', items: ['ゲーム内容の変更はありません']},

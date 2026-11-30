@@ -543,6 +543,7 @@ import {
   SHRINE_TEXTURE, SHRINE_DISPLAY_H, SHRINE_CRUMBLE_MS, SHRINE_CRUMBLE_TREMOR_FRAC, SHRINE_CIRCLE_RADIUS, SHRINE_CIRCLE_REVEAL_DIST, SHRINE_DWELL_MS, shrineCircleCenter, shrineMarkVisible,
 } from '../world/warlordShrine';
 import { SECRET_DISPLAY_H, SECRET_MIN_DIST, secretSepiaMult } from '../world/secretPois';
+import { uraBossFightNow, deepSepiaMult } from '../utils/deepZoneSepia'; // 裏ボス戦の間は深層セピアを掛けない(社長指示)
 import { HERO_DOG_BITE_INTERVAL_MS, HERO_DOG_DEATH_HOLD_MS, HERO_DOG_DEATH_FADE_MS, heroDogDeathPose } from '../utils/heroDog';
 import { HIT_BLINK_TYPES, hitBlinkStrength, bloodFlashStrength } from '../utils/hitBlink';
 import { ALCHEMY_SUMMON_TINT, ALCHEMY_RARE_SUCTION_PULL_RANGE, ALCHEMY_ATTACK_INTERVAL_MS } from '../utils/summonUtils';
@@ -15012,7 +15013,10 @@ export class PixiScene {
       s.gateActive, // ゲート戦闘中はセピアの切替を凍結(社長指示v0.25.1667)
       s.deepZoneLocked, // ゲート2未クリアの間は深層セピアに入らない(社長報告v0.25.1670)
       // 隠しPOIを画面に捉えた時だけセピアが抜けて色が戻る(research/HIDDEN_POI.md §4)。無いステージは常に1。
-      s.secretPois.length ? this.secretSepia : 1,
+      // 裏ボス(ミーミル/ヨルムンガンド/スカディ/トール/偶像)と戦闘中は深層セピアの目標を0へ=色が戻る
+      // (社長指示「裏ボスと戦闘中は深層域でもセピアやめる」)。紅き夜の血赤は対象外(係数を見ない)。フェードは既存の約1秒。
+      deepSepiaMult(s.secretPois.length ? this.secretSepia : 1,
+        uraBossFightNow(s.enemies, s.player.x + s.player.width / 2, s.player.y + s.player.height / 2, s.bossFightNow)),
     );
     this.drawRescueSurvivors(s.rescueSurvivors, now);
     this.syncDecoys(s.projectiles, now);
