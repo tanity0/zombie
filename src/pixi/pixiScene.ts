@@ -369,7 +369,7 @@ import { FLAMER_RANGE_PX, FLAMER_HALF_ANGLE_RAD, FLAMER_PULSE_MS, PHANTOM_FLAMER
 import { FLAMER_SPRAY_SLOTS, FLAMER_SPRAY_LIFE_MAX_MS, FLAMER_MUZZLE_PX, flamerSprayBirth, flamerSprayParticleAt, flamerSprayStopAt, type FlamerSprayOrigin } from '../utils/flamerSpray';
 import { NewGunsFx } from './newGunsFx';
 import { PileDriverFx } from './pileDriverFx';
-import { wraithScreamRisePx, wraithGrowthRise, isWraithGrave, WRAITH_GROWTH_FRAMES, WRAITH_GROWTH_SINK_MS, wraithWarpState, wraithLiftPx, wraithScreamFrame, wraithFloatFrame, wraithScreamBodyH, WRAITH_SCREAM_FRAMES, WRAITH_FLOAT_FRAMES, WRAITH_SCREAM_ALIGN_X, WRAITH_FLOAT_ALIGN_X, WRAITH_SCREAM_FRAME_W, WRAITH_FLOAT_FRAME_W, WRAITH_SCREAM_WINDUP_MS, WRAITH_SCREAM_RADIUS, WRAITH_POINT_FRAMES, WRAITH_POINT_FRAME_W, WRAITH_POINT_ALIGN_X, wraithPointFrame, WRAITH_CURSE_HOVER_PX, WRAITH_GRAVE_STONE_KEEP, wraithBattleActive, wraithFlingLiftPx, WRAITH_FLING_LIFT_PX } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md // research/NEW_GUNS.md: 塊弾・衛星弾・スキャンセンサーの絵
+import { wraithScreamRisePx, wraithGrowthRise, isWraithGrave, WRAITH_GROWTH_FRAMES, WRAITH_GROWTH_SINK_MS, wraithWarpState, wraithLiftPx, wraithScreamFrame, wraithFloatFrame, wraithScreamBodyH, WRAITH_SCREAM_FRAMES, WRAITH_FLOAT_FRAMES, WRAITH_SCREAM_ALIGN_X, WRAITH_FLOAT_ALIGN_X, WRAITH_SCREAM_FRAME_W, WRAITH_FLOAT_FRAME_W, WRAITH_SCREAM_WINDUP_MS, WRAITH_SUMMON_WINDUP_MS, WRAITH_SCREAM_RADIUS, WRAITH_POINT_FRAMES, WRAITH_POINT_FRAME_W, WRAITH_POINT_ALIGN_X, wraithPointFrame, WRAITH_CURSE_HOVER_PX, WRAITH_GRAVE_STONE_KEEP, wraithBattleActive, wraithFlingLiftPx, WRAITH_FLING_LIFT_PX } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md // research/NEW_GUNS.md: 塊弾・衛星弾・スキャンセンサーの絵
 import { SATELLITE_WEAPON_KEY } from '../utils/satelliteOrbit';
 import { biasedShakeOffset, speedLineRemainingMs, speedLineAlpha } from '../utils/dirFx';
 import { escortPose, escortBarWant, escortDownDotAlpha, escortReviveLitTarget, ESCORT_SINK_FRAC, type EscortPose } from './escortVisual'; // 軍人の倒れる/起きる/体力の線の曲線(research/ESCORT_TARGETED.md §6・§7)
@@ -31832,11 +31832,11 @@ export class PixiScene {
     // research/MUTANT_HERO.md: 英雄の跳躍の高さ(見た目だけ・判定は地面のまま=CLAUDE.md「Y方向」の掟)。
     // research/ASTRONAUT_HORDE.md §8 A4: 宇宙飛行群の浮遊も同じ(絵だけ持ち上げる・判定・影・帯の y は地面のまま)。
     const heroLift = e.type === 'mutant-hero' ? heroLiftPx(e, gameTime) : e.type === 'mutant-astro' ? astroLiftPx(astroHoverFrameF(e.astroHoverFrame ?? 0, e.astroHoverAcc ?? 0, e.astroHoverDir ?? 1))
-      : e.type === 'mutant-wraith' ? wraithLiftPx(gameTime, e.wraithPhase ?? 0) + ((e.wraithScreamAt ?? e.wraithSummonAt) !== undefined ? wraithScreamRisePx(gameTime - (e.wraithScreamAt ?? e.wraithSummonAt as number)) : 0) : 0;
+      : e.type === 'mutant-wraith' ? wraithLiftPx(gameTime, e.wraithPhase ?? 0) + ((e.wraithScreamAt ?? e.wraithSummonAt) !== undefined ? wraithScreamRisePx(gameTime - (e.wraithScreamAt ?? e.wraithSummonAt as number), e.wraithScreamAt !== undefined ? WRAITH_SCREAM_WINDUP_MS : WRAITH_SUMMON_WINDUP_MS) : 0) : 0;
     // 亡霊: 叫び続けている間(当たった後)は体が震える(位置だけ=絵は歪めない・クリエイティブ監査#8)。
     // 召喚(§15)も叫びと同じモーション(浮き上がり・震え・コマ)。紫の予告・地面の明滅は叫びだけ(召喚は何も当てない)。
     const wraithMouthAt = e.wraithScreamAt ?? e.wraithSummonAt;
-    const wraithTremor = e.type === 'mutant-wraith' && wraithMouthAt !== undefined && gameTime - wraithMouthAt >= WRAITH_SCREAM_WINDUP_MS
+    const wraithTremor = e.type === 'mutant-wraith' && wraithMouthAt !== undefined && gameTime - wraithMouthAt >= (e.wraithScreamAt !== undefined ? WRAITH_SCREAM_WINDUP_MS : WRAITH_SUMMON_WINDUP_MS)
       ? (Math.sin(now / 23) * 0.6 + Math.sin(now / 11 + 1.3) * 0.4) * 2.6 : 0;
     // 呪い: 墓石が1つ抜けるたびに、体を指先の方へ数px突き出して戻す(位置だけ・1秒の拍を亡霊が刻む・クリエイティブ監査#16)。
     let wraithPush = 0;
@@ -49424,7 +49424,7 @@ export class PixiScene {
   /** research/WRAITH_MUTANT.md: 今のコマ(叫びの間は叫びのシート・それ以外は浮遊のループ)。 */
   private wraithFrameOf(e: Enemy, gameTime: number): { scream: boolean; point?: boolean; f: number } {
     const mouthAt = e.wraithScreamAt ?? e.wraithSummonAt; // 召喚(§15)は叫びと同じコマ
-    if (mouthAt !== undefined) return { scream: true, f: wraithScreamFrame(gameTime - mouthAt) };
+    if (mouthAt !== undefined) return { scream: true, f: wraithScreamFrame(gameTime - mouthAt, e.wraithScreamAt !== undefined ? WRAITH_SCREAM_WINDUP_MS : WRAITH_SUMMON_WINDUP_MS) };
     if (e.wraithPointAt !== undefined) {
       const low = e.wraithPointLowerAt;
       return { scream: false, point: true, f: wraithPointFrame(gameTime - e.wraithPointAt, low !== undefined ? gameTime - low : undefined,

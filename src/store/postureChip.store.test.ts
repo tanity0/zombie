@@ -195,9 +195,18 @@ describe('指摘3: parryLocal の弾き(矢の雨・宇宙飛行士の投げ物�
     expect(useGameStore.getState().enemies[0].health).toBe(999999);
     expect(chipped()).toBe(15);
   });
-  it('亡霊の墓石(M18 重み3)=15%', async () => {
+  it('亡霊の墓石(M18 重み2)=10%', async () => {
     await parryLocalBlasts(['wraith-grave'], 'mutant-wraith');
-    expect(chipped()).toBe(15);
+    expect(chipped()).toBe(10);
+  });
+  it('★亡霊の墓石は1つごと: 同じフレームに3つ弾いたら30%(1件にまとめない)', async () => {
+    await parryLocalBlasts(['wraith-grave', 'wraith-grave', 'wraith-grave'], 'mutant-wraith');
+    expect(chipped()).toBe(30);
+  });
+  it('ほかの技は今どおり最大1件だけ(残骸×3=国旗なしでも1件ぶん)', async () => {
+    const { counterMoveRowOf, COUNTER_PCT_PER_WEIGHT } = await import('../utils/postureChip');
+    await parryLocalBlasts(['astro-debris', 'astro-debris', 'astro-debris'], 'mutant-astro');
+    expect(chipped()).toBe(counterMoveRowOf('astro-debris')!.weight * COUNTER_PCT_PER_WEIGHT);
   });
   it('同じフレームに同じ持ち主の弾を複数弾いたら、重みの一番大きい1件だけ(国旗 M16 重み5=25%)', async () => {
     await parryLocalBlasts(['astro-debris', 'astro-flag', 'astro-missile'], 'mutant-astro');

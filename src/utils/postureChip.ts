@@ -196,8 +196,15 @@ export interface CounterMoveRow {
   weight: number;
   /** この技を指すコードのキー(counterMoveKeyOf が返すもの)。 */
   keys: readonly string[];
+  /**
+   * 1つごとに数える技(持ち主へ効果を返さない弾き=parryLocal のとき)。同じフレームに同じ持ち主の弾を複数弾いたら、
+   * 「重みの一番大きい1件だけ」にせず、弾いた個数ぶんそれぞれ削る(25%の頭打ちは1つごと)。印の無い技は今どおり1件だけ。
+   */
+  perHit?: boolean;
 }
 const row = (id: string, name: string, weight: number, ...keys: string[]): CounterMoveRow => ({ id, name, weight, keys });
+/** 1つごとに数える技の行(perHit)。 */
+const rowPerHit = (id: string, name: string, weight: number, ...keys: string[]): CounterMoveRow => ({ ...row(id, name, weight, ...keys), perHit: true });
 
 export const COUNTER_MOVE_ROWS: readonly CounterMoveRow[] = [
   // 城ボス(giantbat)
@@ -341,7 +348,7 @@ export const COUNTER_MOVE_ROWS: readonly CounterMoveRow[] = [
   row('M15', '宇宙飛行士 ミサイル', 2, 'astro-missile'),
   row('M16', '宇宙飛行士 国旗', 5, 'astro-flag'),
   row('M17', '宇宙飛行士 残骸(1枚ごと)', 1, 'astro-debris'),
-  row('M18', '亡霊 呪いの墓石(1つごと)', 3, 'wraith-grave'),
+  rowPerHit('M18', '亡霊 呪いの墓石(1つごと)', 2, 'wraith-grave'), // 社長「10%でいいかも」: 1つ10%・同じフレームの複数も1つごとに削る
   // 強個体(型)
   row('S1', 'パンプキン 跳び', 5, 'pumpkin-jump'),
   row('S2', '研究所ゾンビ3 跳び', 5, 'lab-zombie-3-jump'),

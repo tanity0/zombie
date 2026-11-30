@@ -100,12 +100,15 @@ export const wraithOppositePoint = (cx: number, cy: number, x: number, y: number
   wraithOrbitPoint(cx, cy, wraithOrbitAngle(cx, cy, x, y) + Math.PI);
 
 // ---- 叫び(§4・§8 A2) ----
-export const WRAITH_SCREAM_FRAME_MS = 90;
-/** 溜め=16コマ(1440ms)。最後のコマが終わる瞬間に当たる。 */
+export const WRAITH_SCREAM_FRAME_MS = 100;
+/** 溜め=16コマ(1600ms)。最後のコマが終わる瞬間に当たる(社長「予兆も少しだけ長く」で 90→100ms/コマ)。 */
 export const WRAITH_SCREAM_WINDUP_MS = WRAITH_SCREAM_FRAMES * WRAITH_SCREAM_FRAME_MS;
+/** 召喚(§15)の溜め=叫びと同じ16コマを1コマ90msで(1440ms)。叫びだけ長くした時に召喚は今のまま残す。 */
+export const WRAITH_SUMMON_FRAME_MS = 90;
+export const WRAITH_SUMMON_WINDUP_MS = WRAITH_SCREAM_FRAMES * WRAITH_SUMMON_FRAME_MS;
 /** 当たった後、最後のコマのまま叫び続ける(判定なし)。 */
 export const WRAITH_SCREAM_HOLD_MS = 400;
-export const WRAITH_SCREAM_RADIUS = 200;
+export const WRAITH_SCREAM_RADIUS = 160;
 export const WRAITH_SCREAM_DAMAGE = 20;
 export const WRAITH_SCREAM_GAP_MIN_MS = 5000;
 export const WRAITH_SCREAM_GAP_MAX_MS = 8000;
@@ -114,15 +117,15 @@ export const WRAITH_SCREAM_GAP_MAX_MS = 8000;
  * 叫びのコマ(溜めの始まりからの経過 ms)。溜めの間は0→15、その後は15のまま。
  * 前半は口がゆっくり、最後の数コマで一気に開く(等速で開かない・クリエイティブ監査#7)。当たる時刻(溜め明け)は変わらない。
  */
-export const wraithScreamFrame = (sinceMs: number): number => {
-  const u = Math.max(0, Math.min(1, sinceMs / WRAITH_SCREAM_WINDUP_MS));
+export const wraithScreamFrame = (sinceMs: number, windupMs: number = WRAITH_SCREAM_WINDUP_MS): number => {
+  const u = Math.max(0, Math.min(1, sinceMs / windupMs));
   return Math.max(0, Math.min(WRAITH_SCREAM_FRAMES - 1, Math.floor(WRAITH_SCREAM_FRAMES * Math.pow(u, 1.7))));
 };
 /** 溜めの間に体が少し浮き上がる(描画の持ち上げ・px)。当たった後はゆっくり戻る。 */
-export const wraithScreamRisePx = (sinceMs: number): number => {
+export const wraithScreamRisePx = (sinceMs: number, windupMs: number = WRAITH_SCREAM_WINDUP_MS): number => {
   if (sinceMs < 0) return 0;
-  if (sinceMs < WRAITH_SCREAM_WINDUP_MS) { const u = sinceMs / WRAITH_SCREAM_WINDUP_MS; return 12 * u * u; }
-  const v = Math.min(1, (sinceMs - WRAITH_SCREAM_WINDUP_MS) / WRAITH_SCREAM_HOLD_MS); // 叫び終わりまでに戻り切る(浮遊へ戻る瞬間に跳ねない)
+  if (sinceMs < windupMs) { const u = sinceMs / windupMs; return 12 * u * u; }
+  const v = Math.min(1, (sinceMs - windupMs) / WRAITH_SCREAM_HOLD_MS); // 叫び終わりまでに戻り切る(浮遊へ戻る瞬間に跳ねない)
   return 12 * (1 - v * v * (3 - 2 * v));
 };
 

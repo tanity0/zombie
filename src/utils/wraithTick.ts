@@ -24,7 +24,7 @@ import {
   WRAITH_PATROL_SPEED, WRAITH_ORBIT_SPEED, WRAITH_REVERSE_MIN_MS, WRAITH_REVERSE_MAX_MS, wraithOrbitTarget, wraithOppositePoint,
   wraithOrbitAngle, wraithOrbitPoint, WRAITH_WARP_CHANCE, WRAITH_WARP_COOLDOWN_MS, WRAITH_WARP_ROLL_GAP_MS, wraithWarpState,
   wraithGrowthStep, wraithGraveSolids, isWraithGrave, type WraithGrowthState, type WraithGrowth, WRAITH_CURSE_MARK_MS,
-  WRAITH_SCREAM_WINDUP_MS, WRAITH_SCREAM_HOLD_MS, WRAITH_HEAD_Y_PX, wraithFloatFrame, WRAITH_FLOAT_FRAMES, WRAITH_SCREAM_RADIUS, WRAITH_SCREAM_DAMAGE, WRAITH_SCREAM_GAP_MIN_MS, WRAITH_SCREAM_GAP_MAX_MS,
+  WRAITH_SCREAM_WINDUP_MS, WRAITH_SUMMON_WINDUP_MS, WRAITH_SCREAM_HOLD_MS, WRAITH_HEAD_Y_PX, wraithFloatFrame, WRAITH_FLOAT_FRAMES, WRAITH_SCREAM_RADIUS, WRAITH_SCREAM_DAMAGE, WRAITH_SCREAM_GAP_MIN_MS, WRAITH_SCREAM_GAP_MAX_MS,
   pickWraithSkill, type WraithSkill, isWraithPinch, wraithPinchNext, wraithBehindPoint, WRAITH_PINCH_STEP_GAP_MS, WRAITH_POINT_RAISE_MS, WRAITH_POINT_LOWER_MS, WRAITH_FLING_RANGE_PX, WRAITH_FLING_MIN_PLAYER_PX, WRAITH_FLING_MAX_PLAYER_PX, WRAITH_CURSE_GAP_MS, WRAITH_FLING_MIN, WRAITH_FLING_MAX,
   isWraithForced, inWraithTerritory, WRAITH_HOME_ARRIVE_PX, WRAITH_TERRITORY_FORGET_MS, wraithSummonSpots, WRAITH_SUMMON_INSET_PX, WRAITH_SUMMON_SCREEN_MAX, WRAITH_SUMMON_HORIZON_PAD_PX, WRAITH_SUMMON_BOTTOM_PAD_PX, WRAITH_SUMMON_STAGGER_MS, WRAITH_SUMMON_FRESH_MS,
   WRAITH_FLING_HOLD_MS, wraithFlingLandings, pickWraithCurseGraves, wraithCurseLiftAt, WRAITH_CURSE_MAX, WRAITH_CURSE_PRE_MS, WRAITH_CURSE_HOVER_PX, WRAITH_CURSE_TAIL_MS,
@@ -242,7 +242,7 @@ export const runWraithTick = (e: Enemy, s: WraithTickState, gt: number, dt: numb
       patch.wraithSummonAt = undefined; summoning = false;
       s.summonThenFling = false; s.pinchChain = false;
       s.nextScreamAt = gt + skillGapMs();
-    } else if (!s.summonHit && t >= WRAITH_SCREAM_WINDUP_MS) {
+    } else if (!s.summonHit && t >= WRAITH_SUMMON_WINDUP_MS) {
       s.summonHit = true;
       const pl = st.player;
       const pcx = pl.x + pl.width / 2, pcy = pl.y + pl.height / 2;
@@ -272,7 +272,7 @@ export const runWraithTick = (e: Enemy, s: WraithTickState, gt: number, dt: numb
         st.spawnBurst(b.x + b.width / 2, b.y + b.height, '#8f889c', 12, 0, -1);
       }
       s.summonSpots = [];
-    } else if (t >= WRAITH_SCREAM_WINDUP_MS + WRAITH_SCREAM_HOLD_MS) {
+    } else if (t >= WRAITH_SUMMON_WINDUP_MS + WRAITH_SCREAM_HOLD_MS) {
       patch.wraithSummonAt = undefined; summoning = false;
       patch.wraithPhase = -gt; // 浮遊の0コマ目へ(叫びと同じ)
       // 呼んだ直後は選び直さずに指差しへ(0.35秒+姿勢が整うまで)。
@@ -473,7 +473,7 @@ export const runWraithTick = (e: Enemy, s: WraithTickState, gt: number, dt: numb
           // 溜めの始まりは叫びと同じ(冷たい息を吸い込む音と、頭の高さへ縮んでいく靄)。
           const g = wraithSfxGain(bx, by, pcx0, pcy0);
           if (g > 0.01) playSfx('hurricane', 0.3 * g, undefined, 0.45);
-          st.spawnRing(bx, by - WRAITH_HEAD_Y_PX, 150, 14, 'rgba(196,186,214,0.5)', 10, WRAITH_SCREAM_WINDUP_MS);
+          st.spawnRing(bx, by - WRAITH_HEAD_Y_PX, 150, 14, 'rgba(196,186,214,0.5)', 10, WRAITH_SUMMON_WINDUP_MS);
           // 置き場所を今決め、溜めの間そこに灰色の靄を溜める=叫びではなく「呼ぶ」技だと場所ごと分かる(クリエイティブ監査#7)。
           // 置ける所=実際に映る範囲のうち地平線より下・画面の下端の暗がりより上(CLAUDE.md「Y方向」の表の1行目・監査#2)。
           const rv = renderedViewRect(st.camera.x, st.camera.y, st.gameBounds.width, st.gameBounds.height, st.viewZoom);
@@ -484,8 +484,8 @@ export const runWraithTick = (e: Enemy, s: WraithTickState, gt: number, dt: numb
             return { x: pcx0 + Math.cos(a) * d, y: pcy0 + Math.sin(a) * d };
           });
           for (const q of s.summonSpots) {
-            st.spawnRing(q.x, q.y + 20, 90, 22, 'rgba(150,144,160,0.4)', 18, WRAITH_SCREAM_WINDUP_MS);
-            st.spawnRing(q.x, q.y + 20, 50, 10, 'rgba(120,114,132,0.35)', 12, WRAITH_SCREAM_WINDUP_MS * 0.8);
+            st.spawnRing(q.x, q.y + 20, 90, 22, 'rgba(150,144,160,0.4)', 18, WRAITH_SUMMON_WINDUP_MS);
+            st.spawnRing(q.x, q.y + 20, 50, 10, 'rgba(120,114,132,0.35)', 12, WRAITH_SUMMON_WINDUP_MS * 0.8);
           }
         } else if (skill === 'warp') {
           // 後ろへ回り込む(現れる所=プレイヤーの向いている側の反対の周回の上)。向きが無ければ今の位置の反対側。

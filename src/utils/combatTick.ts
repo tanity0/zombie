@@ -976,7 +976,7 @@ const breakPointOf = (e: Enemy): { x: number; y: number } => ({ x: e.x + e.width
 /**
  * ★parryLocal の弾き(監査の指摘3): 持ち主へ体勢の削りだけを届ける(ダメージ・ノックバック・中断などは今どおり返さない)。
  * 削り=重み×5%×構えの倍率(25%で頭打ち)=カウンターの仲間(待ちを見ない)。同じフレームに同じ持ち主の弾を複数弾いた時は、
- * 重みの一番大きい1件だけ(爆風パリィと同じ扱い)。持ち主が居ない(倒れた)・体勢を持たない時は何もしない。
+ * 重みの一番大きい1件だけ(爆風パリィと同じ扱い。台帳で perHit の印の付いた技=亡霊の墓石だけは1つごとに削る)。持ち主が居ない(倒れた)・体勢を持たない時は何もしない。
  */
 const applyLocalParryPosture = (
   parries: readonly ParryPostureEntry[],
@@ -984,28 +984,43 @@ const applyLocalParryPosture = (
 ): void => {
   if (parries.length === 0) return;
   // 持ち主ごとの勝ち(重みの一番大きい1件)が、この効果を返さない弾きの側だった持ち主だけ削る(普通の弾きが勝った持ち主は damageEnemy の側で削る)。
-  const best = new Map<string, string | null>();
+  // ★1つごとに数える技(台帳の perHit=亡霊の墓石)は勝ち負けに入らず、弾いた個数ぶんそれぞれ削る(25%の頭打ちは1つごと)。
+  const keysById = new Map<string, (string | null)[]>();
   for (const p of parries) {
-    if (p.id && winners.get(p.id) === p) best.set(p.id, p.postureKey);
+    if (!p.id) continue;
+    if (isPerHitParry(p) || winners.get(p.id) === p) {
+      const list = keysById.get(p.id);
+      if (list) list.push(p.postureKey); else keysById.set(p.id, [p.postureKey]);
+    }
   }
-  if (best.size === 0) return;
+  if (keysById.size === 0) return;
   const broke: { x: number; y: number }[] = [];
   useGameStore.setState(st => {
     const mult = playerCounterGuardMult(st.player, st.gameTime);
     let changed = false;
     const enemies = st.enemies.map(e => {
-      if (!best.has(e.id)) return e;
-      const bump = applyBossPostureDamage(e, counterChipFor(e, { key: best.get(e.id) ?? null, mult, kind: 'parry' }), st.gameTime);
-      if (!bump) return e;
+      const keys = keysById.get(e.id);
+      if (!keys) return e;
+      let cur = e;
+      let triggered = false;
+      for (const key of keys) {
+        const bump = applyBossPostureDamage(cur, counterChipFor(cur, { key, mult, kind: 'parry' }), st.gameTime);
+        if (!bump) continue;
+        cur = { ...cur, ...bump.patch };
+        if (bump.triggered) triggered = true;
+      }
+      if (cur === e) return e;
       changed = true;
-      if (bump.triggered) broke.push(breakPointOf(e));
-      return { ...e, ...bump.patch };
+      if (triggered) broke.push(breakPointOf(e)); // 崩れた合図は持ち主ごとに1フレーム1回
+      return cur;
     });
     return changed ? { enemies } : {};
   });
   announcePostureBreaks(broke);
 };
 type ParryPostureEntry = { id: string; postureKey: string | null };
+/** 台帳で「1つごとに数える」印(perHit)の付いた技の弾きか(同じフレームの複数を1件にまとめない)。 */
+const isPerHitParry = (h: ParryPostureEntry): boolean => counterMoveRowOf(h.postureKey)?.perHit === true;
 /**
  * 同じフレームの弾き(普通の弾き parriedEnemyIds と効果を返さない弾き localParries を合わせた物)から、
  * 持ち主ごとに重みの一番大きい1件を選ぶ(同じ重みなら先に並んだ方=普通の弾き)。
@@ -1023,7 +1038,7 @@ export const parryPostureWinners = (
   };
   const best = new Map<string, ParryPostureEntry>();
   for (const h of all) {
-    if (!h.id) continue;
+    if (!h.id || isPerHitParry(h)) continue; // 1つごとに数える技は勝ち負けに入らない(それぞれ削る)
     const cur = best.get(h.id);
     if (!cur || w(h) > w(cur)) best.set(h.id, h);
   }
@@ -1031,7 +1046,7 @@ export const parryPostureWinners = (
 };
 /** 同じ敵を同じフレームに複数弾いた時、重みの一番大きい1件だけ削り、他は削らない(winners=parryPostureWinners)。 */
 const postureSpecForParry = (hit: ParryPostureEntry, winners: ReadonlyMap<string, ParryPostureEntry>): DamagePostureSpec =>
-  (winners.get(hit.id) === hit ? { moveKey: hit.postureKey } : { skip: true });
+  (isPerHitParry(hit) || winners.get(hit.id) === hit ? { moveKey: hit.postureKey } : { skip: true });
 
 // ---- 弾反射(カウンター家系①)の主語引数化 ----------------------------------------------------
 // research/GHOST_PARITY_LEDGER.md §4-1 + 発注A(v0.25.2525・GHOST-REFLECT-MELEE-SUBS)。

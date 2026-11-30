@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   wraithOrbitPoint, wraithOrbitAngle, wraithOrbitTarget, wraithOppositePoint, wraithWarpState, wraithScreamFrame, wraithScreamBodyH,
   wraithFloatFrame, wraithLiftPx, WRAITH_ORBIT_RX, WRAITH_ORBIT_RY, WRAITH_WARP_FADE_MS, WRAITH_SCREAM_FRAMES, WRAITH_SCREAM_FRAME_MS,
-  WRAITH_SCREAM_WINDUP_MS, WRAITH_SCREAM_BODY_PX, WRAITH_FLOAT_FRAME_H, WRAITH_FLOAT_BODY_PX, WRAITH_FLOAT_FRAMES, WRAITH_FLOAT_ALIGN_X,
+  WRAITH_SCREAM_WINDUP_MS, WRAITH_SUMMON_WINDUP_MS, WRAITH_SCREAM_BODY_PX, WRAITH_FLOAT_FRAME_H, WRAITH_FLOAT_BODY_PX, WRAITH_FLOAT_FRAMES, WRAITH_FLOAT_ALIGN_X,
   WRAITH_SCREAM_ALIGN_X, WRAITH_LIFT_PX, WRAITH_DRIFT_PX, WRAITH_SCREAM_RADIUS,
 } from './wraithScript';
 
@@ -58,6 +58,11 @@ describe('亡霊: 叫び(§4)', () => {
     expect(wraithScreamFrame(0)).toBe(0);
     expect(wraithScreamFrame(WRAITH_SCREAM_WINDUP_MS - 1)).toBe(WRAITH_SCREAM_FRAMES - 1);
     expect(wraithScreamFrame(WRAITH_SCREAM_WINDUP_MS + 300)).toBe(WRAITH_SCREAM_FRAMES - 1);
+  });
+  it('召喚(§15)は叫びと同じ16コマで、溜めは叫びより短いまま(叫びだけ長くした)', () => {
+    expect(WRAITH_SUMMON_WINDUP_MS).toBe(WRAITH_SCREAM_FRAMES * 90);
+    expect(WRAITH_SCREAM_WINDUP_MS).toBeGreaterThan(WRAITH_SUMMON_WINDUP_MS);
+    expect(wraithScreamFrame(WRAITH_SUMMON_WINDUP_MS - 1, WRAITH_SUMMON_WINDUP_MS)).toBe(WRAITH_SCREAM_FRAMES - 1);
   });
   it('どのコマも浮遊の立ち絵と同じ背丈へ揃える(シートのズームを打ち消す)', () => {
     for (let f = 0; f < WRAITH_SCREAM_FRAMES; f++) {
