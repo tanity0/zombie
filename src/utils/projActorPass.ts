@@ -72,6 +72,8 @@ export const PROJ_ACTOR_ROLES = {
   blurGhost: 'trail',
   // 格闘の構えの光(体に重ねる)
   brawlerAura: 'body',
+  // ヨルムンガルドの潜行の足元のマスク(体と一緒に動く=体の相似・utils/jormBurrow.ts)
+  burrowMask: 'body',
 } as const satisfies Record<string, ProjActorRole>;
 
 export type ProjActorPartKey = keyof typeof PROJ_ACTOR_ROLES;
@@ -97,7 +99,7 @@ export const PROJ_ACTOR_LIFTED = {
   overlay: 'ground', headMark: 'hudWithH',
   tele: 'ground', overlayTop: 'ground', rings: 'ground', bands: 'ground', bandSlices: 'ground',
   clawMarks: 'ground', shockwaves: 'ground', spikeThrust: 'ground', burstFrag: 'ground', dashWind: 'ground', coilBody: 'ground',
-  slash: 'body', breathRope: 'body', airStreaks: 'streak', playerAirStreaks: 'streak',
+  slash: 'body', breathRope: 'body', airStreaks: 'streak', playerAirStreaks: 'streak', burrowMask: 'body',
   heroTrail: 'ground', brawlerGhost: 'ground', blurGhost: 'ground', brawlerAura: 'body',
 } as const satisfies Record<ProjActorPartKey, ProjLiftKind>;
 

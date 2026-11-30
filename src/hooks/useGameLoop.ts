@@ -426,6 +426,10 @@ import {
   jormSlamHitAt, jormSlamReach, jormSlamBand, jormBodyRectDist, jormWaveAngle, jormWaveTheta0, jormRainLandingPoint, jormRainBurstAngles,
 } from '../utils/jormDanmaku';
 import {
+  JORM_BURROW_SINK_MS, JORM_BURROW_UNDER_MS, JORM_BURROW_RISE_MS, JORM_BURROW_CD_MS, JORM_BURROW_SLAM_COUNT, JORM_BURROW_BREAK_AT,
+  jormBurrowUnlocked, jormBurrowForced, jormBurrowDisengageOutside, jormBurrowFacing, jormBurrowExitPos, jormBurrowTunnelEase, isJormBurrowState,
+} from '../utils/jormBurrow';
+import {
   skadiPhaseForHealth, pickSkadiMove, type SkadiMove,
 } from '../utils/skadiScript';
 import { pickThorMove, thorPhaseForHealth, type ThorMove } from '../utils/thorScript';
@@ -627,7 +631,7 @@ import {
   springSmoothZoom, BOSS_DISTANCE_ZOOM_RETURN_TAU, zoomCameraDownFrac, bossCameraLeadY,
   bossWideShotZoom, BOSS_LEGACY_FRAMING_TUNING, bossFramedHalfW,
   bossCameraLeadX, // v0.25.3063: 横のボス先読み(社長裁定「2をまず揃える」)
-  isPointInZoomedViewport, // research/LIBERTY_HORDE.md: 旗手が画面に入った最初のフレーム(カットイン)
+  isPointInZoomedViewport, zoomedViewportBounds, // research/LIBERTY_HORDE.md: 旗手が画面に入った最初のフレーム(カットイン)
 } from '../utils/cameraZoom';
 import { bossFramingFor } from '../utils/bossFraming';
 import {
@@ -3157,7 +3161,9 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         { // 一時停止の地図(THEONE_ROUND2 §2-3): 画面に入ったボス級・宿敵を「出会った」として記録(store へは書かない)。
           // アテンション(ボスの紹介でカメラが寄る間)は下で return するので、その前で記録する(品質監査 A-1)
           const ms = useGameStore.getState();
-          recordMapSightings(ms.enemies, ms.camera, ms.gameBounds, ms.viewZoom, ms.gameTime);
+          // ★ヨルムンガルドの潜行中(潜る・地中・出現)は記録しない(地中を進む姿の無い位置を地図へ載せない)。
+          const msSighted = ms.enemies.some(e => isJormBurrowState(e.bossState)) ? ms.enemies.filter(e => !isJormBurrowState(e.bossState)) : ms.enemies;
+          recordMapSightings(msSighted, ms.camera, ms.gameBounds, ms.viewZoom, ms.gameTime);
           recordBossAppearances(ms.enemies, getSelectedStageId()); // 一時停止のボス一覧(社長指示2026-11-09): 盤上に出たボス(休眠含む)
           // 今回の出撃で歩いた道(THEONE_ROUND2 §2-6): 1.5秒ごとに自分の中心を記録(間隔・移動量の判定は utils/runRoutes)
           if (!ms.isPaused) recordRoutePoint(ms.gameTime, ms.player.x + ms.player.width / 2, ms.player.y + ms.player.height / 2);
@@ -3443,10 +3449,12 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         const effectiveBotGoal: BotObjective = gauntletHuntType
           ? { kind: 'hunt', enemyType: gauntletHuntType }
           : BOT_GOAL;
+        // ★ヨルムンガルドの潜行中(潜る・地中・出現)は追う相手に入れない(姿も判定も無い)。
+        const botEnemies = BOT_PERSONA ? enemies.filter(e => !isJormBurrowState(e.bossState)) : enemies;
         const botGoalPlan = BOT_PERSONA
           ? planObjective(effectiveBotGoal, {
               px: player.x + player.width / 2, py: player.y + player.height / 2,
-              level: player.level, enemies, pickups,
+              level: player.level, enemies: botEnemies, pickups,
               returnCircle: loopState.returnCircle
                 ? { x: loopState.returnCircle.x, y: loopState.returnCircle.y, radius: loopState.returnCircle.radius }
                 : null,
@@ -3470,7 +3478,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           : null;
         const botGunForRange = BOT_PERSONA ? getActiveGun(player) : undefined;
         const botDecision = BOT_PERSONA
-          ? decideBotInput(BOT_PERSONA, player, enemies, gameTime, botTickRef.current++, 0,
+          ? decideBotInput(BOT_PERSONA, player, botEnemies, gameTime, botTickRef.current++, 0,
               BOT_PERSONA === 'rusher' ? botRusherRef.current : undefined,
               botGunForRange && botGunForRange.category !== 'phill'
                 // UNIQUE_WEAPONS.md §12/§13-1/§16-5(受け入れ条件3): rangeOverrideを持つ銃
@@ -7646,7 +7654,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             // 既存の「深層外へ出た/画面外に出た」も従来どおり生かす。ゲートボス(天使)・偶像は
             // 囲い/ラボ内の戦闘=1500pxが開かないため対象外(社長の言葉どおり)。
             const farFromPlayer = Math.hypot(bcx - kpcx, bcy - kpcy) > BOSS_LEASH_PX;
-            const disengage = advanceBossDisengageGrace(!inDeep || !onScreen || farFromPlayer, bs.disengageSince, newGameTime);
+            // ★ヨルムンガルドの潜行中(潜る・地中・出現)は帰巣の時計を進めない(jormBurrowDisengageOutside)。
+            const disengage = advanceBossDisengageGrace(jormBurrowDisengageOutside(!inDeep || !onScreen || farFromPlayer, boss.bossState), bs.disengageSince, newGameTime);
             bs.disengageSince = disengage.since;
             if (disengage.started && !bossInTechnique) {
               useGameStore.setState({
@@ -7925,6 +7934,21 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                     // frozen でここへ落ちると issen-dash のハンドラは二度と走らない=立ちっぱなしになる。
                     if (frozenSt === 'issen-dash') patch.issenGuaranteedUntil = 0;
                   }
+                  // ★ヨルムンガルドの潜行中(潜る・地中・出現)は chase へ落とさない=地中で消えたまま途中でパッと出る、を作らない。
+                  // 出口の位置へ置いて「出現」へ進め、出たら叩きつけはせずに終える(jormBurrowCut)。
+                  // (潜行中は isUntouchable で罠・拘束・被弾を受けないので、ここへ来るのは守りの経路だけ)
+                  if (boss.type === 'jormungand' && isJormBurrowState(frozenSt)) {
+                    if (frozenSt === 'jburrow-under' && boss.aiTargetX !== undefined && boss.aiTargetY !== undefined) {
+                      patch.x = boss.aiTargetX; patch.y = boss.aiTargetY;
+                    }
+                    if (frozenSt !== 'jburrow-rise') {
+                      patch.bossState = 'jburrow-rise';
+                      patch.bossStateUntil = newGameTime + JORM_BURROW_RISE_MS;
+                    }
+                    patch.jormBurrowCut = true;
+                    patch.bossBurstLeft = 0;
+                    patch.bossScriptResume = undefined;
+                  } else {
                   // 解除後はチェイスから再開。溜め/連射タイマーを巻き戻して「解除直後に溜め攻撃が暴発」を防ぎ、
                   // 進行中の連射残数もクリア(凍結をまたいで状態が漏れないように)。
                   patch.bossState = 'chase';
@@ -7932,6 +7956,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   patch.bossBurstLeft = 0;
                   // 崩された(気絶等)時は台本の再開を取り消す=従来どおり新しく組み直す。
                   patch.bossScriptResume = undefined;
+                  }
                 }
               } else {
               // 画面外/帰巣中は bossState='return' になる。チェイス状態機械に 'return' のケースが無いため、
@@ -8247,9 +8272,33 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   patch.bossStateUntil = newGameTime + HB_C.aimRadialMs;
                 }
               };
+              // ★叩きつけ(導入)の頭。段の命中時刻は開始時刻から引く(積み上げない=ずれない)。
+              // withDanmakuCd=弾幕2種で共有のCDを張るか(潜行の3連は弾幕へ続かない=張らない)。
+              const beginJormSlam = (count: number, withDanmakuCd: boolean) => {
+                lockAttackAim();
+                patch.bossState = 'jslam-windup';
+                patch.bossStateUntil = jormSlamHitAt(newGameTime, 1, HB_JO.slam.windup, HB_JO.slam.interval);
+                patch.jormSlamAt = newGameTime;
+                patch.jormSlamCount = count;
+                patch.jormSlamDone = 0;
+                // 弾幕2種で共有のCD(導入を打ち切られて弾幕が出なかった時も連発しないよう、頭でも張る)。
+                if (withDanmakuCd) patch.jormDanmakuReadyAt = newGameTime + HB_JO.slam.cdMs;
+                bs.vx = 0; bs.vy = 0;
+              };
               const beginJormungandMove = (move: JormungandMove) => {
-                playSfx(BOSS_ALERT_SFX_KEY);
-                if (move === 'coil') {
+                // 潜行は攻撃ではない州から始まる=予告SEは出現して叩きつけの溜めに入る瞬間に鳴らす(jburrow-rise の明け)。
+                if (move !== 'burrow') playSfx(BOSS_ALERT_SFX_KEY);
+                if (move === 'burrow') {
+                  // ★台本「潜行」(utils/jormBurrow.ts): 潜る→地中→裏に出る→叩きつけ3連。潜っている間は判定なし・無敵。
+                  patch.bossState = 'jburrow-sink';
+                  patch.bossStateUntil = newGameTime + JORM_BURROW_SINK_MS;
+                  patch.jormBurrowReadyAt = newGameTime + JORM_BURROW_CD_MS; // 潜り始めから数える(切られても連発しない)
+                  patch.jormBurrowFirstDone = true; // 半分を切った後の確定の1回は済んだ(以後は抽選)
+                  patch.jormBurrowCut = undefined;
+                  // 始まりは弱い身震いだけ(ドンは地面を割る瞬間=進み JORM_BURROW_BREAK_AT)。
+                  useGameStore.getState().triggerShake(Math.round(JORM_BURROW_SINK_MS * JORM_BURROW_BREAK_AT), 2.5);
+                  bs.vx = 0; bs.vy = 0;
+                } else if (move === 'coil') {
                   const aim = lockAttackAim();
                   patch.bossState = 'coil-windup';
                   patch.bossStateUntil = newGameTime + HB_JO.coil.windup;
@@ -8263,15 +8312,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 } else if (move === 'slam1' || move === 'slam2' || move === 'slam3') {
                   // ★弾幕の導入=叩きつけ(research/JORM_DANMAKU.md §2)。段の命中時刻は開始時刻から引く(積み上げない=ずれない)。
                   // 全段の赤い円がこの瞬間に出る(描画は jormSlamAt/jormSlamCount を読む)=段数が弾幕の予兆。
-                  lockAttackAim();
-                  patch.bossState = 'jslam-windup';
-                  patch.bossStateUntil = jormSlamHitAt(newGameTime, 1, HB_JO.slam.windup, HB_JO.slam.interval);
-                  patch.jormSlamAt = newGameTime;
-                  patch.jormSlamCount = move === 'slam3' ? 3 : move === 'slam1' ? 1 : 2;
-                  patch.jormSlamDone = 0;
-                  // 弾幕2種で共有のCD(導入を打ち切られて弾幕が出なかった時も連発しないよう、頭でも張る)。
-                  patch.jormDanmakuReadyAt = newGameTime + HB_JO.slam.cdMs;
-                  bs.vx = 0; bs.vy = 0;
+                  beginJormSlam(move === 'slam3' ? 3 : move === 'slam1' ? 1 : 2, true);
                 } else if (move === 'wave' || move === 'rain' || move === 'freeze') {
                   // ★弾幕(research/JORM_DANMAKU.md §3/§4)。口=発射点を溜めの頭で固定(向きは相手の居る側)。
                   const aim = lockAttackAim();
@@ -8463,6 +8504,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   case 'jo-slam2': beginJormungandMove('slam2'); patch.bossScriptQueue = ['wave']; break;
                   case 'jo-slam3': beginJormungandMove('slam3'); patch.bossScriptQueue = ['rain']; break;
                   case 'jo-slam1': beginJormungandMove('slam1'); patch.bossScriptQueue = ['freeze']; break; // ▸はHPに関係なく出す(部屋は訓練場)
+                  case 'jo-burrow': beginJormungandMove('burrow'); break; // ▸はHPに関係なく出す(部屋は訓練場)
                   case 'sk-ice': beginSkadiMove('ice'); break;
                   case 'sk-blade': beginSkadiMove('blade'); break;
                   case 'sk-cage': beginSkadiMove('cage'); break;
@@ -8724,9 +8766,14 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                       // 弾幕C(§10): HP60%以下(フェーズ2)でだけ解禁。
                       slam1: phase === 2 && newGameTime >= (boss.jormDanmakuReadyAt ?? 0),
                       freeze: false,
+                      // 台本「潜行」(utils/jormBurrow.ts): HP50%未満だけ・CD14秒。
+                      burrow: jormBurrowUnlocked(boss.health / Math.max(1, boss.maxHealth)) && newGameTime >= (boss.jormBurrowReadyAt ?? 0),
                     };
-                    const move = pickJormungandMove(dist, phase, ready);
-                    const hes = move ? hiddenHesRoll(dist) : null;
+                    // ★半分を切った後の最初の1回は確定(抽選もためらいも通さない)。以後は今どおりの抽選。
+                    const burrowForced = jormBurrowForced(boss.health / Math.max(1, boss.maxHealth),
+                      newGameTime >= (boss.jormBurrowReadyAt ?? 0), !!boss.jormBurrowFirstDone);
+                    const move: JormungandMove | null = burrowForced ? 'burrow' : pickJormungandMove(dist, phase, ready);
+                    const hes = move && !burrowForced ? hiddenHesRoll(dist) : null;
                     if (hes) {
                       writeHes(hes); // ためらう=この技は捨てる(次に選ぶ時は印で必ず技)
                     } else if (move) {
@@ -9178,6 +9225,68 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 }
               } else if (st === 'jslam-recover') {
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) hiddenRecoverAdvance('slam');
+              } else if (st === 'jburrow-sink') {
+                // ★台本「潜行」①潜る(判定なし)。進み JORM_BURROW_BREAK_AT で地面を割る(ドン)。
+                // 沈み切ったら、プレイヤーの裏の出口を決めて地中へ。
+                {
+                  const sinkStart = (boss.bossStateUntil ?? newGameTime) - JORM_BURROW_SINK_MS;
+                  const breakAt = sinkStart + JORM_BURROW_SINK_MS * JORM_BURROW_BREAK_AT;
+                  if (newGameTime >= breakAt && newGameTime - deltaTime * 1000 < breakAt) {
+                    playSfx('heavy-impact', 0.75);
+                    useGameStore.getState().triggerShake(220, 5);
+                  }
+                }
+                if (newGameTime >= (boss.bossStateUntil ?? 0)) {
+                  const gsB = useGameStore.getState();
+                  const exit = jormBurrowExitPos({
+                    // ★狙いは常にプレイヤー(社長の言葉「プレイヤーの裏」)。ヘイトの相手・軍人には向けない。
+                    playerCx: player.x + player.width / 2, playerCy: player.y + player.height / 2,
+                    facing: jormBurrowFacing(player),
+                    bodyW: boss.width, bodyH: boss.height,
+                    reach1: jormSlamReach(1, HB_JO.slam.reaches),
+                    // 体の矩形の7割以上が**実際の画面**(ボスマークと同じ camera×gameBounds×viewZoom)に入る位置を選ぶ。
+                    view: zoomedViewportBounds(gsB.camera, gsB.gameBounds, gsB.viewZoom),
+                    clamp: (x, y, w, h) => clampRectToPlayableArea(x, y, w, h, thorPlayableAreaCtx(gsB)),
+                  });
+                  patch.aiFromX = boss.x; patch.aiFromY = boss.y;
+                  patch.aiTargetX = exit.x; patch.aiTargetY = exit.y;
+                  patch.bossState = 'jburrow-under';
+                  patch.bossStateUntil = newGameTime + JORM_BURROW_UNDER_MS;
+                  // 地中: 道筋に沿って揺れ続け、低い唸り(既存の竜巻の地鳴りを低く短く)。
+                  useGameStore.getState().triggerShake(JORM_BURROW_UNDER_MS, 4);
+                  playSfx('hurricane', 0.55, JORM_BURROW_UNDER_MS, 0.7);
+                }
+              } else if (st === 'jburrow-under') {
+                // ②地中を進む(判定なし)。加速→減速で出口へ(描画は経路に土の盛り上がりを出す)。
+                const fx0 = boss.aiFromX ?? boss.x, fy0 = boss.aiFromY ?? boss.y;
+                const tx0 = boss.aiTargetX ?? boss.x, ty0 = boss.aiTargetY ?? boss.y;
+                const tU = 1 - ((boss.bossStateUntil ?? newGameTime) - newGameTime) / JORM_BURROW_UNDER_MS;
+                const eU = jormBurrowTunnelEase(tU);
+                patch.x = fx0 + (tx0 - fx0) * eU; patch.y = fy0 + (ty0 - fy0) * eU;
+                bs.vx = 0; bs.vy = 0;
+                if (newGameTime >= (boss.bossStateUntil ?? 0)) {
+                  patch.x = tx0; patch.y = ty0;
+                  patch.bossState = 'jburrow-rise';
+                  patch.bossStateUntil = newGameTime + JORM_BURROW_RISE_MS;
+                  playSfx('heavy-impact', 1);
+                  useGameStore.getState().triggerShake(260, 9); // 強く・短く減衰
+                }
+              } else if (st === 'jburrow-rise') {
+                // ③裏に出る(判定なし)。浮かび上がり切った瞬間から叩きつけ3連の1段目の溜め(赤い枠もこの瞬間に出る)。
+                // 予告の音はここ(出たドンから JORM_BURROW_RISE_MS 後)=ドンと分かれて聞こえる。
+                // 弾幕へは続かない(台本はここで閉じる=叩きつけの硬直の後は chase)。弾幕のCDも張らない。
+                // jormBurrowCut=止める効果で潜行が切られた(下の frozen の枝)=出てくるだけで終える。
+                if (newGameTime >= (boss.bossStateUntil ?? 0)) {
+                  if (boss.jormBurrowCut) {
+                    patch.jormBurrowCut = undefined;
+                    patch.bossState = 'chase';
+                    patch.bossNextActionAt = nextActionDelay();
+                  } else {
+                    playSfx(BOSS_ALERT_SFX_KEY);
+                    beginJormSlam(JORM_BURROW_SLAM_COUNT, false);
+                    patch.jormBurrowEmergedAt = newGameTime; // 溜めの頭は本体の接触を外す(出口の上に戻られても赤の無い接触で当てない)
+                  }
+                }
               } else if (st === 'jwave-open') {
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) {
                   patch.bossState = 'jwave';
@@ -18273,7 +18382,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         // research/ESCORT_TARGETED.md §3(接触): 同じ接触を進軍NPCにも(見えていて倒れていない軍人・召喚の有無と無関係)。噛みつき個体の噛みは combatTick の解決が当てる。
         applyContactToEscorts(gameTime, loopState.redNight?.phase === 'active' || RN_ENEMY_FORCE, loopState.screamerBuffUntil);
         if (liveSummonsForHit.length > 0) {
-          const summonHits = checkEnemySummonCollisions(enemies, liveSummonsForHit);
+          const summonHits = checkEnemySummonCollisions(enemies, liveSummonsForHit, gameTime);
           if (summonHits.length > 0) {
             const perSummon = new Map<string, number>();
             for (const h of summonHits) {

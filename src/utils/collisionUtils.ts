@@ -1,6 +1,7 @@
 import { Player, Enemy, Projectile, Pickup, Summon } from '../types/game';
 import { enemyFootBox, enemyHitStrip } from '../pixi/renderSpec';
 import { isCorpse, isHangedman } from './enemyUtils';
+import { isJormBurrowState, jormBurrowContactOff } from './jormBurrow';
 
 // 当たり判定=「帯」方式(社長指示)。通常敵は足元の帯(幅=影と同規格=実描画幅×0.55 / 高さ=e.height)で判定。
 // 裏ボスは従来どおり生の帯(AABB=ENEMY_STATS の w×h、BOSS_SPRITE_FIT で絵を追従)。絵は別経路で帯より大きく描く。
@@ -132,6 +133,8 @@ export const checkProjectileEnemyCollisions = (
       if (enemy.aiPhase === 'jump') return;
       // 亡霊のワープ中(research/WRAITH_MUTANT.md §8 A3)も同じ=撃っても素通り。
       if (enemy.wraithPhased) return;
+      // ヨルムンガルドの潜行中(潜る・地中・出現=utils/jormBurrow)も素通り。
+      if (isJormBurrowState(enemy.bossState)) return;
       // 本編の孫悟空が2分で跳んで帰る最中(utils/kenkiLeave)も素通り。
       if (enemy.kenkiLeaveAt !== undefined) return;
       // 鞭で振り回されている・投げられて飛んでいる敵(research/WHIP_FOLLOWUP.md §8-7)も素通り。
@@ -195,12 +198,14 @@ export const checkProjectilePlayerCollisions = (
 // Check collisions between player and enemies (uses the reduced damage hitbox)
 export const checkPlayerEnemyCollisions = (
   player: Player,
-  enemies: Enemy[]
+  enemies: Enemy[],
+  gameTime?: number, // ヨルムンガルドの潜行の出た直後の接触の外し(jormBurrowContactOff)に使う。省略=州だけで見る
 ): Enemy[] => {
   const hit = playerHitbox(player);
   // KILL吹き飛び(死体・SKILL_BUILD_REDESIGN.md §26-2): 死体は接触ダメージを与えない(唯一の合流点)。
   // ★使者(hangedman)だけは**足元の円**で判定する(PACING_PUZZLE.md §14-4-3b)。他の敵は従来どおり帯の四角。
-  return enemies.filter(enemy => !isCorpse(enemy) && (isHangedman(enemy.type)
+  // ヨルムンガルドの潜行中(潜る・地中・出現)と出た直後の溜めの頭は接触しない(utils/jormBurrow.jormBurrowContactOff)。
+  return enemies.filter(enemy => !isCorpse(enemy) && !jormBurrowContactOff(enemy, gameTime) && (isHangedman(enemy.type)
     ? hangedmanContactHit(player, enemy)
     : checkCollision(hit, enemyContactBox(enemy))));
 };
@@ -247,12 +252,14 @@ export const hangedmanContactCircleLive = (e: Enemy, gameTime: number): boolean 
 // ★未決として最終報告に記載)。
 export const checkEnemySummonCollisions = (
   enemies: Enemy[],
-  summons: Summon[]
+  summons: Summon[],
+  gameTime?: number, // ヨルムンガルドの潜行の出た直後の接触の外し(jormBurrowContactOff)に使う。省略=州だけで見る
 ): { enemyId: string; summonId: string; damage: number }[] => {
   if (summons.length === 0) return [];
   const out: { enemyId: string; summonId: string; damage: number }[] = [];
   for (const enemy of enemies) {
     if (isCorpse(enemy)) continue; // KILL吹き飛び(死体・SKILL_BUILD_REDESIGN.md §26-2): 召喚への接触ダメージから除外
+    if (jormBurrowContactOff(enemy, gameTime)) continue; // ヨルムンガルドの潜行中と出た直後の溜めの頭は接触しない
     if (enemy.type === 'mutant-hero' || enemy.type === 'mutant-liberty' || enemy.type === 'mutant-astro' || enemy.type === 'mutant-wraith') continue; // research/MUTANT_HERO.md: 英雄は接触で傷つけない(damage 0の被弾演出も出さない)
     for (const s of summons) {
       // research/HERO_DOG.md §6: 英雄の犬も接触で傷つく(去りかけ=expiresAt ありは当たらない)。

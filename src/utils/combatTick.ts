@@ -1766,7 +1766,7 @@ export const applyContactDamage = (
   const collState = useGameStore.getState();
   const collPlayer = collState.player;
   const collEnemies = collState.enemies;
-  const playerEnemyCollisions = checkPlayerEnemyCollisions(collPlayer, collEnemies);
+  const playerEnemyCollisions = checkPlayerEnemyCollisions(collPlayer, collEnemies, gameTime);
   // ワイヤーアンカーの高速移動中/敵吸着コンボ中は敵接触ダメージを無効化(敵弾は別経路でそのまま当たる)。
   // スラム後ジャンプ離脱(ホップ)中も同じく無効(DEVELOPMENT_LOG v0.25.2487・接触無効の合流点)。
   const wpImmune = collPlayer;

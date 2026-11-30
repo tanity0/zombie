@@ -14,7 +14,8 @@ import { pickComboFollowup, phaseForHealth, pickWeightedMove, bossZoneForDistanc
 // ★slam2/slam3/wave/rain = 弾幕技(research/JORM_DANMAKU.md)。slam2→wave / slam3→rain の2手台本(bossChoreography)。
 // wave/rain は**台本の2手目としてだけ出る**(重み0=単独では抽選されない)。
 // slam1→freeze=弾幕C「凍てつく牙」(§10・HP60%以下=フェーズ2だけ。呼び出し側の ready がフェーズで閉じる)。
-export type JormungandMove = 'radial' | 'burst' | 'dash' | 'coil' | 'slam2' | 'slam3' | 'wave' | 'rain' | 'slam1' | 'freeze';
+// burrow=台本「潜行」(潜る→地中→裏に出る→叩きつけ3連・utils/jormBurrow.ts)。HP50%未満だけ(呼び出し側の ready が閉じる)。
+export type JormungandMove = 'radial' | 'burst' | 'dash' | 'coil' | 'slam2' | 'slam3' | 'wave' | 'rain' | 'slam1' | 'freeze' | 'burrow';
 
 export const JORM_PHASE_HP_THRESHOLD = 0.6;
 export const jormungandPhaseForHealth = (healthFrac: number): 1 | 2 => phaseForHealth(healthFrac, [JORM_PHASE_HP_THRESHOLD]) as 1 | 2;
@@ -37,6 +38,8 @@ export const JORM_MOVE_WEIGHTS: BossMoveWeights<JormungandMove> = {
   rain:   { melee: 0,  near: 0,  mid: 0,  far: 0 },
   slam1:  { melee: 20, near: 25, mid: 25, far: 20 },
   freeze: { melee: 0,  near: 0,  mid: 0,  far: 0 },
+  // 潜行(社長指示2026-11-30): 既存の技と同程度・中/遠でやや高め(離れた相手の裏へ回り込む技)。
+  burrow: { melee: 15, near: 20, mid: 30, far: 30 },
 };
 
 /** 技×距離→実効重み(ヨルムンガルドはフェーズで重みが変わらない=帯はフェーズ非依存の裁定どおり)。 */
@@ -51,7 +54,7 @@ export const jormungandMoveWeight = (
 export const jormungandMoveEligible = (move: JormungandMove, distance: number, _phase: 1 | 2 = 1): boolean =>
   jormungandMoveWeight(move, distance) > 0;
 
-const POOL: JormungandMove[] = ['dash', 'burst', 'radial', 'coil', 'slam2', 'slam3', 'slam1'];
+const POOL: JormungandMove[] = ['dash', 'burst', 'radial', 'coil', 'slam2', 'slam3', 'slam1', 'burrow'];
 
 /** CD明けかつ現在ゾーンの重み>0の技から重み比例で1つ。該当無しはnull。 */
 export const pickJormungandMove = (

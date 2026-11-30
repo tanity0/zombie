@@ -241,6 +241,7 @@ import type { WraithGrowth } from '../utils/wraithScript'; // research/WRAITH_MU
 import { isWraithForced } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md §17
 import { clearWraithGraves, resolveWraithGraveCollision } from '../world/wraithGraves';
 import { isBossType, isTrueBossType, isHiddenBoss, usesBossCrit, resistsChipKnockback, enemyRangeRect, getsDramaticDeath, getsDeathAttention, getEnemyColor, resolveEnemyTarget, spawnEnemyAt, areaIndexForPos, OFFSCREEN_RECYCLE_MARGIN, getEnemyBaseSpeed, setCorridorSpawn, setAreaDistanceScale, createEnemyProjectile, isFinalBossKill, isCorpse, isUntouchable, corpseEligible, isBountyType, isGuardianPhantom, isMutantHero, isLibertyBearer, isMutantAstro, isMutantWraith, isBodyWallBoss, isHordeFollower, isArenaSweepProtected, setStageDifficultyMults, isPumpkinTier, isBiteExemptType, isReaperFamily, isTerminalReaper, isGate2AngelBoss, isHangedman, AREA_THRESHOLDS, pickNearestTarget, isEscortAggroMob, isLabCrawlerProxyType, blastAnchorOf } from '../utils/enemyUtils';
+import { isJormBurrowState } from '../utils/jormBurrow'; // ★ヨルムンガルドの潜行中は何も通らない(damageEnemy の入口)
 // 二人組クエストv2(EVENT_QUEST_DESIGN.md §2-3・B2): 出現位置のジオメトリ(純関数)+賞金首の索敵圏既定値。
 import { BOUNTY_AGGRO_RANGE_DEFAULT } from '../utils/bountyDims'; // ★葉から取る(bountyTick から直接取ると循環import=起動全損・v0.25.4097)
 // research/AI_HUMANIZE.md B2 ★未決#14(社長裁定2026-09-02=(a)): 城ボス9州の予告寸法は葉モジュール
@@ -21677,6 +21678,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (isMutantHero(enemy.type) && enemy.bossState === 'hero-ascend') return { enemies };
       // research/WRAITH_MUTANT.md §8 A3: 亡霊のワープ中(消えて現れるまで)は何も通らない(銃・継続ダメージ・爆風の入口。近接と鞭は triggerCounter・performWhipStrike で別に素通り)。
       if (enemy.wraithPhased) return { enemies };
+      // ★ヨルムンガルドの潜行中(潜る・地中・出現=utils/jormBurrow)も何も通らない(銃・継続・爆風の入口)。
+      if (isJormBurrowState(enemy.bossState)) return { enemies };
       // 本編の孫悟空が2分で跳んで帰る最中(utils/kenkiLeave)も何も通らない(撃破扱いにしない)。
       if (enemy.kenkiLeaveAt !== undefined) return { enemies };
       // ★空中投げで投げられて飛んでいる最中(research/BRAWLER.md §34-6 #5)は何も通らない(着いた所の爆撃で受ける)。
@@ -26685,6 +26688,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set(state => ({
       enemies: state.enemies.map(e => {
         if (e.id !== id) return e;
+        if (isJormBurrowState(e.bossState)) return e; // ★ヨルムンガルドの潜行中(潜る・地中・出現)は拘束しない
         if (!isBossType(e.type)) return { ...e, rootUntil: until, vx: 0, vy: 0 };
         const dr = evaluateBossStopDr(e, now);
         if (!dr.allowed) return { ...e, ...dr.patch }; // 完全耐性中: 拘束を適用しない(vx/vyも触らない)

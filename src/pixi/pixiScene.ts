@@ -237,6 +237,7 @@ import { maikoBoomProgress } from '../utils/maikoBoom'; // 手毬の位置式(�
 import { shieldPushPx, shieldPushCurve, shieldHoldAmount, shieldHoldJitter, shieldGuardGlow, shieldChipDark, shieldGhostPose, SHIELD_GHOST_LIFE_MS } from '../utils/shieldGuardFx'; // 防いだ演出の曲線(第2回クリエイティブ監査)
 import { friendlyShieldRect, beamDrawPlan, type BeamDrawPlan } from '../world/shieldBlock'; // research/SHIELD_BLOCK.md §2/§8: 光線は味方の盾が壁(絵も判定と同じ関数で割る)
 import { jormSlamRect, jormSlamReach, jormSlamTelegraphProgress, jormRainLobPos, jormFreezeState, jormFreezeLaunchOffsetMs, jormFreezeSlot } from '../utils/jormDanmaku';
+import { JORM_BURROW_SINK_MS, JORM_BURROW_UNDER_MS, JORM_BURROW_RISE_MS, JORM_BURROW_BREAK_AT, isJormBurrowState, jormBurrowSinkLook, jormBurrowRiseLook, jormBurrowTunnelEase, jormBurrowTrailPoint } from '../utils/jormBurrow';
 // research/THOR_ISSEN_REWORK.md §1: 紫円の**半径は台帳の1定数**(判定・ボット・絵が同じ値を読む)。
 import { THOR_NIHIL_STATE, thorNihilRadius } from '../utils/thorNihil';
 import { biteJawFrame } from '../utils/biteJawMotion';
@@ -4096,6 +4097,11 @@ const BOON_BOIL_SHRINK = 0.09;
 // 余韻/見せの時間を作ってほしい」)。**当たり判定の窓とは無関係**(砂埃は着弾後の余韻=判定ゼロ)なので
 // 伸ばしてもゲームには何の影響もない。
 const DUST_MS = 700;
+/** 色 a を色 b へ k(0..1)だけ寄せる(0xRRGGBB)。 */
+const mixRgb = (a: number, b: number, k: number): number => {
+  const ch = (sh: number) => Math.round(((a >> sh) & 0xff) * (1 - k) + ((b >> sh) & 0xff) * k) & 0xff;
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+};
 // 「振った瞬間」の絵(斬撃の弧/刀のストリーク)を、**判定の窓より少しだけ長く見せる**倍率
 // (社長指示v0.25.2412)。判定(active窓)そのものは1msも変えない=絵だけがゆっくり振り切る。
 // 攻撃ヴィジュアルの2分類では①(判定に揃える)側だが、社長方針「完璧でなくてよい・赤ラインが
@@ -4676,6 +4682,8 @@ interface ActorView {
   light: Sprite;
   reticle: Graphics; // below the sprite (stun reticle / tint)
   sprite: Sprite;
+  /** ★ヨルムンガルドの潜行(utils/jormBurrow.ts)の間だけ使う、足元から下を欠くマスク(遅延生成)。 */
+  burrowMask?: Graphics;
   hitFlash: Sprite;  // 被弾時、本体スプライトと同形を白で加算オーバーレイして「絵」を一瞬光らせる(丸光は廃止)
   /**
    * ?proj=1&corrdark=1 の時だけ作る(既定は作らない): 洋館の奥で体を霞へ混ぜる幕(本体と同形・縦に濃さの勾配・輪郭をぼかした焼き)、
@@ -11786,6 +11794,7 @@ export class PixiScene {
     else if (c === view.slash) k = 'slash';
     else if (c === view.dashWind) k = 'dashWind';
     else if (c === view.coilBody) k = 'coilBody';
+    else if (c === view.burrowMask) k = 'burrowMask';
     else if (view.breathRope && c === view.breathRope.rope) k = 'breathRope';
     else if (view.rings?.includes(c as Sprite)) k = 'rings';
     else if (view.bands?.includes(c as Sprite)) k = 'bands';
@@ -15112,14 +15121,15 @@ export class PixiScene {
     // §6.38 B1.5-5(賞金首): isMarkedBossVisibleへ1本化(賞金首だけ有効距離1200pxのゲートも内包)。
     const markNow = Date.now();
     const markPcx = s.player.x + s.player.width / 2, markPcy = s.player.y + s.player.height / 2;
-    const markedBosses = s.enemies.filter(e => e.health > 0 && isMarkedBossVisible(e, markNow, markPcx, markPcy));
+    // ★ヨルムンガルドの潜行中(潜る・地中・出現)は画面外マークを出さない(姿の無い間に矢印が地中を追わない)。
+    const markedBosses = s.enemies.filter(e => e.health > 0 && !isJormBurrowState(e.bossState) && isMarkedBossVisible(e, markNow, markPcx, markPcy));
     const revealedPois = getRunPois(s.hiddenBoss, detourPois)
       .filter(p => !(p.kind === 'boss' && s.hiddenBossDefeated))
       // 裏ボスが実際に出ている間は、巣のPOI矢印を下げてボスマークへ一本化する(同じ座標=下の .map で
       // 実体位置へ寄せているため、両方描くと同じ点に2枚重なるだけ)。情報は減らない(マークは常に出る)。
       // ★下げるのは**裏ボス本人が**交戦中のマークで出ている時だけ(旧: 賞金首・英雄などのマークが1つでもあると
       //   巣の矢印が消え、裏ボスの印がどちらも出ない空白ができた)。
-      .filter(p => !(p.kind === 'boss' && liveHiddenBoss !== undefined && markedBosses.includes(liveHiddenBoss)))
+      .filter(p => !(p.kind === 'boss' && liveHiddenBoss !== undefined && (markedBosses.includes(liveHiddenBoss) || isJormBurrowState(liveHiddenBoss.bossState))))
       // 祠は「近くまで来たら」が唯一の条件(拠点の解放・区域の絞り込みは掛けない=近いのに出ないを作らない)。
       .filter(p => p.kind === 'shrine' || isPoiRevealed(p, s.baseSites))
       // 1周目(STAGE1_FIRST_LOOP.md §4-5)は廃病院が唯一の目的地=今いるエリアに関係なく印を出す。
@@ -34297,6 +34307,147 @@ export class PixiScene {
           view.sprite.position.x += Math.sin(now / 17) * 2.5 * k1;
         }
       }
+      // ★台本「潜行」(utils/jormBurrow.ts): 潜る→地中→裏に出る。判定なし=赤は出さない(派手さの絵だけ)。
+      // 本体は描画のずれ+足元から下を欠くマスク+濃さで沈む/出る(実座標は sim が持つ)。土煙・地割れは既存の砂埃/地割れの流用。
+      if (e.type === 'jormungand') {
+        const remainB = (e.bossStateUntil ?? gameTime) - gameTime;
+        const burrowing = isJormBurrowState(bs);
+        const H = Math.abs(view.sprite.height);
+        let bodyA = 1;
+        if (burrowing) {
+          const baseY = view.sprite.position.y;
+          const footLine = view.shadowGroundY ?? (baseY + H / 2);
+          const spriteTop = baseY - H / 2;
+          const contentH = Math.max(1, footLine - spriteTop);
+          let look = { offset: 0, cut: 1, alpha: 0 };
+          if (bs === 'jburrow-sink') {
+            const t = 1 - remainB / JORM_BURROW_SINK_MS;
+            look = jormBurrowSinkLook(t);
+            // 身震い: 周期の違う2波(1:0.6)を重ね、縦にも揺らす。突っ込むほど弱まる。
+            const k = 1 - Math.min(1, look.cut * 1.5);
+            view.sprite.position.x += (Math.sin(now / 17) + 0.6 * Math.sin(now / 29 + 1.1)) * 8 * k;
+            view.sprite.position.y += (Math.sin(now / 23 + 0.4) + 0.6 * Math.sin(now / 37)) * 3 * k;
+          } else if (bs === 'jburrow-rise') {
+            look = jormBurrowRiseLook(1 - remainB / JORM_BURROW_RISE_MS);
+          }
+          const offPx = look.offset * H;
+          view.sprite.position.y += offPx;
+          bodyA = look.alpha;
+          view.sprite.alpha *= bodyA;
+          // 足元の線(地面)より下を欠く。cut=1 で体の頂まで欠け切る(突っ込み切ると全部が地面の下)。
+          const maskBottom = footLine - look.cut * Math.max(0, contentH - Math.max(0, offPx));
+          if (!view.burrowMask) {
+            view.burrowMask = new Graphics();
+            view.container.addChild(view.burrowMask);
+          }
+          const mg = view.burrowMask;
+          mg.visible = true;
+          mg.clear().rect(view.sprite.position.x - Math.abs(view.sprite.width), maskBottom - H * 3, Math.abs(view.sprite.width) * 2, H * 3).fill(0xffffff);
+          view.sprite.mask = mg;
+          // 体に付く表示(影・頭上の印/体力バー)も体の濃さに合わせて消す。
+          view.shadowFade = (view.shadowFade ?? 1) * bodyA * (1 - look.cut);
+          view.overlay.alpha *= bodyA;
+          // 被弾の白いシルエット(延焼・氷の点滅もこの絵)と錬金砲の岩も、体のずれに合わせ、濃さは体の濃さ×欠けていない分。
+          // 地中では両方とも出さない(姿が無いのに光る/岩だけ浮く、を作らない)。
+          const partA = bodyA * (1 - look.cut);
+          const hf = view.hitFlash;
+          const rock = this.alchemyRockFx.get(e.id);
+          if (bs === 'jburrow-under') {
+            hf.visible = false;
+            if (rock) rock.c.visible = false;
+          } else {
+            hf.position.set(view.sprite.position.x, view.sprite.position.y);
+            hf.alpha *= partA;
+            if (rock) { rock.c.position.y += offPx; rock.c.alpha = partA; }
+          }
+        } else {
+          if (view.burrowMask && view.sprite.mask === view.burrowMask) {
+            view.sprite.mask = null;
+            view.burrowMask.visible = false;
+          }
+          const rock = this.alchemyRockFx.get(e.id);
+          if (rock && rock.c.alpha !== 1) rock.c.alpha = 1; // 潜行で薄めた岩を戻す(他に岩の入れ物の濃さを書く所は無い)
+        }
+        // 潜行の3州だけ、土煙の色を灰茶へ半分寄せる(石畳を割った色)。
+        const dTint = mixRgb(this.dustTintForStage(), 0x8a7f72, 0.5);
+        // 頭の向き(焼いた時に相手が居る側=口の側)。土煙は頭の側から尾の側へ順に噴く。
+        const pl = useGameStore.getState().player;
+        const headSide = (pl.x + pl.width / 2) >= (e.x + e.width / 2) ? 1 : -1;
+        // 潜る: 進み BREAK_AT で地面を割る。土煙は 8〜10個・半径100〜140、頭→尾へ ±40〜80ms ずらして。地割れは 0.3/0.7 の2つ。
+        const sinkL = this.latchFx(`${e.id}:jburrow-sink`, bs === 'jburrow-sink', JORM_BURROW_SINK_MS + GROUND_CRACK_MS, now,
+          () => [e.x, e.y, e.width, e.height, headSide]);
+        if (sinkL) {
+          const [rx, ry, rw, rh, hs] = sinkL.d;
+          const el = sinkL.t * sinkL.dur;
+          const breakMs = JORM_BURROW_SINK_MS * JORM_BURROW_BREAK_AT;
+          if (el >= breakMs) {
+            for (let k = 0; k < 2; k++) {
+              this.drawGroundCrack(rx + rw * (k === 0 ? 0.3 : 0.7), ry + rh * 0.7, 125, Math.min(1, (el - breakMs) / GROUND_CRACK_MS), sinkL.t0 + k * 31);
+            }
+          }
+          const N = 9;
+          for (let i = 0; i < N; i++) {
+            const along = i / (N - 1);                       // 0=頭 1=尾
+            const jit = (this.dustJitterHash(sinkL.t0, i, 11) * 2 - 1) * (40 + 40 * this.dustJitterHash(sinkL.t0, i, 12));
+            const delay = breakMs * 0.55 + along * breakMs * 0.6 + jit;
+            const tt = (el - delay) / DUST_MS;
+            if (tt < 0 || tt >= 1) continue;
+            const fx = hs > 0 ? 1 - along : along;           // 頭の側の端から
+            const px = rx + rw * fx;
+            const py = ry + rh * (0.7 + 0.7 * this.dustJitterHash(sinkL.t0, i, 13));
+            this.drawDust(px, py, 100 + 40 * this.dustJitterHash(sinkL.t0, i, 14), tt, dTint, this.dustAlpha(tt), sinkL.t0 + i * 97);
+          }
+        }
+        // 地中: 跡は 25〜50ms のばらついた間隔・大きさ60〜110・進む向きと直角に蛇行(見た目だけ)。
+        // 地割れは進み0.3〜0.6 に寄せる。輪の形の煙は使わず、濃さは0.65倍。
+        const underL = this.latchFx(`${e.id}:jburrow-under`, bs === 'jburrow-under', JORM_BURROW_UNDER_MS + GROUND_CRACK_MS, now, () => [
+          (e.aiFromX ?? e.x) + e.width / 2, (e.aiFromY ?? e.y) + e.height * 0.6,
+          (e.aiTargetX ?? e.x) + e.width / 2, (e.aiTargetY ?? e.y) + e.height * 0.6,
+        ]);
+        if (underL) {
+          const [fx0, fy0, tx0, ty0] = underL.d;
+          const el = underL.t * underL.dur;
+          const amp = 20 + 20 * this.dustJitterHash(underL.t0, 1, 21);
+          const waves = 1 + 0.5 * this.dustJitterHash(underL.t0, 2, 22);
+          const sgn = this.dustJitterHash(underL.t0, 3, 23) < 0.5 ? -1 : 1;
+          let tau = 0;
+          for (let k = 0; tau <= Math.min(el, JORM_BURROW_UNDER_MS) && k < 64; k++) {
+            const sPos = jormBurrowTunnelEase(tau / JORM_BURROW_UNDER_MS);
+            const pt = jormBurrowTrailPoint(fx0, fy0, tx0, ty0, sPos, amp * sgn, waves);
+            const tt = (el - tau) / DUST_MS;
+            if (tt >= 0 && tt < 1) {
+              this.drawDust(pt.x, pt.y, 60 + 50 * this.dustJitterHash(underL.t0, k, 24), tt, dTint, this.dustAlpha(tt) * 0.65, underL.t0 + k * 53, true);
+            }
+            if (sPos >= 0.3 && sPos <= 0.6 && k % 2 === 0) {
+              this.drawGroundCrack(pt.x, pt.y, 70, Math.min(1, (el - tau) / GROUND_CRACK_MS), underL.t0 + k * 17);
+            }
+            tau += 25 + 25 * this.dustJitterHash(underL.t0, k, 25);
+          }
+        }
+        // 出る: 土煙 14〜18個・半径150〜220、中心から外へ(最初の80msに半数)。地割れは中心に大きく1つ+周りに小さく2つ。
+        const riseL = this.latchFx(`${e.id}:jburrow-rise`, bs === 'jburrow-rise', JORM_BURROW_RISE_MS + GROUND_CRACK_MS, now,
+          () => [e.x, e.y, e.width, e.height]);
+        if (riseL) {
+          const [rx, ry, rw, rh] = riseL.d;
+          const el = riseL.t * riseL.dur;
+          const ccx = rx + rw / 2, ccy = ry + rh * 0.7;
+          const crackP = Math.min(1, el / GROUND_CRACK_MS);
+          this.drawGroundCrack(ccx, ccy, 200, crackP, riseL.t0);
+          this.drawGroundCrack(rx + rw * 0.2, ccy, 95, crackP, riseL.t0 + 29);
+          this.drawGroundCrack(rx + rw * 0.8, ccy, 95, crackP, riseL.t0 + 58);
+          const N = 16;
+          for (let i = 0; i < N; i++) {
+            const ring = i / (N - 1);                        // 0=中心 1=外
+            const delay = i < N / 2 ? (i / (N / 2)) * 80 : 80 + ((i - N / 2) / (N / 2)) * 160;
+            const tt = (el - delay) / DUST_MS;
+            if (tt < 0 || tt >= 1) continue;
+            const side = i % 2 === 0 ? 1 : -1;
+            const px = ccx + side * ring * rw * 0.55;
+            const py = ry + rh * (0.6 + 0.8 * this.dustJitterHash(riseL.t0, i, 31));
+            this.drawDust(px, py, 150 + 70 * this.dustJitterHash(riseL.t0, i, 32), tt, dTint, this.dustAlpha(tt), riseL.t0 + i * 89);
+          }
+        }
+      }
       // 弾幕の口の光(派手さの絵): 口を開く溜めで灯り(開き切る瞬間に少し行き過ぎて戻る)、撃つ間は**発射ごとに蹴って減衰**
       // (#5: 発射と無関係なサイン波=LEDの点滅、をやめた)。色は蛇の体の氷青(#1: 紫=カウンター不可の文法と衝突させない)。
       if (e.type === 'jormungand' && e.jormMouthX !== undefined && e.jormMouthY !== undefined
@@ -43806,7 +43957,8 @@ export class PixiScene {
     // 足元の点だけ投影し、形は画面に正対・大きさは s_fx(呼ぶ側の dsc=旧い遠近は外す・舞い上がる高さと足元からのずれも同じ倍率)
     if (this.projFrame) this.projFxAt(sp, x, y, 'fx', 0, dsc);
   }
-  private drawDust(x: number, y: number, radius: number, prog: number, tint: number, alpha: number, seed?: number): void {
+  // noRing: 輪の形の別絵(dust-ring)を選ばない=ふわっとした煙だけ(ヨルムンガルドの地中の跡)。省略=従来どおり。
+  private drawDust(x: number, y: number, radius: number, prog: number, tint: number, alpha: number, seed?: number, noRing = false): void {
     if (!FX_RING_ENABLED || alpha <= 0.01) return;
     const tex = getTexture('fx/dust');
     if (!tex) return;
@@ -43840,6 +43992,7 @@ export class PixiScene {
     // 研究所は灰色の4コマ帯だけ(別絵の dust-puff / dust-ring は土の橙で描かれていて、tint の乗算では灰にならない
     // =研究所の床から森の土の塊が舞って見えた・クリエイティブ監査#7)。
     if (this.isLabStage) style = 0;
+    if (noRing && style === 2) style = 1;
     const puff = style === 1 ? getTexture('fx/dust-puff') : null;
     const ring = style === 2 ? getTexture('fx/dust-ring') : null;
     // 素材が未ロードなら従来の4コマ帯へ自動フォールバック(絵が出ない事故を作らない)。

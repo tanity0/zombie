@@ -5,6 +5,7 @@
 // 記録はこのモジュールの中だけ(store へは書かない=毎ティック呼んでも購読者を起こさない)。出撃ごとに resetMapSightings で空にする。
 import { projSeen, projFadeHidden } from './projGameView'; // ★#38=A: ?proj=1 の「見えているか」はゲームの画面(§3-9d)
 import type { Enemy } from '../types/game';
+import { isJormBurrowState } from './jormBurrow';
 import { isBossType, isPumpkinTier, isHiddenBoss, isReaperFamily, isLabCrawlerProxyType } from './enemyUtils';
 import { isPointInZoomedViewport } from './cameraZoom';
 
@@ -38,12 +39,13 @@ export const resetMapSightings = (): void => { seen.clear(); lastPos.clear(); de
 export const wasSeenThisRun = (e: Pick<Enemy, 'id' | 'type'>): boolean => seen.has(sightKey(e));
 
 /** 画面に入っている対象の敵を「出会った」として記録する。新しく出会った数を返す(テスト用)。 */
-type Sighted = Tracked & Pick<Enemy, 'id' | 'type' | 'x' | 'y' | 'width' | 'height'> & Partial<Pick<Enemy, 'health' | 'aiPhase' | 'phantomUnique' | 'projFadeInAt'>>;
+type Sighted = Tracked & Pick<Enemy, 'id' | 'type' | 'x' | 'y' | 'width' | 'height'> & Partial<Pick<Enemy, 'health' | 'aiPhase' | 'phantomUnique' | 'projFadeInAt' | 'bossState'>>;
 
 /** 出会った物の最後の位置・倒されたかを書き留める(城ボスの急降下の溜め=場外へ退避している間は位置を書かない)。 */
 const noteSighted = (e: Sighted, k: string): void => {
   if (e.health !== undefined && e.health <= 0) { defeated.add(k); return; }
   if (e.aiPhase === 'g-dive-windup') return;
+  if (isJormBurrowState(e.bossState)) return; // ヨルムンガルドの潜行中(潜る・地中・出現)は位置を書かない
   defeated.delete(k); // 裏ボスは型で覚える=倒した後に出直した個体はまた出す
   lastPos.set(k, { x: e.x + e.width / 2, y: e.y + e.height / 2 });
 };
@@ -80,7 +82,8 @@ export const mapThreatSightings = (enemies: readonly Sighted[]): MapThreatSighti
   const live = new Map<string, { x: number; y: number }>();
   for (const e of enemies) {
     const k = sightKey(e);
-    if (!seen.has(k) || defeated.has(k) || !isMapTrackedEnemy(e) || e.aiPhase === 'g-dive-windup') continue;
+    // ヨルムンガルドの潜行中(潜る・地中・出現)は「今の位置」に入れない=最後に見えた位置(lastPos)を出す。
+    if (!seen.has(k) || defeated.has(k) || !isMapTrackedEnemy(e) || e.aiPhase === 'g-dive-windup' || isJormBurrowState(e.bossState)) continue;
     live.set(k, { x: e.x + e.width / 2, y: e.y + e.height / 2 });
   }
   const out: MapThreatSighting[] = [];

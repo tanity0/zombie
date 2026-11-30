@@ -16,6 +16,7 @@ import { enemyHitStrip } from '../pixi/renderSpec';
 import { worldDist } from '../config/worldScale'; // 世界の距離スケール(v0.25.4293)
 import { getProjGameView, projGameSpawnRect } from './projGameView'; // ?proj=1 段階6(★#36・§3-9o ア)
 import { PROJ_GAME_SPAWN } from './projFlag';
+import { isJormBurrowState } from './jormBurrow'; // ★ヨルムンガルドの潜行中(潜る・地中・出現)は何も通らない
 
 // 固定ビュー矩形からの「画面外」バンド(px・社長指示Bで具体値決め直し)。全辺一律で「画面端から○px外」を意味する。
 // 固定ビューにしたので画面サイズ比ではなく固定px。SPAWN<RECYCLE のヒステリシスで湧いた敵が即リサイクルされない。実機で微調整可。
@@ -525,7 +526,7 @@ export const isCorpse = (e: Pick<Enemy, 'corpseUntil'>): boolean => e.corpseUnti
 // ★空中投げで投げられて飛んでいる敵(research/BRAWLER.md §34-6 #5)も、着いて爆撃するまでは何も当たらない(brThrown)。
 // ★鞭で絡め取られて振り回されている・投げられて飛んでいる敵(research/WHIP_FOLLOWUP.md §8-7)も同じ: 弾は素通り・狙いから外す・ほかの当たりを受けない(whipHeld)。
 // ★本編の孫悟空が2分で跳んで帰る最中(kenkiLeaveAt・utils/kenkiLeave)も同じ: 去り始めたら何も当たらない。
-export const isUntouchable = (e: Pick<Enemy, 'bossState' | 'labBait' | 'wraithPhased'> & Pick<Partial<Enemy>, 'brThrown' | 'whipHeld' | 'kenkiLeaveAt'>): boolean => e.bossState === 'hero-ascend' || !!e.labBait?.active || !!e.wraithPhased || !!e.brThrown || !!e.whipHeld || e.kenkiLeaveAt !== undefined;
+export const isUntouchable = (e: Pick<Enemy, 'bossState' | 'labBait' | 'wraithPhased'> & Pick<Partial<Enemy>, 'brThrown' | 'whipHeld' | 'kenkiLeaveAt'>): boolean => e.bossState === 'hero-ascend' || isJormBurrowState(e.bossState) || !!e.labBait?.active || !!e.wraithPhased || !!e.brThrown || !!e.whipHeld || e.kenkiLeaveAt !== undefined;
 
 // UNIQUE_WEAPONS.md §19-3(監査A2・A9の是正): 銃の自動照準(weaponUtils.ts の module-local
 // `pickTarget`)と**同じ選び方**を、Player型に縛られない座標引数の形へ切り出したもの。

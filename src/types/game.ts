@@ -1629,6 +1629,8 @@ export interface Enemy {
     | 'jslam-windup' | 'jslam-hit' | 'jslam-rewind' | 'jslam-recover'
     | 'jwave-open' | 'jwave' | 'jwave-recover' | 'jrain-open' | 'jrain' | 'jrain-recover'
     | 'jfreeze-open' | 'jfreeze' | 'jfreeze-recover' // 弾幕C「凍てつく牙」(§10・HP60%以下で解禁)
+    // ★台本「潜行」(utils/jormBurrow.ts・HP50%未満): 潜る→地中→裏に出る。判定なし・無敵。出現の後は jslam-windup(3連)へ。
+    | 'jburrow-sink' | 'jburrow-under' | 'jburrow-rise'
     | 'wheel-windup' | 'wheel-fire' | 'wheel-recover' // ミーミルの紫の車輪(research/MIMIR_WHEEL.md)
     | 'lattice-windup' | 'lattice-recover' // スカジの氷の格子(research/SKADI_LATTICE.md)
     | 'cage-windup' | 'cage' | 'cage-recover'
@@ -1881,6 +1883,14 @@ export interface Enemy {
   jormSlamCount?: number;
   jormSlamDone?: number;
   jormDanmakuReadyAt?: number;
+  /** ★台本「潜行」(utils/jormBurrow.ts)のCD明け時刻(gameTime)。潜り始めで張る。 */
+  jormBurrowReadyAt?: number;
+  /** ★潜行: 半分を切った後の確定の1回を済ませたか(以後は抽選)。 */
+  jormBurrowFirstDone?: boolean;
+  /** ★潜行: 止める効果で切られた=出現したら叩きつけをせずに終える(useGameLoop の frozen の枝が立てる)。 */
+  jormBurrowCut?: boolean;
+  /** ★潜行: 出て叩きつけの溜めに入った時刻(gameTime)。この後しばらく本体の接触を外す(utils/jormBurrow.jormBurrowContactOff)。 */
+  jormBurrowEmergedAt?: number;
   jormMouthX?: number;
   jormMouthY?: number;
   jormWaveAt?: number;

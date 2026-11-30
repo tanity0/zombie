@@ -9,6 +9,7 @@ import type { Enemy } from '../types/game';
 import { checkCollision, enemyContactBox } from './collisionUtils';
 import { isBiteExemptType, isBodyWallBoss, isBossType, isCorpse, isGuardianPhantom, isHangedman, isReaperFamily } from './enemyUtils';
 import { isBiteSubject } from './enemyBite';
+import { jormBurrowContactOff } from './jormBurrow';
 import { ESCORT_BODY_RADIUS, canEscortBeHit, escortCenter, escortHitbox } from './escortHealth';
 import { hittableEscorts } from './escortView';
 import { shapeHitsCircle, shapeSource, type ThirdPartyShape } from './thirdPartyShape';
@@ -46,6 +47,7 @@ export const applyBlastToEscorts = (b: PumpkinBlast): number => hitEscortShape(b
  */
 export const enemyDealsContactToAllies = (e: Enemy, gameTime: number): boolean => {
   if (isCorpse(e) || e.dormant || !(e.damage > 0)) return false;
+  if (jormBurrowContactOff(e, gameTime)) return false; // ヨルムンガルドの潜行中(潜る・地中・出現)と出た直後の溜めの頭は接触しない
   if (isBodyWallBoss(e.type) || isGuardianPhantom(e.type) || isReaperFamily(e.type) || isHangedman(e.type)) return false;
   if (e.aiPhase === 'jump' || e.aiPhase === 'g-jump-air' || e.aiPhase === 'g-trijump-air'
     || (e.type === 'giantbat' && e.aiPhase === 'g-glide-active')

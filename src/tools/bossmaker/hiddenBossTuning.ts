@@ -425,6 +425,7 @@ const JO_PLAYABLES: readonly PlayableAction[] = [
   play('jo-slam2', '叩きつけ2連→波と粒の境界', JO_SEC.wave),
   play('jo-slam3', '叩きつけ3連→降り注ぐ星弓', JO_SEC.rain),
   play('jo-slam1', '叩きつけ1連→凍てつく牙', JO_SEC.freeze),
+  play('jo-burrow', '潜行→裏から叩きつけ3連', JO_SEC.slam), // utils/jormBurrow.ts(実戦はHP50%未満だけ)
 ];
 const SK_PLAYABLES: readonly PlayableAction[] = [
   play('sk-ice', '氷塊', SK_SEC.ice),

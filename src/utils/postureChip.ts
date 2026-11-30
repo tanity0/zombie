@@ -440,6 +440,7 @@ export const counterMoveKeyOf = (e: CounterSubject): string | null => {
     const special = BOSS_STATE_KEYS[e.type]?.[st];
     if (special) return special;
     if (e.type === 'jormungand' && st.startsWith('jslam')) return null; // 段は爆風が持つ(jo-slam#k)
+    if (e.type === 'jormungand' && st.startsWith('jburrow')) return null; // 潜行(潜る・地中・出現)は攻撃ではない=台帳の技を返さない
     const k = anyMoveKeyForEnemy(e);
     if (k) return k;
   }

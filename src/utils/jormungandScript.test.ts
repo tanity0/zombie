@@ -8,7 +8,7 @@ import { BOSS_RANGE } from './bossScript';
 const ALL_MOVES: JormungandMove[] = ['radial', 'burst', 'dash', 'coil'];
 // 既存4技の役割テストは「弾幕の導入がCD中」の場面で見る(弾幕は下の専用テストで見る)。
 const allReady = (): Record<JormungandMove, boolean> => ({
-  radial: true, burst: true, dash: true, coil: true, slam2: false, slam3: false, wave: false, rain: false, slam1: false, freeze: false,
+  radial: true, burst: true, dash: true, coil: true, slam2: false, slam3: false, wave: false, rain: false, slam1: false, freeze: false, burrow: false,
 });
 const BAND_SAMPLES = [60, 200, 450, 900]; // 密着/近/中/遠
 
@@ -70,7 +70,7 @@ describe('pickJormungandMove', () => {
   });
 
   it('CD明けの技が1つも無ければnull', () => {
-    const ready: Record<JormungandMove, boolean> = { radial: false, burst: false, dash: false, coil: false, slam2: false, slam3: false, wave: false, rain: false, slam1: false, freeze: false };
+    const ready: Record<JormungandMove, boolean> = { radial: false, burst: false, dash: false, coil: false, slam2: false, slam3: false, wave: false, rain: false, slam1: false, freeze: false, burrow: false };
     expect(pickJormungandMove(60, 1, ready)).toBeNull();
   });
 
@@ -129,7 +129,7 @@ describe('jormRadialSpinAngle — §6.28-7「螺旋の回転方向を常に時�
 // ==== 弾幕技(research/JORM_DANMAKU.md) =====================================================
 describe('弾幕技の抽選', () => {
   const ready = (): Record<JormungandMove, boolean> => ({
-    radial: true, burst: true, dash: true, coil: true, slam2: true, slam3: true, wave: true, rain: true, slam1: true, freeze: true,
+    radial: true, burst: true, dash: true, coil: true, slam2: true, slam3: true, wave: true, rain: true, slam1: true, freeze: true, burrow: false,
   });
   it('弾幕(wave/rain)は単独では抽選されない=台本の2手目としてだけ出る', () => {
     for (const d of [...BAND_SAMPLES, 5000]) {
@@ -172,7 +172,52 @@ describe('弾幕C「凍てつく牙」(§10)', () => {
     for (const d of [60, 200, 450, 900]) expect(jormungandMoveWeight('freeze', d)).toBe(0);
   });
   it('slam1 は ready が閉じていれば出ない(HP60%以下だけ開く=呼び出し側)', () => {
-    const r: Record<JormungandMove, boolean> = { radial: true, burst: true, dash: true, coil: true, slam2: false, slam3: false, wave: false, rain: false, slam1: false, freeze: false };
+    const r: Record<JormungandMove, boolean> = { radial: true, burst: true, dash: true, coil: true, slam2: false, slam3: false, wave: false, rain: false, slam1: false, freeze: false, burrow: false };
     for (let i = 0; i < 500; i++) expect(pickJormungandMove(450, 2, r)).not.toBe('slam1');
+  });
+});
+
+// ==== 台本「潜行」(utils/jormBurrow.ts・社長指示2026-11-30) ==================================
+describe('台本「潜行」— 潜る→地中→裏に出る→叩きつけ3連', () => {
+  it('台本の並び: sink → under → rise → 叩きつけの溜め(3連)', async () => {
+    const { JORM_BURROW_SEQUENCE, jormBurrowNextState, JORM_BURROW_SLAM_COUNT } = await import('./jormBurrow');
+    expect(JORM_BURROW_SEQUENCE).toEqual(['jburrow-sink', 'jburrow-under', 'jburrow-rise', 'jslam-windup']);
+    expect(jormBurrowNextState('jburrow-sink')).toBe('jburrow-under');
+    expect(jormBurrowNextState('jburrow-under')).toBe('jburrow-rise');
+    expect(jormBurrowNextState('jburrow-rise')).toBe('jslam-windup');
+    expect(jormBurrowNextState('jslam-windup')).toBeNull(); // 叩きつけから先は既存の流れ
+    expect(JORM_BURROW_SLAM_COUNT).toBe(3);
+  });
+  it('単独の台本(弾幕へ続かない)', async () => {
+    const { planBossChoreography } = await import('./bossChoreography');
+    for (const ph of [1, 2]) expect(planBossChoreography('jormungand', 'burrow', ph)).toEqual(['burrow']);
+  });
+  it('体力50%以上では出ない・50%未満で出る', async () => {
+    const { jormBurrowUnlocked } = await import('./jormBurrow');
+    expect(jormBurrowUnlocked(1)).toBe(false);
+    expect(jormBurrowUnlocked(0.5)).toBe(false);
+    expect(jormBurrowUnlocked(0.4999)).toBe(true);
+    expect(jormBurrowUnlocked(0.1)).toBe(true);
+    // ready は呼び出し側が「jormBurrowUnlocked && CD明け」で開く=50%では閉じたまま抽選に乗らない。
+    const closed: Record<JormungandMove, boolean> = {
+      radial: true, burst: true, dash: true, coil: true, slam2: true, slam3: true, wave: false, rain: false, slam1: true, freeze: false,
+      burrow: jormBurrowUnlocked(0.5),
+    };
+    for (let i = 0; i < 2000; i++) expect(pickJormungandMove(BAND_SAMPLES[i % 4], 2, closed)).not.toBe('burrow');
+  });
+  it('開いていれば全帯で出る・中/遠でやや高め', () => {
+    const open: Record<JormungandMove, boolean> = {
+      radial: false, burst: false, dash: false, coil: false, slam2: false, slam3: false, wave: false, rain: false, slam1: false, freeze: false, burrow: true,
+    };
+    for (const d of BAND_SAMPLES) expect(pickJormungandMove(d, 2, open)).toBe('burrow');
+    expect(jormungandMoveWeight('burrow', 450)).toBeGreaterThan(jormungandMoveWeight('burrow', 60));
+    expect(jormungandMoveWeight('burrow', 900)).toBeGreaterThan(jormungandMoveWeight('burrow', 200));
+  });
+  it('CD は14秒・州の長さは 潜る0.75秒/地中0.8秒/出現0.3秒', async () => {
+    const B = await import('./jormBurrow');
+    expect(B.JORM_BURROW_CD_MS).toBe(14000);
+    expect([B.JORM_BURROW_SINK_MS, B.JORM_BURROW_UNDER_MS, B.JORM_BURROW_RISE_MS]).toEqual([750, 800, 300]);
+    // 台本全体(潜る+地中+出現)=1.85秒。この後に叩きつけ3連の溜めが続く。
+    expect(B.JORM_BURROW_SINK_MS + B.JORM_BURROW_UNDER_MS + B.JORM_BURROW_RISE_MS).toBe(1850);
   });
 });

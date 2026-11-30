@@ -271,6 +271,10 @@ put(LEDGER, ['jslam-windup', 'jslam-hit', 'jslam-rewind'], {
   types: ['jormungand'],
   note: 'ヨルムンガルドの弾幕の導入=叩きつけ(research/JORM_DANMAKU.md)。体を広げた枠が段ごとに大きくなる=**最後の段の枠を含む円**の外へ出る(安全側)。',
 });
+put(LEDGER, ['jburrow-sink', 'jburrow-under', 'jburrow-rise'], {
+  coverage: 'none',
+  note: 'ヨルムンガルドの潜行(utils/jormBurrow.ts)。潜る・地中・出現は判定なし(体も無敵・接触なし)=避ける図形は無い。危険は出現の直後の叩きつけ(jslam-*)の枠。',
+});
 put(LEDGER, ['idol-punch-windup'], {
   coverage: 'ghost', ghostShape: { kind: 'circle-self', radius: IDOL_PUNCH_RANGE_MIRROR },
   note: 'idolの殴打。溜め中は向きが未確定なので、届く距離の円として外へ出す(安全側)。',
