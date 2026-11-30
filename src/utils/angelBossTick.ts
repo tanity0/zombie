@@ -691,6 +691,17 @@ const applyPatch = (id: string, patch: Partial<Enemy>): void => {
 // ============================================================================================
 // --- ミゲル(§6.28-4 バッチM53) --------------------------------------------------------------
 // ============================================================================================
+/**
+ * 剣雨十字の2段目(横払い)の線。1段目(縦払い)の帯 from→to の中点を中心に、画面の水平向き・長さ range。
+ * 2本が同じ点で直交する=いつでも「十」に読める(社長指示「ミゲルは当然10と読めるように振って」)。
+ */
+export const miguelCrossHaraiLine = (
+  tateFromX: number, tateFromY: number, tateToX: number, tateToY: number, range: number,
+): { fromX: number; fromY: number; toX: number; toY: number } => {
+  const cx = (tateFromX + tateToX) / 2, cy = (tateFromY + tateToY) / 2;
+  return { fromX: cx - range / 2, fromY: cy, toX: cx + range / 2, toY: cy };
+};
+
 export const runMiguelTick = (
   miguel: Enemy, s: AngelBossState, newGameTime: number, deltaTime: number, moveSpeedMult: number,
   sfx: AngelSfx, onPlayerDeath: (x: number, y: number) => void,
@@ -960,11 +971,15 @@ export const runMiguelTick = (
         patch.bossState = 'harai-recover';
         patch.bossStateUntil = newGameTime + choreographyRecoverMs(MG_T.harai.tateRecover, (miguel.bossScriptQueue?.length ?? 0) > 0);
       } else if (st === 'tate' && miguel.mCrossCombo) {
-        // 剣雨十字の2段目=横払いの溜め(狙いは今=溜め開始のプレイヤーでロック)。
+        // 剣雨十字の2段目=横払いの溜め。社長指示「ミゲルは当然10と読めるように振って」:
+        // 向きは画面の水平に固定し、中心は1段目(縦払い)の帯の中心(=ロック済みの aiFrom/aiTarget の中点)に置く
+        // → 2本が同じ点で直交して、ミゲルの位置に関係なく必ず「十」に読める。長さ・半幅は払いの値のまま。
         sfx.alert();
         patch.bossState = 'harai-windup';
         patch.bossStateUntil = newGameTime + MG_T.harai.windup;
-        lockHaraiLine();
+        const cross = miguelCrossHaraiLine(fx0, fy0, tx0, ty0, MG_T.harai.range);
+        patch.aiFromX = cross.fromX; patch.aiFromY = cross.fromY;
+        patch.aiTargetX = cross.toX; patch.aiTargetY = cross.toY;
       } else if (st === 'harai') {
         sfx.alert();
         // 縦払いも同じ狙いロック(掟W4)。BOT_AND_GHOST.md §2.8 G2.5。

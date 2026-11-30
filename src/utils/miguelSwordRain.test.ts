@@ -263,6 +263,75 @@ describe('剣雨十字: 状態機械', () => {
   });
 });
 
+describe('剣雨十字: 縦→横の2段はいつでも「十」に重なる', () => {
+  beforeEach(() => {
+    clearAngelPlayback();
+    vi.spyOn(Math, 'random').mockReturnValue(0.1);
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  // ミゲルがプレイヤーの 左・右・上・下 に居る4通り(プレイヤーは原点)。
+  const sides: [string, number, number][] = [['左', -200, 0], ['右', 200, 0], ['上', 0, -200], ['下', 0, 200]];
+  for (const [name, mx, my] of sides) {
+    it(`ミゲルがプレイヤーの${name}: 2段目は水平・中心は1段目の中心と一致・長さは払いのまま`, () => {
+      const g = setup(0.5);
+      const pl = useGameStore.getState().player;
+      const pcx = pl.x + pl.width / 2, pcy = pl.y + pl.height / 2;
+      useGameStore.setState(s => ({
+        enemies: s.enemies.map(e => ({ ...e, x: pcx + mx - e.width / 2, y: pcy + my - e.height / 2, homeX: pcx + mx, homeY: pcy + my })),
+      }));
+      g.step();
+      expect(g.boss().bossState).toBe('tate-windup');
+      expect(g.boss().mCrossCombo).toBe(true);
+      let tate: { fx: number; fy: number; tx: number; ty: number } | null = null;
+      let harai: { fx: number; fy: number; tx: number; ty: number } | null = null;
+      for (let i = 0; i < 400 && !harai; i++) {
+        // 2段目の溜めに入る前にプレイヤーを動かしても、横の中心は1段目に揃う
+        if (g.boss().bossState === 'tate') useGameStore.setState(s => ({ player: { ...s.player, x: 90, y: -70 } }));
+        g.step();
+        const b = g.boss();
+        const line = { fx: b.aiFromX!, fy: b.aiFromY!, tx: b.aiTargetX!, ty: b.aiTargetY! };
+        if (b.bossState === 'tate-windup' || b.bossState === 'tate') tate = line;
+        if (b.bossState === 'harai-windup') harai = line;
+      }
+      expect(tate).not.toBeNull();
+      expect(harai).not.toBeNull();
+      // 1段目=縦
+      expect(tate!.fx).toBeCloseTo(tate!.tx, 6);
+      // 2段目=水平・長さは払いの値
+      expect(harai!.fy).toBeCloseTo(harai!.ty, 6);
+      expect(Math.abs(harai!.tx - harai!.fx)).toBeCloseTo(MG_T.harai.range, 6);
+      // 中心が一致
+      expect((harai!.fx + harai!.tx) / 2).toBeCloseTo((tate!.fx + tate!.tx) / 2, 6);
+      expect((harai!.fy + harai!.ty) / 2).toBeCloseTo((tate!.fy + tate!.ty) / 2, 6);
+    });
+  }
+
+  it('通常の払い(単発の1段目)は今までどおり「ミゲルとプレイヤーを結ぶ線に直交」・中心はプレイヤー', () => {
+    const g = setup(0.9); // 体力50%超=剣雨十字は出ない
+    // ミゲルをプレイヤーの左に置く → 払いは縦向きになる(直交)
+    const pl = useGameStore.getState().player;
+    const pcx = pl.x + pl.width / 2, pcy = pl.y + pl.height / 2;
+    useGameStore.setState(s => ({
+      enemies: s.enemies.map(e => ({ ...e, x: pcx - 150 - e.width / 2, y: pcy - e.height / 2, homeX: pcx - 150, homeY: pcy })),
+    }));
+    requestAngelMovePlay('mg-harai');
+    const b0 = g.boss();
+    const mcx = b0.x + b0.width / 2, mcy = b0.y + b0.height / 2;
+    g.step();
+    const b = g.boss();
+    expect(b.bossState).toBe('harai-windup');
+    expect(b.mCrossCombo).toBeFalsy();
+    // 中心=狙い(プレイヤー付近)。向き=ミゲル→中心の線に直交(=左に居るので縦寄り。水平固定ではない)。
+    const cx = (b.aiFromX! + b.aiTargetX!) / 2, cy = (b.aiFromY! + b.aiTargetY!) / 2;
+    expect(Math.hypot(cx - pcx, cy - pcy)).toBeLessThan(30);
+    const dx = b.aiTargetX! - b.aiFromX!, dy = b.aiTargetY! - b.aiFromY!;
+    expect((dx * (mcx - cx) + dy * (mcy - cy)) / (Math.hypot(dx, dy) * Math.hypot(mcx - cx, mcy - cy))).toBeCloseTo(0, 6);
+    expect(Math.abs(dy)).toBeGreaterThan(Math.abs(dx) * 5);
+    expect(Math.hypot(b.aiTargetX! - b.aiFromX!, b.aiTargetY! - b.aiFromY!)).toBeCloseTo(MG_T.harai.range, 6);
+  });
+});
+
 describe('剣雨十字: 剣の雨はボスと独立に降る(store の予約)', () => {
   beforeEach(() => {
     clearAngelPlayback();
