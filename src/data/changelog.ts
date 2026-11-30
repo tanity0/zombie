@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.5972', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.5971', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.5970', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.5969', items: ['パンプキンやハンターが跳びかかる時、赤い円は跳んだ瞬間に着地点へ出る形に戻った']},
