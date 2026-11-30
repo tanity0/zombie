@@ -9622,14 +9622,25 @@ const ownMasteryKey = (actor: Pick<Player, 'pseudoActor'> | null | undefined, ke
  * damageEnemy を通らず体力を直接減らす5関数の当たり1つ(減らした量=敵の残り体力で切る前の値)。
  * `execute`=処刑(即死)の当たり。量は処刑の直前の残り体力で、熟練度の倍率が掛かっていない=割り戻さない(区分の重みは掛ける)。
  */
-interface MasteryDirectHit { enemy: Enemy; amount: number; execute?: boolean }
+interface MasteryDirectHit { enemy: Enemy; amount: number; execute?: boolean; /** 会心だったか(DPSシミュレーションの計測だけが読む) */ crit?: boolean }
 /**
  * 熟練度(research/MASTERY.md v2 §4-1・v2.1 A-9): 直接減らす5関数が recordDamageDealt の隣で貯める口。
  * damageEnemy の中央と同じ式(倍率で割り戻して四捨五入 × 区分の重み)。育たないキー(none/loadout/max)は何もしない。
  */
 const noteMasteryDirectHits = (
-  player: Pick<Player, 'masteryMult' | 'masteryLoadoutMult'>, key: MasteryKey, hits: readonly MasteryDirectHit[],
+  player: Pick<Player, 'masteryMult' | 'masteryLoadoutMult'>, key: MasteryKey, hits: readonly MasteryDirectHit[], simVia?: string,
 ): void => {
+  // DPSシミュレーション(research/DPS_SIM_PLAN.md): damageEnemy を通らない当たりの出どころを計測へ知らせる(値は変えない)。
+  if (isDpsSimRun()) {
+    const onHit = dpsSimHooks().onHit;
+    if (onHit) for (const h of hits) {
+      if (!(h.amount > 0)) continue;
+      onHit({
+        enemyId: h.enemy.id, enemyType: h.enemy.type, amount: h.amount, real: Math.min(h.amount, Math.max(0, h.enemy.health)),
+        crit: h.crit === true, key, execute: h.execute === true, via: simVia ?? 'direct',
+      });
+    }
+  }
   if (!isGrowingMasteryKey(key)) return;
   // 幻影への当たりは倍率を乗せていない(masteryMultVs)=割り戻さない。
   for (const h of hits) noteMasteryDamage(key, masteryXpAmount(player, key, h.amount, h.enemy, { noDivide: h.execute === true || isGuardianPhantom(h.enemy.type) }));
@@ -15543,7 +15554,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
     // §6.21 M46: スキル(投擲スケボー着弾バッシュ)によるダメージ計測。channel='other'。
     if (hitAt.length > 0) recordDamageDealt('other', dealtSum);
-    noteMasteryDirectHits(player, 'loadout', skMasteryHits); // 熟練度: loadout=貯まらない(台帳の形を揃えるため呼ぶ)
+    noteMasteryDirectHits(player, 'loadout', skMasteryHits, 'skaterBoardHit'); // 熟練度: loadout=貯まらない(台帳の形を揃えるため呼ぶ)
     if (killedList.length > 0) grantMeleeKillRewards(get, killedList, player, getActiveGun(player));
     noteKickAssistKills(get, killedList.map(k => k.enemy)); // 蹴りの連携の一言(本人の投擲スケボー)
     get().spawnRing(x, y, 8, bashRange, 'rgba(190,242,100,0.62)', 4, 260, false, true);
@@ -16427,7 +16438,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
         recordShieldBashDamage(dmg); // G4a(§2.9(3)・記録専用): バッシュ与ダメの様式カウンタ
         meleeDamageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health, scan: bashScanShown });
-        swingMasteryHits.push({ enemy, amount: dmg, key: 'shield' });
+        swingMasteryHits.push({ enemy, amount: dmg, key: 'shield', crit: true });
         const newHealth = enemyHealthAfterHit(enemy, dmg);
         if (newHealth <= 0) { killed.push({ enemy, finisher: false }); continue; }
         survivors.push({
@@ -16490,7 +16501,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         // ※3×のダメージ・黄色のクリ表示・浮きは常にそのまま(変えるのは演出の有無だけ)。
         if (fatal) bossFatalHits.push({ x: ecx, y: ecy, labelY: enemy.y - 6, w: enemy.width, h: enemy.height });
         meleeDamageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health, scan: heavyScanMult !== 1 });
-        swingMasteryHits.push({ enemy, amount: dmg, key: swingMk });
+        swingMasteryHits.push({ enemy, amount: dmg, key: swingMk, crit: true });
         recordCritHit('guaranteed', stunnedHit.kind === 'boss'); // §7-11c(4): meleeExecuteの紫中フィニッシュ
         // §5.21-追補4: スタン中ボスへの5×近接(と強個体への3×)はボスにとっての「フィニッシュ」経路
         // そのもの(finisher:trueの即時処刑に相当)。
@@ -16561,7 +16572,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       }
       meleeDamageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg, crit, hp: enemy.health, scan: scanMult !== 1 });
-      swingMasteryHits.push({ enemy, amount: dmg, key: swingMk });
+      swingMasteryHits.push({ enemy, amount: dmg, key: swingMk, crit });
       recordCritHit(crit ? 'rng' : 'none', isBossType(enemy.type)); // §7-11c(4): 近接クリ計測口
       const newHealth = enemyHealthAfterHit(enemy, dmg);
       if (newHealth <= 0) {
@@ -16685,7 +16696,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // §6.21 M46: 近接カウンター振り(通常ナイフ)の計測。channel='melee'。1振り=1回(hitCount=命中数)。
     const meleeSwingDamage = meleeDamageNumbers.reduce((sum, n) => sum + n.value, 0);
     recordDamageDealt('melee', meleeSwingDamage);
-    for (const h of swingMasteryHits) noteMasteryDirectHits(player, h.key, [h]); // 熟練度(v2.1 A-9): 当たりごとのキーで貯める
+    for (const h of swingMasteryHits) noteMasteryDirectHits(player, h.key, [h], bs ? `triggerCounter:brawler-strike:${bs.finish ? `finish-${String(bs.finish)}` : bs.combo ? bs.combo.move : 'tech'}` : retaliateOne ? 'triggerCounter:hit-retaliate' : 'triggerCounter:swing'); // 熟練度(v2.1 A-9): 当たりごとのキーで貯める
     recordMeleeSwing(slashAt.length);
     // ★ナイフの3連撃のカウンターの可否(段は振りの頭で決めてある=knifeStage)。
     // カウンター窓は1段目だけ・カウンターのクールダウンは連撃の終わりから・次の振りまでは段の間隔(3段目の後は隙)。被弾反撃・格闘は対象外(今のまま)。
@@ -17056,7 +17067,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health });
           if (!isGhost) recordCritHit('guaranteed', true); // §7-11c(4): meleeExecuteの紫中フィニッシュ(プレイヤー起因のみ)
           cloneDealt.set(enemy.id, (cloneDealt.get(enemy.id) ?? 0) + dmg);
-          cloneMasteryHits.push({ enemy, amount: dmg });
+          cloneMasteryHits.push({ enemy, amount: dmg, crit: true });
           // §5.21-追補4: スタン中ボスへの5×近接=ボスのフィニッシュ経路そのものなのでclampしない。
           const nh = enemyHealthAfterHit(enemy, dmg);
           if (nh <= 0) killed.push({ enemy, finisher: false });
@@ -17070,7 +17081,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health });
           if (!isGhost) recordCritHit('guaranteed', false); // §7-11c(4): meleeExecuteの紫中フィニッシュ(強個体=非ボス扱い)
           cloneDealt.set(enemy.id, (cloneDealt.get(enemy.id) ?? 0) + dmg);
-          cloneMasteryHits.push({ enemy, amount: dmg });
+          cloneMasteryHits.push({ enemy, amount: dmg, crit: true });
           const nh = enemyHealthAfterHit(enemy, dmg);
           if (nh <= 0) killed.push({ enemy, finisher: false });
           else survivors.push({ ...enemy, health: nh, stunUntil: undefined, lastHit: now, liftUntil: now + 420 });
@@ -17086,7 +17097,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg, crit, hp: enemy.health });
       if (!isGhost) recordCritHit(crit ? 'rng' : 'none', isBossType(enemy.type)); // §7-11c(4): 近接クリ計測口
       cloneDealt.set(enemy.id, (cloneDealt.get(enemy.id) ?? 0) + dmg);
-      cloneMasteryHits.push({ enemy, amount: dmg });
+      cloneMasteryHits.push({ enemy, amount: dmg, crit });
       const nh = enemyHealthAfterHit(enemy, dmg);
       if (nh <= 0) { killed.push({ enemy, finisher: false }); continue; }
       if (crit) critStunAt.push({ x: ecx, y: ecy - idolAirLift(enemy) });
@@ -17119,7 +17130,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const cloneStrikeDamage = damageNumbers.reduce((sum, n) => sum + n.value, 0);
     // 除外4(運用系): 守護霊起因はプレイヤーの計測(botTelemetry)に混ぜない(刀/近接と同じ分離方針)。
     if (!isGhost) recordDamageDealt('other', cloneStrikeDamage);
-    if (!isGhost) noteMasteryDirectHits(player, cloneMk, cloneMasteryHits); // 熟練度(v2.1 A-9): 守護霊の分は貯めない
+    if (!isGhost) noteMasteryDirectHits(player, cloneMk, cloneMasteryHits, 'shadowCloneStrike'); // 熟練度(v2.1 A-9): 守護霊の分は貯めない
     set(state => ({
       // §5.21-追補8: 同じ判定(このスイングで近接ダメージを受けた=lastHit===now)でミゲル(ゲート2ボス)
       // 専用の meleeHitAt もスタンプ(gun/爆発は damageEnemy 側の別経路なので対象外)。ミゲル以外は
@@ -17848,7 +17859,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           const dmg = fatal?.damage ?? katanaExecBaseVs * gpDmgScale * BOSS_MELEE_STUN_MULT;
           if (fatal) katanaBossFatalHits.push({ x: ecx, y: ecy, labelY: enemy.y - 6, w: enemy.width, h: enemy.height });
           damageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health });
-          katanaMasteryHits.push({ enemy, amount: dmg });
+          katanaMasteryHits.push({ enemy, amount: dmg, crit: true });
           if (!isGhost) recordCritHit('guaranteed', true); // §7-11c(4): meleeExecuteの紫中フィニッシュ(プレイヤー起因のみ)
           // §5.21-追補4: スタン中ボスへの5×一閃=ボスのフィニッシュ経路そのものなのでclampしない。
           const newHealth = enemyHealthAfterHit(enemy, dmg);
@@ -17875,7 +17886,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           const dmg = katanaExecBaseVs * gpDmgScale * ELITE_MELEE_STUN_MULT * heavyScanMult;
           // ★v0.25.4154: 紫中の強個体はここへ来ない(即死=execute へ回る)。ここは通常の気絶からの3×だけ。
           damageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health, scan: heavyScanMult !== 1 });
-          katanaMasteryHits.push({ enemy, amount: dmg });
+          katanaMasteryHits.push({ enemy, amount: dmg, crit: true });
           if (!isGhost) recordCritHit('guaranteed', false); // §7-11c(4): meleeExecuteの紫中フィニッシュ(強個体=非ボス扱い)
           const newHealth = enemyHealthAfterHit(enemy, dmg);
           if (newHealth <= 0) {
@@ -17927,7 +17938,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       }
       damageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg, crit, hp: enemy.health, scan: katanaScanMult !== 1 });
-      katanaMasteryHits.push({ enemy, amount: dmg });
+      katanaMasteryHits.push({ enemy, amount: dmg, crit });
       if (!isGhost) recordCritHit(crit ? 'rng' : 'none', isBossType(enemy.type)); // §7-11c(4): 近接クリ計測口
       const newHealth = enemyHealthAfterHit(enemy, dmg);
       if (newHealth <= 0) {
@@ -18006,7 +18017,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // (既存の damageChannel=null / weaponKey='ghost-gun' と同じ分離方針)。
     if (!isGhost) {
       recordDamageDealt(asShot ? 'gun' : 'melee', katanaSwingDamage); // オート斬撃=射撃の与ダメ(社長指示2026-11-22)
-      noteMasteryDirectHits(player, 'katana', katanaMasteryHits); // 熟練度(v2.1 A-9): 守護霊の分は貯めない
+      noteMasteryDirectHits(player, 'katana', katanaMasteryHits, `performKatanaStrike:${asShot ? 'auto' : slashMove ?? (allowFinisher ? 'issen' : 'other')}`); // 熟練度(v2.1 A-9): 守護霊の分は貯めない
       if (!asShot) recordMeleeSwing(slashAt.length); // 近接の振りの計測。オート斬撃(射撃扱い)は数えない
     }
     set(state => ({
@@ -18269,7 +18280,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           const dmg = fatal?.damage ?? whipExecBase * BOSS_MELEE_STUN_MULT;
           if (fatal) whipBossFatalHits.push({ x: ecx, y: ecy, labelY: enemy.y - 6, w: enemy.width, h: enemy.height });
           damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health });
-          whipMasteryHits.push({ enemy, amount: dmg });
+          whipMasteryHits.push({ enemy, amount: dmg, crit: true });
           if (!isGhost) recordCritHit('guaranteed', true); // §7-11c(4): meleeExecuteの紫中フィニッシュ
           // §5.21-追補4: スタン中ボスへの5×鞭打ち=ボスのフィニッシュ経路そのものなのでclampしない。
           const newHealth = enemyHealthAfterHit(enemy, dmg);
@@ -18285,7 +18296,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           const dmg = whipExecBase * ELITE_MELEE_STUN_MULT * heavyScanMult;
           // ★v0.25.4154: 紫中の強個体はここへ来ない(即死=execute へ回る)。ここは通常の気絶からの3×だけ。
           damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health, scan: heavyScanMult !== 1 });
-          whipMasteryHits.push({ enemy, amount: dmg });
+          whipMasteryHits.push({ enemy, amount: dmg, crit: true });
           if (!isGhost) recordCritHit('guaranteed', false); // §7-11c(4): meleeExecuteの紫中フィニッシュ(強個体=非ボス扱い)
           const newHealth = enemyHealthAfterHit(enemy, dmg);
           if (newHealth <= 0) {
@@ -18342,7 +18353,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       }
       damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg, crit: crit || tipHit, hp: enemy.health, scan: whipScanMult !== 1 }); // 先端の数字は会心の色
-      whipMasteryHits.push({ enemy, amount: dmg });
+      whipMasteryHits.push({ enemy, amount: dmg, crit: crit || tipHit });
       if (!isGhost) recordCritHit(crit ? 'rng' : 'none', isBossType(enemy.type)); // §7-11c(4): 近接クリ計測口
       const newHealth = enemyHealthAfterHit(enemy, dmg);
       if (newHealth <= 0) { killed.push({ enemy, finisher: false }); continue; }
@@ -18399,7 +18410,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const whipSwingDamage = damageNumbers.reduce((s, n) => s + n.value, 0);
     if (!isGhost) {
       recordDamageDealt('melee', whipSwingDamage);
-      noteMasteryDirectHits(player, 'whip', whipMasteryHits); // 熟練度(v2.1 A-9)・守護霊の分は貯めない
+      noteMasteryDirectHits(player, 'whip', whipMasteryHits, 'performWhipStrike'); // 熟練度(v2.1 A-9)・守護霊の分は貯めない
       recordMeleeSwing(slashAt.length);
     }
     set(state => ({
@@ -21561,6 +21572,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // サブクエスト(research/SUBQUESTS.md): ★キル確定点2本のうちの1本(銃/接触/爆発/DoT)。
     // 付与(ゴールド/ポップ/保存)は副作用なので set() の外側で行う=候補だけここで拾う。
     let subquestKilled: Enemy | null = null;
+    // DPSシミュレーション(research/DPS_SIM_PLAN.md): 1発の出どころの計測(当たる前の体力)。sim でなければ null=何もしない。
+    const simBeforeEnemy = isDpsSimRun() ? get().enemies.find(e => e.id === id) ?? null : null;
 
     set(state => {
       const { enemies, gameStats } = state;
@@ -21891,6 +21904,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       const mAmount = mExecute ? Math.min(appliedDamage, Math.max(0, mHit.health)) : appliedDamage;
       // 幻影への当たりは入口で倍率を打ち消し済み=割り戻さない(二重に割らない)。
       if (isGrowingMasteryKey(mKey)) noteMasteryDamage(mKey, masteryXpAmount(get().player, mKey, mAmount, mHit, { noDivide: mExecute || isGuardianPhantom(mHit.type) }));
+    }
+    // DPSシミュレーション: この1発の出どころ(熟練度の出どころ・チャネル・爆発・処刑)と実際に減った体力を計測へ知らせる(値は変えない)。
+    if (simBeforeEnemy && appliedDamage > 0) {
+      const after = get().enemies.find(e => e.id === id);
+      const afterHp = !after || isCorpse(after) ? 0 : Math.max(0, after.health);
+      dpsSimHooks().onHit?.({
+        enemyId: id, enemyType: simBeforeEnemy.type, amount: appliedDamage,
+        real: Math.max(0, Math.max(0, simBeforeEnemy.health) - afterHp), crit, key: currentMasterySource(), execute: currentMasteryExecute(),
+        via: hateSourceIn === 'player' ? 'damageEnemy' : `damageEnemy:${String(hateSourceIn)}`, channel: damageChannel, blast, meleeFinish: viaMeleeFinish, counter: postureImpact === 'counter',
+      });
     }
 
     // BOT_AND_GHOST.md §2.10 G5: ボス撃破の通知(記録専用・挙動不変)。gun/接触/爆発/DoT/カウンター等
@@ -30946,7 +30969,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const noAmmoRun = isNoAmmoRun();
     if (noAmmoRun) startingWeapons = startingWeapons.map(w => (w.ammoType ? { ...w, magazine: 0 } : w));
     // DPSシミュレーション: 設定の銃と近接武器で出る(本編の createWeapon をそのまま通す)。
-    if (simInj) startingWeapons = [createWeapon(simInj.gunKey), ...(simInj.meleeKey ? [createWeapon(simInj.meleeKey)] : [])];
+    if (simInj) startingWeapons = [createWeapon(simInj.gunKey), ...(simInj.gunKey2 ? [createWeapon(simInj.gunKey2)] : []), ...(simInj.meleeKey ? [createWeapon(simInj.meleeKey)] : [])]; // 2丁目は持つだけ(構えるのは1丁目)
     const startAmmo = vsStartAmmo(AMMO_INITIAL, noAmmoRun);
     const profile = PLAYER_PROFILES[validClass] ?? PLAYER_PROFILES.warrior;
     // 装備の持ち帰り: localStorage の1件を該当部位へ装備して run 開始(死亡で破棄=ロード時に空なら無装備)。

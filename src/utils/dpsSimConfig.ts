@@ -4,8 +4,8 @@
 // 倍率の式は持たない——熟練度の段→倍率は utils/mastery.masteryDamageMult、強化の段は utils/playerUpgrades の
 // 正規化をそのまま通す(写さない=受け入れ条件1)。保存は sessionStorage だけ(開発用のプリセット・監査の反映 2)。
 import type { CharacterClass, SkillKey, SubWeaponKey } from '../types/game';
-import { CATALOG_GUN_KEYS, CATALOG_MELEE_KEYS } from './weaponUtils';
-import { SUB_WEAPON_KEYS, CHARACTER_SUBWEAPON_KEYS, SKILL_KEYS, MAX_EQUIPPED_SKILLS, skillMaxLevel, classSubWeaponFor } from '../data/campaign';
+import { CATALOG_GUN_KEYS, CATALOG_MELEE_KEYS, catalogCategoryTier } from './weaponUtils';
+import { SKILL_KEYS, MAX_EQUIPPED_SKILLS, skillMaxLevel, classSubWeaponFor } from '../data/campaign';
 import { GROWING_MASTERY_KEYS, MASTERY_MAX_LEVEL, MASTERY_MAX_MULT } from '../data/mastery';
 import { masteryDamageMult } from './mastery';
 import { PLAYER_UPGRADE_IDS, PLAYER_UPGRADE_MAX_LEVEL } from '../data/playerUpgrades';
@@ -23,6 +23,28 @@ export const DPS_SIM_CLASSES: readonly CharacterClass[] = ['warrior', 'mage', 'r
 export type DpsSimGrowthPreset = 'none' | 'seventy' | 'max';
 export type DpsSimCritMode = 'roll' | 'always' | 'never';
 export type DpsSimComboTarget = 'comboMaster' | 'brawler' | 'both';
+/** ボスとの間合い: fixed=動かない / chase=主力の射程に収まるよう距離を保つ(被弾はしない)。 */
+export type DpsSimBossEngage = 'fixed' | 'chase';
+/** 雑魚への寄り方: auto=研究所(S2)だけ置き敵へ寄る・ほかは動かない / fixed / chase。 */
+export type DpsSimMobEngage = 'auto' | 'fixed' | 'chase';
+/** 2丁目の持ち替え: none=本編どおり(弾切れの自動の持ち替えだけ。予備弾が無限なので起きない) / onEmpty=構えた銃の弾倉が空になったら、弾の入ったもう1丁を構える(HUDの銃の枠を押す=プレイヤーの操作)。 */
+export type DpsSimGunSwap = 'none' | 'onEmpty';
+
+/**
+ * 本編で持てるサブウェポン(刀・小烏丸・格闘・鞭・賢者の石も)の全部。型(SubWeaponKey)の全数と一致させる
+ * (Record にしてあるので、型にキーが増えたら typecheck が止める)。装備選択の棚(SUB_WEAPON_KEYS)には
+ * 小烏丸・賢者の石が載らない(解放・合成で入る)ため、棚から引くと黙って消えていた(直すもの 1)。
+ */
+const SUB_KEY_TABLE: Record<SubWeaponKey, true> = {
+  'heavy-grenade': true, 'marksman-trap': true, 'striker-quick-mag': true, 'striker-hunting': true, dog: true, katana: true,
+  murasame: true, decoy: true, shield: true, whip: true, alchemy: true, turret: true, shijin: true, 'fire-knife': true,
+  'drone-boomerang': true, 'wire-anchor': true, 'sage-stone': true, homing: true, 'shadow-clone': true, molotov: true,
+  'first-aid-kit': true, 'sensor-mine': true, 'support-sniper': true, 'flare-gun': true, 'junk-weapon': true, 'gold-ring': true,
+  'arrow-rain': true, brawler: true,
+};
+export const DPS_SIM_SUB_KEYS: readonly SubWeaponKey[] = Object.keys(SUB_KEY_TABLE) as SubWeaponKey[];
+/** 腕前の段(特殊操作の頻度とカウンター率を1本で)。0.4=初心者 / 0.7=中級 / 1.0=上級。 */
+export const DPS_SIM_SKILL_PRESETS = { novice: 0.4, mid: 0.7, expert: 1.0 } as const;
 
 export interface DpsSimConfig {
   stageId: string;
@@ -36,6 +58,10 @@ export interface DpsSimConfig {
   strengthMin: number;
   characterClass: CharacterClass;
   gunKey: string;
+  /** 2丁目の銃(1丁目と別の種類だけ・''=なし)。 */
+  gunKey2: string;
+  /** 2丁目の持ち替え。 */
+  gunSwap: DpsSimGunSwap;
   /** 近接武器(ナイフ系の CATALOG キー)。'' = なし。 */
   meleeKey: string;
   /** サブウェポン(刀・格闘・鞭もここ)と各Lv(1..3)。 */
@@ -62,8 +88,16 @@ export interface DpsSimConfig {
   events: DpsSimEventKind[];
   /** 特殊操作(一閃・格闘の技/気功)を自動で出すか。 */
   autoSpecials: boolean;
-  /** 来た攻撃のうちカウンターを狙う割合(既定0.7)。 */
+  /** 腕前(0..1・既定0.7)。特殊操作の頻度(最適の何割)とカウンター率の両方をこの値にする。 */
+  skill: number;
+  /** 来た攻撃のうちカウンターを狙う割合(= skill。旧設定の互換で残す=読むだけ)。 */
   counterRate: number;
+  /** ボスとの間合い(既定 chase)。 */
+  bossEngage: DpsSimBossEngage;
+  /** 雑魚への寄り方(既定 auto=研究所だけ寄る)。 */
+  mobEngage: DpsSimMobEngage;
+  /** 設定に入っていたが本編の台帳に無かったので捨てたキー(JSON に残す)。 */
+  droppedKeys: string[];
   /** 守護霊の固定ビルドから読み込んだ時の印(JSON に残す)。 */
   fromGuardian?: string;
 }
@@ -72,13 +106,14 @@ export const DPS_SIM_SKILL_RATE = 0.7; // 「最適の7割」(★社長の回答
 
 export const defaultDpsSimConfig = (): DpsSimConfig => ({
   stageId: 'stage-1', area: 0, rank: 4, rankAssess: false, strengthMin: 0,
-  characterClass: 'warrior', gunKey: 'handgun-t1', meleeKey: 'knife-t1',
+  characterClass: 'warrior', gunKey: 'handgun-t1', gunKey2: '', gunSwap: 'none', meleeKey: 'knife-t1',
   subs: [{ key: classSubWeaponFor('warrior'), level: 1 }],
   skills: [], skillUncap: false,
   equipment: { body: '', arms: '', accessory: '' },
   masteryLevel: 1, upgrades: {}, playerLevel: 1, attackCards: 0,
   hpFrac: 1, comboFixed: 0, comboTarget: 'both', crit: 'roll',
-  events: [], autoSpecials: true, counterRate: DPS_SIM_SKILL_RATE,
+  events: [], autoSpecials: true, skill: DPS_SIM_SKILL_RATE, counterRate: DPS_SIM_SKILL_RATE,
+  bossEngage: 'chase', mobEngage: 'auto', droppedKeys: [],
 });
 
 /** 育成の段のプリセット(熟練度・強化)。7割=上限の7割を四捨五入(熟練度 Lv7 / 強化 4段)。 */
@@ -107,15 +142,16 @@ export const normalizeDpsSimConfig = (raw: unknown): DpsSimConfig => {
   const d = defaultDpsSimConfig();
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<DpsSimConfig>;
   const characterClass = DPS_SIM_CLASSES.includes(r.characterClass as CharacterClass) ? r.characterClass as CharacterClass : d.characterClass;
+  const dropped: string[] = [];
+  const drop = (what: string, k: unknown): void => { dropped.push(`${what}:${String(k)}`); };
   const subsIn = Array.isArray(r.subs) ? r.subs : [{ key: classSubWeaponFor(characterClass), level: 1 }];
-  const validSub = (k: unknown): k is SubWeaponKey => typeof k === 'string'
-    && ((SUB_WEAPON_KEYS as readonly string[]).includes(k) || (CHARACTER_SUBWEAPON_KEYS as readonly string[]).includes(k));
-  const subs = subsIn.filter(s => s && validSub(s.key))
+  const validSub = (k: unknown): k is SubWeaponKey => typeof k === 'string' && Object.prototype.hasOwnProperty.call(SUB_KEY_TABLE, k);
+  const subs = subsIn.filter(s => { const ok = !!s && validSub(s.key); if (!ok) drop('sub', s?.key); return ok; })
     .map(s => ({ key: s.key, level: clampInt(s.level, 1, 3, 1) }))
     .filter((s, i, a) => a.findIndex(x => x.key === s.key) === i);
   const skillUncap = r.skillUncap === true;
   const skills = (Array.isArray(r.skills) ? r.skills : [])
-    .filter(s => s && (SKILL_KEYS as readonly string[]).includes(s.key))
+    .filter(s => { const ok = !!s && (SKILL_KEYS as readonly string[]).includes(s.key); if (!ok) drop('skill', s?.key); return ok; })
     .map(s => ({ key: s.key, level: clampInt(s.level, 1, skillMaxLevel(s.key), 1) }))
     .filter((s, i, a) => a.findIndex(x => x.key === s.key) === i)
     .slice(0, skillUncap ? 99 : MAX_EQUIPPED_SKILLS);
@@ -123,8 +159,26 @@ export const normalizeDpsSimConfig = (raw: unknown): DpsSimConfig => {
   const eqOk = (slot: 'body' | 'arms' | 'accessory', id: unknown): string => {
     if (typeof id !== 'string' || !id) return '';
     const def = equipmentById(id);
-    return def && def.slot === slot ? def.id : '';
+    if (def && def.slot === slot) return def.id;
+    drop(`equipment.${slot}`, id);
+    return '';
   };
+  const gunKey = CATALOG_GUN_KEYS.includes(r.gunKey as string) ? r.gunKey as string : d.gunKey;
+  if (r.gunKey !== undefined && gunKey !== r.gunKey) drop('gunKey', r.gunKey);
+  // 銃は種類ごとに1丁(本編の grantWeapon)=2丁目は1丁目と別の種類だけ。
+  let gunKey2 = '';
+  if (typeof r.gunKey2 === 'string' && r.gunKey2) {
+    if (!CATALOG_GUN_KEYS.includes(r.gunKey2)) drop('gunKey2', r.gunKey2);
+    else if ((catalogCategoryTier(r.gunKey2).category ?? r.gunKey2) === (catalogCategoryTier(gunKey).category ?? gunKey)) drop('gunKey2(1丁目と同じ種類)', r.gunKey2);
+    else gunKey2 = r.gunKey2;
+  }
+  const meleeKey = r.meleeKey === '' ? '' : CATALOG_MELEE_KEYS.includes(r.meleeKey as string) ? r.meleeKey as string : d.meleeKey;
+  if (r.meleeKey !== undefined && r.meleeKey !== '' && meleeKey !== r.meleeKey) drop('meleeKey', r.meleeKey);
+  if (r.characterClass !== undefined && characterClass !== r.characterClass) drop('characterClass', r.characterClass);
+  const events = (Array.isArray(r.events) ? r.events : []).filter((k): k is DpsSimEventKind => {
+    const ok = DPS_SIM_EVENT_KINDS.includes(k as DpsSimEventKind); if (!ok) drop('event', k); return ok;
+  });
+  const skill = clampNum(typeof r.skill === 'number' ? r.skill : r.counterRate, 0, 1, d.skill);
   const upgrades: Partial<Record<string, number>> = {};
   for (const id of PLAYER_UPGRADE_IDS) upgrades[id] = clampInt(r.upgrades?.[id], 0, PLAYER_UPGRADE_MAX_LEVEL, 0);
   return {
@@ -134,8 +188,10 @@ export const normalizeDpsSimConfig = (raw: unknown): DpsSimConfig => {
     rankAssess: r.rankAssess === true,
     strengthMin: clampNum(r.strengthMin, 0, 15, d.strengthMin),
     characterClass,
-    gunKey: CATALOG_GUN_KEYS.includes(r.gunKey as string) ? r.gunKey as string : d.gunKey,
-    meleeKey: r.meleeKey === '' ? '' : CATALOG_MELEE_KEYS.includes(r.meleeKey as string) ? r.meleeKey as string : d.meleeKey,
+    gunKey,
+    gunKey2,
+    gunSwap: r.gunSwap === 'onEmpty' ? 'onEmpty' : 'none',
+    meleeKey,
     subs,
     skills,
     skillUncap,
@@ -148,9 +204,14 @@ export const normalizeDpsSimConfig = (raw: unknown): DpsSimConfig => {
     comboFixed: clampInt(r.comboFixed, 0, 99, d.comboFixed),
     comboTarget: r.comboTarget === 'comboMaster' || r.comboTarget === 'brawler' ? r.comboTarget : 'both',
     crit: r.crit === 'always' || r.crit === 'never' ? r.crit : 'roll',
-    events: (Array.isArray(r.events) ? r.events : []).filter((k): k is DpsSimEventKind => DPS_SIM_EVENT_KINDS.includes(k as DpsSimEventKind)),
+    events,
     autoSpecials: r.autoSpecials !== false,
-    counterRate: clampNum(r.counterRate, 0, 1, d.counterRate),
+    skill,
+    counterRate: skill,
+    bossEngage: r.bossEngage === 'fixed' ? 'fixed' : 'chase',
+    mobEngage: r.mobEngage === 'fixed' || r.mobEngage === 'chase' ? r.mobEngage : 'auto',
+    // 前に捨てたキーは持ち越す(守護霊の読み込み→正規化の2段で消えないように)。
+    droppedKeys: [...new Set([...(Array.isArray(r.droppedKeys) ? r.droppedKeys.filter((x): x is string => typeof x === 'string') : []), ...dropped])],
     ...(typeof r.fromGuardian === 'string' ? { fromGuardian: r.fromGuardian } : {}),
   };
 };
@@ -168,6 +229,7 @@ export const buildDpsSimInjection = (c: DpsSimConfig): DpsSimInjection => {
   const subs = c.subs.map(s => s.key as string);
   return {
     gunKey: c.gunKey,
+    gunKey2: c.gunKey2 || null,
     meleeKey: c.meleeKey || null,
     subs,
     subLevels: Object.fromEntries(c.subs.map(s => [s.key, s.level])),
@@ -208,6 +270,7 @@ export const dpsSimConfigFromGuardian = (base: DpsSimConfig, g: FixedGuardian): 
     ...base,
     characterClass: g.classId,
     gunKey: snap.activeGunKey ?? snap.gunKeys?.[0] ?? base.gunKey,
+    gunKey2: (snap.gunKeys ?? []).find(k => k !== (snap.activeGunKey ?? snap.gunKeys?.[0])) ?? '',
     meleeKey: snap.meleeKey ?? base.meleeKey,
     subs: (snap.subWeapons ?? []).map(k => ({ key: k, level: subLv[k] ?? 1 })),
     skills: (snap.skills ?? []).map(k => ({ key: k, level: snap.skillLevels?.[k] ?? 1 })),

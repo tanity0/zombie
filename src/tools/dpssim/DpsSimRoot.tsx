@@ -7,19 +7,19 @@ import { StrictMode, useEffect, useMemo, useState, type CSSProperties, type Reac
 import { createRoot } from 'react-dom/client';
 import App from '../../App';
 import { CATALOG_GUN_KEYS, CATALOG_MELEE_KEYS } from '../../utils/weaponUtils';
-import { SUB_WEAPON_KEYS, CHARACTER_SUBWEAPON_KEYS, SKILL_KEYS, SKILLS, MAX_EQUIPPED_SKILLS, skillMaxLevel, getStage } from '../../data/campaign';
+import { SKILL_KEYS, SKILLS, MAX_EQUIPPED_SKILLS, skillMaxLevel, getStage } from '../../data/campaign';
 import { EQUIPMENT } from '../../data/equipment';
 import { PLAYER_UPGRADES, PLAYER_UPGRADE_MAX_LEVEL } from '../../data/playerUpgrades';
 import { FIXED_GUARDIANS } from '../../data/fixedGuardians';
 import { MASTERY_MAX_LEVEL } from '../../data/mastery';
 import { DPS_SIM_EVENT_KINDS, type DpsSimEventKind } from '../../utils/dpsSimFlag';
 import {
-  DPS_SIM_STAGES, DPS_SIM_CLASSES, DPS_SIM_AREA_FIXED_STAGES, normalizeDpsSimConfig, applyGrowthPreset, dpsSimConfigFromGuardian,
-  loadDpsSimLast, loadDpsSimPresets, saveDpsSimPreset, type DpsSimConfig,
+  DPS_SIM_STAGES, DPS_SIM_CLASSES, DPS_SIM_AREA_FIXED_STAGES, DPS_SIM_SUB_KEYS, DPS_SIM_SKILL_PRESETS, normalizeDpsSimConfig, applyGrowthPreset,
+  dpsSimConfigFromGuardian, loadDpsSimLast, loadDpsSimPresets, saveDpsSimPreset, type DpsSimConfig,
 } from '../../utils/dpsSimConfig';
 import {
   registerDpsSimApp, startDpsSim, stopDpsSim, runDpsSim, spawnDpsSimBoss, dpsSimResultNow, dpsSimRunning, setDpsSimRunSpeed,
-  dpsSimProbe, dpsSimMultCheck, DPS_SIM_BOSSES, type DpsSimResult,
+  dpsSimProbe, dpsSimMultCheck, dpsSimRankSpec, resolveDpsSimSites, DPS_SIM_BOSSES, DPS_SIM_NO_MOB_STAGES, type DpsSimResult,
 } from '../../utils/dpsSim';
 import { setDpsSimRenderSuspended } from '../../utils/dpsSimFlag';
 import type { SkillKey, SubWeaponKey } from '../../types/game';
@@ -28,7 +28,7 @@ const EVENT_LABEL: Record<DpsSimEventKind, string> = {
   welcome: 'ウェルカム', gate: 'ゲート', arena: '囲い', rednight: '紅き夜', hunter: 'ハンター', bounty: '賞金首',
   castle: '城ボス/グレン', mutant: '徘徊の変異体', quest: 'クエスト',
 };
-const SUB_KEYS: readonly SubWeaponKey[] = [...new Set<SubWeaponKey>([...CHARACTER_SUBWEAPON_KEYS, ...SUB_WEAPON_KEYS])];
+const SUB_KEYS: readonly SubWeaponKey[] = DPS_SIM_SUB_KEYS; // 本編で持てるサブの全部(小烏丸・賢者の石も)
 
 const box: CSSProperties = { position: 'fixed', inset: 0, zIndex: 20000, overflow: 'auto', background: 'rgba(10,12,16,0.96)', color: '#e5e7eb', fontSize: 13, padding: 12, fontFamily: 'monospace' };
 const row: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', margin: '4px 0' };
@@ -78,6 +78,13 @@ const Setup = ({ initial, onStart }: { initial: DpsSimConfig; onStart: (c: DpsSi
         </select></Field>
         <Field label="銃"><select style={sel} value={c.gunKey} onChange={e => up({ gunKey: e.target.value })}>
           {CATALOG_GUN_KEYS.map(k => <option key={k} value={k}>{k}</option>)}
+        </select></Field>
+        <Field label="銃2丁目"><select style={sel} value={c.gunKey2} onChange={e => up({ gunKey2: e.target.value })}>
+          <option value="">なし</option>
+          {CATALOG_GUN_KEYS.map(k => <option key={k} value={k}>{k}</option>)}
+        </select></Field>
+        <Field label="持ち替え"><select style={sel} value={c.gunSwap} onChange={e => up({ gunSwap: e.target.value as DpsSimConfig['gunSwap'] })}>
+          <option value="none">本編どおり(自動の持ち替えだけ)</option><option value="onEmpty">弾倉が空で持ち替える</option>
         </select></Field>
         <Field label="近接"><select style={sel} value={c.meleeKey} onChange={e => up({ meleeKey: e.target.value })}>
           <option value="">なし</option>
@@ -136,9 +143,26 @@ const Setup = ({ initial, onStart }: { initial: DpsSimConfig; onStart: (c: DpsSi
         </select></Field>
       </div>
       <div style={row}>
-        <Field label="特殊操作を自動で(最適の7割)"><input type="checkbox" checked={c.autoSpecials} onChange={e => up({ autoSpecials: e.target.checked })} /></Field>
-        <Field label="カウンターを狙う割合"><Num v={c.counterRate} min={0} max={1} step={0.1} on={n => up({ counterRate: n })} /></Field>
+        <Field label="特殊操作を自動で"><input type="checkbox" checked={c.autoSpecials} onChange={e => up({ autoSpecials: e.target.checked })} /></Field>
+        <Field label="腕前(頻度とカウンター率)"><Num v={c.skill} min={0} max={1} step={0.1} on={n => up({ skill: n })} /></Field>
+        {(Object.entries(DPS_SIM_SKILL_PRESETS) as [string, number][]).map(([k, v]) => (
+          <button key={k} style={{ ...btn, background: c.skill === v ? '#1d4ed8' : '#374151' }} onClick={() => up({ skill: v })}>{k === 'novice' ? '初心者' : k === 'mid' ? '中級' : '上級'}{v}</button>
+        ))}
       </div>
+      <div style={row}>
+        <Field label="ボスとの間合い"><select style={sel} value={c.bossEngage} onChange={e => up({ bossEngage: e.target.value as DpsSimConfig['bossEngage'] })}>
+          <option value="chase">寄る(主力の射程)</option><option value="fixed">動かない</option>
+        </select></Field>
+        <Field label="雑魚へ寄る"><select style={sel} value={c.mobEngage} onChange={e => up({ mobEngage: e.target.value as DpsSimConfig['mobEngage'] })}>
+          <option value="auto">自動(研究所だけ寄る)</option><option value="fixed">動かない</option><option value="chase">寄る</option>
+        </select></Field>
+        {DPS_SIM_NO_MOB_STAGES[c.stageId] && <span style={{ color: '#f59e0b' }}>雑魚は測定対象外(本編で通常湧きなし)</span>}
+      </div>
+      <div style={{ ...row, color: '#9ca3af' }}>
+        盤面(ランク{c.rank}): 上限 {(() => { const sp = dpsSimRankSpec(c.rank); return typeof sp.cap === 'number' ? sp.cap : `${sp.cap.min}→${sp.cap.max}`; })()}
+        {' '}/ 目標と間隔 {Object.entries(dpsSimRankSpec(c.rank).byKoma).map(([k, v]) => `${k} ${String(v.chaffTarget)}体・${String(v.cdMs)}ms`).join(' / ')}
+      </div>
+      {c.droppedKeys.length > 0 && <div style={{ ...row, color: '#fca5a5' }}>捨てたキー: {c.droppedKeys.join(' ')}</div>}
       <div style={row}>
         <span style={{ color: '#9ca3af' }}>入れる事件(既定=全部止める)</span>
         {DPS_SIM_EVENT_KINDS.map(k => (
@@ -203,7 +227,11 @@ const Hud = ({ onBack }: { onBack: () => void }) => {
         <div>DPS 実減 {fmt(m.damage.dpsReal)} / 数字 {fmt(m.damage.dpsNumbers)} / 直近10s {fmt(m.damage.dpsRecent10s)}</div>
         <div>一撃 最大 {fmt(m.hits.max, 0)} 平均 {fmt(m.hits.mean)} 会心率 {fmt(m.hits.critRate * 100, 0)}%</div>
         <div>撃破 {m.kills.total}({fmt(m.kills.perMin)}/分) 盤面 {m.board.current}/平均{fmt(m.board.mean)}/最大{m.board.max}</div>
-        <div>居座り外し {m.squat.removed} ランク {m.rank.last ?? '-'}</div>
+        <div>居座り外し {m.squat.removed} ランク {m.rank.last ?? '-'}{res?.mobMeasurable.ok === false && <span style={{ color: '#f59e0b' }}> 雑魚は測定対象外</span>}</div>
+        <div style={{ marginTop: 4 }}>手段ごと(実減 / 回数 / 最大 / 会心)</div>
+        {Object.entries(m.bySource).slice(0, 12).map(([k, v]) => (
+          <div key={k}>{k}: {fmt(v.real, 0)}({fmt(v.share * 100, 0)}%) {v.n}回 最大{fmt(v.max, 0)} 会心{v.crits}</div>
+        ))}
         <div style={{ marginTop: 4 }}>型ごとの撃破時間(当たってから / 湧いてから・秒)</div>
         {Object.entries(m.kills.byType).map(([t, v]) => (
           <div key={t}>{t}: {v.n}体 {fmt((v.meanTtkFromHitMs ?? NaN) / 1000, 2)} / {fmt(v.meanTtkFromSpawnMs / 1000, 2)} HP{fmt(v.meanMaxHp, 0)}</div>
@@ -219,8 +247,8 @@ const Hud = ({ onBack }: { onBack: () => void }) => {
         </details>
       )}
       <div style={row}>
-        <button style={btn} onClick={() => { const r = dpsSimResultNow(); if (r) downloadJson(r); }}>JSON保存</button>
-        <button style={btn} onClick={() => { const r = dpsSimResultNow(); if (r) void navigator.clipboard?.writeText(JSON.stringify(r)); }}>コピー</button>
+        <button style={btn} onClick={() => { void resolveDpsSimSites(dpsSimResultNow()).then(r => { if (r) downloadJson(r); }); }}>JSON保存</button>
+        <button style={btn} onClick={() => { void resolveDpsSimSites(dpsSimResultNow()).then(r => { if (r) void navigator.clipboard?.writeText(JSON.stringify(r)); }); }}>コピー</button>
         <button style={{ ...btn, background: '#7f1d1d' }} onClick={() => { stopDpsSim(); onBack(); }}>止めて設定へ</button>
       </div>
     </div>
@@ -250,6 +278,7 @@ const installWindowApi = (): void => {
     start: (config: unknown, opts?: Parameters<typeof startDpsSim>[1]) => startDpsSim(config, opts),
     stop: () => stopDpsSim(),
     result: () => dpsSimResultNow(),
+    resolve: (r?: DpsSimResult | null) => resolveDpsSimSites(r ?? dpsSimResultNow()),
     running: () => dpsSimRunning(),
     boss: (type: string, glenForm2 = false) => spawnDpsSimBoss(type, glenForm2),
     bosses: () => DPS_SIM_BOSSES.map(b => b.label),

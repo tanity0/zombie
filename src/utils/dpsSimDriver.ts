@@ -10,10 +10,11 @@
 //  - 近接に届かず10秒居座る雑魚は記録から外して消す(数は記録・監査の反映 7)。
 // ダメージ・湧き・敵の体力の式には一切触れない(受け入れ条件1)。
 import {
-  useGameStore, isKatanaMode, isBrawlerMode, meleeReachOf, KATANA_DASH_DISTANCE,
+  useGameStore, isKatanaMode, isBrawlerMode, isWhipMode, meleeReachOf, KATANA_DASH_DISTANCE,
 } from '../store/gameStore';
-import { AMMO_FIELD } from './weaponUtils';
-import { isCorpse, isBossType, activeAreaThresholds } from './enemyUtils';
+import { AMMO_FIELD, getActiveGun, getGuns, gunEffectiveRangePx } from './weaponUtils';
+import { isCorpse, isBossType, isPumpkinTier, activeAreaThresholds } from './enemyUtils';
+import { setDpsSimMoveInput, type DpsSimMoveInput } from './dpsSimFlag';
 import { isBrawlerBusy, brawlerTechCost } from './brawler';
 import { createCounterThreatState, decideCounterReaction, type CounterThreatState } from './playtestBot';
 import type { AmmoType, Enemy } from '../types/game';
@@ -28,6 +29,17 @@ export const dpsSimAreaAnchorDist = (area: number, thresholds: readonly number[]
   if (a >= 4) return thresholds[3] + 1500;
   return (thresholds[a - 1] + thresholds[a]) / 2;
 };
+
+/** 寄る時の入力(8方向)。向きの成分が 0.38(≒22.5°の帯)を超えた軸だけ押す。純関数。 */
+export const dpsSimChaseInput = (ux: number, uy: number): DpsSimMoveInput => ({
+  up: uy < -0.38, down: uy > 0.38, left: ux < -0.38, right: ux > 0.38,
+});
+/**
+ * 寄るか(縁どうしの距離 dist と、保ちたい射程 range)。射程の8割より遠ければ寄る・内側なら止まる(下がらない=被弾しないので)。純関数。
+ */
+export const dpsSimShouldChase = (dist: number, range: number): boolean => dist > range * 0.8;
+/** ボスの区分(dpsSim の計測と同じ: 強個体=パンプキン級とハンターは雑魚の側)。 */
+export const isDpsSimBossLike = (e: Pick<Enemy, 'type'>): boolean => isBossType(e.type) && e.type !== 'hunter' && !isPumpkinTier(e.type);
 
 /** 特殊操作1つ分の回し方(待ち明けを観測し、待ちの長さ÷0.7 の間隔で出す)。純関数の状態機械。 */
 export interface SpecialCadence { lastFireAt: number | null; readyAt: number | null }
@@ -56,7 +68,20 @@ export interface DpsSimDriverOpts {
   counterRate: number;
   /** 居座りで外した時に呼ぶ(計測へ数を渡す)。 */
   onSquatRemoved?: (e: Enemy) => void;
+  /** ボスとの間合い: chase=主力の射程に収まるよう寄る(既定)/ fixed=動かない。 */
+  bossEngage?: 'fixed' | 'chase';
+  /** 雑魚(研究所の置き敵)へ寄るか。true の間は居座りの掃除をしない(こちらから行く)。 */
+  mobChase?: boolean;
+  /** 2丁目の持ち替え(onEmpty=弾倉が空になったら弾の入ったもう1丁を構える)。 */
+  gunSwap?: 'none' | 'onEmpty';
 }
+
+/** そのビルドの主力の射程(刀・格闘・鞭=近接の届く距離 / それ以外=構えた銃の射程。銃が無ければ近接)。 */
+export const dpsSimMainRange = (p: Parameters<typeof meleeReachOf>[0]): { kind: 'melee' | 'gun'; px: number } => {
+  if (isKatanaMode(p) || isBrawlerMode(p) || isWhipMode(p)) return { kind: 'melee', px: meleeReachOf(p) };
+  const gun = getActiveGun(p);
+  return gun ? { kind: 'gun', px: gunEffectiveRangePx(gun) } : { kind: 'melee', px: meleeReachOf(p) };
+};
 
 interface DriverState {
   opts: DpsSimDriverOpts;
@@ -71,6 +96,9 @@ interface DriverState {
   lastHurt: Map<string, { seenAt: number; lastHitAt: number; hp: number }>;
   counterPresses: number;
   specials: { katana: number; brawlerTech: number };
+  /** 寄った歩数(ボス/雑魚)・動いた距離・持ち替えの回数。 */
+  chase: { bossSteps: number; mobSteps: number; movedPx: number; lastX: number | null; lastY: number | null; range: { kind: string; px: number } | null };
+  gunSwaps: number;
 }
 let drv: DriverState | null = null;
 
@@ -79,11 +107,21 @@ export const beginDpsSimDriver = (opts: DpsSimDriverOpts): void => {
     opts, katana: createSpecialCadence(), brawler: createSpecialCadence(), brawlerWasBusy: false,
     counter: createCounterThreatState(), counterAcc: 0, lastHurt: new Map(), counterPresses: 0,
     specials: { katana: 0, brawlerTech: 0 },
+    chase: { bossSteps: 0, mobSteps: 0, movedPx: 0, lastX: null, lastY: null, range: null },
+    gunSwaps: 0,
   };
 };
-export const endDpsSimDriver = (): void => { drv = null; };
-export const dpsSimDriverStats = (): { counterPresses: number; katanaIssen: number; brawlerTech: number } =>
-  ({ counterPresses: drv?.counterPresses ?? 0, katanaIssen: drv?.specials.katana ?? 0, brawlerTech: drv?.specials.brawlerTech ?? 0 });
+export const endDpsSimDriver = (): void => { drv = null; setDpsSimMoveInput(null); };
+export interface DpsSimDriverStats {
+  counterPresses: number; katanaIssen: number; brawlerTech: number;
+  chase: { bossSteps: number; mobSteps: number; movedPx: number; range: { kind: string; px: number } | null };
+  gunSwaps: number;
+}
+export const dpsSimDriverStats = (): DpsSimDriverStats => ({
+  counterPresses: drv?.counterPresses ?? 0, katanaIssen: drv?.specials.katana ?? 0, brawlerTech: drv?.specials.brawlerTech ?? 0,
+  chase: { bossSteps: drv?.chase.bossSteps ?? 0, mobSteps: drv?.chase.mobSteps ?? 0, movedPx: drv?.chase.movedPx ?? 0, range: drv?.chase.range ?? null },
+  gunSwaps: drv?.gunSwaps ?? 0,
+});
 /** 置き場所を変える(出撃の直後に区域の帯の中央へ)。 */
 export const setDpsSimAnchor = (x: number, y: number): void => { if (drv) { drv.opts.anchorX = x; drv.opts.anchorY = y; } };
 
@@ -97,8 +135,41 @@ export const dpsSimDriverStep = (gameTime: number): void => {
   const now = Date.now();
   let p = store.player;
 
+  // ── 寄る(ボス=主力の射程まで / 研究所=置き敵へ)。被弾はしない。動いた分は置き場所に取り込む ─────────────
+  let chasing = false;
+  {
+    const pcx0 = p.x + p.width / 2, pcy0 = p.y + p.height / 2;
+    if (d.chase.lastX !== null && d.chase.lastY !== null) d.chase.movedPx += Math.hypot(p.x - d.chase.lastX, p.y - d.chase.lastY);
+    d.chase.lastX = p.x; d.chase.lastY = p.y;
+    const live = store.enemies.filter(e => !isCorpse(e) && e.health > 0);
+    // ボス=起きている物だけ(研究所に置かれた眠っている偶像へは寄らない)。雑魚へ寄るのはボス以外だけ。
+    const bosses = d.opts.bossEngage !== 'fixed' ? live.filter(e => isDpsSimBossLike(e) && !e.dormant) : [];
+    const pool = bosses.length > 0 ? bosses : d.opts.mobChase ? live.filter(e => !isDpsSimBossLike(e)) : [];
+    let tgt: Enemy | null = null, tgtD = Infinity;
+    for (const e of pool) {
+      const ddx = Math.max(0, Math.abs(e.x + e.width / 2 - pcx0) - e.width / 2);
+      const ddy = Math.max(0, Math.abs(e.y + e.height / 2 - pcy0) - e.height / 2);
+      const dd = Math.hypot(ddx, ddy);
+      if (dd < tgtD) { tgtD = dd; tgt = e; }
+    }
+    if (tgt) {
+      const main = dpsSimMainRange(p);
+      // 研究所の置き敵は視界(起床)まで寄る=眠ったままでは当たらない。
+      const range = bosses.length === 0 && tgt.dormant ? Math.min(main.px, 150) : main.px;
+      d.chase.range = { kind: main.kind, px: range };
+      chasing = true; // 寄る相手が居る間は置き場所を固定しない(戻さない)
+      if (dpsSimShouldChase(tgtD, range)) {
+        const tc = enemyCenter(tgt);
+        const l = Math.hypot(tc.x - pcx0, tc.y - pcy0) || 1;
+        setDpsSimMoveInput(dpsSimChaseInput((tc.x - pcx0) / l, (tc.y - pcy0) / l));
+        if (bosses.length > 0) d.chase.bossSteps++; else d.chase.mobSteps++;
+      } else setDpsSimMoveInput(null);
+    } else setDpsSimMoveInput(null);
+    if (chasing) { d.opts.anchorX = p.x; d.opts.anchorY = p.y; }
+  }
+
   // ── 置き場所・体力・弾 ──────────────────────────────────────────────
-  const moving = (p.katanaDashUntil ?? 0) > now || (p.lungeUntil ?? 0) > now || (p.wireDashUntil ?? 0) > now
+  const moving = chasing || (p.katanaDashUntil ?? 0) > now || (p.lungeUntil ?? 0) > now || (p.wireDashUntil ?? 0) > now
     || (p.wireHopUntil ?? 0) > now || isBrawlerBusy(p.brawler);
   const hp = Math.max(1, Math.round(p.maxHealth * d.opts.hpFrac));
   const patch: Partial<typeof p> = {};
@@ -126,13 +197,23 @@ export const dpsSimDriverStep = (gameTime: number): void => {
     if (!rec) { d.lastHurt.set(e.id, { seenAt: gameTime, lastHitAt: gameTime, hp: e.health }); continue; }
     if (e.health < rec.hp) rec.lastHitAt = gameTime;
     rec.hp = e.health;
-    if (!isBossType(e.type) && !e.fixed && gameTime - rec.lastHitAt >= DPS_SIM_SQUAT_MS) {
+    if (!d.opts.mobChase && !isBossType(e.type) && !e.fixed && gameTime - rec.lastHitAt >= DPS_SIM_SQUAT_MS) {
       d.opts.onSquatRemoved?.(e);
       useGameStore.getState().removeEnemy(e.id);
       d.lastHurt.delete(e.id);
     }
   }
   for (const id of [...d.lastHurt.keys()]) if (!seen.has(id)) d.lastHurt.delete(id);
+
+  // ── 2丁目の持ち替え(onEmpty: 構えた銃の弾倉が空で、もう1丁に弾が入っていれば構える=HUDの銃の枠を押す) ─────────
+  if (d.opts.gunSwap === 'onEmpty') {
+    const pp = useGameStore.getState().player;
+    const act = getActiveGun(pp);
+    if (act && !act.noAmmo && (act.magazine ?? 0) <= 0) {
+      const other = getGuns(pp).find(w => w.id !== act.id && (w.noAmmo || (w.magazine ?? 0) > 0));
+      if (other) { useGameStore.getState().setActiveWeapon(other.id); d.gunSwaps++; }
+    }
+  }
 
   // ── 狙う相手(一番近い生きている敵) ──────────────────────────────────
   const pcx = p.x + p.width / 2, pcy = p.y + p.height / 2;

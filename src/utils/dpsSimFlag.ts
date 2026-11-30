@@ -102,6 +102,27 @@ export interface DpsSimHooks {
   onDrop?: (type: string, value: number) => void;
   /** 経験値が入ろうとした(gainExperience の入口。sim はここで入れない)。 */
   onXp?: (amount: number) => void;
+  /**
+   * 1発が敵の体力に適用された(damageEnemy の末尾・damageEnemy を通らない5関数の貯める口)。値は変えない。
+   * real=実際に減った体力(残り体力で頭打ち)/amount=適用しようとした量。key=熟練度の出どころ(withMastery)。
+   * via=適用点('damageEnemy' か、直接減らす関数の名と枝)。
+   */
+  onHit?: (h: DpsSimHit) => void;
+}
+export interface DpsSimHit {
+  enemyId: string;
+  enemyType: string;
+  amount: number;
+  real: number;
+  crit: boolean;
+  key: string | null;
+  execute: boolean;
+  via: string;
+  channel?: string | null;
+  blast?: boolean;
+  meleeFinish?: boolean;
+  /** カウンターの反撃(damageEnemy の postureImpact='counter')。 */
+  counter?: boolean;
 }
 let hooks: DpsSimHooks = {};
 export const setDpsSimHooks = (h: DpsSimHooks): void => { hooks = h; };
@@ -119,6 +140,13 @@ export const takeDpsSimBossRequest = (): DpsSimBossRequest | null => {
   bossRequest = null;
   return r;
 };
+// ── 移動の入力の上書き(ボス・研究所の置き敵へ寄る=監査後の追加 6/5)。useGameLoop の movePlayer の入力をこれに差し替える ──
+export interface DpsSimMoveInput { up: boolean; down: boolean; left: boolean; right: boolean }
+let moveInput: DpsSimMoveInput | null = null;
+export const setDpsSimMoveInput = (i: DpsSimMoveInput | null): void => { moveInput = i; };
+/** sim が寄っている間の入力(sim でない・寄っていなければ null=本編の入力のまま)。 */
+export const dpsSimMoveInput = (): DpsSimMoveInput | null => (isDpsSimRun() ? moveInput : null);
+
 /** sim が出した裏ボスの型(裏ボスのコントローラが掴む手掛かり)。null=出していない。 */
 let simHiddenBossType: string | null = null;
 export const setDpsSimHiddenBossType = (t: string | null): void => { simHiddenBossType = t; };
@@ -145,6 +173,8 @@ export const onDpsSimRenderChange = (fn: () => void): (() => void) => {
 export interface DpsSimInjection {
   /** 銃(CATALOG のキー=種類とTierを含む)。 */
   gunKey: string;
+  /** 2丁目の銃(別の種類のみ・null=なし)。持ち替えは本編どおり(最初は1丁目を構える)。 */
+  gunKey2?: string | null;
   /** 近接武器(CATALOG の近接キー)。null=近接なし。 */
   meleeKey: string | null;
   /** サブウェポン(所持の並び)と各Lv。 */

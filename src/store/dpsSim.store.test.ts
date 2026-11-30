@@ -24,6 +24,9 @@ const { masteryMultOf } = await import('../utils/mastery');
 const { growthAttackMult } = await import('../utils/playerUpgrades');
 const { STAT_CARD_ATK } = await import('../utils/upgradeUtils');
 const { getActiveGun } = await import('../utils/weaponUtils');
+const { getGuns } = await import('../utils/weaponUtils');
+const { spawnEnemyAt } = await import('../utils/enemyUtils');
+const { withMastery } = await import('../utils/masteryRun');
 
 const begin = (c: Partial<import('../utils/dpsSimConfig').DpsSimConfig>) => {
   const conf = cfg.normalizeDpsSimConfig(c);
@@ -83,5 +86,46 @@ describe('出撃時の差し込み(resetGame の焼き込み)', () => {
     const p = useGameStore.getState().player;
     expect(p.levelAtkMult).toBe(1);
     expect(getActiveGun(p)?.key).not.toBe('rifle-t3');
+  });
+});
+
+describe('足した角度の配線(2回目の発注)', () => {
+  it('銃2丁目を持って出る(構えるのは1丁目)', () => {
+    const p = begin({ gunKey: 'rifle-t3', gunKey2: 'shotgun-t2' });
+    expect(getGuns(p).map(w => w.key)).toEqual(['rifle-t3', 'shotgun-t2']);
+    expect(getActiveGun(p)?.key).toBe('rifle-t3');
+  });
+  it('1発の出どころ: damageEnemy の末尾で、出どころのキー・実際に減った体力(残り体力で頭打ち)を知らせる', () => {
+    begin({ stageId: 'stage-1' });
+    const e = spawnEnemyAt('zombie', 5000, 5000, 0);
+    e.health = e.maxHealth = 50;
+    useGameStore.getState().addEnemy(e);
+    const got: import('../utils/dpsSimFlag').DpsSimHit[] = [];
+    flag.setDpsSimHooks({ onHit: h => { got.push(h); } });
+    withMastery('rifle-t3', () => useGameStore.getState().damageEnemy(e.id, 30, false, false, false, 'gun'));
+    withMastery('rifle-t3', () => useGameStore.getState().damageEnemy(e.id, 999, false, true, false, 'gun'));
+    flag.setDpsSimHooks({});
+    expect(got.length).toBe(2);
+    expect(got[0]).toMatchObject({ enemyId: e.id, key: 'rifle-t3', channel: 'gun', via: 'damageEnemy', crit: false });
+    expect(got[0].real).toBeCloseTo(50 - (useGameStore.getState().enemies.find(x => x.id === e.id)?.health ?? 0) - got[1].real, 5);
+    expect(got[0].real).toBeGreaterThan(0);
+    expect(got[1].real).toBeGreaterThan(0);
+    expect(got[1].amount).toBeGreaterThan(got[1].real); // 残り体力で頭打ち
+    expect(got[0].real + got[1].real).toBeLessThanOrEqual(50);
+    expect(got[1].crit).toBe(true);
+  });
+  it('sim でなければ出どころを知らせない(本編は何も変わらない)', () => {
+    flag.__setDpsSimRunForTest(false);
+    try {
+      flag.setDpsSimInjection(null); flag.setDpsSimRuntime(null);
+      useGameStore.getState().resetGame('warrior');
+      const e = spawnEnemyAt('zombie', 5000, 5000, 0);
+      useGameStore.getState().addEnemy(e);
+      let n = 0;
+      flag.setDpsSimHooks({ onHit: () => { n++; } });
+      useGameStore.getState().damageEnemy(e.id, 5, false, false, false, 'gun');
+      flag.setDpsSimHooks({});
+      expect(n).toBe(0);
+    } finally { flag.__setDpsSimRunForTest(null); }
   });
 });

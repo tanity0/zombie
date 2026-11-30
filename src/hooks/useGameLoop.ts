@@ -243,7 +243,8 @@ import { BOUNTY_TYPE_BY_STAGE } from '../config/stageDifficulty';
 import { stageBossDiffMults } from '../utils/stageDiffMults';
 import { makeDpsSimRaf } from '../utils/dpsSimClock';
 import { dpsSimDriverStep } from '../utils/dpsSimDriver';
-import { dpsSimCrit, dpsSimBlocks, takeDpsSimBossRequest, setDpsSimHiddenBossType, dpsSimHiddenBossType, isDpsSimRun } from '../utils/dpsSimFlag'; // DPSシミュレーションモード(依存ゼロの葉・research/DPS_SIM_PLAN.md)
+import { makerBossMaxHealth } from '../utils/makerBossHealth'; // ボスメーカー/DPSシミュレーションのボスの最大体力(本編の出現と同じ式を1回)
+import { dpsSimCrit, dpsSimBlocks, takeDpsSimBossRequest, setDpsSimHiddenBossType, dpsSimHiddenBossType, isDpsSimRun, dpsSimMoveInput } from '../utils/dpsSimFlag'; // DPSシミュレーションモード(依存ゼロの葉・research/DPS_SIM_PLAN.md)
 import { BOT_PARAM } from '../utils/botFlag';
 import { getMasteryReport, withMastery } from '../utils/masteryRun';
 import { masteryMultOf, burnRefreshMastery, objectMasteryMult, guardianMasteryMult, meleeMasteryKeyOf } from '../utils/mastery';
@@ -10657,16 +10658,22 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             // ★フィル(社長報告2026-10-02「ボスモードのフィルのHPやたら低くない?」): 型の既定HPは仮置きの500で、
             // **出す経路は必ず台帳(stage-ex1)で上書きする**決まり(config/bossHealth.ts)。本編の出現ブロックは
             // 上書きしていたが、部屋のこの経路だけ抜けていて500のまま戦っていた。倍率は計測路なので1.0。
+            // ★最大体力は本編の出現と同じ式を1回だけ(utils/makerBossHealth・フィルは天使の枝に入っても2回掛けない)。
+            const makerBaseHp = mk.health;
+            const makerHp = (bountyArea: number | null): number => makerBossMaxHealth({
+              type: makerBossNow, spawnedHealth: makerBaseHp, stageId: getSelectedStageId(), hpMult: stageBossDiffMults().hp,
+              glenForm2: makerGlenForm2, bountyBaseHp: bountyArea === null ? null : bountyMaxHealth(bountyArea, newGameTime),
+            });
             if (makerBossNow === 'phillboss') {
               const phMult = stageBossDiffMults();
-              mk.health = mk.maxHealth = Math.round(stageBossHealthFor('stage-ex1') * phMult.hp);
+              mk.health = mk.maxHealth = makerHp(null);
               mk.damage = Math.round(mk.damage * phMult.dmg);
             }
             // 賞金首(§6.38)はHPが「基準値×実効難易度倍率」で後から決まる型なので、自然湧き
             // (spawnBountyEncounter)と同じ式をここでも通す。帰巣(リーシュ)の原点も置いておく。
             if (isBountyType(makerBossNow)) {
               // ステージ係数は本編の自然湧き(spawnBountyEncounter)と同じく掛ける(ボスメーカー=計測路では1.0が返る=従来どおり)。
-              const mkHp = Math.round(bountyMaxHealth(areaIndexForPos(mk.x + mk.width / 2, mk.y + mk.height / 2), newGameTime) * stageBossDiffMults().hp);
+              const mkHp = makerHp(areaIndexForPos(mk.x + mk.width / 2, mk.y + mk.height / 2));
               mk.health = mkHp; mk.maxHealth = mkHp;
               mk.homeX = mk.x; mk.homeY = mk.y;
               mk.aggroRange = BOUNTY_AGGRO_RANGE_DEFAULT;
@@ -10684,7 +10691,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             //   `spawnEnemyAt` は書かないので未設定=最初の判定でそのまま技へ入れる。
             if (makerBossNow === 'giantbat') {
               const cbMult = stageBossDiffMults();
-              mk.health = mk.maxHealth = Math.round(stageBossHealthFor(getSelectedStageId()) * cbMult.hp);
+              mk.health = mk.maxHealth = makerHp(null); // ステージ7の形態1の ×GLEN_FORM1_HP_MULT も込み
               mk.damage = Math.round(mk.damage * cbMult.dmg);
               mk.homeX = mk.x; mk.homeY = mk.y;
               mk.aggroRange = GIANT_AGGRO_RANGE;
@@ -10699,8 +10706,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 mk.isStoryBoss = true;
                 mk.storyBossVariant = 'stage-7';
                 mk.glenForm = makerGlenForm2 ? 2 : 1;
-                if (mk.glenForm === 1) mk.health = mk.maxHealth = Math.round(mk.maxHealth * GLEN_FORM1_HP_MULT);
-                else mk.glenVolleyAt = newGameTime;
+                if (mk.glenForm === 2) mk.glenVolleyAt = newGameTime; // 形態1の最大HP×GLEN_FORM1_HP_MULT は makerHp に込み
                 const gcx = mk.x + mk.width / 2, gcy = mk.y + mk.height / 2;
                 mk.width *= 2; mk.height *= 2;
                 mk.x = gcx - mk.width / 2; mk.y = gcy - mk.height / 2;
@@ -10716,9 +10722,10 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               }
             }
             // 天使・裏ボス・偶像: 本編の出現と同じステージ係数を掛ける(ボスメーカー=計測路では1.0が返る=従来どおり)。
-            if (isGate2AngelBoss(makerBossNow) || isHiddenControllerBoss(makerBossNow) || makerBossNow === 'idol') {
+            // フィル(天使の判定に入る)は上の枝で係数を掛け済み=ここへ入れない(2回掛けない)。
+            if ((isGate2AngelBoss(makerBossNow) || isHiddenControllerBoss(makerBossNow) || makerBossNow === 'idol') && makerBossNow !== 'phillboss') {
               const amMult = stageBossDiffMults();
-              mk.health = mk.maxHealth = Math.round(mk.health * amMult.hp);
+              mk.health = mk.maxHealth = makerHp(null);
               mk.damage = Math.round(mk.damage * amMult.dmg);
             }
             if (!BOSS_MAKER) setDpsSimHiddenBossType(isHiddenControllerBoss(makerBossNow) ? makerBossNow : null);
@@ -11077,7 +11084,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         movePlayer(
           corridorRunIn ? { up: true, down: false, left: false, right: false }
             : endingStage ? { up: false, down: false, left: false, right: true }
-            : inputState,
+            : (dpsSimMoveInput() ?? inputState), // DPSシミュレーションがボス・置き敵へ寄る間だけ(sim でなければ null=本編の入力のまま)
           deltaTime * MOVE_SPEED_MULT * (endingStage ? endingPhillVelMult * ENDING_PHILL_SPEED_MULT : 1),
         );
         // リロードの歩き/立ち止まり補正(歩く=1.2倍遅い/止まる=1.2倍早い)。reloadEndsAt は実時間の締切なので実時間のフレーム差で
