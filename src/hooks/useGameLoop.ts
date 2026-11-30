@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { counterMoveKeyOf } from '../utils/postureChip'; // ★体勢の削り: カウンターの技のキー(research/dps-sim/POSTURE_SPEC.md)
 import { playerAutoFireAllowed } from '../utils/autoFireToggle'; // 銃の装備を外している間は撃たない(装備中の銃の枠タップ)
 import { projSeen, projSeenPlayer, projBoxFullyOffPlayer, projScreenYFracOr, projViewPlayer, projGameEdgePoint } from '../utils/projGameView'; // ★#38=A: ?proj=1 の「見えているか」はゲームの画面(§3-9d)
 import { brawlerHeldNow, brawlerLiftHoldNow } from '../utils/brawlerCombo'; // 格闘の食らいの固まり(ボス級も・§11-1)
@@ -135,7 +136,10 @@ import {
   abilityInvulnPatch, // 技の無敵(sourceId 付きの攻撃も弾く)
   resolveBountyMove, // 対策室の賞金首を近くへ出す時に、木・建物の中へ置かない
   retaliationReadyTarget, // レッドカウンターのチュートリアル: 矢印が出ている時だけ出す(矢印の描画と同じ1本)
+  isEnemyInCritState, type DamagePostureSpec, // ★体勢の削り(research/dps-sim/POSTURE_SPEC.md)
 } from '../store/gameStore';
+import { attackChip, reflectChip, gunShotChip } from '../utils/postureChip'; // ★体勢の削りの台帳(research/dps-sim/POSTURE_SPEC.md)
+import { gunShotPostureChip, GHOST_GUN_WEAPON_KEY, ghostFiredGunKey } from '../utils/weaponUtils';
 import { shieldBlocksArea, shieldBlocksLine, splitBeamAtShield, beamStripsHit } from '../world/shieldBlock'; // research/SHIELD_BLOCK.md
 import { METAL_PALETTE, shieldBeamPalette, reflectAlongTravel, takeTechniqueStart, BEAM_HOLD_TICK_MS, beamHoldGain, type GuardPalette, type TechniqueGateState } from '../utils/shieldGuardFx'; // 防いだ演出の色・間引き・曲線(第2回クリエイティブ監査)
 import { resolveRescueSpawnDirection } from '../utils/rescueQuestSpawn'; // 二人組クエストv2(§2-3・B2)
@@ -8054,7 +8058,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 const dmg = iai ? 0 : counterReplyDamage(counterBase, cp, BOSS_CRIT_DAMAGE_MULT) * masteryMultOf(cp, counterMk);
                 // 社長指示: トールのカウンターは必ずクリティカル扱いにする(裏ボス完全気絶=bumpBossCritの
                 // カウントに乗せる。他の裏ボス共通のパリィ演出は非crit踏襲のままここだけ変更)。
-                withMastery(counterMk, () => damageEnemy(boss.id, dmg, false, true, false, 'other', 'player', 'counter'));
+                withMastery(counterMk, () => damageEnemy(boss.id, dmg, false, true, false, 'other', 'player', 'counter', 1, null, undefined, undefined, { moveKey: counterMoveKeyOf(boss) })); // ★体勢: 防いだ技の重み(中断前の state)
                 if (dmg > 0) spawnDamageNumber(bcx, boss.y, dmg, true, { enemyId: boss.id });
                 playSfx('headshot');
                 // 社長指示: 「これは普通のクリティカルです」= 通常のクリ演出(金の衝撃波+火花+発光。
@@ -8165,7 +8169,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 const counterBase = getActiveGun(cp)?.damage ?? 12;
                 const counterMk = counterMasteryKeyOf(cp); // 熟練度: カウンターの反撃=装備している近接の手段(格闘=brawler/それ以外=装備している近接武器)
                 const dmg = iai ? 0 : counterReplyDamage(counterBase, cp, BOSS_CRIT_DAMAGE_MULT) * masteryMultOf(cp, counterMk);
-                withMastery(counterMk, () => damageEnemy(boss.id, dmg, false, true, false, 'other', 'player', 'counter'));
+                withMastery(counterMk, () => damageEnemy(boss.id, dmg, false, true, false, 'other', 'player', 'counter', 1, null, undefined, undefined, { moveKey: counterMoveKeyOf(boss) })); // ★体勢: 防いだ技の重み(中断前の state)
                 if (dmg > 0) spawnDamageNumber(bcx, boss.y, dmg, true, { enemyId: boss.id });
                 playSfx('headshot');
                 spawnRing(hitX, hitY, 8, 46, 'rgba(253,224,71,0.95)', 3, 300);
@@ -9149,7 +9153,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   const band = jormSlamBand(boss, jormSlamReach(k, HB_JO.slam.reaches));
                   useGameStore.setState(state => ({
                     pumpkinBlasts: [...state.pumpkinBlasts, {
-                      x: bcx, y: bcy, radius: band.halfWidth, damage: boss.damage, enemyId: boss.id, moveKey: 'jo-slam', retaliate: true, // 被弾反撃の対象(ヨルムンガルドの叩きつけ)
+                      x: bcx, y: bcy, radius: band.halfWidth, damage: boss.damage, enemyId: boss.id, moveKey: 'jo-slam', postureKey: `jo-slam#${Math.min(3, k)}`, retaliate: true, // 被弾反撃の対象(ヨルムンガルドの叩きつけ)
                       capsule: { fx: band.fx, fy: band.fy, tx: band.tx, ty: band.ty, halfWidth: band.halfWidth },
                       origin: { x: bcx, y: bcy }, // research/SHIELD_BLOCK.md §1-1: 叩きつけの起点=bcx,bcy
                     }],
@@ -14770,7 +14774,9 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 // フィニッシュ成立時はダメージ/数字を共有アクションが既に出しているので二重に出さない。
                 const ghostMeleeKilled = ghostFinish
                   ? ghostFinish.killed
-                  : withMastery('none', () => damageEnemy(boundBoss.id, dmg, false, ghostMeleeCrit, false, null, 'ghost'), { mult: ghostMeleeMm }); // 熟練度: 守護霊=貯めない(none)
+                  : withMastery('none', () => damageEnemy(boundBoss.id, dmg, false, ghostMeleeCrit, false, null, 'ghost', null, 1, null, undefined, undefined,
+                    // ★体勢(社長「守護霊も削って」): 守護霊の近接の振り=本人の振りと同じ表(ナイフ・刀の自動・鞭の先端以外はどれも0)・当たる前の敵がクリティカル中なら5。
+                    { chip: attackChip('knife-swing', { meleeCrit: isEnemyInCritState(boundBoss, gameTime) }) }), { mult: ghostMeleeMm }); // 熟練度: 守護霊=貯めない(none)
                 if (!ghostFinish) spawnDamageNumber(btcx, btcy, dmg, ghostMeleeCrit, { enemyId: boundBoss.id });
                 spawnBurst(btcx, bccy, (ghostMeleeCrit || ghostFinish !== null) ? '#fde047' : '#9fd8ff', 6);
                 // v0.25.2479(プレイヤー近接ヒットとのパリティ=triggerCounterのslashAt処理と同型):
@@ -15311,7 +15317,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 const tMk: MasteryKey = turret.masteryKey ?? 'none'; // 熟練度: 本人のタレット=turret・守護霊=none(v2 §4-2)
                 const tMm = objectMasteryMult(turret, useGameStore.getState().player, tMk); // 守護霊のタレット=作る所で確定した倍率
                 const dmg = Math.max(1, Math.round(TURRET_EXPLOSION_DAMAGE * tExMult * (0.55 + falloff * 0.45) * tMm));
-                const killed = withMastery(tMk, () => damageEnemy(enemy.id, dmg, true, false, false, 'dot'), { mult: tMm }); // 召喚(タレット)の爆風=揺らさない(SHAKE_UNIFY §2-0・v0.25.4284)
+                const killed = withMastery(tMk, () => damageEnemy(enemy.id, dmg, true, false, false, 'dot', 'player', null, 1, null, undefined, undefined, { skip: true }), { mult: tMm }); // 召喚(タレット)の爆風=揺らさない(SHAKE_UNIFY §2-0・v0.25.4284)。★体勢: タレット=0(本人・守護霊とも・POSTURE_SPEC §3)
                 spawnDamageNumber(ex, enemy.y, dmg, false, { enemyId: enemy.id });
                 if (killed) {
                   playEnemyDeath();
@@ -15475,7 +15481,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               const dMk: MasteryKey = decoy.masteryKey ?? 'none'; // 熟練度: 本人のデコイ=decoy・守護霊=none
               const dMm = objectMasteryMult(decoy, useGameStore.getState().player, dMk); // 守護霊のデコイ=作る所で確定した倍率
               const dmg = Math.max(1, Math.round(decoy.damage * dExMult * (0.55 + falloff * 0.45) * dMm));
-              const killed = withMastery(dMk, () => damageEnemy(enemy.id, dmg, true), { mult: dMm }); // 爆発=ボス系には非致死
+              const killed = withMastery(dMk, () => damageEnemy(enemy.id, dmg, true, false, false, 'other', 'player', null, 1, null, undefined, undefined, { skip: true }), { mult: dMm }); // 爆発=ボス系には非致死。★体勢: デコイの爆風=0(本人・守護霊とも・監査の指摘5の差し替え)
               spawnDamageNumber(ex, enemy.y, dmg, false, { enemyId: enemy.id });
               if (!killed && !resistsChipKnockback(enemy.type)) { // v0.25.3494(案A): 旧リストを一本化
                 const norm = Math.max(0.001, dist);
@@ -15902,7 +15908,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 const fkMk: MasteryKey = knife.masteryKey ?? 'none'; // 熟練度: 本人の発火ナイフ=fire-knife・守護霊=none
                 const fkMm = objectMasteryMult(knife, useGameStore.getState().player, fkMk); // 守護霊の発火ナイフ=作る所で確定した倍率
                 const splashDamage = Math.max(1, Math.round(FIRE_KNIFE_EXPLOSION_DAMAGE * fkExMult * fkOutMult * (0.55 + falloff * 0.45) * fkMm));
-                const killed = withMastery(fkMk, () => damageEnemy(enemy.id, splashDamage, true, false, false, knife.ownerGhost ? 'dot' : 'other'), { mult: fkMm }); // 爆風。守護霊の火ナイフは揺らさない(v0.25.4286)
+                const killed = withMastery(fkMk, () => damageEnemy(enemy.id, splashDamage, true, false, false, knife.ownerGhost ? 'dot' : 'other', 'player', null, 1, null, undefined, undefined, knife.ownerGhost ? { chip: attackChip('blast') } : undefined), { mult: fkMm }); // 爆風。守護霊の火ナイフは揺らさない(v0.25.4286)。★体勢: 守護霊の火ナイフの爆風も本人と同じ1%('dot' の目印は受け皿で削らないので明示)
                 fkHitCount += 1;
                 spawnDamageNumber(ex, enemy.y, splashDamage, false, { enemyId: enemy.id });
                 spawnBurst(ex, ey, '#b91c1c', 4);
@@ -16009,7 +16015,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   const { x: ex, y: ey } = blastAnchorOf(e, bx, by); // 変異塊の代理は箱の中で爆心に一番近い点(LAB_CRAWLER §4)
                   if (Math.hypot(ex - bx, ey - by) > r) continue;
                   if (boomWalls.length > 0 && segmentBlocked(bx, by, ex, ey, boomWalls)) continue; // 壁越し不可
-                  const killed = withMastery(boomMk, () => damageEnemy(e.id, dmg, true), { mult: boomMm }); // 爆発=ボス系には非致死 // 浮き: ドローンブーメランの停止中の持続の当たり(爆発の絵ではない・連続で浮かせない)
+                  const killed = withMastery(boomMk, () => damageEnemy(e.id, dmg, true, false, false, 'other', 'player', null, 1, null, undefined, undefined, { skip: true }), { mult: boomMm }); // ★体勢: ドローン=0(爆発の絵ではない持続の当たり・POSTURE_SPEC §3)。爆発=ボス系には非致死 // 浮き: ドローンブーメランの停止中の持続の当たり(爆発の絵ではない・連続で浮かせない)
                   spawnDamageNumber(ex, e.y, dmg, false, { enemyId: e.id });
                   if (killed) {
                     playEnemyDeath();
@@ -16045,7 +16051,9 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           mk: MasteryKey,
           burstColor: string, xpIdPrefix: string,
           // 撃たれた時の押し戻し(アイドル・変異塊)の向きの起点(銃の光線/扇=プレイヤーの中心・金環=レーザーの根元)。渡した時だけ打刻する。
-          recoilFrom?: { x: number; y: number },
+          recoilFrom: { x: number; y: number } | undefined,
+          // 銃の光線か(体勢の chip を作るか)。アイレーザー・火炎放射器・氷槍の床(氷槍ライフルの置き物=銃の当たり)=true、金環(サブウェポン)=false。
+          isGunBeam: boolean,
         ): void => {
           if (hits.length === 0) return;
           const pulseRecoil = new Map<string, ShotHitAcc>();
@@ -16066,7 +16074,11 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             const dmg = Math.max(1, Math.round(pulseDamage * outMult * beamMm));
             // nonLethalBoss は v0.25.1571 で廃止済み(引数は互換のため残置・実際は爆発以外も
             // ボスを倒せる)なので値は無関係。damageChannel='other'・クリなし(§19-2b)。
-            const killed = withMastery(beamMk, () => damageEnemy(e.id, dmg, false, false, false, 'dot', hateSource), { mult: beamMm }); // 連続源(光線の脈)=揺らさない(SHAKE_UNIFY §2-0・v0.25.4284)
+            // ★体勢(research/dps-sim/POSTURE_SPEC.md §6 A2・監査2巡目の指摘1): 銃の光線(isGunBeam=アイレーザー・氷槍の床・火炎放射器。本人・守護霊)は
+            // 普段は0、当たる前の敵がクリティカル中なら銃弾と同じ最低1(この口を通るのは本人と守護霊だけ=召喚などは通らない)。
+            // 金環(サブウェポン)は銃ではないので、クリティカル中でも体勢は削らない(0)。
+            const beamPosture: DamagePostureSpec | undefined = isGunBeam && isEnemyInCritState(e, gameTime) ? { chip: gunShotChip(null, true) } : undefined;
+            const killed = withMastery(beamMk, () => damageEnemy(e.id, dmg, false, false, false, 'dot', hateSource, null, 1, null, undefined, undefined, beamPosture), { mult: beamMm }); // 連続源(光線の脈)=揺らさない(SHAKE_UNIFY §2-0・v0.25.4284)
             if (recoilFrom && hasShotRecoil(e.type)) {
               // 脈は継続扱い=押し続ける力(stampShotHits の stream)。向き=起点→当たった敵(光線/扇の進む向き)。
               const cur = useGameStore.getState().enemies.find(x => x.id === e.id);
@@ -16142,7 +16154,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                     const pulseBeam = pulses[0];
                     const hits = pickBeamHits(pulseBeam.ax, pulseBeam.ay, pulseBeam.bx, pulseBeam.by, pulseBeam.halfWidth, aimableEnemies);
                     useGameStore.getState().breakEggsWhere(egg => eggInBeam(egg, pulseBeam.ax, pulseBeam.ay, pulseBeam.bx, pulseBeam.by, pulseBeam.halfWidth)); // ★卵も割る(2026-11-09)
-                    applyBeamPulse(hits, pulseBeam.damage, ring.ownerGhostId, 'gold-ring', '#fde68a', 'pickup-xp-gold-ring', { x: pulseBeam.ax, y: pulseBeam.ay });
+                    applyBeamPulse(hits, pulseBeam.damage, ring.ownerGhostId, 'gold-ring', '#fde68a', 'pickup-xp-gold-ring', { x: pulseBeam.ax, y: pulseBeam.ay }, false);
                   }
                   nextRings.push({ ...ring, beam: survBeams[0] ?? ring.beam });
                 } else { // 'fading'
@@ -16320,7 +16332,9 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                     const sDmg = Math.max(1, Math.round(strike.damage * (0.55 + sFalloff * 0.45)));
                     // UNIQUE_WEAPONS.md §16-5c(バッチD検収A-2是正): 社長仕様「高い体勢値削り」。
                     // 'heavy'(パイルドライバーと同じ打撃種別枠)+ 1.5倍(SIGNAL_POSTURE_MULT)。
-                    const sKilled = withMastery(SIGNAL_WEAPON_KEY, () => damageEnemy(sgEnemy.id, sDmg, true, false, false, 'other', 'player', 'heavy', SIGNAL_POSTURE_MULT)); // 熟練度: シグナルランチャー(武器ごと。倍率は撃った時の strike.damage に掛け済み)
+                    // ★体勢(research/dps-sim/POSTURE_SPEC.md §3): シグナルランチャーは台帳の10%(爆発の一律1ではなく)。クリティカル中は最低1=10のまま。
+                    const sKilled = withMastery(SIGNAL_WEAPON_KEY, () => damageEnemy(sgEnemy.id, sDmg, true, false, false, 'other', 'player', 'heavy', SIGNAL_POSTURE_MULT, null, undefined, undefined,
+                      { chip: attackChip('signal-launcher') })); // 熟練度: シグナルランチャー(武器ごと。倍率は撃った時の strike.damage に掛け済み)
                     spawnDamageNumber(sex, sgEnemy.y, sDmg, false, { enemyId: sgEnemy.id });
                     spawnBurst(sex, sey, '#b91c1c', 4);
                     if (sKilled) {
@@ -16356,7 +16370,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               for (const pulseBeam of floorPulses) {
                 const hits = pickBeamHits(pulseBeam.ax, pulseBeam.ay, pulseBeam.bx, pulseBeam.by, pulseBeam.halfWidth, ilEnemies);
                 useGameStore.getState().breakEggsWhere(egg => eggInBeam(egg, pulseBeam.ax, pulseBeam.ay, pulseBeam.bx, pulseBeam.by, pulseBeam.halfWidth)); // ★卵も割る(2026-11-09)
-                applyBeamPulse(hits, pulseBeam.damage, undefined, gunMasteryKeyOfWeaponKey(ICE_LANCE_WEAPON_KEY) ?? 'none', '#a5e6ff', 'pickup-xp-icelance-floor');
+                applyBeamPulse(hits, pulseBeam.damage, undefined, gunMasteryKeyOfWeaponKey(ICE_LANCE_WEAPON_KEY) ?? 'none', '#a5e6ff', 'pickup-xp-icelance-floor', undefined, true);
               }
               if (changed) ilState.setIceLanceFloors(nextFloors);
             }
@@ -16524,7 +16538,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                     if (gameTime >= eyeLaserNextPulseRef.current) {
                       const hits = pickBeamHits(elPcx, elPcy, end2.x, end2.y, EYE_LASER_HALFWIDTH, elAimable);
                       useGameStore.getState().breakEggsWhere(egg => eggInBeam(egg, elPcx, elPcy, end2.x, end2.y, EYE_LASER_HALFWIDTH)); // ★卵も割る(2026-11-09)
-                      applyBeamPulse(hits, elGun.eyeLaserPulseDamage ?? 0, undefined, gunMasteryKeyOfWeaponKey(EYE_LASER_WEAPON_KEY) ?? 'none', '#ff8a3d', 'pickup-xp-eyelaser', { x: elPcx, y: elPcy });
+                      applyBeamPulse(hits, elGun.eyeLaserPulseDamage ?? 0, undefined, gunMasteryKeyOfWeaponKey(EYE_LASER_WEAPON_KEY) ?? 'none', '#ff8a3d', 'pickup-xp-eyelaser', { x: elPcx, y: elPcy }, true);
                       eyeLaserNextPulseRef.current += EYE_LASER_PULSE_MS;
                     }
                     // ★A-3/A-4是正: 射線(毎tick)はstoreの専用フィールドへ。
@@ -16557,7 +16571,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           const flGunMk: MasteryKey = gunMasteryKeyOfWeaponKey(FLAMER_WEAPON_KEY) ?? 'none';
           const flMk: MasteryKey = ownerGhostId !== undefined ? 'none' : flGunMk;
           const flGhostMm = ownerGhostId !== undefined ? guardianMasteryMult(combatActorPlayer(ownerGhostId), flGunMk) : undefined;
-          applyBeamPulse(hits, pulseDamage, ownerGhostId, flGunMk, '#ff9d4d', ownerGhostId ? 'pickup-xp-flamer-ghost' : 'pickup-xp-flamer', { x: cx, y: cy });
+          applyBeamPulse(hits, pulseDamage, ownerGhostId, flGunMk, '#ff9d4d', ownerGhostId ? 'pickup-xp-flamer-ghost' : 'pickup-xp-flamer', { x: cx, y: cy }, true);
           // ★延焼(社長指示2026-10-28「延焼効果も付ける」): 炎に触れた敵を燃やす。刻むのは既存の tickBurningEnemies。
           if (hits.length > 0) {
             const burnIds = new Set(hits.map(h => h.id));
@@ -17129,6 +17143,23 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // 新しい打撃種別は作らない(比率はweapon.postureMultの数字だけで調整)。viaMeleeFinish=false
           // のままなので、'heavy'の近接フィニッシュ専用分岐(applyBrokenMeleeFatal)には触れない。
           const isPiledriverHit = projectile?.weaponKey === PILEDRIVER_WEAPON_KEY;
+          // ★体勢の削り(research/dps-sim/POSTURE_SPEC.md): 打ち返した弾=弾が持つ撃った技の重み×5%(打ち返した時の構えの倍率×弾幕の王・25%で頭打ち)/
+          //   パイルドライバー=5(1発ごと)/銃の会心=元の cooldown で3か1(ショットガンは1)/銃弾でクリティカル中(当たる前の敵)=最低1。
+          //   本人の直接の銃と守護霊の銃が対象。護衛・タレット・召喚などの弾は削らない(skip)。
+          const gunCritState = directPlayerGun && !!enemyForFx && isEnemyInCritState(enemyForFx, gameTime);
+          // ★守護霊の銃弾(社長「守護霊も削って」): 本人の銃弾と同じ表。弾の weaponKey は 'ghost-gun' 固定なので、
+          // どの銃の弾かは守護霊が持っている銃(手動専用の銃は実際に撃つ代わりの銃)から引く(監査2巡目の指摘2: パイルドライバー=5)。
+          // 会心の行は守護霊の銃の**元の** cooldown(CATALOG)で3か1・クリティカル中は最低1。
+          // (守護霊はガンブレードの至近では撃たず、シグナルランチャーは代わりのグレネードガンで撃つ=特別な削りの行はパイルドライバーだけ。)
+          const ghostGunShot = projectile?.weaponKey === GHOST_GUN_WEAPON_KEY;
+          const ghostGunKey = ghostGunShot ? ghostFiredGunKey(ghostShotBuild?.gun?.key) : undefined;
+          const ghostGunCritState = ghostGunShot && !!enemyForFx && isEnemyInCritState(enemyForFx, gameTime);
+          const gunPostureSpec: DamagePostureSpec | undefined = projectile?.reflected
+            ? { chip: reflectChip(projectile.postureKey ?? projectile.srcMoveKey, (projectile.reflectGuardMult ?? 1) * (projectile.postureMult ?? 1)) }
+            : isPiledriverHit ? { chip: gunShotPostureChip(PILEDRIVER_WEAPON_KEY, hitCrit, gunCritState) }
+            : directPlayerGun ? { chip: gunShotPostureChip(projectile?.weaponKey, hitCrit, gunCritState) }
+            : ghostGunShot ? { chip: gunShotPostureChip(ghostGunKey, hitCrit, ghostGunCritState) }
+            : { skip: true };
           // ★検収2巡目(B)是正: ガンブレードの至近モードは **§16-5b で「弾を作らない」に変わった**ので、
           // 「至近モードの弾」は存在しない=ここの分岐は死んでいた。読み手ごと削除した
           // (体勢削り'heavy'は weaponUtils の近接ブロックが damageEnemy へ直接渡している)。
@@ -17146,6 +17177,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             directPlayerGun,
             // ★拳鬼のレバーガード(research/BRAWLER_PHANTOM.md §16-10「弾もガード可能」): 弾は「飛んできた向き」で見る(撃ち主の今の位置ではない)。
             projectile ? { dir: projectile.direction } : undefined,
+            gunPostureSpec,
           ), { mult: shotMm }); // 熟練度: 掛けた倍率(相手が幻影なら入口で打ち消す。守護霊の弾は守護霊の記録の値)
           // UNIQUE_WEAPONS.md §13-1/§9(#U9是正): パイルドライバーの弾だけにノックバックを付ける
           // (全銃には入れない=別案件・社長裁定)。knockbackEnemyは既存の共通API(反射神経/爆発/
@@ -17349,7 +17381,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               acStonedIds.push(acEnemy.id);
               if (acEnemy.id === enemyId) continue; // 直撃対象は既にダメージ済み
               const acDmg = Math.max(1, Math.round(dmg));
-              const acKilled = withMastery(shotMk, () => damageEnemy(acEnemy.id, acDmg, true), { mult: shotMm }); // 熟練度: 直撃と同じ弾のキー(倍率は dmg に掛け済み)
+              const acKilled = withMastery(shotMk, () => damageEnemy(acEnemy.id, acDmg, true, false, false, 'other', 'player', null, 1, null, undefined, undefined, isEscortShot ? { skip: true } : undefined), { mult: shotMm }); // ★体勢: 護衛の弾の爆風=0(守護霊の弾の爆風は本人と同じ1%) // 熟練度: 直撃と同じ弾のキー(倍率は dmg に掛け済み)
               spawnDamageNumber(ax, acEnemy.y, acDmg, false, { enemyId: acEnemy.id });
               spawnBurst(ax, ay, '#b91c1c', 4);
               if (acKilled) {
@@ -17407,7 +17439,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               if (glWalls.length > 0 && segmentBlocked(blastX, blastY, sx, sy, glWalls)) continue; // 壁越し不可
               const falloff = 1 - dist / exRadius;
               const splashDamage = Math.max(1, Math.round(splashBase * (0.55 + falloff * 0.45)));
-              const splashKilled = withMastery(shotMk, () => damageEnemy(splashEnemy.id, splashDamage, true), { mult: shotMm }); // 爆発=ボス系には非致死。熟練度: 同じ弾のキー(倍率は dmg に掛け済み)
+              const splashKilled = withMastery(shotMk, () => damageEnemy(splashEnemy.id, splashDamage, true, false, false, 'other', 'player', null, 1, null, undefined, undefined, isEscortShot ? { skip: true } : undefined), { mult: shotMm }); // 爆発=ボス系には非致死。熟練度: 同じ弾のキー(倍率は dmg に掛け済み)。★体勢: 護衛の弾の爆風=0(守護霊の弾の爆風は本人と同じ1%)
               glHitCount += 1;
               spawnDamageNumber(sx, splashEnemy.y, splashDamage, hitCrit, { enemyId: splashEnemy.id });
               spawnBurst(sx, sy, '#b91c1c', hitCrit ? 7 : 4);
@@ -17468,7 +17500,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               if (exWalls.length > 0 && segmentBlocked(blastX, blastY, sx, sy, exWalls)) continue;
               const falloff = 1 - dist / exRadius;
               const splashDamage = Math.max(1, Math.round(splashBase * (0.55 + falloff * 0.45)));
-              const splashKilled = withMastery(shotMk, () => damageEnemy(splashEnemy.id, splashDamage, true), { mult: shotMm }); // 爆発=ボス系には非致死。熟練度: 同じ弾のキー(倍率は dmg に掛け済み)
+              const splashKilled = withMastery(shotMk, () => damageEnemy(splashEnemy.id, splashDamage, true, false, false, 'other', 'player', null, 1, null, undefined, undefined, isEscortShot ? { skip: true } : undefined), { mult: shotMm }); // 爆発=ボス系には非致死。熟練度: 同じ弾のキー(倍率は dmg に掛け済み)。★体勢: 護衛の弾の爆風=0(守護霊の弾の爆風は本人と同じ1%)
               exHitCount += 1;
               spawnDamageNumber(sx, splashEnemy.y, splashDamage, false, { enemyId: splashEnemy.id });
               if (splashKilled) {
@@ -18111,7 +18143,9 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   const wireScanMult = postureFatal || wireHate !== 'player' ? 1 : scanMarkMeleeMult(tgt, gameTime, 'melee');
                   const wireHitDamage = postureFatal ? meleeDmg : bdmg * wireScanMult;
                   if (wireHate === 'player' && wireScanMult !== 1) noteScanDetonation(tgt.id, tcx, tgt.y + tgt.height / 2); // §4-2: ワイヤーの斬り下ろしは手動の近接=起爆
-                  withMastery(wireMk, () => useGameStore.getState().damageEnemy(tgt.id, wireHitDamage, false, false, true, wireChannel, wireHate, wireHate === 'player' ? 'heavy' : null), { mult: wireMm }); // 打撃(爆風ではない・v0.25.4284)
+                  // ★体勢(research/dps-sim/POSTURE_SPEC.md §3): ワイヤーの斬り下ろし=5(本人の近接の技=クリティカル中(当たる前)+5)。守護霊のワイヤーは削らない(今どおり)。
+                  withMastery(wireMk, () => useGameStore.getState().damageEnemy(tgt.id, wireHitDamage, false, false, true, wireChannel, wireHate, wireHate === 'player' ? 'heavy' : null, 1, null, undefined, undefined,
+                    wireHate === 'player' ? { chip: attackChip('whip-wire', { meleeCrit: isEnemyInCritState(tgt, gameTime) }) } : { skip: true }), { mult: wireMm }); // 打撃(爆風ではない・v0.25.4284)
                   spawnDamageNumber(tcx, tgt.y, wireHitDamage, true, { scanMarked: wireScanMult !== 1 });
                 } else {
                   withMastery(wireMk, () => useGameStore.getState().damageEnemy(tgt.id, tgt.health + 1, false, false, true, wireChannel, wireHate), { execute: true }); // 即死フィニッシュ(熟練度: 処刑=残り体力を割り戻さずに貯める)

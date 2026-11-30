@@ -60,18 +60,20 @@ describe('本編の体勢の式の計測の口', () => {
     const rewards: { kind: string; base: number; reward: number }[] = [];
     setDpsSimHooks({ onPosture: e => evs.push(e), onPostureReward: e => rewards.push(e) });
     __setDpsSimRunForTest(false);
-    const off = applyBossPostureDamage(thor(), 'counter', 1000);
+    const C20 = { pct: 20, family: 'counter' as const, src: 'counter:test' };
+    const A10 = { pct: 10, family: 'attack' as const, src: 'katana-issen' };
+    const off = applyBossPostureDamage(thor(), C20, 1000);
     expect(evs).toHaveLength(0);
     __setDpsSimRunForTest(true);
-    const on = applyBossPostureDamage(thor(), 'counter', 1000);
+    const on = applyBossPostureDamage(thor(), C20, 1000);
     expect(on).toEqual(off);
     expect(evs).toHaveLength(1);
-    expect(evs[0]).toMatchObject({ impact: 'counter', before: bossPostureMax(thor()), triggered: false, blocked: null });
-    // 削りのCDで弾かれた時も、理由つきで知らせる(値は null のまま)。
-    expect(applyBossPostureDamage(thor({ bossPostureLastDamageAt: 900 }), 'counter', 1000)).toBeNull();
+    expect(evs[0]).toMatchObject({ impact: 'counter:test', pct: 20, before: bossPostureMax(thor()), triggered: false, blocked: null });
+    // 削りのCD(攻撃の削りだけ)で弾かれた時も、理由つきで知らせる(値は null のまま)。
+    expect(applyBossPostureDamage(thor({ bossPostureChipCdAt: 900 }), A10, 1000)).toBeNull();
     expect(evs[1].blocked).toBe('cd');
     // 崩れる削り。
-    const broke = applyBossPostureDamage(thor({ bossPosture: 1 }), 'heavy', 1000);
+    const broke = applyBossPostureDamage(thor({ bossPosture: 1 }), A10, 1000);
     expect(broke?.triggered).toBe(true);
     expect(evs[2].triggered).toBe(true);
     // 紫の間の致命の一撃: 知らせた2つの項の合計=返す値。

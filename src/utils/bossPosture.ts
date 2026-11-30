@@ -4,6 +4,10 @@ import { hasStrongIndividualMark, isBountyType, isGuardianPhantom } from './enem
 import { REAPER2_CONFIG } from '../config/reaper'; // PACING_PUZZLE.md §14-4-5(?rp2post=)
 // DPSシミュレーション(開発用): 計測の口だけ(値は変えない)。sim でなければ呼ばない=本編は1bitも変わらない。
 import { dpsSimHooks, isDpsSimRun, type DpsSimPostureEvent } from './dpsSimFlag';
+// ★削りの台帳(research/dps-sim/POSTURE_SPEC.md): 削りの%・カウンターの重みは postureChip.ts の1か所。
+import {
+  counterChip, counterMoveKeyOf, counterWeightOf, type CounterSubject, type PostureChip,
+} from './postureChip';
 
 // 社長指示v0.25.3295「パンプキンなどの強敵にも紫システムだけ追加」: 交戦ボスに加え、この強敵2体
 // (isBossTypeだがボス交戦システム=カメラ/湧き制御を持たない)も体勢値→紫の完全気絶を持つ。
@@ -67,6 +71,10 @@ export const usesPostureSystem = (e: PostureSubject): boolean =>
     // research/WRAITH_MUTANT.md: 亡霊も同じ(ボス級・ENGAGEABLE の外)。
     || e.type === 'mutant-wraith');
 
+/**
+ * 当たりの種類(カウンターの旗・対人の体勢 pvpPosture の削り・計測の分類に使う)。
+ * ★ボスの体勢の削り量はもうこれでは決めない(postureChip.ts の台帳の % で決める=PostureChip)。
+ */
 export type BossPostureImpact = 'counter' | 'melee' | 'heavy' | 'gun-crit' | 'reflect';
 
 export const BOSS_POSTURE_BREAK_MS = 5000; // v0.25.3036(社長指示「紫は5秒に延長」・旧2200)
@@ -94,16 +102,6 @@ const POSTURE_CHIP_MULT = typeof window === 'undefined'
 /** ★SAME_ARENA §9: 対人の体勢削り(pvpPosture)にも同じ `?posturechip=` を掛ける(手綱を1本に保つ)。 */
 export const postureChipMult = (): number => POSTURE_CHIP_MULT;
 
-const IMPACT_RATIO: Record<BossPostureImpact, number> = {
-  counter: 0.20,
-  melee: 0.04,
-  heavy: 0.10,
-  'gun-crit': 0.05,
-  // v0.25.3219(社長指示「カウンター弾でも体勢値を少し削れる様にして」): 打ち返した弾の命中。
-  // 「少し」=gun-critと同格の0.05(叩き台)。反射はカウンター由来だが1アクションで複数枚
-  // 返せる(弾幕を纏めて打ち返す)ため、counter(0.20)より大幅に軽くする。
-  reflect: 0.05,
-};
 
 export const bossPostureMax = (e: PostureSubject): number => {
   const type = e.type;
@@ -151,27 +149,59 @@ export const isBossPostureBroken = (enemy: Enemy, gameTime: number): boolean =>
  */
 export const POSTURE_CHIP_CD_MS = 300;
 
+/**
+ * ★協力プレイの体勢の最大値の倍率(社長「協力プレイの時、体勢値を1.6倍にする。」・値と判定は postureChip.postureCoopMult)。
+ * 体勢は今どおり「元の最大値(bossPostureMax)」の単位で持ち、1回の削りを倍率で割って減らす
+ * (= 最大値が倍率倍になったのと同じ。削りの量は元の最大値×% のまま=崩しに要る量が倍率倍)。
+ * この持ち方なので、途中で守護霊が加わる・抜けても**今の体勢の割合は保たれる**(割合=bossPosture/bossPostureMax)。
+ * 回復(最大値に対する3%/秒)・関門(75/50/25%)・表示も割合のまま。対人の体勢(pvpPosture)は通らない。
+ * 倍率の出どころは store が1回だけ登録する(utils は store を読まない)。未登録=1。
+ */
+let postureCoopMultSource: () => number = () => 1;
+export const setPostureCoopMultSource = (fn: () => number): void => { postureCoopMultSource = fn; };
+export const currentPostureCoopMult = (): number => {
+  const m = postureCoopMultSource();
+  return Number.isFinite(m) && m > 0 ? m : 1;
+};
+
+/**
+ * 体勢を削る(research/dps-sim/POSTURE_SPEC.md)。削り = 体勢の最大値 × chip.pct%。
+ * - chip.pct が 0 以下なら何もしない(待ちも始めない・§6 A1①)。
+ * - chip.family='attack' だけが 0.3秒の待ち(POSTURE_CHIP_CD_MS)を見て、待ちを始める(bossPostureChipCdAt)。
+ *   待ちの中でも、待ちの間の最大(bossPostureChipCdMaxPct)より大きい削りは差分だけ入る(小さい削りが後の大きい削りを消さない)。
+ *   ただし chip.noCd(待ちを見ない攻撃=台帳の POSTURE_ATTACK_NO_CD)は待ちを見ず、始めもしない。
+ * - chip.family='counter'(カウンター・打ち返し・受け流し・居合一閃・ミーミルのレーザー止め)は待ちで捨てず、
+ *   待ちを始めもしない(§6 A1②)。回復の起点(bossPostureLastDamageAt)はどちらも打つ。
+ */
 export const applyBossPostureDamage = (
   enemy: Enemy,
-  impact: BossPostureImpact,
+  chip: PostureChip,
   gameTime: number,
-  // SKILL_BUILD_REDESIGN.md §28(B7/§28-1): 弾幕の王(barrage-king)が'reflect'の体勢削りに掛ける
-  // 倍率(×1.5/1.75/2.0)。既定1=他の全impact/未所持は無改変。
-  impactMult = 1,
 ): { patch: Partial<Enemy>; triggered: boolean } | null => {
   if (!usesPostureSystem(enemy)) return null;
+  if (!(chip.pct > 0)) return null;
   // DPSシミュレーションの計測(値は変えない・sim 以外は呼ばない)。
   const simNote = isDpsSimRun() ? dpsSimHooks().onPosture : undefined;
-  if (isBossPostureBroken(enemy, gameTime)) { simNote?.(postureSimEvent(enemy, impact, gameTime, 'broken')); return null; }
-  if (gameTime < (enemy.bossPostureLockUntil ?? 0)) { simNote?.(postureSimEvent(enemy, impact, gameTime, 'lock')); return null; }
-  // ★削りのCD(社長指示2026-09-17): 同じ敵への削りは POSTURE_CHIP_CD_MS に1回まで。
-  // 複数弾をカウンターで返した時に、弾の数だけ削りが入るのを防ぐ。
-  const lastAt = enemy.bossPostureLastDamageAt;
-  if (lastAt !== undefined && gameTime < lastAt + POSTURE_CHIP_CD_MS) { simNote?.(postureSimEvent(enemy, impact, gameTime, 'cd')); return null; }
+  if (isBossPostureBroken(enemy, gameTime)) { simNote?.(postureSimEvent(enemy, chip, gameTime, 'broken')); return null; }
+  if (gameTime < (enemy.bossPostureLockUntil ?? 0)) { simNote?.(postureSimEvent(enemy, chip, gameTime, 'lock')); return null; }
+  // ★削りの待ち(社長指示2026-09-17・POSTURE_SPEC §6 A1): 同じ敵への攻撃の削りは POSTURE_CHIP_CD_MS に1回まで。
+  // カウンターの仲間はこの待ちを見ない(弾の数・多段の後ろの段の重みは台帳の重みで付けてある)。
+  // ★待ちの中の大きい削り(監査2巡目の指摘5): 待ちの間にすでに入った削りの最大より大きければ、**差分だけ**入れる
+  // (待ちの起点は変えず、記録している最大を今回の値に上げる)。=0.3秒の中で入る合計は「その中の最大の削り」。
+  // 例: 銃1% → 0.1秒後に燕返し5% → 4%を入れて最大5 → 0.2秒後に一閃3% → 捨てる。
+  const cdAt = enemy.bossPostureChipCdAt;
+  const usesCd = chip.family === 'attack' && chip.noCd !== true; // 待ちを見ない攻撃(chip.noCd)はカウンターの仲間と同じく待ちを見ず・始めない
+  const inCd = usesCd && cdAt !== undefined && gameTime < cdAt + POSTURE_CHIP_CD_MS;
+  const cdMaxPct = enemy.bossPostureChipCdMaxPct ?? Infinity; // 最大が記録されていない待ち=今どおり全部捨てる
+  if (inCd && chip.pct <= cdMaxPct) { simNote?.(postureSimEvent(enemy, chip, gameTime, 'cd')); return null; }
+  const appliedPct = inCd ? chip.pct - cdMaxPct : chip.pct;
   const max = bossPostureMax(enemy);
   const before = bossPostureNow(enemy);
-  const after = Math.max(0, before - max * IMPACT_RATIO[impact] * impactMult * POSTURE_CHIP_MULT);
-  simNote?.({ ...postureSimEvent(enemy, impact, gameTime, null), before, after, triggered: after <= 0 });
+  const after = Math.max(0, before - max * (appliedPct / 100) * POSTURE_CHIP_MULT / currentPostureCoopMult()); // 協力プレイ=最大値×1.6 と同じ
+  simNote?.({ ...postureSimEvent(enemy, chip, gameTime, null), before, after, triggered: after <= 0 });
+  const cdPatch: Partial<Enemy> = !usesCd ? {}
+    : inCd ? { bossPostureChipCdMaxPct: chip.pct }
+    : { bossPostureChipCdAt: gameTime, bossPostureChipCdMaxPct: chip.pct };
   let recoveryCap = enemy.bossPostureRecoveryCap ?? max;
   for (const checkpoint of [0.75, 0.50, 0.25]) {
     const value = max * checkpoint;
@@ -179,7 +209,7 @@ export const applyBossPostureDamage = (
   }
   if (after > 0) {
     return {
-      patch: { bossPosture: after, bossPostureRecoveryCap: recoveryCap, bossPostureLastDamageAt: gameTime },
+      patch: { bossPosture: after, bossPostureRecoveryCap: recoveryCap, bossPostureLastDamageAt: gameTime, ...cdPatch },
       triggered: false,
     };
   }
@@ -189,6 +219,7 @@ export const applyBossPostureDamage = (
       bossPosture: 0,
       bossPostureRecoveryCap: 0,
       bossPostureLastDamageAt: gameTime,
+      ...cdPatch,
       bossFullStunUntil: until,
       stunUntil: until,
       bossPostureLockUntil: until + BOSS_POSTURE_REBREAK_LOCK_MS,
@@ -206,10 +237,26 @@ export const applyBossPostureDamage = (
 
 /** DPSシミュレーションの計測へ渡す形(削れなかった時=前後とも今の値)。 */
 const postureSimEvent = (
-  enemy: Enemy, impact: BossPostureImpact, gameTime: number, blocked: 'cd' | 'lock' | 'broken' | null,
+  enemy: Enemy, chip: PostureChip, gameTime: number, blocked: 'cd' | 'lock' | 'broken' | null,
 ): DpsSimPostureEvent => {
   const now = bossPostureNow(enemy);
-  return { enemyId: enemy.id, enemyType: enemy.type, impact, before: now, after: now, max: bossPostureMax(enemy), triggered: false, blocked, gameTime };
+  return { enemyId: enemy.id, enemyType: enemy.type, impact: chip.src, pct: chip.pct, before: now, after: now, max: bossPostureMax(enemy), triggered: false, blocked, gameTime };
+};
+
+/**
+ * カウンターの仲間の削り(防いだ敵の技の重み×5%・POSTURE_SPEC §2/§6)を、成立した敵から組む。
+ * - `key`: 技のコードのキー。渡さなければ `subject`(=**中断パッチより前**の敵)の state から引く。
+ * - `mult`: 格闘の構えの倍率(普通0.5/ジャスト1/弱い0)× 弾幕の王など。25%で頭打ち。
+ * 識別できない技は区分の既定(強個体の区分=5・他=1)。手段名は 'counter:<CSVの#>'(識別できない時は 'counter:?<型>')。
+ */
+export const counterChipFor = (
+  subject: CounterSubject & Pick<Enemy, 'colorTier' | 'isNamed'>,
+  opts: { key?: string | null; mult?: number; kind?: 'counter' | 'parry' | 'reflect' | 'mimir-laser' } = {},
+): PostureChip => {
+  const key = opts.key !== undefined ? opts.key : counterMoveKeyOf(subject);
+  const { weight, id } = counterWeightOf(key, isStrongIndividual(subject));
+  const kind = opts.kind ?? 'counter';
+  return counterChip(weight, `${kind}:${id ?? `?${subject.type}${key ? `/${key}` : ''}`}`, opts.mult ?? 1);
 };
 
 export const tickBossPosture = (enemy: Enemy, gameTime: number, deltaTime: number): Partial<Enemy> | null => {

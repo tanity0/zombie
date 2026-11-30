@@ -78,6 +78,8 @@ import {
   playerPvpChipPatch, // ★SAME_ARENA §9(対人体勢): 幻影の弾クリ/弾パリィ返しの被弾でプレイヤー体勢を削る
   brawlerGuardCounterFx, // 格闘の構えの受け(research/BRAWLER.md §8-5)
   brawlerJustStunMult, // 格闘のジャスト構え=カウンターの気絶2倍(research/BRAWLER.md §12-2)
+  playerCounterGuardMult, type DamagePostureSpec, // ★体勢の削り(research/dps-sim/POSTURE_SPEC.md)
+  spawnPostureBreakFx, // 体勢が崩れた時の合図(紫の輪・光・BREAK!=全経路で同じ1本)
   leverGuardCount, // 格闘のレバーガードで受けた回数(research/BRAWLER.md §12-1c)
   abilityInvulnPatch, // 技の無敵(sourceId 付きの攻撃も弾く)
 } from '../store/gameStore';
@@ -92,12 +94,13 @@ import { applyBlastToEscorts, applyEnemyProjectilesToEscorts, hitEscortShape } f
 import { escortBodyRect, escortCenter, ESCORT_BODY_SIZE } from './escortHealth';
 import { escortAggroCandidates, hittableEscorts } from './escortView';
 import { notifyCounterHit, notifyMoveCounter } from './playerTraits'; // BOT_AND_GHOST.md G1/G4a(計測専用・挙動不変)
-import { recordCritHit } from './botTelemetry'; // PACING_PUZZLE.md §7-11c(4): クリ計測口(計測専用・挙動不変)
+import { recordCritHit, recordPostureBroken } from './botTelemetry'; // PACING_PUZZLE.md §7-11c(4): クリ計測口(計測専用・挙動不変)
 import { contactDamageMoveKey } from './moveReaction'; // G4a(§2.9): 接触被弾の技キー導出(記録専用)
 import { applyGhostCounterMaster } from './actorCounterMaster'; // カウンターマスター(守護霊)
 import { peekGhostCounterClaim, consumeGhostCounterClaim, applyGhostCounterEffect, applyGhostReflectCounterFx, ghostCounterBlueLayer, type GhostCounterClaim } from './ghostCounter'; // v0.25.2480: 守護霊カウンターの城ボス系合流 / v0.25.2525: 弾反射の成立演出 / 2026-08-27: 判定時置換ミラー / v0.25.3985: 受け流しも同じ青い成立層
 import { npcSfxDistGain } from './npcSfx'; // CRIT-UNIFY §9.3: ゴーストのブラストパリィ成立SEの距離減衰(escort/他ゴースト経路と同流儀)
-import { applyBossPostureDamage } from './bossPosture'; // v0.25.2946: 裏ボス体当たりの受け流し(体幹削り)
+import { applyBossPostureDamage, counterChipFor, isStrongIndividual } from './bossPosture'; // v0.25.2946: 裏ボス体当たりの受け流し(体幹削り)
+import { counterMoveKeyOf, counterMoveRowOf, counterWeightOf } from './postureChip'; // ★体勢の削りの台帳(research/dps-sim/POSTURE_SPEC.md)
 import { shouldSkipBossContactParry, skipThorDashRunContactDamage } from './counterReach'; // v0.25.3809(8巡目 重大4): 受け流しへ落とさない州の述語(純関数)
 // v0.25.3810(9巡目 重大3): counter-leap の起点/到達点は useGameLoop と**同じ純関数**から出す
 // (このファイルに複製の既定式が残っていて、台帳の外なので `* 0`/符号反転が全緑だった)。
@@ -312,9 +315,11 @@ export const applyPumpkinBlastDamage = (fx: CombatEffects, tunables: Pick<Combat
   const bpcy = bp.y + bp.height / 2;
   const counterActive = isCounterActive(bp, Date.now());
   // ★v0.25.3591: noDamage=この爆風のパリィは**体勢だけ削ってHPダメージは0**(飛んでくる刃を弾いた時)。
-  const parriedEnemyIds: { id: string; bx: number; by: number; noDamage?: boolean }[] = [];
+  // postureKey=★体勢の削りの重みを引く技のキー(成立の**前**=中断パッチより前に捕まえる・research/dps-sim/POSTURE_SPEC.md §6 A4)。
+  const parriedEnemyIds: { id: string; bx: number; by: number; noDamage?: boolean; postureKey: string | null }[] = [];
   // 持ち主に効果を返さない弾き(矢の雨=parryLocal)。演出・無敵・CD返還はプレイヤー側で通常どおり出す。
-  const localParries: { bx: number; by: number }[] = [];
+  // ★体勢(監査の指摘3): 持ち主へは体勢の削りだけ届ける(重み×5%・構えの倍率・25%で頭打ち・待ちを見ない)。id=持ち主・postureKey=弾いた技のキー。
+  const localParries: { bx: number; by: number; id: string; postureKey: string | null }[] = [];
   // G4b: 爆発/カプセルの合流点=ここでゴーストも受ける(タグ付き21箇所超を一括カバー)。対象は
   // **ボス(isEngageableBoss)の爆発のみ**(パンプキン/lab-zombie-3の着地爆発=非ボスは従来どおり
   // プレイヤーのみ)。ゴースト不在ならfind1回で抜ける=コストゼロ。位置/半径はループ前のスナップ
@@ -483,8 +488,8 @@ export const applyPumpkinBlastDamage = (fx: CombatEffects, tunables: Pick<Combat
         // カウンター成立は無敵中でも弾く(=確実にノックバック+クリ反撃)。
         // ※以前は !invulnerable を前提にしていたため、被弾i-frame中だとパリィが
         //   丸ごとスキップされ「カウンターしたのにノックバックしない」が起きていた。
-        if (b.parryLocal) localParries.push({ bx: b.x, by: b.y });
-        else parriedEnemyIds.push({ id: b.enemyId, bx: b.x, by: b.y, ...(b.parryNoDamage ? { noDamage: true } : {}) });
+        if (b.parryLocal) localParries.push({ bx: b.x, by: b.y, id: b.enemyId, postureKey: localParryPostureKey(b) });
+        else parriedEnemyIds.push({ id: b.enemyId, bx: b.x, by: b.y, ...(b.parryNoDamage ? { noDamage: true } : {}), postureKey: blastPostureKey(b) });
       } else if (!bp.invulnerable) {
         const blastEnemyType = useGameStore.getState().enemies.find(e => e.id === b.enemyId)?.type;
         // ステージ2の這う塊は敵配列に居ない=型の代わりに持ち主の名札で名前を引く(「変異塊の叩きつけ」)。
@@ -705,6 +710,9 @@ export const applyPumpkinBlastDamage = (fx: CombatEffects, tunables: Pick<Combat
       }),
     }));
     applyCounterMasterRefund(pnow); // カウンターマスター: 近接・サブウェポン・リロードの残りを前倒し(未所持は何もしない)
+    // ★同じフレームに同じ持ち主への普通の弾きと効果を返さない弾きが両方成立した時も、持ち主ごとに重みの一番大きい1件だけ削る(監査2巡目の指摘6)。
+    const parryWinners = parryPostureWinners([...parriedEnemyIds, ...localParries], useGameStore.getState().enemies);
+    applyLocalParryPosture(localParries, parryWinners);
     // クリティカル反撃(ヘッドショット): 弾いたジャンプ敵へ。aiPhase 解除済みでダメージが通る。
     const cBase = getActiveGun(bp)?.damage ?? 12;
     const cMk = counterMasteryKeyOf(bp); // 熟練度: カウンターの反撃=装備している近接の手段(格闘=brawler/それ以外=装備している近接武器)
@@ -718,7 +726,10 @@ export const applyPumpkinBlastDamage = (fx: CombatEffects, tunables: Pick<Combat
       const ex = e.x + e.width / 2, ey = e.y + e.height / 2;
       // CRIT-UNIFY §9.3(社長裁定F): パリィ反撃は確定クリ。ボスは①の効果(半減+CD2倍+紫蓄積)が
       // damageEnemy側で中央適用される。通常敵は現行クリ規則どおり5秒スタン(ノックバックと併存)。
-      const parryKilled = withMastery(cMk, () => useGameStore.getState().damageEnemy(hit.id, dmg, false, true, false, 'other', 'player', 'counter'));
+      // ★体勢(POSTURE_SPEC §2/§6): 防いだ技の重み×5%(技のキーは成立の前に捕まえた物)。同じフレームに同じ敵の爆風を複数弾いた時は、
+    //   重みの一番大きい1つだけ削る(同時に当たる帯×3等=1つの技の1回の成立。時刻の違う段は別のフレームなので別々に削る)。
+    const parryPostureSpec = postureSpecForParry(hit, parryWinners);
+    const parryKilled = withMastery(cMk, () => useGameStore.getState().damageEnemy(hit.id, dmg, false, true, false, 'other', 'player', 'counter', 1, null, undefined, undefined, parryPostureSpec));
       recordCritHit('guaranteed', boss); // §7-11c(4): カウンター反撃(確定クリ)
       if (parryKilled) rewardCounterKill(fx, e);
       if (!parryKilled && !boss) {
@@ -935,6 +946,92 @@ export const applyEnemyFire = (now: number): void => {
     }));
   }
 };
+
+// ---- ★体勢の削り: 爆風パリィの技のキー(research/dps-sim/POSTURE_SPEC.md §6 A4) -----------------------------
+/** 弾いた爆風の技のキー。積む所が段まで持たせた物(postureKey)→ 持ち主の**今の**(中断前の)state → 爆風の技の名札、の順。 */
+const blastPostureKey = (b: PumpkinBlast): string | null => {
+  if (b.postureKey) return b.postureKey;
+  const owner = useGameStore.getState().enemies.find(e => e.id === b.enemyId);
+  const fromState = owner ? counterMoveKeyOf(owner) : null;
+  return fromState ?? b.moveKey ?? null;
+};
+/**
+ * 持ち主に効果を返さない弾き(parryLocal=旗手の矢の雨・宇宙飛行士の投げ物・亡霊の墓石)の技のキー。
+ * 爆風の技の名札(moveKey)が台帳にあればそれ(持ち主の今の state は別の技のことがある)→ 無ければ爆風パリィと同じ順。
+ */
+const localParryPostureKey = (b: PumpkinBlast): string | null =>
+  (b.moveKey && counterMoveRowOf(b.moveKey) ? b.moveKey : blastPostureKey(b));
+/**
+ * ★体勢の削りで崩れた(紫)時の後始末(監査2巡目の指摘3): ほかの崩れ方(damageEnemy・近接・刀・鞭)と同じ
+ * 紫の輪・光・「BREAK!」と、計測(recordPostureBroken)。applyBossPostureDamage を直に呼ぶ口(弾き・受け流し)が使う。
+ * setState の外で、崩れた敵の位置(中心)を渡して呼ぶ。
+ */
+const announcePostureBreaks = (at: readonly { x: number; y: number }[]): void => {
+  for (const p of at) {
+    recordPostureBroken(); // research/WEAPON_AI_TEST.md S2-a: 体勢崩し(計測のみ)
+    spawnPostureBreakFx(useGameStore.getState(), p.x, p.y);
+  }
+};
+const breakPointOf = (e: Enemy): { x: number; y: number } => ({ x: e.x + e.width / 2, y: e.y + e.height / 2 });
+/**
+ * ★parryLocal の弾き(監査の指摘3): 持ち主へ体勢の削りだけを届ける(ダメージ・ノックバック・中断などは今どおり返さない)。
+ * 削り=重み×5%×構えの倍率(25%で頭打ち)=カウンターの仲間(待ちを見ない)。同じフレームに同じ持ち主の弾を複数弾いた時は、
+ * 重みの一番大きい1件だけ(爆風パリィと同じ扱い)。持ち主が居ない(倒れた)・体勢を持たない時は何もしない。
+ */
+const applyLocalParryPosture = (
+  parries: readonly ParryPostureEntry[],
+  winners: ReadonlyMap<string, ParryPostureEntry>,
+): void => {
+  if (parries.length === 0) return;
+  // 持ち主ごとの勝ち(重みの一番大きい1件)が、この効果を返さない弾きの側だった持ち主だけ削る(普通の弾きが勝った持ち主は damageEnemy の側で削る)。
+  const best = new Map<string, string | null>();
+  for (const p of parries) {
+    if (p.id && winners.get(p.id) === p) best.set(p.id, p.postureKey);
+  }
+  if (best.size === 0) return;
+  const broke: { x: number; y: number }[] = [];
+  useGameStore.setState(st => {
+    const mult = playerCounterGuardMult(st.player, st.gameTime);
+    let changed = false;
+    const enemies = st.enemies.map(e => {
+      if (!best.has(e.id)) return e;
+      const bump = applyBossPostureDamage(e, counterChipFor(e, { key: best.get(e.id) ?? null, mult, kind: 'parry' }), st.gameTime);
+      if (!bump) return e;
+      changed = true;
+      if (bump.triggered) broke.push(breakPointOf(e));
+      return { ...e, ...bump.patch };
+    });
+    return changed ? { enemies } : {};
+  });
+  announcePostureBreaks(broke);
+};
+type ParryPostureEntry = { id: string; postureKey: string | null };
+/**
+ * 同じフレームの弾き(普通の弾き parriedEnemyIds と効果を返さない弾き localParries を合わせた物)から、
+ * 持ち主ごとに重みの一番大きい1件を選ぶ(同じ重みなら先に並んだ方=普通の弾き)。
+ * 比べる重みは実際に削る重み(counterChipFor と同じ counterWeightOf=台帳に無い技は区分の既定)。
+ * 持ち主が見つからない時は雑魚の区分の既定で比べる。
+ */
+export const parryPostureWinners = (
+  all: readonly ParryPostureEntry[],
+  owners: readonly Pick<Enemy, 'id' | 'type' | 'colorTier' | 'isNamed'>[],
+): Map<string, ParryPostureEntry> => {
+  const ownerById = new Map(owners.map(o => [o.id, o] as const));
+  const w = (h: ParryPostureEntry): number => {
+    const owner = ownerById.get(h.id);
+    return counterWeightOf(h.postureKey, owner ? isStrongIndividual(owner) : false).weight;
+  };
+  const best = new Map<string, ParryPostureEntry>();
+  for (const h of all) {
+    if (!h.id) continue;
+    const cur = best.get(h.id);
+    if (!cur || w(h) > w(cur)) best.set(h.id, h);
+  }
+  return best;
+};
+/** 同じ敵を同じフレームに複数弾いた時、重みの一番大きい1件だけ削り、他は削らない(winners=parryPostureWinners)。 */
+const postureSpecForParry = (hit: ParryPostureEntry, winners: ReadonlyMap<string, ParryPostureEntry>): DamagePostureSpec =>
+  (winners.get(hit.id) === hit ? { moveKey: hit.postureKey } : { skip: true });
 
 // ---- 弾反射(カウンター家系①)の主語引数化 ----------------------------------------------------
 // research/GHOST_PARITY_LEDGER.md §4-1 + 発注A(v0.25.2525・GHOST-REFLECT-MELEE-SUBS)。
@@ -1462,10 +1559,13 @@ export const tryGhostContactParry = (
   const pdy = (fromEnemy.y + fromEnemy.height / 2) - gcy;
   const plen = Math.hypot(pdx, pdy);
   const ux = plen > 0.001 ? pdx / plen : 0, uy = plen > 0.001 ? pdy / plen : -1;
+  const ghostParryBroke: { x: number; y: number }[] = [];
   useGameStore.setState(st => ({
     enemies: st.enemies.map(e => {
       if (e.id !== fromEnemy.id) return e;
-      const bump = applyBossPostureDamage(e, 'heavy', gameTime);
+      // ★体勢(research/dps-sim/POSTURE_SPEC.md §6 A12): 守護霊の受け流しもプレイヤーと同じ式(その技の重み×5%)。
+      const bump = applyBossPostureDamage(e, counterChipFor(e, { kind: 'parry' }), gameTime);
+      if (bump?.triggered) ghostParryBroke.push(breakPointOf(e));
       return {
         ...e, ...(bump?.patch ?? {}),
         rootUntil: gameTime + BOSS_CONTACT_PARRY_ROOT_MS, vx: 0, vy: 0,
@@ -1477,6 +1577,7 @@ export const tryGhostContactParry = (
     // プレイヤー版の「invulnerable=true」に対応する守護霊のi-frame(専用フィールド=被弾音の誤発火なし)。
     summons: st.summons.map(su => su.id === ghost.id ? { ...su, ghostInvulnUntil: nowMs + INVULN_MS } : su),
   }));
+  announcePostureBreaks(ghostParryBroke);
   // ★v0.25.3985(社長指示「カウンターはちゃんと幻影と同じにして。幻影はちゃんと出てるぽいので」):
   // 受け流しの成立演出を幻影パリィ/他の守護霊成立経路と同じフルセット(青リング135+バースト+グロー+
   // **Counter!コールアウト+停止/揺れ/寄りズーム**+counter SE)へ合流。旧: 小さいリング+音のみで、
@@ -2182,11 +2283,14 @@ export const applyContactDamage = (
       const pick = pickIaiSubject(cands, { x: pc.x + pc.width / 2, y: pc.y + pc.height / 2 });
       return pick && useGameStore.getState().tryKatanaIaiCounter(pick.id) ? pick.id : null;
     })();
+    const contactParryBroke: { x: number; y: number }[] = [];
     useGameStore.setState(st => ({
       enemies: st.enemies.map(e => {
         const parry = bossContactParries.find(c => c.id === e.id);
         if (!parry) return e;
-        const bump = applyBossPostureDamage(e, 'heavy', gameTime);
+        // ★体勢(research/dps-sim/POSTURE_SPEC.md §2): 体当たりの受け流し=その技の重み×5%(格闘の構えの窓なら普通0.5/ジャスト1)。e は中断前。
+        const bump = applyBossPostureDamage(e, counterChipFor(e, { kind: 'parry', mult: playerCounterGuardMult(st.player, st.gameTime) }), gameTime);
+        if (bump?.triggered) contactParryBroke.push(breakPointOf(e));
         // 体幹削り+拘束900ms(v0.25.2949)。vx/vyも止める(トラップのroot付与と同じ作法)。
         // v0.25.2954: 拘束の前に**少しノックバック**(社長指示)。近接カウンターの押し(KNOCKBACK_SPEED
         // 133px/s・280ms減衰)と同じ量。isHiddenBoss はupdateEnemiesのノックバック適用が
@@ -2204,6 +2308,7 @@ export const applyContactDamage = (
       }),
       player: { ...st.player, invulnerable: true, invulnerableTime: parryNow, ...abilityInvulnPatch(st.player, parryNow, INVULN_MS) }, // 技の無敵(被弾の無敵と同じ INVULN_MS)=sourceId 付きの攻撃も受けない
     }));
+    announcePostureBreaks(contactParryBroke);
     const pp = useGameStore.getState().player;
     const ppx = pp.x + pp.width / 2, ppy = pp.y + pp.height / 2;
     // ★格闘の構えの窓の中は通常カウンターの演出(青・スロー・全停止・音)を出さず、白金の受けだけ出す(research/BRAWLER.md §8-5)。効果は残す。
@@ -2225,6 +2330,12 @@ export const applyContactDamage = (
     }));
   }
   if (dashParried.length > 0) {
+    // ★体勢(research/dps-sim/POSTURE_SPEC.md §6 A4): 中断パッチより前に、弾いた技(突進・噛み)のキーを捕まえておく。
+    const dashPostureKeys = new Map(dashParried.map(id => {
+      const e0 = useGameStore.getState().enemies.find(en => en.id === id);
+      return [id, e0 ? counterMoveKeyOf(e0) : null] as const;
+    }));
+    const dashPostureDone = new Set<string>(); // 同じ敵が2回並んでも削りは1回
     // BOT_AND_GHOST.md G1(計測専用・挙動不変): カウンター成立をplayerTraitsへ通知する。v0.25.5043: 相手IDを渡す。
     for (const id of new Set(dashParried)) notifyCounterHit(id);
     notifyMoveCounter(); // G4a(§2.9・記録専用): カウンター成立(③突進パリィ)を技への反応表へも通知
@@ -2283,7 +2394,9 @@ export const applyContactDamage = (
       const ex = e.x + e.width / 2, ey = e.y + e.height / 2;
       // CRIT-UNIFY §9.3(社長裁定F): 突進/気絶パリィの反撃も確定クリ。ボスは①の効果(半減+CD2倍+
       // 紫蓄積)がdamageEnemy側で中央適用される。通常敵は現行クリ規則どおり5秒スタン(ノックバックと併存)。
-      const dashParryKilled = withMastery(counterMk, () => useGameStore.getState().damageEnemy(eid, dmg, false, true, false, 'other', 'player', 'counter'));
+      const dashSpec: DamagePostureSpec = dashPostureDone.has(eid) ? { skip: true } : { moveKey: dashPostureKeys.get(eid) ?? null };
+      dashPostureDone.add(eid);
+      const dashParryKilled = withMastery(counterMk, () => useGameStore.getState().damageEnemy(eid, dmg, false, true, false, 'other', 'player', 'counter', 1, null, undefined, undefined, dashSpec));
       recordCritHit('guaranteed', boss); // §7-11c(4): カウンター反撃(確定クリ)
       if (dashParryKilled) rewardCounterKill(fx, e);
       counterKill = dashParryKilled || counterKill;

@@ -1314,13 +1314,19 @@ describe('格闘の当たりでは強個体を雑魚と同じに扱う(社長指
     expect(Math.abs(e.knockbackVx ?? 0)).toBeGreaterThan(0);
     expect(e.knockbackShoveUntil).toBe(e.knockbackUntil);
   });
-  it('強個体の体勢値は格闘の当たりで今どおり削れる', () => {
+  // ★research/dps-sim/POSTURE_SPEC.md §3: 1〜4段目は体勢を削らない(0)・削る段/技(5段目=2など)は強個体でも同じく削れる。
+  it('強個体の体勢値は格闘の削る段・技で今どおり削れる(1〜4段目は削らない)', () => {
     setup();
     useGameStore.setState({ enemies: [foeOf('driller', 's')] });
     const p0 = en('s').bossPosture;
     strike('s', 'none');
-    const p1 = en('s').bossPosture;
-    expect(p1).not.toEqual(p0);
+    expect(en('s').bossPosture).toEqual(p0); // 1段目の名札=0
+    now += 1000;
+    useGameStore.getState().triggerCounter(undefined, {
+      targetIds: ['s'], mult: 1, brawler: true, stunMs: 90, postureMult: 1, postureKey: 'brawler-chain-5', pressedAt: Date.now(),
+      kb: { kind: 'none' }, combo: { move: 's5' },
+    });
+    expect(en('s').bossPosture).not.toEqual(p0);
   });
   // 社長指示2026-11-10「ボスも拳鬼も」: 旧「normal は押さない」を新仕様(ボス級も小さくずれる)へ。
   it('ボス級(ハンター): 止まらない・big は半分で押す・small/normal はごく小さく押す(減衰の段は進めない・免疫なし)(浮きは §12-1 で重く浮く=別のテスト)', () => {

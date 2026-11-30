@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { gunShotChip } from './postureChip';
 import { useGameStore } from '../store/gameStore';
 import {
   createWeapon, nextKnifeKey, MELEE_KEYS, MAX_KNIFE_TIER, getWeaponShortName,
@@ -658,10 +659,10 @@ describe('パイルドライバーの間隔と体勢の削り(社長決定2026-1
     expect(w.knockbackMult).toBe(2);
   });
   it('1発で体勢の最大値の5%を削る', () => {
-    const w = createWeapon(PILEDRIVER_WEAPON_KEY);
     const e = { id: 'b', type: 'giantbat', x: 0, y: 0, width: 100, height: 100, health: 1000, maxHealth: 1000, damage: 10, speed: 10, lastHit: 0 } as Enemy;
     const max = bossPostureMax(e);
-    const res = applyBossPostureDamage(e, 'heavy', 0, w.postureMult);
+    // ★research/dps-sim/POSTURE_SPEC.md §3: 台帳の行 piledriver=5(w.postureMult は対人の体勢だけ)。
+    const res = applyBossPostureDamage(e, gunShotChip('piledriver', false), 0);
     expect(res!.patch.bossPosture).toBeCloseTo(max * 0.95, 6);
   });
 });

@@ -1528,6 +1528,10 @@ export interface Enemy {
   pvpPosture?: PvpPostureState;
   bossPostureRecoveryCap?: number;
   bossPostureLastDamageAt?: number;
+  /** ★体勢の削りの待ち(0.3秒・POSTURE_CHIP_CD_MS)の起点。攻撃の削り(family='attack')だけが打つ(research/dps-sim/POSTURE_SPEC.md §6 A1)。 */
+  bossPostureChipCdAt?: number;
+  /** ★待ちの間にすでに入った攻撃の削りの最大(%)。待ちの中で、これより大きい削りは差分だけ入れて、この値を上げる(POSTURE_SPEC §6・監査2巡目の指摘5)。 */
+  bossPostureChipCdMaxPct?: number;
   bossPostureLockUntil?: number;
   bossBreakRewardRemaining?: number;
   // 体勢崩し(紫)の終了 gameTime(ms)。
@@ -2935,6 +2939,10 @@ export interface Projectile {
   // 「弾も技」=被弾を技別の反応表へ帰属させ、守護霊が弾技ごとの得手不得手を再現するために持つ。
   // **判定・ダメージ・弾の挙動・ボス側には一切影響しない**(createEnemyProjectileが1箇所で付ける)。
   srcMoveKey?: string;
+  /** ★体勢の削りの重みを引く「撃った技」のキー(utils/postureChip の形・research/dps-sim/POSTURE_SPEC.md §6 A4)。敵の弾は撃った瞬間の state から付く。 */
+  postureKey?: string;
+  /** ★打ち返した瞬間の、格闘の構えの倍率(普通0.5/ジャスト1・構えていない=1)。打ち返した弾が当たった時の削りに掛ける(§6 A10)。 */
+  reflectGuardMult?: number;
   duration: number;
   createdAt: number;
   // 発射点(ワールド座標)。**storeへ挿入する合流点で必ず焼かれる**(ensureProjectileOrigin)ので、

@@ -10,6 +10,7 @@
 // 発射前900msは弱点露出=近接ヒットで中断できる。
 import type { Enemy, EnemyType } from '../types/game';
 import { applyBossPostureDamage } from './bossPosture';
+import { counterChip, MIMIR_LASER_BREAK_WEIGHT } from './postureChip'; // ★体勢の削りの台帳(POSTURE_SPEC)
 import { telegraphProgress01 } from './bossTelegraph';
 
 /**
@@ -274,7 +275,7 @@ export const canInterruptMimirLaser = (
 /**
  * 近接ヒットによる中断(§6.33-2-2/2-4)。窓外は null。
  * - 中断の成立(laser-broken 1700ms・連携クリア・中断CD)は体幹の状態と無関係に必ず起こる。
- * - 体幹0.20('counter')は applyBossPostureDamage に委譲。再ブレイクロック中等の null でも中断は成立。
+ * - 体勢の削り(重み4=20%・カウンターの仲間=待ちで捨てない)は applyBossPostureDamage に委譲。再ブレイクロック中等の null でも中断は成立。
  * - フルブレイクが立った場合(postureTriggered)はフルブレイク優先(スタンの方が長く止まるだけ)。
  * 呼び出し側の掟: enemy には同じヒットで先に適用した体幹パッチ('melee'等)を合成してから渡すこと
  * (体幹の二重取り・巻き戻しを防ぐ)。
@@ -285,7 +286,9 @@ export const mimirLaserBreakOnMeleeHit = (
 ): { patch: Partial<Enemy>; postureTriggered: boolean } | null => {
   if (!mimirTrackEnabled()) return null; // ?mimirtrack=0: 弱点窓ごと無効=v0.25.2935へ完全復帰
   if (!canInterruptMimirLaser(enemy.type, enemy.bossState, gameTime, enemy.bossStateUntil)) return null;
-  const posture = applyBossPostureDamage(enemy, 'counter', gameTime);
+  // ★体勢(research/dps-sim/POSTURE_SPEC.md §1・§6 A1/A11): レーザー止め=カウンターの仲間・重み4(20%)。待ちで捨てない
+  // (旧: 同じ当たりの近接の削りが先に待ちを始めて、毎回捨てられていた不具合)。
+  const posture = applyBossPostureDamage(enemy, counterChip(MIMIR_LASER_BREAK_WEIGHT, 'mimir-laser-break'), gameTime);
   return {
     patch: {
       bossState: 'laser-broken',

@@ -13,6 +13,7 @@ import type { Enemy, Player, Projectile } from '../types/game';
 import type { MasteryKey } from '../data/mastery';
 import { masteryMultOf } from './mastery';
 import { withMastery } from './masteryRun';
+import { gunShotChip, isEnemyInCritState } from './postureChip'; // ★体勢の削りの台帳(research/dps-sim/POSTURE_SPEC.md)
 import {
   notifySkillProc, spawnSkillProcFx,
   useGameStore, isMeleeOnlyMode, isKatanaMode, isAttackLocked, isSeekerActive, skillLevel, SKATER_LOCK_ENABLED,
@@ -166,7 +167,11 @@ let killCtx: NewGunsKillCtx | null = null;
 const hitEnemy = (e: Enemy, dmg: number, killChainSlowOk: boolean | undefined, mk: MasteryKey, dirX?: number, dirY?: number, stream = false): { killed: boolean; shown: number } => {
   const st = useGameStore.getState();
   const shotSince = Date.now(); // この当たりで書かれる lastHit はこれ以降
-  const killed = withMastery(mk, () => st.damageEnemy(e.id, dmg, false, false, false, 'gun', 'player', null, 1, null, killChainSlowOk));
+  // ★体勢(POSTURE_SPEC §3/§4・§6 A2): プレイヤー本人の銃弾=ほかの銃と同じ判定。この口は会心を振らない(crit=false)ので会心の削りは無く、
+  // 当たる前の敵がクリティカル中なら最低1%(gunShotChip)。
+  const before = st.enemies.find(x => x.id === e.id) ?? e;
+  const postureChip = gunShotChip(null, isEnemyInCritState(before, st.gameTime));
+  const killed = withMastery(mk, () => st.damageEnemy(e.id, dmg, false, false, false, 'gun', 'player', null, 1, null, killChainSlowOk, undefined, { chip: postureChip }));
   // 撃たれた時の押し戻し(utils/shotRecoil.ts・アイドルと変異塊の代理だけ)。向きが渡されない当たりはプレイヤー→敵の向き。
   // stream=継続して当たるもの(塊弾の200msごとの脈)=押し続ける力として渡す(1発ごとのしゃっくりにしない)。回る弾の接触は1発の弾扱い。
   if (hasShotRecoil(e.type)) {

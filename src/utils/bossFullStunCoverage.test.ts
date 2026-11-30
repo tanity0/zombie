@@ -96,7 +96,7 @@ describe('紫の発火は stunUntil も同時に立てる(城ボス系が止ま�
     const boss = {
       type: 'giantbat', maxHealth: 1000, bossPosture: 0.0001,
     } as unknown as Enemy;
-    const r = applyBossPostureDamage(boss, 'counter', 1000);
+    const r = applyBossPostureDamage(boss, { pct: 20, family: 'counter', src: 'test' }, 1000);
     expect(r?.triggered, 'ポスチャー0で紫が発火すること').toBe(true);
     expect(r?.patch.bossFullStunUntil).toBeDefined();
     expect(r?.patch.stunUntil).toBe(r?.patch.bossFullStunUntil);

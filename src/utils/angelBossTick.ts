@@ -15,6 +15,7 @@
 //
 // 時間の単位(重要・§6.28-1-0): このファイルの天使勢は「壁時計系」。定数はそのまま実効msで書く
 // (giantbatのようにENEMY_ATTACK_SPEED_MULTを掛けも割りもしない)。
+import { counterMoveKeyOf } from './postureChip'; // ★体勢の削り: カウンターの技のキー(research/dps-sim/POSTURE_SPEC.md)
 import { brawlerStopOnlyNow } from './brawlerCombo'; // 格闘の食らいの固まり(ボス級も・research/BRAWLER.md §11-1)
 import { COUNTER_CUT_GAP_MS } from './counterCut';
 import { counterClashPoint } from './counterClash';
@@ -333,7 +334,7 @@ const angelCounterHit = (boss: Enemy, bcx: number, hitX: number, hitY: number, s
   const counterBase = getActiveGun(cp)?.damage ?? 12;
   const counterMk = counterMasteryKeyOf(cp); // 熟練度: カウンターの反撃=装備している近接の手段(格闘=brawler/それ以外=装備している近接武器)
   const dmg = iai ? 0 : counterReplyDamage(counterBase, cp, BOSS_CRIT_DAMAGE_MULT) * masteryMultOf(cp, counterMk);
-  withMastery(counterMk, () => useGameStore.getState().damageEnemy(boss.id, dmg, false, true, false, 'other', 'player', 'counter'));
+  withMastery(counterMk, () => useGameStore.getState().damageEnemy(boss.id, dmg, false, true, false, 'other', 'player', 'counter', 1, null, undefined, undefined, { moveKey: counterMoveKeyOf(boss) })); // ★体勢: 防いだ技の重み(中断前の state)
   recordCritHit('guaranteed', true); // §7-11c(4): カウンター反撃(確定クリ・天使6体は常にボス)
   if (dmg > 0) useGameStore.getState().spawnDamageNumber(bcx, boss.y, dmg, true, { enemyId: boss.id });
   sfx.reward();

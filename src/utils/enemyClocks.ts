@@ -125,7 +125,7 @@ export const isEnemyFrozenForClocks = (e: Enemy, gameTime: number, nowMs: number
  *  - 行動の時計ではないもの: プレイヤー由来の状態異常(`burnUntil`/`iceSlowUntil`/`gravitySlowUntil`/
  *    `bossSlowUntil`/`bombPunishUntil`/`ghostHateUntil`)・DoTの打刻(`lastBurnTickAt`/
  *    `lastSpikeHitAt`/`lastFireHitAt`)・体勢値/DR/無敵の窓(`bossPostureLockUntil`/
- *    `bossPostureLastDamageAt`/`bossStopDrLastAt`/`bossStopDrImmuneUntil`/`knockbackImmuneUntil`/
+ *    `bossPostureLastDamageAt`/`bossPostureChipCdAt`/`bossStopDrLastAt`/`bossStopDrImmuneUntil`/`knockbackImmuneUntil`/
  *    `knockbackShoveUntil`/`acrasielCounterLockUntil`/`issenGuaranteedUntil`)・描画専用の打刻
  *    (`lastContactAttackAt`/`meleeHitAt`/`gpSwingAt`/`gpShotAt`/`bossPhaseFlashUntil`/
  *    `giantPhaseFlashUntil`/`lichWarpDoneAt`)・進行/退場の管理(`corpseUntil`/`spawnedAt`/

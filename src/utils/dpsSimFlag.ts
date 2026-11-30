@@ -121,7 +121,10 @@ export interface DpsSimHooks {
 export interface DpsSimPostureEvent {
   enemyId: string;
   enemyType: string;
+  /** 削りの手段名(postureChip の PostureChip.src。例 'katana-issen' / 'counter:D1')。 */
   impact: string;
+  /** 削りの%(体勢の最大値に対する%)。 */
+  pct?: number;
   /** 削る前・後の体勢値(blocked の時は同じ)。 */
   before: number;
   after: number;

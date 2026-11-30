@@ -1,4 +1,5 @@
 import { mobPrefersHero } from './heroScript';
+import { projectilePostureKeyOf } from './postureChip'; // ★体勢の削りの台帳(POSTURE_SPEC §6 A4)
 import { isHateTrackedBossType, escortIdOfSide } from './bossHate'; // research/ESCORT_TARGETED.md §4/§5: 軍人を狙う対象の述語と、ボスの狙い(escort:<id>)の読み出し
 import { survivesEnemySweeps } from './scarecrow';
 import { chooseEscortAggro, type EscortAggroCandidate } from './escortAggro';
@@ -1400,6 +1401,8 @@ export const createEnemyProjectile = (
     // **発射経路が3つに分かれている**(gameStore/useGameLoop/angelBossTick)ので、呼び出し側ではなく
     // 生成の1箇所で付ける=経路の取りこぼしが構造的に起きない。非ボス(plant等)は undefined。
     srcMoveKey: projectileMoveKeyForEnemy(enemy),
+    // ★体勢の削り(research/dps-sim/POSTURE_SPEC.md §6 A4): 打ち返した弾が当たった時に重みを引く「撃った技」のキー(全ボスの弾へ・撃った瞬間の state)。
+    postureKey: projectilePostureKeyOf(enemy),
   };
 };
 

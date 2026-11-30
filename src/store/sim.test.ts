@@ -299,23 +299,25 @@ describe('headless simulation invariants', () => {
     const t = 10_000;
     const step = POSTURE_CHIP_CD_MS;
     let e = spawnEnemyAt('mimir', 0, 0, 0);
+    // ★research/dps-sim/POSTURE_SPEC.md §6 A1: 待ちが掛かるのは攻撃の削り(family=attack)だけ。ここは攻撃の20%で縛る。
+    const A20 = { pct: 20, family: 'attack' as const, src: 'test' };
     for (let i = 0; i < 4; i++) {
-      const r = applyBossPostureDamage(e, 'counter', t + i * step);
+      const r = applyBossPostureDamage(e, A20, t + i * step);
       expect(r).not.toBeNull();
       expect(r!.triggered).toBe(false);
       e = { ...e, ...r!.patch };
       // ★CD中の追い打ちは通らない(削りの連打で一気に崩せない)
-      expect(applyBossPostureDamage(e, 'counter', t + i * step + step - 1)).toBeNull();
+      expect(applyBossPostureDamage(e, A20, t + i * step + step - 1)).toBeNull();
     }
     const tLast = t + 4 * step;
-    const last = applyBossPostureDamage(e, 'counter', tLast);
+    const last = applyBossPostureDamage(e, A20, tLast);
     expect(last!.triggered).toBe(true);
     expect(last!.patch.bossFullStunUntil).toBe(tLast + BOSS_POSTURE_BREAK_MS);
     expect(last!.patch.stunUntil).toBe(tLast + BOSS_POSTURE_BREAK_MS);
     expect(last!.patch.bossPosture).toBe(0);
     e = { ...e, ...last!.patch };
-    expect(applyBossPostureDamage(e, 'counter', tLast + step + 100)).toBeNull();
-    expect(applyBossPostureDamage(spawnEnemyAt('zombie', 0, 0, 0), 'counter', t)).toBeNull();
+    expect(applyBossPostureDamage(e, A20, tLast + step + 100)).toBeNull();
+    expect(applyBossPostureDamage(spawnEnemyAt('zombie', 0, 0, 0), A20, t)).toBeNull();
   });
 
   it('CRIT-UNIFY §9.2: bossCritCdMult=クリ窓中のボスは次行動CDに×2、窓外・非ボスは×1', () => {

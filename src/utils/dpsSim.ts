@@ -452,6 +452,7 @@ export const startDpsSim = async (rawConfig: unknown, opts?: DpsSimStartOpts): P
       const { fn, frame, caller } = dpsSimSiteFromStack(stack);
       // 名前の無い枠(damageEnemy の中の無名の関数など)は1つ上の呼び手の名、それも無ければファイル:行(変換後)で区別する。
       const at = fn ?? caller?.fn ?? (frame ? `${frame.short}:${frame.line}` : '?');
+      // 手段名(ev.impact=postureChip の src)が主。呼び手の名は同じ手段の別の口を見分けるために後ろへ添える。
       r.posture.noteDamage({ ...ev, label: `${ev.impact}@${at}[${currentMasterySource() ?? '-'}]` });
     },
     onPostureRecover: (id, amount) => { if (run?.metering) run.posture.noteRecover(id, amount); },

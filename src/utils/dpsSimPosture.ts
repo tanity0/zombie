@@ -7,7 +7,7 @@
 export interface PostureDamageNote {
   enemyId: string;
   enemyType: string;
-  /** 本編の削りの種類(counter / melee / heavy / gun-crit / reflect)。 */
+  /** 本編の削りの手段名(postureChip の src。例 katana-issen / counter:D1 / gun-crit)。 */
   impact: string;
   /** どの攻撃から来たか(dpsSim が呼び出し元と熟練度の出どころから組む)。 */
   label: string;

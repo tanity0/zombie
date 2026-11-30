@@ -550,7 +550,14 @@ import {
 import {
   applyBossPostureDamage, applyBrokenGunReward, applyBrokenMeleeFatal, isBossPostureBroken,
   tickBossPosture, postureChipMult, keepBurstDelayedHits, type BossPostureImpact,
+  counterChipFor, setPostureCoopMultSource,
 } from '../utils/bossPosture';
+// ★体勢の削りの台帳(research/dps-sim/POSTURE_SPEC.md)。削りの%・重みはここから引く(直書きしない)。
+import {
+  attackChip, counterFamilyPctChip, NO_POSTURE_CHIP, brawlerGuardCounterMult, delayedHitPostureKeyOf,
+  counterMoveKeyOf, isEnemyInCritState as isEnemyInCritStatePure,
+  POSTURE_ATTACK_PCT, postureCoopMult, type PostureChip, type PostureAttackKey,
+} from '../utils/postureChip';
 // ★SAME_ARENA §9(対人体勢システム・社長指示2026-08-26)。プレイヤーと幻影が対称に持つ隠し体勢。
 import {
   chipPvpPosture, markPvpCritSlow, isPvpIncapacitated, isPvpFatalTarget,
@@ -880,8 +887,11 @@ export interface BrawlerStrikeOpts {
   };
   /** 4段目の浮かせ(450ms 足止め・絵だけ浮く)。 */
   lift?: boolean;
-  /** 体勢値の削りの倍率(=その段のダメージ倍率)。 */
+  /** 対人の体勢(pvpPosture・幻影)の削りの倍率(=その段のダメージ倍率)。★ボスの体勢には使わない(下の postureKey)。 */
   postureMult: number;
+  /** ★ボスの体勢の削りの行(utils/postureChip の台帳・research/dps-sim/POSTURE_SPEC.md §3)。威力の倍率とは連動させない。
+   *  本編の打ち手は全部指定する。未指定(テストの直呼びなど)=1〜4段目と同じ0。 */
+  postureKey?: PostureAttackKey;
   /** 押した時刻(Date.now)。打刻 noteMeleeSwingPressedAt に渡す(当たった時刻にしない)。 */
   pressedAt: number;
   /**
@@ -1900,8 +1910,21 @@ export const BOSS_MELEE_STUN_MULT = 5;
 /** クリティカル中(気絶 stunUntil / ボス式のクリティカル bossSlowUntil)の敵へのプレイヤーの銃弾 ×1.2(社長指示2026-11-02「設定されてなければ1.2倍」)。
  *  紫(体勢崩し)の銃の報酬(applyBrokenGunReward)とは重ねない(紫の間はそちらが優先)。 */
 export const CRIT_STATE_GUN_DAMAGE_MULT = 1.2;
-export const isEnemyInCritState = (e: Pick<Enemy, 'stunUntil' | 'bossSlowUntil'>, gameTime: number): boolean =>
-  (e.stunUntil !== undefined && gameTime < e.stunUntil) || (e.bossSlowUntil !== undefined && gameTime < e.bossSlowUntil);
+// 正本は utils/postureChip(体勢の削りのクリティカル中の判定と同じ1本)。
+export const isEnemyInCritState = isEnemyInCritStatePure;
+/**
+ * ★体勢が崩れた(紫)時の合図: 紫の輪2つ・光・「BREAK!」(銃・近接・刀・鞭・弾き・受け流しの全経路で同じ1本・監査2巡目の指摘3)。
+ * 計測(recordPostureBroken)は崩れを判定した所で呼ぶ(この関数は絵だけ)。
+ */
+export const spawnPostureBreakFx = (
+  g: { spawnRing: GameState['spawnRing']; spawnGlow: GameState['spawnGlow']; spawnCallout: GameState['spawnCallout'] },
+  x: number, y: number,
+): void => {
+  g.spawnRing(x, y, 12, 210, 'rgba(168,85,247,0.85)', 5, 520);
+  g.spawnRing(x, y, 6, 130, 'rgba(216,180,254,0.9)', 3, 360);
+  g.spawnGlow(x, y, GLOW_R_XL, 'rgba(168,85,247,', 620);
+  g.spawnCallout(x, y - 24, 'BREAK!', '#d8b4fe', { bg: 0x6b21a8 });
+};
 // v0.25.2490(社長裁定・雑魚ヘイト): ゴースト起因ダメージを受けた雑魚がゴーストへ向く時間(gameTime ms)。
 // 被弾のたびに更新。切れる/ゴースト消滅でプレイヤー狙いへ戻る(resolveEnemyTarget側)。実機調整前提の叩き台。
 export const GHOST_MOB_HATE_MS = 5000;
@@ -2543,6 +2566,14 @@ export const brawlerGuardReflectsProjectileNow = (player: Player, gameTime: numb
   BRJG.brawlerGuardReflectsProjectile({
     guarding: isBrawlerGuarding(player, gameTime), weak: player.brawler?.guardWeak === true, just: isBrawlerJustGuardNow(player, gameTime),
   }) || (isBrawlerMode(player) && BRJG.brawlerJustStompReflects(player.brawler));
+/**
+ * ★格闘の構えの窓で成立したカウンター(打ち返し・体当たりの受け流しも)の体勢の削りの倍率(research/dps-sim/POSTURE_SPEC.md §2・§6 A10)。
+ * 普通の窓=0.5・ジャスト(実際のジャストの窓=受付の延長込み)=1・弱い構え=0・構えていない(通常のカウンター)=1。成立の瞬間に読む。
+ */
+export const playerCounterGuardMult = (player: Player, gameTime: number): number =>
+  brawlerGuardCounterMult({
+    guarding: isBrawlerGuarding(player, gameTime), weak: player.brawler?.guardWeak === true, just: isBrawlerJustGuardNow(player, gameTime),
+  });
 export const subWeaponBlockedByKatana = (player: Player, key: SubWeaponKey): boolean => {
   if (isKatanaMode(player)) {
     if (key === 'katana' || key === 'murasame' || KATANA_ALLOWED_SUBWEAPONS.includes(key)) return false;
@@ -4316,7 +4347,7 @@ const tickWhipSwingImpl = (get: () => GameState, set: WhipSet, owner: WhipOwner 
       const oc = whipCenter(o);
       const rx = oc.x - pc.x, ry = oc.y - pc.y, rl = Math.hypot(rx, ry) || 1;
       const mult = whipSwingRampMult(rampHits);
-      const res = get().performWhipStrike([o.id], { dir: { x: -ry / rl, y: rx / rl }, ...(owner !== null ? { ghostId: owner } : {}), ...(mult > 1 ? { swingRamp: mult } : {}) });
+      const res = get().performWhipStrike([o.id], { dir: { x: -ry / rl, y: rx / rl }, ...(owner !== null ? { ghostId: owner } : {}), ...(mult > 1 ? { swingRamp: mult } : {}), postureKey: 'whip-swing-bump' }); // ★体勢: 振り回し=ぶつかるごと10(POSTURE_SPEC §3)
       hits += res.hits; killed += res.killed;
       if (res.hits > 0) {
         sfxRamp = Math.max(sfxRamp, mult);
@@ -4697,7 +4728,7 @@ const startSatsujin = (get: () => GameState, set: WhipSet, targetId: string, ux:
   if (ownerId === undefined) notifyTechProc('satsujin'); // 技の行は本人の技だけ(一閃・燕返しの行と同じ)
   const angles = satsujinAngles(Math.atan2(uy, ux), Math.random);
   angles.forEach((a, k) => {
-    const strike = () => satsujinStrike(get, set, now, targetId, a, k === SATSUJIN_HITS - 1, ownerId);
+    const strike = () => satsujinStrike(get, set, now, targetId, a, k === SATSUJIN_HITS - 1, ownerId, k === 0);
     if (k === 0) strike(); else setTimeout(strike, k * SATSUJIN_STRIKE_MS);
   });
   // 戻り切ったら消す(同じ殺陣の時だけ)。
@@ -4707,7 +4738,7 @@ const startSatsujin = (get: () => GameState, set: WhipSet, targetId: string, ux:
   }, lastStrikeEndAt + SATSUJIN_FADE_OUT_MS - now + 20);
 };
 /** 殺陣の1発: 相手の周りの一方向から中心を通り抜けて斬る(プレイヤーの体は抜けた先へ瞬間移動=格闘の秘奥義のワープ先の探し方 brawlerSecretSpot を使う)。 */
-const satsujinStrike = (get: () => GameState, set: WhipSet, startAt: number, targetId: string, ang: number, last: boolean, ownerId?: string): void => {
+const satsujinStrike = (get: () => GameState, set: WhipSet, startAt: number, targetId: string, ang: number, last: boolean, ownerId?: string, first = false): void => {
   const st = get();
   const sat = st.satsujin;
   if (!sat || sat.startAt !== startAt) return; // 終わった・作り直された
@@ -4737,7 +4768,8 @@ const satsujinStrike = (get: () => GameState, set: WhipSet, startAt: number, tar
   const ids = [targetId, ...get().enemies.filter(e => e.id !== targetId && !isCorpse(e) && !isUntouchable(e) && !(isReaperFamily(e.type) && !isTerminalReaper(e))
     && bandBoxOverlap(fromX, fromY, ux, uy, len, KATANA_DASH_HIT_HALF_WIDTH, e)).map(e => e.id)];
   const pre = get().enemies.find(e => e.id === targetId);
-  get().performKatanaStrike(ids, KATANA_DASH_DAMAGE_MULT, true, ownerId, ownerId ? 1 : warlordIssenMult(get().player), 'satsujin');
+  get().performKatanaStrike(ids, KATANA_DASH_DAMAGE_MULT, true, ownerId, ownerId ? 1 : warlordIssenMult(get().player), 'satsujin', undefined, false,
+    { key: first ? 'katana-satsujin' : 'none' }); // ★体勢: 殺陣は1回の殺陣で1回(最初の1斬だけ10・POSTURE_SPEC §3)
   // 相手は動かさない(止めたまま・押しを打ち消す)。最後の1発だけ一閃の浮きで打ち上げる(止めを解いてから)。
   const gt = get().gameTime;
   set(s => ({
@@ -7642,7 +7674,7 @@ const brawlerSecretStrike = (get: () => GameState, set: (fn: (s: GameState) => P
       : spec.shape === 'fist' ? BR.brawlerFistTargets(get().enemies, c.x, c.y, dir.x, dir.y, target, huntingMeleeRadius(p) + 40, walls)
       : [target.id];
     const res = strike(ids2.includes(target.id) ? ids2 : [target.id, ...ids2], {
-      mult: spec.mult, stunMs: spec.hitstopMs, postureMult: spec.mult,
+      mult: spec.mult, stunMs: spec.hitstopMs, postureMult: spec.mult, postureKey: 'brawler-secret-chain',
       // ★秘奥義の中の5段目も段の表の吹き飛ばし(2倍)に揃える(社長指示2026-11-09「これも半分」)。
       kb: spec.kb === 'big' ? { kind: 'big', dirX: dir.x, dirY: dir.y, bossHalf: true, ...(spec.kbMult !== undefined ? { power: spec.kbMult } : {}) } : { kind: spec.kb },
       ...(spec.shape === 'landing' ? { lift: true } : {}),
@@ -7655,7 +7687,7 @@ const brawlerSecretStrike = (get: () => GameState, set: (fn: (s: GameState) => P
     brawlerStageFx(get, move, c, dir, res, target, null);
   } else if (move === 'kick') {
     // 9連撃の蹴りは3発目扱い(締めの止め・big の押し・倍率 1.0=社長承認2026-11-09)。
-    const res = strike([target.id], { mult: BR.brawlerKickMult(3), stunMs: BR.BRAWLER_KICK_HITSTOP_MS[3], postureMult: BR.brawlerKickMult(3),
+    const res = strike([target.id], { mult: BR.brawlerKickMult(3), stunMs: BR.BRAWLER_KICK_HITSTOP_MS[3], postureMult: BR.brawlerKickMult(3), postureKey: 'brawler-secret-chain',
       kb: { kind: 'big', dirX: dir.x, dirY: dir.y, bossHalf: true }, combo: { move: 'secret' } });
     brawlerNoteFlowHits(set, res.hits ?? 0);
     brawlerKillSfx(res);
@@ -7669,7 +7701,7 @@ const brawlerSecretStrike = (get: () => GameState, set: (fn: (s: GameState) => P
     const foot = { x: c.x, y: c.y + p.height / 2 - 6 };
     const ids2 = BR.brawlerCircleTargets(get().enemies, foot.x, foot.y, BR.BRAWLER_STOMP_RADIUS, walls);
     const res = strike(ids2.includes(target.id) ? ids2 : [target.id, ...ids2], {
-      mult: BR.BRAWLER_STOMP_MULT, stunMs: BR.BRAWLER_STOMP_HITSTOP_MS, postureMult: BR.BRAWLER_STOMP_MULT,
+      mult: BR.BRAWLER_STOMP_MULT, stunMs: BR.BRAWLER_STOMP_HITSTOP_MS, postureMult: BR.BRAWLER_STOMP_MULT, postureKey: 'brawler-secret-chain',
       kb: { kind: 'big', fromX: foot.x, fromY: foot.y, ignoreImmune: true, bossHalf: true },
       combo: { move: 'secret' },
     });
@@ -7723,7 +7755,7 @@ const brawlerSecretLand = (get: () => GameState, set: (fn: (s: GameState) => Par
   const plan = brawlerStopPlan(get, BR.BRAWLER_SECRET_LAND_HITSTOP_MS, undefined, 'secretLand'); // ★秘奥義の締めの当たりの止め(自分と相手だけ・社長指示2026-11-14)。決め技=止め×2.0(HITSTOP.md §7)
   const res = get().triggerCounter(undefined, {
     targetIds: ids, brawler: true, pressedAt: now, finish: plan.finish,
-    mult: BR.BRAWLER_SECRET_LAND_MULT, stunMs: plan.stun, ...plan.lock, postureMult: BR.BRAWLER_SECRET_LAND_MULT,
+    mult: BR.BRAWLER_SECRET_LAND_MULT, stunMs: plan.stun, ...plan.lock, postureMult: BR.BRAWLER_SECRET_LAND_MULT, postureKey: 'brawler-secret-land',
     kb: { kind: 'big', fromX: foot.x, fromY: foot.y, ignoreImmune: true, bossHalf: true },
     combo: { move: 'secret-land' },
   });
@@ -7828,7 +7860,7 @@ const resolveBrawlerAction = (get: () => GameState, set: (fn: (s: GameState) => 
     }
     const plan0 = brawlerStopPlan(get, spec.hitstopMs, undefined, BRF.brawlerStageFinishMove(s.stage)); // ★当たりの止め=自分と相手だけ(社長指示2026-11-14・画面全体は止めない)。5段目は決め技(HITSTOP.md §7)
     const r = strike(ids, {
-      mult: spec.mult, stunMs: plan0.stun, ...plan0.lock, postureMult: spec.mult, finish: plan0.finish,
+      mult: spec.mult, stunMs: plan0.stun, ...plan0.lock, postureMult: spec.mult, postureKey: s.stage === 5 ? 'brawler-chain-5' : 'brawler-chain-1-4', finish: plan0.finish,
       kb: spec.kb === 'big'
         ? { kind: 'big', dirX: dir.x, dirY: dir.y, bossHalf: true, ...(spec.kbMult !== undefined ? { power: spec.kbMult } : {}), ...(palm ? { passLine: { x0: palm.x0, y0: palm.y0, ux: palm.ux, uy: palm.uy } } : {}) }
         : { kind: spec.kb },
@@ -7886,7 +7918,7 @@ const resolveBrawlerAction = (get: () => GameState, set: (fn: (s: GameState) => 
     const ids = BR.brawlerFistTargets(st.enemies, c.x, c.y, gdir.x, gdir.y, target, radius, walls, BR.BRAWLER_GOUGE_FIST_RADIUS);
     const plan0 = brawlerStopPlan(get, BR.BRAWLER_HITSTOP.strong, undefined, 'gouge'); // 決め技=止め×1.8・震えの幅×1.6(HITSTOP.md §7)
     const r = strike(ids, {
-      mult: BR.BRAWLER_GOUGE_MULT, stunMs: plan0.stun, ...plan0.lock, postureMult: BR.BRAWLER_GOUGE_MULT, finish: plan0.finish,
+      mult: BR.BRAWLER_GOUGE_MULT, stunMs: plan0.stun, ...plan0.lock, postureMult: BR.BRAWLER_GOUGE_MULT, postureKey: 'brawler-gouge', finish: plan0.finish,
       kb: { kind: 'none' },
       combo: { move: 'gouge', linkCarry: s.gougeCarryHits }, // 段のつなぎとして出た時は HIT の続き(§37-7)
     });
@@ -7932,7 +7964,7 @@ const resolveBrawlerAction = (get: () => GameState, set: (fn: (s: GameState) => 
     const r = strike(ids, {
       finish: plan0.finish,
       // ★出した高さで威力が上がる(社長指示2026-11-16・stompFromPx=踵落としから取り消した出だしの高さ=絵と同じ純関数の値)。地上は ×1。
-      mult: (s.mogura ? BR.BRAWLER_MOGURA_MULT : BR.BRAWLER_STOMP_MULT) * BR.brawlerStompAirMult(s.stompFromPx), stunMs: plan0.stun, ...plan0.lock, postureMult: s.mogura ? BR.BRAWLER_MOGURA_MULT : BR.BRAWLER_STOMP_MULT, // 土竜は BRAWLER_MOGURA_MULT(社長承認2026-11-28)
+      mult: (s.mogura ? BR.BRAWLER_MOGURA_MULT : BR.BRAWLER_STOMP_MULT) * BR.brawlerStompAirMult(s.stompFromPx), stunMs: plan0.stun, ...plan0.lock, postureMult: s.mogura ? BR.BRAWLER_MOGURA_MULT : BR.BRAWLER_STOMP_MULT, postureKey: s.mogura ? 'brawler-mogura' : 'brawler-stomp', // 土竜は BRAWLER_MOGURA_MULT(社長承認2026-11-28)
       // ★土竜(§35): 押さずに宙へ浮かせる(地上=蹴り上げと同じ打ち上げ・空中=浮き直し・予算2)。攻撃中の雑魚・強個体は浮きの側で技を取り消す。
       kb: s.mogura ? { kind: 'none' } : { kind: 'big', fromX: foot.x, fromY: foot.y, ignoreImmune: true, bossHalf: true },
       combo: { move: s.mogura ? 'mogura' : 'stomp' },
@@ -8000,7 +8032,7 @@ const resolveBrawlerAction = (get: () => GameState, set: (fn: (s: GameState) => 
     const kmult = heel ? BR.BRAWLER_HEEL_MULT : up ? BR.BRAWLER_KICKUP_MULT : BR.brawlerKickMult(s.kickN);
     const r = strike(ids, {
       finish: plan.finish,
-      mult: kmult, stunMs: plan.stun, ...plan.lock, postureMult: kmult, // 何発目かで 0.7/0.8/1.2・踵落とし/蹴り上げは 1.2
+      mult: kmult, stunMs: plan.stun, ...plan.lock, postureMult: kmult, postureKey: 'brawler-kick', // 何発目かで 0.7/0.8/1.2・踵落とし/蹴り上げは 1.2
       // 押し: 1・3発目は普通のノックバック(2発目は下の小さい押し)。3発目は旧「吹き飛ばし(big)」→ 少しのノックバックへ(社長指示2026-11-11「3段目はノックバック少しさせちゃって良い」)。
       // 2発目は地上の敵を少し打ち上げる(同・utils/brawlerCombo の BRAWLER_GROUND_LAUNCH)。空中の敵への3発目は今どおり締めの叩き落とし。
       // ★3発目はもう少し吹き飛ばす(社長指示2026-11-11・BRAWLER_KICK3_KB_POWER)。押しの種類は普通のまま=強さだけ上げる。
@@ -8308,13 +8340,19 @@ const settleThrowBlasts = (get: () => GameState, set: (fn: (s: GameState) => Par
   const at = Date.now();
   const ids = new Set(list.map(b => b.id));
   set(state => ({ enemies: state.enemies.map(en => (ids.has(en.id) && en.brThrowSpin && en.brThrowSpin.endAt === undefined ? { ...en, brThrowSpin: { ...en.brThrowSpin, endAt: at } } : en)) }));
-  for (const b of list) explodeBrawlerAirThrow(get, b.x, b.y);
+  for (const b of list) explodeBrawlerAirThrow(get, b.x, b.y, b.id);
 };
 /**
  * 投げの爆撃(§34-3・§34-6 #7)。爆発の規約(skillExplosionMult・処刑なし・格闘の気功と同じ扱い)。威力=気功の爆発×BRAWLER_THROW_BLAST_MULT・
  * 押し=気功の爆発の押し×BRAWLER_THROW_KB_MULT(外向き)。投げた敵も受ける。浮きは playerBlast(爆発の浮き §14)。押された敵の巻き込み(パニッシャー)は通常どおり起きる。
  */
-const explodeBrawlerAirThrow = (get: () => GameState, x: number, y: number): void => {
+/**
+ * ★格闘の投げ・スープレックスの体勢の削り(research/dps-sim/POSTURE_SPEC.md・社長承認): 投げた相手には「投げ」(5・投げ1回につき1回・
+ * クリティカル中は+5)。その着地の爆発で別に1は足さない。同じ爆発に巻き込まれた他の相手は「爆発」(1)。
+ */
+const brawlerThrowPostureChip = (e: Enemy, thrown: boolean, gameTime: number): PostureChip =>
+  thrown ? attackChip('brawler-throw', { meleeCrit: isEnemyInCritState(e, gameTime) }) : attackChip('blast');
+const explodeBrawlerAirThrow = (get: () => GameState, x: number, y: number, thrownId?: string): void => {
   const st = get();
   const p = st.player;
   const exMult = skillExplosionMult(p);
@@ -8332,7 +8370,9 @@ const explodeBrawlerAirThrow = (get: () => GameState, x: number, y: number): voi
       * brawlerComboDmgMultFor(e, st.gameTime, Date.now()))); // コンボ数の倍率(当たる直前の敵から)
     const stunBefore = e.hitStunUntil;
     const link = brawlerLinkHitPatch(e, st.gameTime, Date.now()); // ★「N HIT」の数(§23・当たる直前の敵から)。書かないと、爆撃で浮いて宙にいるのに数が切れていた
-    const killed = withMastery('brawler', () => get().damageEnemy(id, dmg, true, false, false, 'other'));
+    // ★体勢(research/dps-sim/POSTURE_SPEC.md): 投げた相手=格闘の投げ(技として5・クリティカル中+5)/巻き込んだ相手=爆発(1)。
+    const killed = withMastery('brawler', () => get().damageEnemy(id, dmg, true, false, false, 'other', undefined, null, 1, null, undefined, undefined,
+      { chip: brawlerThrowPostureChip(e, id === thrownId, st.gameTime) }));
     { const na = meleeNumberPoint(x, y, e); get().spawnDamageNumber(na.x, na.y, dmg, false, { enemyId: id }); }
     dealt += dmg;
     if (killed) {
@@ -8451,7 +8491,7 @@ const resolveBrawlerContactGrab = (get: () => GameState, set: (fn: (s: GameState
   const c = brawlerCenter(p);
   const plan = brawlerStopPlan(get, BR.BRAWLER_HITSTOP.strong);
   const r = get().triggerCounter(undefined, {
-    mult: BR.BRAWLER_HEEL_MULT, stunMs: plan.stun, ...plan.lock, postureMult: BR.BRAWLER_HEEL_MULT,
+    mult: BR.BRAWLER_HEEL_MULT, stunMs: plan.stun, ...plan.lock, postureMult: BR.BRAWLER_HEEL_MULT, postureKey: 'brawler-kick',
     kb: { kind: 'none' }, combo: { move: 'heel' }, targetIds: [e.id], brawler: true, pressedAt: s.pressAt ?? now,
   });
   const hits = r.hits ?? 0;
@@ -8615,7 +8655,9 @@ const explodeBrawlerSuplex = (get: () => GameState, set: (fn: (s: GameState) => 
       * brawlerComboDmgMultFor(e, st.gameTime, now))); // コンボ数の倍率(当たる直前の敵から)
     const stunBefore = e.hitStunUntil;
     const link = brawlerLinkHitPatch(e, st.gameTime, now); // ★「N HIT」の数(§23・当たる直前の敵から数える=格闘の当たりと同じ)。書かないと、宙にいるのに数が切れていた
-    const killed = withMastery('brawler', () => get().damageEnemy(id, dmg, true, false, false, 'other'));
+    // ★体勢(research/dps-sim/POSTURE_SPEC.md): 叩きつけた相手=格闘の投げ(技として5・クリティカル中+5)/巻き込んだ相手=爆発(1)。
+    const killed = withMastery('brawler', () => get().damageEnemy(id, dmg, true, false, false, 'other', undefined, null, 1, null, undefined, undefined,
+      { chip: brawlerThrowPostureChip(e, isSlam, st.gameTime) }));
     { const na = meleeNumberPoint(isSlam ? e.x + e.width / 2 : x, isSlam ? e.y + e.height / 2 : y, e); get().spawnDamageNumber(na.x, na.y, dmg, false, { enemyId: id }); }
     dealt += dmg;
     if (isSlam) slamHit = 1;
@@ -11514,11 +11556,51 @@ export type SkadiBladeVisual = 'ice' | 'bone' | 'feather' | 'grave';
 export interface SkadiBlade {
   id: string; x: number; y: number; angle: number; launchAt: number; launched: boolean; vx: number; vy: number; expireAt: number; enemyId: string;
   visual?: SkadiBladeVisual;
+  /** ★体勢の削りの重みを引く技のキー(撃った瞬間の持ち主の技・research/dps-sim/POSTURE_SPEC.md §6 A4)。 */
+  postureKey?: string;
   /** visual='grave' の時だけ: 生えていた墓石の絵(コマ・倍率・左右)と、浮き上がった時刻(gameTime=赤い帯の出始め)。 */
   grave?: { variant: number; scale: number; flip: boolean; liftAt: number; bandPx?: number };
 }
+/** 刀の当たりの体勢の削りの指定(performKatanaStrike・research/dps-sim/POSTURE_SPEC.md §3)。 */
+export interface KatanaPostureOpt {
+  /** 表の行。'none'=削らない(殺陣の2斬目以降=クリティカル中でも乗せない)。未指定=技(slashMove/allowFinisher)から決める。 */
+  key?: PostureAttackKey | 'none';
+  /** 居合一閃の主。この敵への一閃はカウンターの仲間(待ちで捨てない・+5なし)。 */
+  iaiSubjectId?: string;
+}
+const katanaPostureChip = (
+  enemy: Enemy, gameTime: number, allowFinisher: boolean, slashMove: KatanaSlashMove | undefined, opt: KatanaPostureOpt | undefined,
+): PostureChip => {
+  const key: PostureAttackKey | 'none' = opt?.key
+    ?? (slashMove === 'satsujin' ? 'katana-satsujin' : slashMove === 'tsubame' ? 'katana-tsubame' : allowFinisher ? 'katana-issen' : 'katana-auto');
+  if (key === 'none') return NO_POSTURE_CHIP;
+  if (opt?.iaiSubjectId === enemy.id && key === 'katana-issen') return counterFamilyPctChip(POSTURE_ATTACK_PCT['katana-issen'], 'iai-issen');
+  return attackChip(key, { meleeCrit: isEnemyInCritState(enemy, gameTime), scanMult: allowFinisher ? 1 : scanMarkMeleePostureMult(enemy, gameTime) });
+};
+/** damageEnemy の体勢の削りの指定(research/dps-sim/POSTURE_SPEC.md)。 */
+/** スカジの氷(氷塊・檻)を置いた瞬間の技のキー(識別できなければ氷塊)。 */
+const iceMarkerPostureKey = (owner: Enemy | undefined): string => {
+  const k = owner ? counterMoveKeyOf(owner) : null;
+  return k === 'skadi-cage' ? 'skadi-cage' : 'skadi-ice';
+};
+/** 飛ぶ刃を撃った瞬間の技のキー(持ち主の state を優先・無ければ絵の種類から)。 */
+const bladePostureKey = (owner: Enemy | undefined, visual: SkadiBladeVisual | undefined): string => {
+  const k = owner ? counterMoveKeyOf(owner) : null;
+  if (k) return k;
+  return visual === 'bone' ? 'rafi-bone' : visual === 'feather' ? 'phill-feathershot' : visual === 'grave' ? 'wraith-grave' : 'skadi-blade';
+};
+export interface DamagePostureSpec {
+  /** 呼び手が台帳(utils/postureChip)から組んだ削り。指定時はこれを使う。 */
+  chip?: PostureChip;
+  /** カウンターの技のキー(成立の**前**に捕まえた物)。null=識別できない(区分の既定)。未指定=今の state から引く。 */
+  moveKey?: string | null;
+  /** 削らない(同じ成立で同じ敵への2つ目以降の当たりなど)。 */
+  skip?: boolean;
+}
 export interface PumpkinBlast {
   x: number; y: number; radius: number; damage: number; enemyId: string; ice?: boolean;
+  /** ★カウンターの重みを引く技のキー(utils/postureChip.counterMoveKeyOf の形)。積む所が段まで分かる時だけ持つ(遅延起爆の二撃目・叩きつけの段・刃)。 */
+  postureKey?: string;
   capsule?: { fx: number; fy: number; tx: number; ty: number; halfWidth: number };
   /** research/MUTANT_HERO.md: 扇の形(英雄の薙ぎ・払い・突進の終点)。指定時は円・帯より優先して扇で判定する。 */
   fan?: { cx: number; cy: number; angle: number; halfArc: number; radius: number };
@@ -12004,7 +12086,7 @@ interface GameState {
   // パンプキン着地爆発の発生イベント(その frame の着地点)。useGameLoop が消化(被弾判定+FX)して空に戻す。
   pumpkinBlasts: PumpkinBlast[];
   // 裏ボス スカジの氷ハザード。markers=足元の氷塊テレグラフ(赤サークル2秒→起爆)、blades=設置後に発射される氷刃。
-  skadiIceMarkers: { id: string; x: number; y: number; bornAt: number; fireAt: number; enemyId: string }[];
+  skadiIceMarkers: { id: string; x: number; y: number; bornAt: number; fireAt: number; enemyId: string; postureKey?: string }[];
   skadiIceBlades: SkadiBlade[];
   // 火炎瓶(molotov)が設置した地面の火だまり。lifetime/DoTは tickGroundFires が処理、描画は pixiScene が直読み。
   groundFires: GroundFire[];
@@ -12748,7 +12830,7 @@ interface GameState {
   // asShot: ★この1振りは射撃扱い(社長指示2026-11-22「オート斬撃は射撃にする」)。オート斬撃(本人・守護霊)だけが true を渡す。
   //   キルの記録・与ダメの記録・射撃のキルで動く物(血の覚醒の射撃分・使役)を銃の側へ倒す。威力・届く距離・気絶・絵・音は変えない。
   //   射撃のキルのドロップ(dropGunKillLoot)は呼び手(useGameLoop)が killedEnemies で出す(store→utils/gunKillDrops は循環importになるため)。
-  performKatanaStrike: (targetIds: string[], damageMult: number, allowFinisher: boolean, ghostId?: string, strikeMult?: number, slashMove?: KatanaSlashMove, fxFrom?: { x: number; y: number }, asShot?: boolean) => { hit: boolean; finish: boolean; killed: number; hitIds?: string[]; killedEnemies?: Enemy[] };
+  performKatanaStrike: (targetIds: string[], damageMult: number, allowFinisher: boolean, ghostId?: string, strikeMult?: number, slashMove?: KatanaSlashMove, fxFrom?: { x: number; y: number }, asShot?: boolean, posture?: KatanaPostureOpt) => { hit: boolean; finish: boolean; killed: number; hitIds?: string[]; killedEnemies?: Enemy[] };
   // tsubame=燕返し(research/KATANA_TSUBAME.md §1): 硬直・CDの門を通さず、指定の距離だけ一閃を出し直す(消費・CDは足さない)。
   // iai=居合一閃(research/KATANA_TSUBAME.md §5-5): 硬直・CDの門を通さず・CDも足さない。走る距離=max(一閃の距離, minDistance)。
   //   targetId=成立の主(着地の当たりに必ず入れる)。mult=敵への打撃の上乗せ(KATANA_IAI_COUNTER_MULT)。プレイヤー本人だけ(守護霊は渡さない)。
@@ -12788,7 +12870,7 @@ interface GameState {
   /**
    * opts: ghostId=守護霊の鞭(主語)・dir=振りの向き(未指定=主語の lastDirection)・strikeMult=敵への打撃だけの上乗せ(未指定=本人の縮地の上乗せ/守護霊は1)。
    */
-  performWhipStrike: (targetIds: string[], opts?: { ghostId?: string; dir?: { x: number; y: number }; strikeMult?: number; tipReach?: number; critBonus?: number; light?: boolean; swingRamp?: number }) => { hit: boolean; finish: boolean; killed: number; hits: number; hitIds?: string[]; crit?: boolean; tipHit?: boolean; tipIds?: string[] }; // tipHit/tipIds=先端で当てた(区分を問わない・止めの係数と揺れ) // critBonus/light=鞭の3連撃の段(会心の上乗せ・1/2段目の押しなし+弱い浮き)
+  performWhipStrike: (targetIds: string[], opts?: { ghostId?: string; dir?: { x: number; y: number }; strikeMult?: number; tipReach?: number; critBonus?: number; light?: boolean; swingRamp?: number; postureKey?: PostureAttackKey }) => { hit: boolean; finish: boolean; killed: number; hits: number; hitIds?: string[]; crit?: boolean; tipHit?: boolean; tipIds?: string[] }; // tipHit/tipIds=先端で当てた(区分を問わない・止めの係数と揺れ) // critBonus/light=鞭の3連撃の段(会心の上乗せ・1/2段目の押しなし+弱い浮き)
   /**
    * ★鞭の振り回し・投げ(research/WHIP_FOLLOWUP.md §8): 毎フレーム(敵の更新の後)。回す位置・回して当てる・自動の投げ・飛ぶ・着弾・途中で放す。
    * 振り回しが無ければ何もしない(実質ゼロコスト)。戻り値=倒した数(倒した音は呼び手)。
@@ -12860,7 +12942,7 @@ interface GameState {
   // Enemy actions
   addEnemy: (enemy: Enemy) => void;
   removeEnemy: (id: string) => void;
-  damageEnemy: (id: string, amount: number, blast?: boolean, crit?: boolean, viaMeleeFinish?: boolean, damageChannel?: 'gun' | 'other' | 'dot' | null, hateSource?: HateSide | 'neutral' | 'dog', postureImpact?: BossPostureImpact | null, postureImpactMult?: number, gpSource?: PhantomDamageSource | null, killChainSlowOk?: boolean, gpAttack?: KenkiAttackFrom) => boolean; // gpAttack: ★拳鬼のレバーガード(research/BRAWLER_PHANTOM.md §16-10)の向きの材料(弾=飛んできた向き)。未指定=プレイヤー起因の当たりはプレイヤーの体から・爆発/持続/仲間の当たりは「分からない」 // killChainSlowOk: 連続撃破10体スローの許可(呼び手が weaponKey で判定。未指定=銃チャネルなら許可)/ postureImpactMult: SKILL_BUILD_REDESIGN.md §28(B7/§28-1)弾幕の王の体勢削り倍率(既定1) / gpSource: 幻影ゲートの打撃種別の明示上書き(スラッシャー追撃=近接、銃弾='bullet'=振りの窓で裁く(GHOST_BOSS.md v10)。null=従来の導出・v0.25.3640監査A)
+  damageEnemy: (id: string, amount: number, blast?: boolean, crit?: boolean, viaMeleeFinish?: boolean, damageChannel?: 'gun' | 'other' | 'dot' | null, hateSource?: HateSide | 'neutral' | 'dog', postureImpact?: BossPostureImpact | null, postureImpactMult?: number, gpSource?: PhantomDamageSource | null, killChainSlowOk?: boolean, gpAttack?: KenkiAttackFrom, postureSpec?: DamagePostureSpec) => boolean; // postureSpec: ★ボスの体勢の削り(research/dps-sim/POSTURE_SPEC.md)。chip=呼び手が台帳から組んだ削り / moveKey=カウンターの技のキー(成立の前に捕まえた物) / skip=削らない // gpAttack: ★拳鬼のレバーガード(research/BRAWLER_PHANTOM.md §16-10)の向きの材料(弾=飛んできた向き)。未指定=プレイヤー起因の当たりはプレイヤーの体から・爆発/持続/仲間の当たりは「分からない」 // killChainSlowOk: 連続撃破10体スローの許可(呼び手が weaponKey で判定。未指定=銃チャネルなら許可)/ postureImpactMult: SKILL_BUILD_REDESIGN.md §28(B7/§28-1)弾幕の王の体勢削り倍率(既定1) / gpSource: 幻影ゲートの打撃種別の明示上書き(スラッシャー追撃=近接、銃弾='bullet'=振りの窓で裁く(GHOST_BOSS.md v10)。null=従来の導出・v0.25.3640監査A)
   updateEnemies: (deltaTime: number) => void;
   /** ★空中の敵に弾が当たった時の、その敵だけの止め(utils/airShotStop・社長指示2026-11-12)+弾の向きへの微妙な押し(2026-11-13・AIR_SHOT_NUDGE_PX)。speed=CATALOG の物差しの弾速。止めたら true(押しだけの時は false)。 */
   airShotStopHit: (id: string, speed: number, dirX: number, dirY: number) => boolean;
@@ -14706,7 +14788,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (target && reachable && isKatanaMode(get().player)) {
       // 社長裁定(2026-10-01): 刀のワープ斬撃は**一閃**(一閃の倍率・処刑可=死神も乗る)。
       // 連鎖の上乗せは strikeMult(敵への打撃だけ)。一閃の倍率は damageMult(死神の波及・救難信号の基準も一閃と同じ)。
-      const k = get().performKatanaStrike([target.id], KATANA_DASH_DAMAGE_MULT, true, undefined, (p0.shukuchiStrikeMult ?? 1) * warlordIssenMult(get().player));
+      const k = get().performKatanaStrike([target.id], KATANA_DASH_DAMAGE_MULT, true, undefined, (p0.shukuchiStrikeMult ?? 1) * warlordIssenMult(get().player), undefined, undefined, false, { key: 'katana-shukuchi' }); // ★体勢: 縮地の斬撃=0(POSTURE_SPEC §3)
       swung = true; hit = hit || k.hit; finish = finish || k.finish; killed += k.killed;
     }
     set(state => ({ player: {
@@ -15866,7 +15948,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       const dir0 = BR.brawlerAimDir(pc0.x, pc0.y, tgt, player.lastDirection);
       const r0 = get().triggerCounter(undefined, {
         targetIds: [retaliateOne.targetId], mult: retaliateOne.mult, brawler: true, stunMs: s3.hitstopMs,
-        kb: { kind: 'normal' }, postureMult: 1, pressedAt: now, combo: { move: 's3' },
+        kb: { kind: 'normal' }, postureMult: 1, postureKey: 'melee-retaliate', pressedAt: now, combo: { move: 's3' },
       });
       const b0 = get().player.brawler ?? BR.initialBrawlerState();
       setBrawler(set, { ...b0, nextStage: 1, chainUntil: 0, buffered: false });
@@ -16041,7 +16123,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       // ★被弾反撃(research/HIT_RETALIATION.md §4): 刀の振りは攻撃しない(刀はオート斬撃)ので、縮地のワープ斬撃と同じく
       // 相手へ刀の一閃を直接出す(一閃の倍率 × retMult)。窓・CDは張らない(上の ret の取り決め)。
       if (ret) {
-        const k = get().performKatanaStrike(ret.targetIds, KATANA_DASH_DAMAGE_MULT, true, undefined, retMult * warlordIssenMult(get().player));
+        const k = get().performKatanaStrike(ret.targetIds, KATANA_DASH_DAMAGE_MULT, true, undefined, retMult * warlordIssenMult(get().player), undefined, undefined, false, { key: 'katana-retaliate' }); // ★体勢: 刀の被弾反撃=5(POSTURE_SPEC §6 A7)
         return { swung: true, hit: k.hit, finish: k.finish, killed: k.killed };
       }
       // 小烏丸も刀と同じくカウンターにクールダウン有り(社長指示2026-11-29「カウンターも、CD有り」・旧=小烏丸は無CD)。
@@ -16075,7 +16157,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (ret) {
         const prevMult = get().player.shukuchiStrikeMult;
         set(state => ({ player: { ...state.player, shukuchiStrikeMult: retMult } }));
-        const res = get().performWhipStrike(ret.targetIds);
+        const res = get().performWhipStrike(ret.targetIds, { postureKey: 'melee-retaliate' }); // ★体勢: 被弾反撃=5(POSTURE_SPEC §3)
         set(state => ({ player: { ...state.player, shukuchiStrikeMult: prevMult } }));
         if (res.hits > 0) set({ whipHitFxAt: Date.now() }); // 鞭命中音SEのトリガ
         return { swung: true, hit: res.hit, finish: res.finish, killed: res.killed };
@@ -16573,12 +16655,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       // GAME_AUDIT #17(社長承認): プレイヤーが直接出したクリはすべて裏ボスの完全気絶カウントに
       // 乗せる(銃と同じbumpBossCrit=挙動統一)。裏ボス以外はnullで素通り。
       // research/NEW_GUNS.md §4: 印付きのボスへの近接の当たりは 'melee' の削りを 0.04→0.09 相当(impactMult)。別の呼び出しにしない。
-      const bossBump = applyBossPostureDamage(enemy, 'melee', gameTime, scanMarkMeleePostureMult(enemy, gameTime) * (bs?.postureMult ?? 1)); // 格闘: 1発ごとの削りに段の倍率(§8-1)
+      // ★体勢の削り(research/dps-sim/POSTURE_SPEC.md §3): 格闘=段・技の台帳の行(bs.postureKey)/被弾反撃=5/ナイフの振り=0。
+      //   クリティカル中(当たる前の敵)なら +5(本人の近接・§6 A8)。秘奥義の段の連打は削らない(クリティカル中でも乗せない)。
+      //   スキャンの印の倍率は今どおり近接の削り(表の値)に掛ける。
+      const swingPostureKey: PostureAttackKey = bs ? (bs.postureKey ?? 'brawler-chain-1-4') : retaliateOne ? 'melee-retaliate' : 'knife-swing';
+      const bossBump = applyBossPostureDamage(enemy, swingPostureKey === 'brawler-secret-chain' ? NO_POSTURE_CHIP
+        : attackChip(swingPostureKey, { meleeCrit: isEnemyInCritState(enemy, gameTime), scanMult: scanMarkMeleePostureMult(enemy, gameTime) }), gameTime);
       if (bossBump?.triggered) { bossFullStunHits.push({ x: ecx, y: ecy }); recordPostureBroken(); }
       // §6.33(LASER-TRACK): レーザー弱点窓の中断。'melee'体幹パッチを合成してから判定(二重取り防止)。
       const laserBreak = mimirLaserBreakOnMeleeHit({ ...enemy, ...(bossBump?.patch ?? {}) }, gameTime);
       if (laserBreak) { mimirLaserBreakHits.push({ x: ecx, y: ecy }); notifyCounterHit(enemy.id); } // 記録(v0.25.5044)
-      if (laserBreak?.postureTriggered) bossFullStunHits.push({ x: ecx, y: ecy });
+      if (laserBreak?.postureTriggered) { bossFullStunHits.push({ x: ecx, y: ecy }); recordPostureBroken(); } // 計測もほかの崩れ方と同じ(監査2巡目の指摘3)
       // 社長指示: 近接クリでも銃・刀と同じくスタンさせる(倒せなかった時のみ=フィニッシュ受付の入口)。
       // 気絶時間アップ(パッシブ)も銃と同じくstunDurationMultを掛ける。
       if (crit) critStunAt.push({ x: imp.x, y: imp.y - idolAirLift(enemy) });
@@ -16842,10 +16929,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     // GAME_AUDIT #17: 近接クリで完全気絶が発動したら銃経路と同じ紫FX+STUN!コールアウト。
     for (const p of bossFullStunHits) {
-      get().spawnRing(p.x, p.y, 12, 210, 'rgba(168,85,247,0.85)', 5, 520);
-      get().spawnRing(p.x, p.y, 6, 130, 'rgba(216,180,254,0.9)', 3, 360);
-      get().spawnGlow(p.x, p.y, GLOW_R_XL, 'rgba(168,85,247,', 620);
-      get().spawnCallout(p.x, p.y - 24, 'BREAK!', '#d8b4fe', { bg: 0x6b21a8 });
+      spawnPostureBreakFx(get(), p.x, p.y);
     }
     // §6.33: レーザー中断=カウンター成立扱いの演出(hiddenBossCounterHitの意匠を踏襲。SEはuseGameLoopが
     // laser-broken遷移を検知して鳴らす=gameStoreはplaySfxを持てない)。
@@ -17454,8 +17538,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       enemies: state.enemies.map(e => hits.some(h => h.id === e.id) ? { ...e, lastBurnTickAt: gameTime } : e),
     }));
     for (const h of hits) {
+      // ★体勢(POSTURE_SPEC §3「継続」): 燃焼の口。本人・守護霊(社長「守護霊も削って」)の燃焼が、
+      // 当たる前の敵がクリティカル中の時だけ 1%(社長「クリティカル時は延焼も入る」)。それ以外は削らない(受け皿は 'dot' を削らない)。
+      const burnTarget = get().enemies.find(e => e.id === h.id);
+      const burnChip = burnTarget && isEnemyInCritState(burnTarget, get().gameTime) ? attackChip('dot-crit') : null;
       // 守護霊の炎で燃えている分はヘイト・撃破を守護霊へ(UNIQUE_WEAPONS.md §17-6b G5)。
-      withMastery(h.mk, () => get().damageEnemy(h.id, h.dmg, false, false, false, 'dot', h.byGhost ? 'ghost' : undefined), h.mm !== undefined ? { mult: h.mm } : undefined); // 持続ダメージ=シェイク対象外(社長指示2026-09-13)
+      withMastery(h.mk, () => get().damageEnemy(h.id, h.dmg, false, false, false, 'dot', h.byGhost ? 'ghost' : undefined, null, 1, null, undefined, undefined, burnChip ? { chip: burnChip } : undefined), h.mm !== undefined ? { mult: h.mm } : undefined); // 持続ダメージ=シェイク対象外(社長指示2026-09-13)
       get().spawnDamageNumber(h.x, h.y, h.dmg, false, { enemyId: h.id });
     }
   },
@@ -17504,7 +17592,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       }));
     }
     for (const h of hits) {
-      withMastery('loadout', () => get().damageEnemy(h.id, h.dmg, false, false, false, 'dot')); // 持続ダメージ(棘)=シェイク対象外(社長指示2026-09-13)
+      // ★体勢(POSTURE_SPEC §3「継続」): 血の履帯の棘=プレイヤー本人の継続ダメージ。当たる前の敵がクリティカル中の時だけ 1%。
+      const spikeTarget = get().enemies.find(e => e.id === h.id);
+      const spikeChip = spikeTarget && isEnemyInCritState(spikeTarget, get().gameTime) ? attackChip('dot-crit') : null;
+      withMastery('loadout', () => get().damageEnemy(h.id, h.dmg, false, false, false, 'dot', 'player', null, 1, null, undefined, undefined, spikeChip ? { chip: spikeChip } : undefined)); // 持続ダメージ(棘)=シェイク対象外(社長指示2026-09-13)
       get().spawnDamageNumber(h.x, h.y, h.dmg, false, { enemyId: h.id });
     }
   },
@@ -17746,7 +17837,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
-  performKatanaStrike: (targetIds, damageMult, allowFinisher, ghostId, strikeMult = 1, slashMove, fxFrom, asShot = false) => {
+  performKatanaStrike: (targetIds, damageMult, allowFinisher, ghostId, strikeMult = 1, slashMove, fxFrom, asShot = false, posture) => {
     const now = Date.now();
     // ★技の係数(research/HITSTOP.md §2-5): 一閃・燕返し=締め(1.3)・それ以外=通常(1.0)。技の名は下の斬撃の絵の move と同じ式。
     const katanaStopK = HITSTOP_MOVE_K[katanaMoveKind(slashMove ?? (allowFinisher ? 'issen' : 'swing'))];
@@ -17940,13 +18031,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       const critStun = crit; // reaper は対象外(上で除外済み)
       if (critStun) critStunAt.push({ x: imp.x, y: imp.y - idolAirLift(enemy) });
       // GAME_AUDIT #17(社長承認): 刀のクリも銃と同じく裏ボスの完全気絶カウントに乗せる。
-      // research/NEW_GUNS.md §4: 印付きのボスへの 'melee' の削りは 0.04→0.09 相当('heavy' の一閃は変えない)。
-      const bossBump = !isGhost ? applyBossPostureDamage(enemy, allowFinisher ? 'heavy' : 'melee', gameTime, allowFinisher ? 1 : scanMarkMeleePostureMult(enemy, gameTime)) : null;
+      // ★体勢(research/dps-sim/POSTURE_SPEC.md §3・§6): 殺陣10(1回の殺陣で1回)/燕返し5/一閃3/自動の斬り・縮地0/被弾反撃5。
+      //   本人・守護霊の刀=当たる前の敵がクリティカル中なら+5(§6 A8)。居合一閃の主への一閃(3)はカウンターの仲間=待ちで捨てない・+5は乗せない。
+      //   スキャンの印は今どおり自動の斬り(allowFinisher なし)の削りにだけ掛ける。守護霊の刀も本人と同じ表で削る(社長「守護霊も削って」)。
+      const bossBump = applyBossPostureDamage(enemy, katanaPostureChip(enemy, gameTime, allowFinisher, slashMove, posture), gameTime); // ★守護霊の刀も本人と同じ表(社長「守護霊も削って」)
       if (bossBump?.triggered) { katanaBossFullStunHits.push({ x: ecx, y: ecy }); recordPostureBroken(); }
       // §6.33(LASER-TRACK): レーザー弱点窓の中断(プレイヤーの刀のみ=分身/守護霊は対象外)。
       const laserBreak = !isGhost ? mimirLaserBreakOnMeleeHit({ ...enemy, ...(bossBump?.patch ?? {}) }, gameTime) : null;
       if (laserBreak) { mimirLaserBreakHits.push({ x: ecx, y: ecy }); notifyCounterHit(enemy.id); } // 記録(v0.25.5044)
-      if (laserBreak?.postureTriggered) katanaBossFullStunHits.push({ x: ecx, y: ecy });
+      if (laserBreak?.postureTriggered) { katanaBossFullStunHits.push({ x: ecx, y: ecy }); recordPostureBroken(); } // 計測もほかの崩れ方と同じ(監査2巡目の指摘3)
       // v0.25.3491: bossCritSlowPatch→bossCritStopPatch(isBossType全体をDR込みで扱う。site1と同型)。
       const bossSlow = critStun ? bossCritStopPatch(enemy, gameTime, player.stunDurationMult ?? 1) : null; // ボスは半減(v0.25.2422)
       // CRIT-UNIFY §9.2同梱修正: 刀のクリ気絶にだけstunDurationMult(気絶時間アップパッシブ)が
@@ -18085,10 +18178,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     // GAME_AUDIT #17: 刀クリで完全気絶が発動したら銃経路と同じ紫FX+STUN!コールアウト。
     for (const p of katanaBossFullStunHits) {
-      get().spawnRing(p.x, p.y, 12, 210, 'rgba(168,85,247,0.85)', 5, 520);
-      get().spawnRing(p.x, p.y, 6, 130, 'rgba(216,180,254,0.9)', 3, 360);
-      get().spawnGlow(p.x, p.y, GLOW_R_XL, 'rgba(168,85,247,', 620);
-      get().spawnCallout(p.x, p.y - 24, 'BREAK!', '#d8b4fe', { bg: 0x6b21a8 });
+      spawnPostureBreakFx(get(), p.x, p.y);
     }
     // §6.33: レーザー中断=カウンター成立扱いの演出(ナイフ経路と同じ意匠。SEはuseGameLoop側)。
     for (const p of mimirLaserBreakHits) {
@@ -18167,7 +18257,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     const { gameTime, enemies, hurricane } = get();
     if (targetIds.length === 0) return { hit: false, finish: false, killed: 0, hits: 0 };
     // ★主語(社長裁定2026-11-22「守護霊にも鞭」): 未指定=プレイヤー本人(従来と完全同一)。守護霊は疑似プレイヤー(記録のビルド+守護霊の体)。
-    // 守護霊の扱いは刀(performKatanaStrike の isGhost)と同じ線: 計測・コンボ・熟練度を貯める・体勢の削り・空中の倍率・揺れは本人だけ。
+    // 守護霊の扱いは刀(performKatanaStrike の isGhost)と同じ線: 計測・コンボ・熟練度を貯める・空中の倍率・揺れは本人だけ。
+    // 体勢の削りは守護霊も本人と同じ表で削る(社長「守護霊も削って」)。
     const ghostId = opts?.ghostId;
     const isGhost = ghostId !== undefined;
     const player = combatActorPlayer(ghostId);
@@ -18349,13 +18440,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (crit) critStunAt.push({ x: ecx, y: ecy - idolAirLift(enemy) });
       // §9.4(v0.25.2502・CRIT-UNIFY★未決2の解消): 鞭のクリも紫カウントへ(発生枠=近接系共通。
       // ナイフ4737/刀5479/分身5076と同じ作法=GAME_AUDIT #17「プレイヤーが直接出したクリは全部乗せる」)。
-      // research/NEW_GUNS.md §4: 印付きのボスへの 'melee' の削りは 0.04→0.09 相当。
-      const bossBump = !isGhost ? applyBossPostureDamage(enemy, 'melee', gameTime, scanMarkMeleePostureMult(enemy, gameTime)) : null;
+      // ★体勢(research/dps-sim/POSTURE_SPEC.md §3): 3連撃=先端の当たり5・先端以外0/振り回しのぶつかり10/被弾反撃5(呼び手が postureKey で指定)。
+      //   本人・守護霊の近接=当たる前の敵がクリティカル中なら+5(§6 A8)。スキャンの印は今どおり表の値に掛ける。守護霊の鞭も本人と同じ表で削る(社長「守護霊も削って」)。
+      const whipPostureKey: PostureAttackKey = opts?.postureKey ?? (tipAny ? 'whip-tip' : 'whip-body');
+      const bossBump = applyBossPostureDamage(enemy, attackChip(whipPostureKey, { meleeCrit: isEnemyInCritState(enemy, gameTime), scanMult: scanMarkMeleePostureMult(enemy, gameTime) }), gameTime); // ★守護霊の鞭も本人と同じ表(社長「守護霊も削って」)
       if (bossBump?.triggered) { whipBossFullStunHits.push({ x: ecx, y: ecy }); recordPostureBroken(); }
       // §6.33(LASER-TRACK): レーザー弱点窓の中断(鞭もプレイヤーの近接=対象)。
       const laserBreak = !isGhost ? mimirLaserBreakOnMeleeHit({ ...enemy, ...(bossBump?.patch ?? {}) }, gameTime) : null;
       if (laserBreak) { mimirLaserBreakHits.push({ x: ecx, y: ecy }); notifyCounterHit(enemy.id); } // 記録(v0.25.5044)
-      if (laserBreak?.postureTriggered) whipBossFullStunHits.push({ x: ecx, y: ecy });
+      if (laserBreak?.postureTriggered) { whipBossFullStunHits.push({ x: ecx, y: ecy }); recordPostureBroken(); } // 計測もほかの崩れ方と同じ(監査2巡目の指摘3)
       // 大ノックバック(通常の約3倍): 鞭の線に直交する向きへ、敵がいる側へ強く弾く=避難路。
       // 鞭は「必ずノックバック」: ノックバック無敵窓(knockbackImmuneUntil)を無視して毎回弾く。
       const side = ((ecx - pcx) * nx + (ecy - pcy) * ny) >= 0 ? 1 : -1;
@@ -18445,10 +18538,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (tipHitAt.length > 0) spawnWhipTipBossFx(get, tipHitAt, ld.x / lmag, ld.y / lmag);
     // §9.4(v0.25.2502): 鞭クリの紫完全気絶FX(ナイフ4923/刀5573の紫リング+STUN!と同じ作法)。
     for (const p of whipBossFullStunHits) {
-      get().spawnRing(p.x, p.y, 12, 210, 'rgba(168,85,247,0.85)', 5, 520);
-      get().spawnRing(p.x, p.y, 6, 130, 'rgba(216,180,254,0.9)', 3, 360);
-      get().spawnGlow(p.x, p.y, GLOW_R_XL, 'rgba(168,85,247,', 620);
-      get().spawnCallout(p.x, p.y - 24, 'BREAK!', '#d8b4fe', { bg: 0x6b21a8 });
+      spawnPostureBreakFx(get(), p.x, p.y);
     }
     // §6.33: レーザー中断=カウンター成立扱いの演出(ナイフ経路と同じ意匠。SEはuseGameLoop側)。
     for (const p of mimirLaserBreakHits) {
@@ -18574,7 +18664,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       const hurDmg = Math.round(HURRICANE_DAMAGE * sageStoneHurricaneMult(state.player) * skillOutgoingDamageMult(state.player)
         * masteryMultOf(state.player, 'whip')); // 熟練度: 鞭の竜巻=whip(v2 §4-2)
       for (const o of inRange) {
-        withMastery('whip', () => get().damageEnemy(o.id, hurDmg, false, false, false, 'dot')); // 竜巻の巻き込み=持続(シェイクは発生時の HURRICANE_SHAKE だけ)
+        // ★体勢(research/dps-sim/POSTURE_SPEC.md §6 A8・監査2巡目の指摘4): ハリケーンの巻き込み=表の0の近接の技。当たる前の敵がクリティカル中なら+5。
+        // 待ちは普通の攻撃と同じ(0.3秒)。ハリケーンを出すのはプレイヤー本人だけ(守護霊の鞭はハリケーンを出さない)。
+        const hurTarget = get().enemies.find(e => e.id === o.id);
+        const hurChip = attackChip('whip-hurricane', { meleeCrit: !!hurTarget && isEnemyInCritState(hurTarget, get().gameTime) });
+        withMastery('whip', () => get().damageEnemy(o.id, hurDmg, false, false, false, 'dot', 'player', null, 1, null, undefined, undefined, { chip: hurChip })); // 竜巻の巻き込み=持続(シェイクは発生時の HURRICANE_SHAKE だけ)
         get().spawnDamageNumber(o.x, o.y, hurDmg, false, { enemyId: o.id }); // 巻き込みダメージを可視化
       }
     }
@@ -19312,7 +19406,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         // ★スラッシャーの追い打ち(utils/slasherFollowup): プレイヤーの一閃・燕返しの当たりの種を集め、0.1秒おきの追い打ちとして予約する(守護霊は積まない)。
         const katanaCollected = collectSlasherSeeds(() => (strikeIds.length > 0
           ? get().performKatanaStrike(strikeIds, KATANA_DASH_DAMAGE_MULT, true, ghostId, ghostId ? 1 : warlordIssenMult(striker) * (ia ? ia.mult : 1), tb ? 'tsubame' : 'issen',
-            tb ? { x: pcx + ux * travel, y: pcy + uy * travel } : undefined) // 燕返し: 斬撃の絵は仮定の通り道の終点(一閃で体が着く所に当たる)から
+            tb ? { x: pcx + ux * travel, y: pcy + uy * travel } : undefined, // 燕返し: 斬撃の絵は仮定の通り道の終点(一閃で体が着く所に当たる)から
+            false, ia ? { iaiSubjectId: ia.targetId } : undefined) // ★体勢: 居合一閃の主への一閃=カウンターの仲間(待ちで捨てない・POSTURE_SPEC §1)
           : { finish: false }));
         const result: { finish: boolean; hitIds?: string[] } = katanaCollected.result;
         if (ghostId === undefined) scheduleSlasherFollowups(get, 'katana', ux, uy, katanaCollected.seeds); // 向き=走った(燕返しは仮定して走った)向き
@@ -19654,7 +19749,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       return { kind: hit.kind, dmg: 0, killed };
     }
     const dmg = Math.max(1, Math.round(hit.dmg));
-    const killed = withMastery('none', () => get().damageEnemy(enemyId, dmg, false, false, true, null, 'ghost'), { mult: finishMm }); // 熟練度: 守護霊=貯めない(none)・倍率は素ダメに掛け済み
+    // ★体勢(社長「守護霊も削って」): 守護霊のフィニッシュ打=本人の振りと同じ表(0・当たる前の敵がクリティカル中なら5)。
+    const killed = withMastery('none', () => get().damageEnemy(enemyId, dmg, false, false, true, null, 'ghost', null, 1, null, undefined, undefined,
+      { chip: attackChip('knife-swing', { meleeCrit: isEnemyInCritState(enemy, st.gameTime) }) }), { mult: finishMm }); // 熟練度: 守護霊=貯めない(none)・倍率は素ダメに掛け済み
     get().spawnDamageNumber(enemy.x + enemy.width / 2, enemy.y, dmg, true, { enemyId: enemy.id }); // 金の数字=プレイヤーのフィニッシュ打と同じ
     if (killed) {
       spawnKillSlashFx(get, actor.x + actor.width / 2, actor.y + actor.height / 2, enemy); // KILL時の首元斬撃(社長指示2026-09-16)
@@ -21524,7 +21621,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }));
   },
   
-  damageEnemy: (id, amount, blast = false, crit = false, viaMeleeFinish = false, damageChannel = 'other', hateSourceIn = 'player', postureImpact = null, postureImpactMult = 1, gpSource = null, killChainSlowOk, gpAttack) => {
+  damageEnemy: (id, amount, blast = false, crit = false, viaMeleeFinish = false, damageChannel = 'other', hateSourceIn = 'player', postureImpact = null, postureImpactMult = 1, gpSource = null, killChainSlowOk, gpAttack, postureSpec) => {
     if (blast) blastHitIds.add(id); // ★爆発の浮き(§14): 爆発のダメージが当たった敵だけが浮く(次の tickBrawler で待ち行列と突き合わせる)
     // research/ESCORT_TARGETED.md §5: 進軍NPCの弾は起因側 `escort:<id>`。**ヘイトのバケツだけ**軍人ごとに積み(下の hatePatch)、
     // それ以外の判定(揺れ・クリ・撃破カウント・英雄の被弾記録 …)はこれまでどおり 'player' 扱いのまま=軍人の弾の挙動は1bitも変えない。
@@ -21685,14 +21782,28 @@ export const useGameStore = create<GameState>((set, get) => ({
       // nonLethalBoss: 廃止(v0.25.1571) 爆発もボスを倒せる。互換のため引数は残置
       // ★finishKillOnly(フィニッシュ以外では死なない)は v0.25.3329 で削除(未使用の死んだ旗・社長指示)。
       // 裏ボス: クリを規定回数当てると完全気絶(紫)。倒しきれなかったクリのみカウント。
-      // 社長指示v0.25.3300 クリティカルアップ覚醒(Lv3): クリティカルで体勢(耐久値)も少し削れるようになる
-      // (元々削れないクリ→'gun-crit'基準量で削る/既に削れるクリ→削り量×CRIT_UP_AWAKEN_POSTURE_MULT)。
+      // ★対人の体勢(pvpPosture・幻影)の削りの種類は今のまま(research/dps-sim/POSTURE_SPEC.md §6 A12「漏らさない」)。
+      // 社長指示v0.25.3300 クリティカルアップ覚醒(Lv3)の「会心なら gun-crit」も対人の側にだけ残る(ボスの体勢からは外した=§6 A6)。
       const critUpAwaken = crit && hateSource === 'player' && skillLevel(state.player, 'crit-up') >= 3;
       const baseImpact = postureImpact ?? ((crit && damageChannel === 'gun' && hateSource === 'player') ? 'gun-crit' : null);
       const resolvedImpact = baseImpact ?? (critUpAwaken ? 'gun-crit' : null);
-      const critBump = (resolvedImpact && newHealth > 0)
-        ? applyBossPostureDamage(enemy, resolvedImpact, state.gameTime,
-            postureImpactMult * (critUpAwaken && baseImpact ? CRIT_UP_AWAKEN_POSTURE_MULT : 1))
+      // ★ボスの体勢の削り(POSTURE_SPEC): 呼び手が組んだ削り(chip)があればそれ。カウンターは防いだ技の重み×5%
+      // (技のキーは呼び手が成立の前に捕まえた物、無ければ今の state から)×格闘の構えの倍率(本人のカウンターだけ)。
+      // 呼び手が chip を渡さない口の受け皿(プレイヤー起因だけ): 銃の会心=その他の銃の会心(1%)/爆発=一律1%(社長「爆発は一律1」)。
+      // 'dot' は「揺らさない」目印(タレット・援軍・召喚・犬・味方の射撃・生存者・光線の脈・鞭のハリケーン等)なので受け皿では削らない。
+      // 継続ダメージ(燃焼・延焼・火炎瓶)のクリティカル中の1%は、燃焼の口(tickBurningEnemies 等)が chip を明示して渡す(監査の指摘1)。
+      // 光線の脈(クリティカル中の1%)・鞭のハリケーン(クリティカル中の5%)も、呼び口が chip を明示して渡す(監査2巡目の指摘1・4)。
+      const postureChipNow: PostureChip | null = postureSpec?.skip ? null
+        : postureSpec?.chip ? postureSpec.chip
+        : postureImpact === 'counter'
+          ? counterChipFor(enemy, { key: postureSpec?.moveKey, mult: hateSource === 'player' ? playerCounterGuardMult(state.player, state.gameTime) : 1 })
+        // 起因: プレイヤー本人(護衛の軍人=channel null は除く)と守護霊(社長「守護霊も削って」・守護霊は channel null で来る)。中立・犬・敵は0。
+        : postureImpact !== null || !((hateSource === 'player' && damageChannel !== null) || hateSource === 'ghost') || damageChannel === 'dot' ? null
+        : blast ? attackChip('blast')
+        : (crit && damageChannel === 'gun') ? attackChip('gun-crit')
+        : null;
+      const critBump = (postureChipNow && newHealth > 0)
+        ? applyBossPostureDamage(enemy, postureChipNow, state.gameTime)
         : null;
       if (critBump?.triggered) {
         bossFullStunAt = { x: enemy.x + enemy.width / 2, y: enemy.y + enemy.height / 2 };
@@ -21939,10 +22050,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // 裏ボスが完全気絶(紫)に移行: 紫の衝撃リング＋発光＋コールアウトで知らせる。
     if (bossFullStunAt) {
       const p = bossFullStunAt as { x: number; y: number };
-      get().spawnRing(p.x, p.y, 12, 210, 'rgba(168,85,247,0.85)', 5, 520);
-      get().spawnRing(p.x, p.y, 6, 130, 'rgba(216,180,254,0.9)', 3, 360);
-      get().spawnGlow(p.x, p.y, GLOW_R_XL, 'rgba(168,85,247,', 620);
-      get().spawnCallout(p.x, p.y - 24, 'BREAK!', '#d8b4fe', { bg: 0x6b21a8 });
+      spawnPostureBreakFx(get(), p.x, p.y);
     }
     if (bossFatalAt) {
       const p = bossFatalAt as { x: number; y: number; labelY: number; w: number; h: number };
@@ -22050,10 +22158,12 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   spawnSkadiIce: (x, y, bornAt, fireAt, enemyId) => set(s => ({
-    skadiIceMarkers: [...s.skadiIceMarkers, { id: `sice${skadiHazardSeq++}`, x, y, bornAt, fireAt, enemyId }],
+    // ★体勢(research/dps-sim/POSTURE_SPEC.md §6 A4): 置いた瞬間の持ち主の技(氷塊/檻)を氷に持たせる(起爆の時には別の技へ移っている)。
+    skadiIceMarkers: [...s.skadiIceMarkers, { id: `sice${skadiHazardSeq++}`, x, y, bornAt, fireAt, enemyId, postureKey: iceMarkerPostureKey(s.enemies.find(e => e.id === enemyId)) }],
   })),
   spawnSkadiBlade: (x, y, angle, launchAt, enemyId, visual = 'ice', grave) => set(s => ({
-    skadiIceBlades: [...s.skadiIceBlades, { id: `sbld${skadiHazardSeq++}`, x, y, angle, launchAt, launched: false, vx: 0, vy: 0, expireAt: 0, enemyId, visual, ...(grave ? { grave } : {}) }],
+    // ★体勢(research/dps-sim/POSTURE_SPEC.md §6 A4): 撃った瞬間の持ち主の技(骨刃/刃2連/羽根/氷の刃)を刃に持たせる。
+    skadiIceBlades: [...s.skadiIceBlades, { id: `sbld${skadiHazardSeq++}`, x, y, angle, launchAt, launched: false, vx: 0, vy: 0, expireAt: 0, enemyId, visual, ...(grave ? { grave } : {}), postureKey: bladePostureKey(s.enemies.find(e => e.id === enemyId), visual) }],
   })),
 
   enqueueNpcDialogue: (lines) => {
@@ -23098,7 +23208,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             if (dueHits.length > 0) {
               for (const h of dueHits) {
                 // v0.25.3126: 遅延起爆ごとのダメージ上書き(未設定=従来どおり enemy.damage)。
-                pumpkinBlasts.push({ x: h.x, y: h.y, radius: h.radius, damage: h.damage ?? enemy.damage, enemyId: enemy.id, ice: h.ice, capsule: h.capsule, moveKey: h.moveKey, ...(h.origin ? { origin: h.origin } : {}), ...(h.beam ? { beam: true as const } : {}) }); // origin/beam=research/SHIELD_BLOCK.md §1-1(帯の起点/レーザー扱い)を書き写す
+                pumpkinBlasts.push({ x: h.x, y: h.y, radius: h.radius, damage: h.damage ?? enemy.damage, enemyId: enemy.id, ice: h.ice, capsule: h.capsule, moveKey: h.moveKey, postureKey: delayedHitPostureKeyOf(h) /* ★体勢: 遅延起爆=後ろの段(二撃目・三拍目・氷)の重み */, ...(h.origin ? { origin: h.origin } : {}), ...(h.beam ? { beam: true as const } : {}) }); // origin/beam=research/SHIELD_BLOCK.md §1-1(帯の起点/レーザー扱い)を書き写す
                 // v0.25.3074(社長指示「キラキラ粉塵爆発!」): 氷が砕ける瞬間、凝縮しきったキラキラが
                 // 一気に外へ散る。√乱数で円内に均等分布させる(中心に固まらない)。
                 if (h.ice) {
@@ -26189,7 +26299,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (iceSparkleTick) runClocks.skadiIce = gameTime;
       const skadiIceMarkers = !skadiAlive ? [] : state.skadiIceMarkers.filter(m => {
         if (gameTime >= m.fireAt) {
-          pumpkinBlasts.push({ x: m.x, y: m.y, radius: SKADI_ICE_RADIUS, damage: SKADI_ICE_DAMAGE, enemyId: m.enemyId, ice: true });
+          pumpkinBlasts.push({ x: m.x, y: m.y, radius: SKADI_ICE_RADIUS, damage: SKADI_ICE_DAMAGE, enemyId: m.enemyId, ice: true, postureKey: m.postureKey });
           for (let i = 0; i < SKADI_SPARKLE_BURST_N; i++) {
             const sa = Math.random() * Math.PI * 2, sr = Math.random() * SKADI_ICE_RADIUS;
             quadBreathSparkles.push({ x: m.x + Math.cos(sa) * sr, y: m.y + Math.sin(sa) * sr });
@@ -26261,11 +26371,11 @@ export const useGameStore = create<GameState>((set, get) => ({
           const bMove = b.visual === 'grave' ? { moveKey: 'wraith-grave', parryLocal: true } : {};
           if (counterOpen && d <= meleeR) {
             // カウンター成立: プレイヤー中心(半径meleeR)のブラストでパリィ→消化側でカウンター扱いになる。
-            pumpkinBlasts.push({ x: pcx, y: pcy, radius: meleeR, damage: SKADI_BLADE_DAMAGE, enemyId: b.enemyId, ice: iceFx, parryNoDamage: true, ...bMove, ...(b.visual === 'grave' ? { fxAt: { x: b.x, y: b.y } } : {}) });
+            pumpkinBlasts.push({ x: pcx, y: pcy, radius: meleeR, damage: SKADI_BLADE_DAMAGE, enemyId: b.enemyId, ice: iceFx, parryNoDamage: true, postureKey: b.postureKey, ...bMove, ...(b.visual === 'grave' ? { fxAt: { x: b.x, y: b.y } } : {}) });
             return false;
           }
           if (d <= SKADI_BLADE_HIT + pr) {
-            pumpkinBlasts.push({ x: b.x, y: b.y, radius: SKADI_BLADE_HIT, damage: SKADI_BLADE_DAMAGE, enemyId: b.enemyId, ice: iceFx, parryNoDamage: true, ...bMove });
+            pumpkinBlasts.push({ x: b.x, y: b.y, radius: SKADI_BLADE_HIT, damage: SKADI_BLADE_DAMAGE, enemyId: b.enemyId, ice: iceFx, parryNoDamage: true, postureKey: b.postureKey, ...bMove });
             return false;
           }
           return true;
@@ -27219,6 +27329,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           // (打ち返された弾は敵対弾としてプレイヤーへ向かう=「頭部確定クリ」の判定対象がプレイヤー側
           // ではないため無意味な上、敵弾にPHILL/レールガン専用の頭部判定を紛れ込ませない)。
           headshotEligible: undefined,
+          // ★体勢(research/dps-sim/POSTURE_SPEC.md §6 A10): 本人が格闘の構えの窓で打ち返した弾は、当たった時の削りに構えの倍率(普通0.5/ジャスト1)を掛ける。
+          //   守護霊の打ち返し・敵へ返る弾は1。
+          reflectGuardMult: !asHostile && weaponKey === undefined ? playerCounterGuardMult(state.player, state.gameTime) : 1,
           // v0.25.2525: 守護霊の反射だけ帰属キーを差し替える(未指定=従来どおり元の弾のキーのまま)。
           ...(weaponKey !== undefined ? { weaponKey } : {}),
           // 熟練度(research/MASTERY.md v2 §4-2・v2.1 B-5): 本人が打ち返した敵の弾=loadout。守護霊の反射('ghost-reflect')・
@@ -32880,6 +32993,11 @@ export const useGameStore = create<GameState>((set, get) => ({
 
 // research/ESCORT_TARGETED.md §5: ボスの狙いロック(約50箇所)が軍人を候補に入れる提供口(bossHate.ts は store を import しない葉)。
 setHateEscortProvider(() => hateEscortSource(useGameStore.getState()));
+
+// ★協力プレイの体勢の最大値×1.6(社長「協力プレイの時、体勢値を1.6倍にする。」・utils/bossPosture は store を import しない葉)。
+// 協力プレイ=守護霊の同行(場の ghost-ally・findGhostAlly。他人の守護霊が来た時も同じ枠)。
+// 人との協力(オンライン・src/online の CoopSession)はまだゲームの状態に「つながっている」の口が無い。つないだ時は onlineCoop に渡す。
+setPostureCoopMultSource(() => postureCoopMult({ ghostAllyPresent: findGhostAlly(useGameStore.getState().summons) !== undefined }));
 
 // ステージ2の変異塊が壊した壁・プロップ(research/LAB_CRAWLER.md §4)。正本は store の labBrokenObstacles。
 // world/labWalls の問い合わせ(判定と描画の両方)が同じ集合を除くよう、変わった時だけ写しを差し替える

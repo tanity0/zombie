@@ -1,4 +1,5 @@
 import { Weapon, CharacterClass, WeaponType, Projectile, Player, Enemy, AmmoType } from '../types/game';
+import { gunCritAttackKey, gunShotChip, isEnemyInCritState as isEnemyInCritStateForPosture, type PostureAttackKey, type PostureChip } from './postureChip'; // ★体勢の削りの台帳(POSTURE_SPEC)
 import { useGameStore, notifySkillProcFor, spawnSkillProcFx, bulletBlockersAround, skillLevel, skillBenkeiCritBonus, scavengerGunMult, skillAttackShooterGunMult, skillLastMagazineMult, consumableAttackMult, MELEE_RADIUS, skillOutgoingDamageMult, skillBloodAwakenDamageMult, skillCritMult, CRIT_DAMAGE_MULT } from '../store/gameStore';
 import { dpsSimCrit } from './dpsSimFlag'; // DPSシミュレーション(依存ゼロの葉)
 import { gunMasteryKeyOfWeaponKey, type MasteryKey } from '../data/mastery';
@@ -446,6 +447,21 @@ const DIRECT_GUN_WEAPON_KEYS = new Set<string>([
 ]);
 export const isDirectGunWeaponKey = (weaponKey: string | undefined): boolean =>
   weaponKey !== undefined && DIRECT_GUN_WEAPON_KEYS.has(weaponKey);
+/**
+ * ★銃の会心の体勢の削りの行(research/dps-sim/POSTURE_SPEC.md §3・§6 A9): ショットガンの種類は全部1%、
+ * それ以外は**元の**(CATALOG の)cooldown が800ms以上なら3%、未満は1%(スキル・強化で縮んだ値では見ない)。
+ */
+export const gunCritPostureKey = (weaponKey: string | undefined): PostureAttackKey =>
+  gunCritAttackKey(weaponKey ? CATALOG[weaponKey] : undefined);
+/**
+ * ★銃弾1発の体勢の削り(本人の直接の銃・守護霊の銃で共通)。`firedGunKey`=実際に撃たれた銃のキー
+ * (守護霊は ghostFiredGunKey で引いた物)。パイルドライバー=5(会心に関係なく1発ごと)/会心=元の cooldown で3か1/
+ * どちらでもない=0。critState(当たる前の敵がクリティカル中)なら最低1。
+ */
+export const gunShotPostureChip = (firedGunKey: string | undefined, hitCrit: boolean, critState: boolean): PostureChip =>
+  (firedGunKey === PILEDRIVER_WEAPON_KEY
+    ? gunShotChip('piledriver', critState)
+    : gunShotChip(hitCrit ? gunCritPostureKey(firedGunKey) : null, critState));
 
 // ── 熟練度(research/MASTERY.md v2 §1・v2.1 A-7/A-8) ─────────────────────────
 /** 弾の weaponKey・持っている銃の key → 銃の熟練度のキー(武器ごと=銃のキーそのもの。正本は data/mastery)。 */
@@ -746,6 +762,13 @@ export const manualOnlyFallbackWeapon = (weapon: Weapon): Weapon => {
   // (createWeaponはid採番のたびDate.now()を焼くだけの使い捨てインスタンスのため)。
   return { ...createWeapon(fallbackKey), id: weapon.id, lastFired: weapon.lastFired, magazine: weapon.magazine };
 };
+
+/**
+ * ★体勢の削り(監査2巡目の指摘2): 守護霊の弾は weaponKey が 'ghost-gun' 固定なので、弾が「どの銃の弾か」は持っている銃から引く。
+ * 手動専用の銃(シグナルランチャー)は buildGhostGunShots が代わりの銃で撃つので、その代わりの銃のキーを返す(=実際に撃たれた銃)。
+ */
+export const ghostFiredGunKey = (gunKey: string | undefined): string | undefined =>
+  (gunKey && MANUAL_ONLY_FALLBACK_KEY[gunKey]) || gunKey;
 
 /**
  * research/NEW_GUNS.md の3挺を持つ守護霊・幻影・ボットは、代わりの標準の銃で撃つ(既存の「手動専用の銃は代わりの銃で撃つ」
@@ -1354,7 +1377,9 @@ export const fireWeapon = (weapon: Weapon, player: Player, enemies: Enemy[], opt
       // §17-5)。gpSource='melee'(弾ではなく近接として幻影ゲートへ渡す=幻影の弾専用パリィの
       // 対象にならない。近接窓パリィ/近接i-frame免除は通常の近接攻撃と同じ扱いになる)。
       const killed = withMastery(gbKey, () => useGameStore.getState().damageEnemy(
-        meleeTarget.id, dmg, false, isCrit, false, dmgChannel, 'player', 'heavy', 1, 'melee',
+        meleeTarget.id, dmg, false, isCrit, false, dmgChannel, 'player', 'heavy', 1, 'melee', undefined, undefined,
+        // ★体勢(research/dps-sim/POSTURE_SPEC.md §3・§4): ガンブレードの至近=3(1発ごと)。本人の銃=当たる前の敵がクリティカル中なら最低1(=3のまま)。
+        { chip: gunShotChip('gunblade-melee', isEnemyInCritStateForPosture(meleeTarget, meleeGt)) },
       ));
       useGameStore.getState().spawnDamageNumber(mtcx, meleeTarget.y, dmg, isCrit, { enemyId: meleeTarget.id });
       // 命中点に斬撃の絵(spawnSlash=既存の汎用近接斬撃エフェクト)+血飛沫+SEを出す「口」

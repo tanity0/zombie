@@ -530,8 +530,8 @@ describe('⑥ 【不変条件】撤去したものが戻ってこない', () => 
   it('幻影は体勢値(紫)を持たない=積まれない(裁定「そもそも紫ゲージ無くす」)', () => {
     expect(usesPostureSystem({ type: GUARDIAN_PHANTOM_TYPE })).toBe(false);
     const e = { type: GUARDIAN_PHANTOM_TYPE, bossPosture: 100 } as unknown as Enemy;
-    for (const impact of ['counter', 'melee', 'heavy', 'gun-crit', 'reflect'] as const) {
-      expect(applyBossPostureDamage(e, impact, 1000)).toBeNull();
+    for (const family of ['counter', 'attack'] as const) {
+      expect(applyBossPostureDamage(e, { pct: 20, family, src: 'test' }, 1000)).toBeNull();
     }
   });
 

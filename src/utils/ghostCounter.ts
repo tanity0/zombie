@@ -18,7 +18,8 @@
 //   - 成立演出(青Counter!+金クリ層)はハンドラ側=成立が確定した時だけ出す(嘘のCounter!を出さない)。
 import { counterClashPoint } from './counterClash';
 import { withMastery } from './masteryRun';
-import type { Player } from '../types/game';
+import { counterMoveKeyOf } from './postureChip'; // ★体勢の削り(POSTURE_SPEC)
+import type { Enemy, Player } from '../types/game';
 import {
   useGameStore, BOSS_CRIT_DAMAGE_MULT, INVULN_MS, counterReplyDamage, COUNTER_ACCEPT_MS,
   COUNTER_SHAKE_MS, COUNTER_SHAKE_MAG, MELEE_FINISH_SLOW_MS, MELEE_FINISH_SLOW_HOLD_MS,
@@ -296,7 +297,8 @@ export const applyGhostCounterEffect = (
   // カウンターマスター(スキルを記録している守護霊だけ): 守護霊自身の待ち時間の前倒し+周りの敵の吹き飛ばし+覚醒(プレイヤーと同じ仕様)。
   for (const su of useGameStore.getState().summons) if (su.kind === 'ghost-ally') applyGhostCounterMaster(su.id);
   // 確定クリ(crit=true → bumpBossCrit)+金クリ層
-  withMastery('none', () => st.damageEnemy(boss.id, fire.claim.dmg, false, true, false, null, 'ghost', 'counter'), { mult: fire.claim.masteryMult }); // 熟練度: 守護霊の反撃=貯めない(none)・倍率は請求に掛け済み
+  // ★体勢(research/dps-sim/POSTURE_SPEC.md §6 A12): 守護霊のカウンターもプレイヤーと同じ式(防いだ技の重み×5%)。技のキーは渡された(中断前の)ボスから。
+  withMastery('none', () => st.damageEnemy(boss.id, fire.claim.dmg, false, true, false, null, 'ghost', 'counter', 1, null, undefined, undefined, { moveKey: 'type' in boss ? counterMoveKeyOf(boss as unknown as Enemy) : undefined }), { mult: fire.claim.masteryMult }); // 熟練度: 守護霊の反撃=貯めない(none)・倍率は請求に掛け済み
   st.spawnDamageNumber(bcx, boss.y, fire.claim.dmg, true, { enemyId: boss.id });
   if (playSfxGain && fire.sfxGain > 0) playSfxGain('headshot', fire.sfxGain);
   st.spawnRing(hitX, hitY, 8, 46, 'rgba(253,224,71,0.95)', 3, 300);

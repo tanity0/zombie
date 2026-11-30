@@ -15,6 +15,7 @@
 //    werewolf定数)を複製して使う(=誤学習防止。複製である旨は各定数のコメントに明記)。
 //  - ★v0.25.3558: 数値は bountyScript.ts の可変テーブル(BR_T/BM_T/BB_T/MK_T)へ移した。werewolf/
 //    pumpkin 由来の値は**テーブル側で複製**し、実体との一致を bountyScript.test.ts が機械検査する。
+import { counterMoveKeyOf } from './postureChip'; // ★体勢の削り: カウンターの技のキー(research/dps-sim/POSTURE_SPEC.md)
 import { brawlerHeldNow, brawlerLiftHoldNow } from './brawlerCombo'; // 格闘の食らいの固まり(ボス級も・research/BRAWLER.md §11-1)
 import { bossHomingSpeed } from './bossHoming';
 import { counterClashPoint } from './counterClash';
@@ -612,7 +613,7 @@ const bountyCounterHit = (bounty: Enemy, hx: number, hy: number, sfx: BountySfx)
   const counterMk = counterMasteryKeyOf(cp); // 熟練度: カウンターの反撃=装備している近接の手段(格闘=brawler/それ以外=装備している近接武器)
   const dmg = iai ? 0 : counterReplyDamage(getActiveGun(cp)?.damage ?? 12, cp, BOSS_CRIT_DAMAGE_MULT) * masteryMultOf(cp, counterMk);
   const g2 = useGameStore.getState();
-  withMastery(counterMk, () => g2.damageEnemy(bounty.id, dmg, false, true, false, 'other', 'player', 'counter'));
+  withMastery(counterMk, () => g2.damageEnemy(bounty.id, dmg, false, true, false, 'other', 'player', 'counter', 1, null, undefined, undefined, { moveKey: counterMoveKeyOf(bounty) })); // ★体勢: 防いだ技の重み(中断前の state)
   // §7-11c(4): カウンター反撃(確定クリ)。賞金首は isBossType 非登録(§6.38裁定)=対雑魚扱いで計上。
   recordCritHit('guaranteed', false);
   if (dmg > 0) g2.spawnDamageNumber(bounty.x + bounty.width / 2, bounty.y, dmg, true, { enemyId: bounty.id });

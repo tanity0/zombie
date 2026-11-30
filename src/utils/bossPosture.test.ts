@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { counterChip, type PostureChip } from './postureChip';
+// ★テスト用の削り(research/dps-sim/POSTURE_SPEC.md): 旧 'counter'(20%)=重み4のカウンター / 旧 'heavy'(10%)=攻撃10%。
+const C20: PostureChip = counterChip(4, 'test-counter');
+const A10: PostureChip = { pct: 10, family: 'attack', src: 'test-attack' };
+const A20: PostureChip = { pct: 20, family: 'attack', src: 'test-attack' };
 import type { Enemy, EnemyType } from '../types/game';
 import {
   applyBossPostureDamage, applyBrokenGunReward, applyBrokenMeleeFatal,
@@ -41,7 +46,7 @@ describe('boss posture', () => {
       let e = boss(type);
       for (let i = 0; i < 5; i++) {
         // ★削りのCD(社長指示2026-09-17)を跨ぐよう時間を進める(同一時刻の連打は1回しか入らない)。
-        const result = applyBossPostureDamage(e, 'counter', 1000 + i * POSTURE_CHIP_CD_MS)!;
+        const result = applyBossPostureDamage(e, C20, 1000 + i * POSTURE_CHIP_CD_MS)!;
         e = { ...e, ...result.patch };
         expect(result.triggered).toBe(i === 4);
       }
@@ -63,7 +68,7 @@ describe('boss posture', () => {
   it('locks recovery to crossed checkpoints and starts after eight seconds', () => {
     let e = boss('miguel');
     // ★削りのCDを跨ぐ(同上)。
-    for (let i = 0; i < 3; i++) e = { ...e, ...applyBossPostureDamage(e, 'heavy', i * POSTURE_CHIP_CD_MS)!.patch };
+    for (let i = 0; i < 3; i++) e = { ...e, ...applyBossPostureDamage(e, A10, i * POSTURE_CHIP_CD_MS)!.patch };
     expect(e.bossPosture).toBe(70);
     expect(e.bossPostureRecoveryCap).toBe(75);
     // ★回復の起点は「最後に削れた時刻」なので、CDを跨いだぶん後ろへずれる=そこから数える。
@@ -113,7 +118,7 @@ describe('boss posture', () => {
         { x: 1, y: 1, radius: 40, fireAt: now - 200, burst: true, floorUntil: now + 4000 }, // 血溜まり床→残す
       ] as Enemy['giantDelayedHits'],
     });
-    const r = applyBossPostureDamage(e, 'counter', now)!;
+    const r = applyBossPostureDamage(e, C20, now)!;
     expect(r.triggered).toBe(true);
     expect(r.patch.giantDelayedHits).toHaveLength(1);
     expect(r.patch.giantDelayedHits![0].burst).toBe(true);
@@ -201,7 +206,7 @@ describe('★強個体区分の体勢整合(driller/logger・区分仕様の補�
       let e = boss(type);
       for (let i = 0; i < 5; i++) {
         // ★削りのCD(社長指示2026-09-17)を跨ぐよう時間を進める(同一時刻の連打は1回しか入らない)。
-        const result = applyBossPostureDamage(e, 'counter', 1000 + i * POSTURE_CHIP_CD_MS)!;
+        const result = applyBossPostureDamage(e, C20, 1000 + i * POSTURE_CHIP_CD_MS)!;
         e = { ...e, ...result.patch };
         expect(result.triggered).toBe(i === 4);
       }
@@ -217,33 +222,61 @@ describe('★体勢削りのCD(POSTURE_CHIP_CD_MS)', () => {
     ...spawnEnemyAt('mimir', 0, 0, 0), bossPosture: 120, maxHealth: 1000, ...over,
   } as Enemy);
 
-  it('複数弾を一度に返しても、削りは1回ぶんしか入らない', () => {
+  it('攻撃の削り(family=attack)は同じフレームに何発あっても1回ぶんしか入らない', () => {
     let e = boss();
     const t = 10_000;
     let applied = 0;
-    for (let i = 0; i < 5; i++) {                       // ★同じフレームで5発ぶん返す
-      const r = applyBossPostureDamage(e, 'counter', t);
+    for (let i = 0; i < 5; i++) {                       // ★同じフレームで5発ぶん当てる
+      const r = applyBossPostureDamage(e, A20, t);
       if (r) { e = { ...e, ...r.patch }; applied++; }
     }
     expect(applied).toBe(1);                            // 5回ではなく1回
   });
 
+  it('★カウンターの仲間(family=counter)は待ちで捨てず、待ちも始めない(POSTURE_SPEC §6 A1②)', () => {
+    let e = boss();
+    const t = 10_000;
+    let applied = 0;
+    for (let i = 0; i < 3; i++) {
+      const r = applyBossPostureDamage(e, counterChip(1, 't'), t); // 5%×3
+      if (r) { e = { ...e, ...r.patch }; applied++; }
+    }
+    expect(applied).toBe(3);
+    expect(e.bossPostureChipCdAt).toBeUndefined();       // 待ちを始めない
+    expect(e.bossPostureLastDamageAt).toBe(t);           // 回復の起点は打つ
+    // カウンターの直後の攻撃の削りは待ちに掛からない
+    expect(applyBossPostureDamage(e, A10, t + 1)).not.toBeNull();
+  });
+
+  it('★攻撃の削りの待ちの最中でも、カウンターは入る(ミーミルのレーザー止め・居合一閃の一閃が捨てられない)', () => {
+    let e = boss();
+    const t = 10_000;
+    e = { ...e, ...applyBossPostureDamage(e, A10, t)!.patch };
+    expect(applyBossPostureDamage(e, A10, t + 10)).toBeNull();
+    expect(applyBossPostureDamage(e, C20, t + 10)).not.toBeNull();
+  });
+
+  it('★削り0%は入口で何もしない(待ちを始めない・§6 A1①)', () => {
+    const e = boss();
+    expect(applyBossPostureDamage(e, { pct: 0, family: 'attack', src: 'z' }, 10_000)).toBeNull();
+  });
+
   it('CDが明ければまた削れる', () => {
     let e = boss();
     const t = 10_000;
-    const a = applyBossPostureDamage(e, 'counter', t);
+    const a = applyBossPostureDamage(e, A20, t);
     expect(a).not.toBeNull();
     e = { ...e, ...a!.patch };
-    expect(applyBossPostureDamage(e, 'counter', t + POSTURE_CHIP_CD_MS - 1)).toBeNull();
-    expect(applyBossPostureDamage(e, 'counter', t + POSTURE_CHIP_CD_MS)).not.toBeNull();
+    expect(applyBossPostureDamage(e, A20, t + POSTURE_CHIP_CD_MS - 1)).toBeNull();
+    expect(applyBossPostureDamage(e, A20, t + POSTURE_CHIP_CD_MS)).not.toBeNull();
   });
 
   it('CDで弾かれた削りは回復の起点(bossPostureLastDamageAt)を動かさない', () => {
     let e = boss();
     const t = 10_000;
-    e = { ...e, ...applyBossPostureDamage(e, 'counter', t)!.patch };
+    e = { ...e, ...applyBossPostureDamage(e, A20, t)!.patch };
     const at = e.bossPostureLastDamageAt;
-    expect(applyBossPostureDamage(e, 'counter', t + 100)).toBeNull();
+    expect(applyBossPostureDamage(e, A20, t + 100)).toBeNull();
     expect(e.bossPostureLastDamageAt).toBe(at);         // 変わっていない
   });
 });

@@ -20,7 +20,8 @@ const setupPlayerAt = (x: number, y: number, counterWindowMs: number, stunDurati
 };
 
 describe('CRIT-UNIFY §9.3: 接触パリィ(dashParried)の反撃はcrit=true', () => {
-  it('ボス(giantbat)への突進パリィ反撃は体勢を20%削る', () => {
+  // ★research/dps-sim/POSTURE_SPEC.md §2・§6 A5: カウンター=防いだ技の重み×5%。汎用の 'charge' は城ボスの台帳に無い=識別できない=ボスは重み1(5%)。
+  it('ボス(giantbat)への突進パリィ反撃は体勢を削る(識別できない技=重み1=5%)', () => {
     setupPlayerAt(0, 0, 400);
     const player = useGameStore.getState().player;
     const boss = spawnEnemyAt('giantbat', player.x, player.y, useGameStore.getState().gameTime);
@@ -32,8 +33,7 @@ describe('CRIT-UNIFY §9.3: 接触パリィ(dashParried)の反撃はcrit=true', 
 
     const after = useGameStore.getState().enemies.find(e => e.id === boss.id);
     expect(after).toBeTruthy();
-    // 城ボス最大80に対する20%削り。
-    expect(after!.bossPosture).toBe(64); // 城ボス最大80の20%
+    expect(after!.bossPosture).toBe(76); // 城ボス最大80の5%
     // ①の中央適用: crit=trueがdamageEnemyを経由してbossSlowUntilも同時に立つ。
     expect(after!.bossSlowUntil).toBeGreaterThan(useGameStore.getState().gameTime);
   });
