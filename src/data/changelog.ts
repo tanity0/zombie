@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.5961', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.5960', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.5959', items: ['孫悟空の拳の重さは、段が上がるほど増す。出始めの孫悟空は前ほど重くない']},
   { version: '0.25.5958', items: ['小烏丸の一閃は、走り出しからカウンターを取れる']},
