@@ -53,6 +53,7 @@ const ENTRY_STATE: Readonly<Record<AngelMoveKey, string>> = {
   'jb-consecrate': 'consecrate-windup',
   'jb-lance': 'lance-windup',
   'jb-warp': 'warp-windup',
+  'jb-trinity': 'trinity-windup',
   'rf-bone': 'bone-windup', 'rf-roll': 'backroll', 'rf-flank': 'flank-takeoff',
   'rf-jump': 'jump-windup',
   'rf-sweep': 'sweep-windup',

@@ -264,6 +264,7 @@ export const COUNTER_MOVE_ROWS: readonly CounterMoveRow[] = [
   row('E3', 'ミゲル 弾幕', 1, 'miguel-volley'),
   row('E4', 'ミゲル 踏み込み', 2, 'miguel-mdash'),
   row('E5', 'ジブリール 連射', 1, 'jibril-volley'),
+  // 三位の槍(3本同時)も同じキー。同じフレームに3本弾いた時は、ほかの技と同じく重み最大の1件。
   row('E6', 'ジブリール ランス(1本ごと)', 4, 'jibril-lance'),
   row('E7', 'ラファエル 骨刃', 1, 'rafi-bone'),
   row('E8', 'ラファエル 跳びかかり', 1, 'rafi-jump'),
@@ -392,7 +393,10 @@ const BOSS_STATE_KEYS: Readonly<Partial<Record<string, Readonly<Record<string, s
   skadi: { cage: 'skadi-cage' },
   // 計測(DPSシミュレーター)で識別できなかった実行中の州(moveReaction の表は溜め/硬直だけ持つ)。
   acrasiel: { 'spear-active': 'acrasiel-spear', 'gaze-active': 'acrasiel-gaze', 'warp-active': 'acrasiel-warp' },
-  jibril: { 'lance-windup': 'jibril-lance', lance: 'jibril-lance', 'lance-recover': 'jibril-lance' },
+  jibril: {
+    'lance-windup': 'jibril-lance', lance: 'jibril-lance', 'lance-recover': 'jibril-lance',
+    'trinity-windup': 'jibril-lance', 'trinity-recover': 'jibril-lance', // 三位の槍=ランスの技(E6)
+  },
   rafi: { backroll: 'rafi-quickblades', 'quickblades-windup': 'rafi-quickblades', 'quickblades-recover': 'rafi-quickblades' },
   suriel: {
     'ring-spin-windup': 'suriel-ring#spin', 'ring-spin': 'suriel-ring#spin', 'ring-spin-recover': 'suriel-ring#spin',

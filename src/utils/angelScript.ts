@@ -128,6 +128,15 @@ export interface AngelJibrilTuning extends AngelSharedHolder {
   fire: { telegraphMs: number; lifeMs: number; damage: number; radius: number };
   /** 聖別(自分を中心としたリング上に火・隙間1箇所)。Phase2専用。 */
   consecrate: { windup: number; recover: number; cdMs: number; ringRadius: number; fireCount: number };
+  /**
+   * 三位の槍(社長指示「三体に分身(2体絵だけの偽物、90%不透明)三角形に配置され、対角線へ同時にランスを1本ずつ」
+   * +「分身時は一瞬消えてランダム出現」)。消える→居ない→三角形の3頂点に同時に現れる→3本同時にランス。
+   * ランスの飛び方・幅・ビーム・硬直は `lance` の欄をそのまま読む(複製しない)。
+   */
+  trinity: {
+    vanishMs: number; hiddenMs: number; appearMs: number;
+    radius: number; cdMs: number; cloneAlpha: number; cloneFadeMs: number;
+  };
 }
 
 export const ANGEL_JIBRIL_TUNING: AngelJibrilTuning = {
@@ -149,6 +158,11 @@ export const ANGEL_JIBRIL_TUNING: AngelJibrilTuning = {
   lantern: { ms: 5000, windup: 700, recover: withRecoverFloor(750), fireGapMs: 700 },
   fire: { telegraphMs: 700, lifeMs: 2000, damage: 30, radius: 22 },
   consecrate: { windup: 700, recover: withRecoverFloor(750), cdMs: 8000, ringRadius: 160, fireCount: 6 },
+  // 三位の槍(2026-11-30・叩き台)。消え0.1秒(一気に)→居ない0.25秒→現れ0.21秒(行き過ぎて収まる)・偽物の消え0.27秒
+  // (設計チャットの指定値・クリエイティブ監査 #15「時間に差を付ける」)。
+  // radius=三角形の中心(プレイヤー)から頂点まで。新しい数字を作らず**聖別の輪の半径(160)と同値**
+  // (「自分の周りに置く輪」の既存の寸法。ランスはアリーナの縁(半径300)まで届くので射程に収まる)。
+  trinity: { vanishMs: 100, hiddenMs: 250, appearMs: 210, radius: 160, cdMs: 14000, cloneAlpha: 0.9, cloneFadeMs: 270 },
 };
 
 // =================================================================================================

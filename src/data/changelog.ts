@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6009', items: ['ジブリールの新しい技「三位の槍」。一瞬消えて、三体に分かれて取り囲み、中心へ向けて三本のランスを同時に放つ。本物は一体だけ']},
   { version: '0.25.6008', items: [
     'スカジの新しい技。弾を十発続けて撃ち、三発ごとに氷の刃も放つ',
     'スカジは体力が半分を切ると、氷塊と氷の刃を同時に放つ。ためらいが減り、小技の後の間も短くなった',

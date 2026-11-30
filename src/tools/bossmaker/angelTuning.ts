@@ -111,6 +111,7 @@ const MG_HELP: Record<string, string> = {
 const JB_SEC = {
   move: '動き', volley: '連射(jb-volley)', lantern: 'ランタン(jb-lantern)',
   consecrate: '聖別(jb-consecrate)', lance: 'ランス(jb-lance)', warp: '転移(jb-warp)',
+  trinity: '三位の槍(jb-trinity)',
 };
 
 const jibrilFields = (): TuningField[] => {
@@ -120,6 +121,7 @@ const jibrilFields = (): TuningField[] => {
   const cs = mk(JB_SEC.consecrate, 'move');
   const lc = mk(JB_SEC.lance, 'move');
   const wp = mk(JB_SEC.warp, 'move');
+  const tr = mk(JB_SEC.trinity, 'move');
   return [
     mv('retreat.speed', '後退の速さ', 'pxs', 0, 400, 10, '常にプレイヤーから離れる。プレイヤーは104.4px/s'),
     mv('retreat.fastMult', '後退の加速 倍率', 'frac', 1, 5, 0.05, '被弾が溜まると速くなる'),
@@ -160,6 +162,14 @@ const jibrilFields = (): TuningField[] => {
 
     wp('warp.windup', '予告', 'ms', 0, 5000, 50, HINT_WINDUP),
     wp('warp.recover', '硬直', 'ms', 0, 5000, 50, 'この技だけ硬直の床(820ms)を掛けていない(判定を持たない移動のため)'),
+
+    tr('trinity.vanishMs', '消える時間', 'ms', 0, 1500, 10, '溜めの頭。ここから赤い線が3本出る'),
+    tr('trinity.hiddenMs', '居ない時間', 'ms', 0, 1500, 10, 'この間は当たらない'),
+    tr('trinity.appearMs', '現れる時間', 'ms', 0, 1500, 10, '現れ切ったらランタンを放つ'),
+    tr('trinity.radius', '三角形の大きさ', 'px', 40, 400, 10, 'プレイヤーから頂点まで。収まらない時は回して縮める'),
+    tr('trinity.cdMs', 'クールダウン', 'ms', 0, 60000, 500),
+    tr('trinity.cloneAlpha', '偽物の濃さ', 'frac', 0.1, 1, 0.05),
+    tr('trinity.cloneFadeMs', '偽物が消える時間', 'ms', 0, 1500, 10),
   ];
 };
 
@@ -170,6 +180,7 @@ const JB_HELP: Record<string, string> = {
   [JB_SEC.consecrate]: '自分のまわりに火の輪を作り、隙間1箇所へ誘導する(Phase2専用)。',
   [JB_SEC.lance]: 'ランタンが縁へ飛び、その間を赤い線で結ぶ。着いたら線ごとレーザー。**速さと旋回率は対で動かす**。',
   [JB_SEC.warp]: '縁に張り付いた時/殴られ過ぎた時の逃げ。ダメージ判定は無い。',
+  [JB_SEC.trinity]: '一瞬消えて、プレイヤーを囲む三角形に本体と偽物2体で現れ、3本同時にランス。飛び方・幅・硬直は**ランスの欄**を読む。',
 };
 
 // ================================================================================================
@@ -566,6 +577,7 @@ const JB_PLAYABLES: readonly PlayableAction[] = [
   play('jb-consecrate', '聖別', JB_SEC.consecrate),
   play('jb-lance', 'ランス', JB_SEC.lance),
   play('jb-warp', '転移', JB_SEC.warp),
+  play('jb-trinity', '三位の槍', JB_SEC.trinity),
 ];
 const RF_PLAYABLES: readonly PlayableAction[] = [
   play('rf-bone', '骨刃', RF_SEC.bone),

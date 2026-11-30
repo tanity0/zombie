@@ -1623,6 +1623,7 @@ export interface Enemy {
     // research/BRAWLER_PHANTOM.md: 格闘の幻影(拳鬼)の行動中=技の最中(固まらない)/戻り=硬直(-recover の綴りで固まる)。
     | 'gp-brawler' | 'gp-brawler-recover'
     | 'lance-windup' | 'lance' | 'lance-recover'
+    | 'trinity-windup' | 'trinity-recover' // ジブリルの三位の槍(分身して3本同時のランス)
     | 'sweep' | 'sweep-windup' | 'sweep-recover' | 'downslash' | 'downslash-windup' | 'downslash-recover'
     | 'thrust' | 'thrust-windup' | 'thrust-recover' | 'bolt' | 'bolt-windup' | 'bolt-recover'
     // ウリの炎輪(2026-11-30): 後退→周回→硬直(utils/uriFireRing.ts)。
@@ -1890,6 +1891,7 @@ export interface Enemy {
   mCrossCombo?: boolean;
   mSwordRainThreats?: { x: number; y: number; radius: number }[];
   jConsecrateReadyAt?: number;  // ジブリル 聖別専用CD(8000ms・Phase2)
+  jTrinityReadyAt?: number;     // ジブリル 三位の槍のCD(14000ms・体力100%から)
   rSweepReadyAt?: number;       // ラフィ 薙ぎ専用CD(7000ms・Phase2)
   rFlankReadyAt?: number;       // ラフィ 挟み斬り専用CD(12000ms)
   /** ラフィ 挟み斬りの今の段(1..3)。0/未設定=挟み斬りの外(薙ぎの州 sweep-* が単発の薙ぎか、挟み斬りの何回目かを分ける)。 */
@@ -2027,6 +2029,18 @@ export interface Enemy {
   // 更新はangelBossTick(lance-windup)のみ。pixiSceneは読んで赤ライン/ランタン/ビームを描くだけ。
   // estFireAt=発射予定時刻の見積もり(★v0.25.3588: 予告帯の流星を「消え切り=発射」に同期させる描画用)
   lanceLanterns?: { x: number; y: number; dir: number; bornAt: number; firedUntil?: number; estFireAt?: number }[];
+  /**
+   * ジブリルの三位の槍(分身して3本同時のランス)。書き手は angelBossTick(runJibrilTick)だけ。pixi は読んで描くだけ。
+   * 偽物2体は**この記録の中だけに居る絵**(敵の一覧に居ない=当たり判定・被弾判定・体勢・HPを持たない)。
+   * 時刻は全て gameTime。verts[bodyIdx] が本体の出る頂点・それ以外が偽物。ends[i]=その頂点から中心を通って縁に出た所(ランスの終点)。
+   * fadeOutAt=偽物が消え始めた時刻(投げ終わり/中断)。消え切ったらこの記録ごと消える。
+   */
+  jibrilTrinity?: {
+    startAt: number; hideAt: number; appearAt: number; shownAt: number; fireAt: number;
+    cx: number; cy: number; fromX: number; fromY: number;
+    verts: { x: number; y: number }[]; ends: { x: number; y: number }[]; bodyIdx: number;
+    placed?: boolean; firedUntil?: number; fadeOutAt?: number;
+  };
   /**
    * research/TELEGRAPH_FIXES.md N01: 裏ボスの突進(bossState 'dash')の**今の速度**(px/秒・向き×速さ)。
    * 向きは useGameLoop の bossRef(描画から見えない)で毎フレーム寄せているので、走りの間だけ既存の patch に

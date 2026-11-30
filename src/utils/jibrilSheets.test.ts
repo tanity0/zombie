@@ -4,7 +4,7 @@ import angelTickSrc from './angelBossTick.ts?raw';
 import { BOSS_PHASE_SHEETS, ENEMY_FRAME_OFFSETS, bossPhaseFor, bossPhaseFrame, idleSheetName } from './enemySheets';
 import { ANGEL_JIBRIL_TUNING as JB } from './angelScript';
 
-const THROW = ['lance-windup', 'lance-recover', 'lantern-windup', 'lantern', 'lantern-recover'];
+const THROW = ['lance-windup', 'lance-recover', 'lantern-windup', 'lantern', 'lantern-recover', 'trinity-windup', 'trinity-recover'];
 const SWING = ['volley-windup', 'volley', 'volley-recover', 'consecrate-windup', 'consecrate-recover', 'warp-windup', 'warp-recover'];
 const RELEASE = 6; // 投げるシートで「ランタンが手を離れる」コマ
 
@@ -45,5 +45,13 @@ describe('ジブリルのシート', () => {
     const wind = bossPhaseFor('jibril', 'lantern-windup')!.phase;
     expect(bossPhaseFrame(wind, 0.999, 0, 90)).toBe(5);
     expect(bossPhaseFrame(bomb, 0, JB.lantern.fireGapMs - 1, 90)).toBe(5);
+  });
+  it('★三位の槍: 現れ切る瞬間(shownAt)に放つコマ(6)・撃つまで空の手(10)で止まる(周期=消える+居ない+現れる)', () => {
+    const tri = bossPhaseFor('jibril', 'trinity-windup')!.phase;
+    const shownMs = JB.trinity.vanishMs + JB.trinity.hiddenMs + JB.trinity.appearMs;
+    expect(tri.periodMs).toBe(shownMs);
+    expect(bossPhaseFrame(tri, 0, shownMs - 1, 90)).toBe(5);
+    expect(bossPhaseFrame(tri, 0, shownMs + 1, 90)).toBe(RELEASE);
+    expect(bossPhaseFrame(tri, 0, shownMs + 3000, 90)).toBe(10);
   });
 });

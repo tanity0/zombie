@@ -63,7 +63,12 @@ import {
   pickMiguelMoveWithRain, miguelSwordRainReady, planMiguelSwordRain, stepMiguelSwordRain,
   MIGUEL_SWORDRAIN_CD_MS, type MiguelSwordRainLive,
 } from './miguelScript';
-import { pickJibrilMove, jibrilVolleyMode, JIBRIL_PHASE_HP_THRESHOLD, JIBRIL_EDGE_STICK_MS } from './jibrilScript';
+import {
+  pickJibrilMove, jibrilVolleyMode, JIBRIL_PHASE_HP_THRESHOLD, JIBRIL_EDGE_STICK_MS,
+  planTrinityTriangle, pickTrinityRotation, pickTrinityBodyIndex, trinityLanceEnd, planTrinityTimes, trinityFlightMs,
+  trinityPhasedWindow, TRINITY_MIN_CENTER_PX,
+  type JibrilMove,
+} from './jibrilScript';
 import {
   pickRafiMove, RAFI_PHASE_HP_THRESHOLD, type RafiMove,
   rafiFlankFacing, rafiFlankBehindPoint, rafiFlankPickLanding,
@@ -124,6 +129,7 @@ import { clampRectToPlayableArea, type PlayableAreaCtx } from '../world/playable
 // (orbitRadius≒250)が素の通路幅±170で壁に貼り付いて破綻するのを防ぐため、天使6体共通のこの
 // クランプにもexStageを渡す。isExStageRun()は他ステージ(EX以外)では常にfalse=M6含め無変化。
 import { isExStageRun } from './exStage';
+import { renderedViewRect } from './spawnRefill'; // 三位の槍: 頂点を今の画面の中へ収める
 import { exPhillNorthCenterLimitY } from '../world/exHall'; // §10-20-FB1-1: フィルの上端クランプ
 import { BOSS_SPRITE_FIT } from '../pixi/renderSpec'; // ★検収監査#4: fit値はロジック層(ここ)が持つ
 // 剣ボスの踏み込み(社長指示v0.25.3524)。慣性つきの位置だけを返す純関数(判定には一切触らない)。
@@ -272,7 +278,7 @@ void SURIEL_RINGSPIN_TRIGGER_RANGE;
 export interface AngelBossState {
   miguelSlow: { slowUntil: number; nextAt: number };
   miguelVolley: { nextShotAt: number; shots: number };
-  jibril: { hits: number; lastHitSeen: number; lastWarpHits: number; volleyMode: 'snipe' | 'close'; lastScriptMove: 'lantern' | 'consecrate' | 'volley' | 'lance' | undefined; shots: number; nextShotAt: number; nextFireAt: number; edgeSince: number | undefined; lanceStartAt: number; lanceLaunched: number };
+  jibril: { hits: number; lastHitSeen: number; lastWarpHits: number; volleyMode: 'snipe' | 'close'; lastScriptMove: JibrilMove | undefined; shots: number; nextShotAt: number; nextFireAt: number; edgeSince: number | undefined; lanceStartAt: number; lanceLaunched: number };
   rafi: { rejumps: number; boneLeft: number; boneNextAt: number; nextStepAt: number; stepUntil: number; stepDx: number; stepDy: number };
   uri: { shots: number; nextShotAt: number };
   suriel: { gazeShots: number; ring2SfxFor?: number; ring2SettledFor?: number }; // ring2SfxFor/ring2SettledFor=環の射出2本目の発射SE・コマ確定を済ませた技(aiStartedAt)。gazeShots=★v0.25.3590 凝視10連射の発数カウンタ(他はEnemy側のringX/Y等に永続化)
@@ -466,6 +472,7 @@ const takeGhostAngelCounter = (boss: Enemy): GhostCounterFire | null => {
   // 体当たり中(isBodySlamNow)**なら請求を消費できる。面成立(溜め/硬直)は引き続き不成立。
   if (!isCounterOpportunityNow(boss) && !isBodySlamNow(boss, useGameStore.getState().gameTime)) return null;
   if (boss.type === 'jibril' && boss.bossState === 'warp-recover') return null;
+  if (boss.wraithPhased) return null; // 三位の槍で消えている間(居ない)は守護霊も取れない
   const { overlap, counterActive } = bodyOverlapNow(boss);
   if (overlap && counterActive) return null; // プレイヤー成立が同フレームに立つ→各州の分岐に譲る
   // ★判定時置換ミラー(社長裁定2026-08-27・GHOST_PARITY_LEDGER.md ★仕様v2 §成立地点4/監査M5):
@@ -536,7 +543,7 @@ const scriptOrNeutralAt = (t: number, boss: Enemy): number =>
 /** ▸で再生できる技のキー(パネルのボタンと1対1)。 */
 export type AngelMoveKey =
   | 'mg-harai' | 'mg-dash' | 'mg-volley' | 'mg-swordrain'
-  | 'jb-volley' | 'jb-lantern' | 'jb-consecrate' | 'jb-lance' | 'jb-warp'
+  | 'jb-volley' | 'jb-lantern' | 'jb-consecrate' | 'jb-lance' | 'jb-warp' | 'jb-trinity'
   | 'rf-bone' | 'rf-jump' | 'rf-sweep' | 'rf-roll' | 'rf-flank'
   | 'ur-sweep' | 'ur-downslash' | 'ur-thrust' | 'ur-bolt' | 'ur-firering'
   | 'sr-ringshot' | 'sr-ringspin' | 'sr-sweep' | 'sr-gaze' | 'sr-quadring'
@@ -551,7 +558,7 @@ export type AngelMoveKey =
  */
 export const ANGEL_MOVES_BY_TYPE: Readonly<Record<string, readonly AngelMoveKey[]>> = {
   miguel: ['mg-harai', 'mg-dash', 'mg-volley', 'mg-swordrain'], // mg-swordrain=剣雨十字(HP50%以下)
-  jibril: ['jb-volley', 'jb-lantern', 'jb-consecrate', 'jb-lance', 'jb-warp'],
+  jibril: ['jb-volley', 'jb-lantern', 'jb-consecrate', 'jb-lance', 'jb-warp', 'jb-trinity'],
   rafi: ['rf-bone', 'rf-jump', 'rf-sweep', 'rf-roll', 'rf-flank'], // rf-roll=★v0.25.3592 ロール台本 / rf-flank=挟み斬り
   uri: ['ur-sweep', 'ur-downslash', 'ur-thrust', 'ur-bolt', 'ur-firering'], // ur-firering=炎輪(2026-11-30)
   suriel: ['sr-ringshot', 'sr-ringspin', 'sr-sweep', 'sr-gaze', 'sr-quadring'],
@@ -1351,6 +1358,75 @@ export const runJibrilTick = (
     patch.bossState = 'lance-windup';
     patch.bossStateUntil = newGameTime + JB_T.lance.windupCapMs; // 安全上限(通常は各自縁到着で発射)
   };
+  /**
+   * 三位の槍(社長指示2026-11-30「三体に分身(2体絵だけの偽物、90%不透明)三角形に配置され、対角線へ同時にランスを1本ずつ」
+   * +「分身時は一瞬消えてランダム出現」)。溜めの頭で一瞬消え、居ない間を置いて、プレイヤーを囲む正三角形の3頂点に
+   * 本体1+偽物2が同時に現れる。3体は頂点から中心(=消え始めのヘイト対象の位置・ふだんはプレイヤー)を通る向きへランタンを放ち、
+   * 縁に着いた瞬間に3本同時にレーザー(既存のランスの絵・幅・威力)。偽物は jibrilTrinity の中だけの絵。
+   * 赤い線は**消え始めた瞬間から**3本とも出す(出る前から「どこから来るか」が読める=掟②)・消え切り=撃つ瞬間(掟③)。
+   */
+  const beginJibrilTrinity = (): void => {
+    const st0 = useGameStore.getState();
+    // 中心=今のヘイト対象(ふだんはプレイヤー・守護霊/軍人/英雄を狙っている時はそちら)。他の技と同じ狙いの口(品質監査 #5)。
+    const aim = jibrilHateAim();
+    const center = { x: aim.x, y: aim.y };
+    // 可視域=今の描画の画面(カメラ×ズーム)。カメラはプレイヤーの真ん中とは限らない(アリーナで寄せる)ので実物を読む。
+    const view = renderedViewRect(st0.camera.x, st0.camera.y, st0.gameBounds.width, st0.gameBounds.height, st0.viewZoom || 1);
+    const ctx: PlayableAreaCtx = {
+      farBackdrop: st0.farBackdrop,
+      labTheme: st0.stageTheme === 'lab' && !st0.indoorMode,
+      corridorMode: st0.corridorMode,
+      m0AdvanceLimitX: st0.m0AdvanceLimitX, m0LeftLimitX: st0.m0LeftLimitX,
+      corridorRunInActive: st0.corridorRunInActive,
+      exStage: st0.corridorMode && isExStageRun(),
+    };
+    // 本体を置ける点か: アリーナ(後退と同じ maxR)・行ける帯(clampRectToPlayableArea が動かさない)・可視域(絵の半分の余白)。
+    const fits = (p: { x: number; y: number }): boolean => {
+      if (Math.hypot(p.x - jHomeX, p.y - jHomeY) > maxR) return false;
+      const c = clampRectToPlayableArea(p.x - jibril.width / 2, p.y - jibril.height / 2, jibril.width, jibril.height, ctx);
+      if (Math.abs(c.x - (p.x - jibril.width / 2)) > 0.5 || Math.abs(c.y - (p.y - jibril.height / 2)) > 0.5) return false;
+      // 狙った相手の真下(手前)には立たない: 絵は足元から上へ伸びるので、真下の頂点に立つと相手を丸ごと隠す(撮った画で確認)。
+      if (p.y > center.y && Math.abs(p.x - center.x) < jibril.width * 1.2) return false;
+      // 横の余白は箱の1.2倍=体の中心と足元が画面に入れば十分(端の偽物の翼は少し切れてよい・設計チャット判断)。
+      // 1.8倍ではスマホ縦(幅約405px)で半径が約104pxまで縮み、3体がプレイヤーを覆った(撮った画で確認)。
+      const mx = jibril.width * 1.2, myTop = jibril.height * 1.6, myBot = jibril.height * 2;
+      return p.x >= view.left + mx && p.x <= view.right - mx && p.y >= Math.max(view.top, view.horizonY) + myTop && p.y <= view.bottom - myBot;
+    };
+    const plan = planTrinityTriangle(center, JB_T.trinity.radius, pickTrinityRotation(), fits);
+    // どう回しても縮めても収まらない時(狭い通路など)は、頂点ごとにアリーナ→行ける帯へ押し込む(applyPatch と同じ純関数)。
+    // 押し込んだ先が中心に寄り過ぎたら、中心から最低 TRINITY_MIN_CENTER_PX 離す(頂点と中心が重なると線の向きが決まらない・相手に重なる)。
+    const clampVert = (x0: number, y0: number): { x: number; y: number } => {
+      let x = x0, y = y0;
+      const rx = x - jHomeX, ry = y - jHomeY, rl = Math.hypot(rx, ry);
+      if (rl > maxR) { x = jHomeX + (rx / rl) * maxR; y = jHomeY + (ry / rl) * maxR; }
+      const c = clampRectToPlayableArea(x - jibril.width / 2, y - jibril.height / 2, jibril.width, jibril.height, ctx);
+      return { x: c.x + jibril.width / 2, y: c.y + jibril.height / 2 };
+    };
+    const verts = plan.fitted ? plan.verts : plan.verts.map((v, i) => {
+      const a = clampVert(v.x, v.y);
+      const dx = a.x - center.x, dy = a.y - center.y, dl = Math.hypot(dx, dy);
+      if (dl >= TRINITY_MIN_CENTER_PX) return a;
+      // 向きは元の頂点の向き(押し込みで潰れていれば三角形の角度)へ、中心から最低距離ぶん出す。
+      const ang = dl > 1e-3 ? Math.atan2(dy, dx) : plan.rotation + (i * Math.PI * 2) / 3;
+      return clampVert(center.x + Math.cos(ang) * TRINITY_MIN_CENTER_PX, center.y + Math.sin(ang) * TRINITY_MIN_CENTER_PX);
+    });
+    const ends = verts.map(v => trinityLanceEnd(v, center, { x: jHomeX, y: jHomeY }, GATE_ARENA_RADIUS));
+    const flight = trinityFlightMs(verts.map((v, i) => Math.hypot(ends[i].x - v.x, ends[i].y - v.y)), JB_T.lance.lanternSpeed, JB_T.lance.minWindup);
+    const times = planTrinityTimes(newGameTime, JB_T.trinity, flight);
+    patch.jibrilTrinity = {
+      ...times, cx: center.x, cy: center.y, fromX: jcx, fromY: jcy,
+      verts, ends, bodyIdx: pickTrinityBodyIndex(),
+    };
+    patch.lanceLanterns = [];
+    patch.jTrinityReadyAt = newGameTime + JB_T.trinity.cdMs * freshCritCdMult(jibril.id, newGameTime);
+    patch.hateTarget = aim.side;
+    patch.bossState = 'trinity-windup';
+    patch.bossStateUntil = times.fireAt;
+    // 当たらない旗(wraithPhased)は溜めの中で「絵の濃さが0.5を切った時〜現れて0.5を超えた時」だけ立てる(trinityPhasedWindow)。
+    // 消える瞬間の光(転移と同じ金の輪+ランタンの色の光)。
+    st0.spawnRing(jcx, jcy, 8, 70, 'rgba(255,207,92,0.85)', 3, 300);
+    st0.spawnFlash('rgba(255,214,140,0.12)', 140);
+  };
   const beginJibrilVolley = (): void => {
     const aim = jibrilHateAim();
     jr.volleyMode = volleyModeNext ?? jibrilVolleyMode(Math.hypot(pcx - jcx, pcy - jcy));
@@ -1371,6 +1447,7 @@ export const runJibrilTick = (
     else if (k === 'jb-lantern') beginJibrilLantern();
     else if (k === 'jb-lance') beginJibrilLance();
     else if (k === 'jb-warp') beginJibrilWarp();
+    else if (k === 'jb-trinity') beginJibrilTrinity();
     else beginJibrilVolley();
   };
 
@@ -1448,7 +1525,8 @@ export const runJibrilTick = (
       const dist = Math.hypot(pcx - jcx, pcy - jcy);
       const consecrateReady = phase === 2 && newGameTime >= (jibril.jConsecrateReadyAt ?? 0);
       const previousMove = (jibril.bossScriptQueue?.length ?? 0) > 0 ? jr.lastScriptMove : undefined;
-      const scripted = chooseScriptMove(jibril, 'jibril', phase, () => pickJibrilMove(phase, dist, consecrateReady));
+      const trinityReady = newGameTime >= (jibril.jTrinityReadyAt ?? 0);
+      const scripted = chooseScriptMove(jibril, 'jibril', phase, () => pickJibrilMove(phase, dist, consecrateReady, Math.random, trinityReady));
       const move = scripted.move;
       patch.bossScriptQueue = scripted.remaining;
       if (!move) { applyPatch(jibril.id, patch); return; }
@@ -1458,7 +1536,7 @@ export const runJibrilTick = (
       startJibrilMove(
         move === 'consecrate' ? 'jb-consecrate'
           : move === 'lantern' ? 'jb-lantern'
-            : move === 'lance' ? 'jb-lance' : 'jb-volley',
+            : move === 'lance' ? 'jb-lance' : move === 'trinity' ? 'jb-trinity' : 'jb-volley',
       );
     }
   } else if (st === 'volley-windup') {
@@ -1589,6 +1667,78 @@ export const runJibrilTick = (
         patch.bossStateUntil = newGameTime + choreographyRecoverMs(JB_T.lance.recover, (jibril.bossScriptQueue?.length ?? 0) > 0);
       }
     }
+  } else if (st === 'trinity-windup') {
+    const tr = jibril.jibrilTrinity;
+    if (!tr) {
+      patch.bossState = 'chase';
+      patch.bossNextActionAt = nextActionDelay(newGameTime, jibril);
+    } else if (newGameTime < tr.appearAt) {
+      // 消える途中〜居ない間: 絵の濃さが0.5を切ったら当たらなくなる(カウンターも取れない)。
+      const win = trinityPhasedWindow(tr, JB_T.trinity);
+      const ph = newGameTime >= win.from;
+      if (ph !== !!jibril.wraithPhased) patch.wraithPhased = ph;
+    } else {
+      // 現れる途中は、絵の濃さが0.5を超えるまで当たらないまま(見えないのに当たる、を作らない)。
+      const win = trinityPhasedWindow(tr, JB_T.trinity);
+      const ph = newGameTime < win.to;
+      if (ph !== !!jibril.wraithPhased) patch.wraithPhased = ph;
+      if (!tr.placed) {
+        // 現れた瞬間: 本体を自分の頂点へ置き、3頂点に同時に出現の光。
+        const bv = tr.verts[tr.bodyIdx] ?? { x: jcx, y: jcy };
+        patch.x = bv.x - jibril.width / 2; patch.y = bv.y - jibril.height / 2;
+        patch.jibrilTrinity = { ...tr, placed: true };
+        for (const v of tr.verts) useGameStore.getState().spawnRing(v.x, v.y, 8, 80, 'rgba(255,207,92,0.9)', 3, 340);
+        useGameStore.getState().spawnFlash('rgba(255,214,140,0.16)', 220);
+      }
+      const bodyX = tr.placed ? jcx : (tr.verts[tr.bodyIdx]?.x ?? jcx);
+      const bodyY = tr.placed ? jcy : (tr.verts[tr.bodyIdx]?.y ?? jcy);
+      // ★体当たりで止める口(bodyOverlapNow)は、カウンター憲法で「体当たり技の最中」にしか成立しない=この州では成立しない。
+      //   既存のランス(lance-windup)と同じ形に揃えて置いてあるだけ。**実際に止められるのは、撃った帯を弾いた時**
+      //   (combatTick の爆風パリィ→bossMoveCutPending→追跡へ戻る→settleJibrilTrinity で偽物も消える)。
+      const { overlap, counterActive } = tr.placed && !ph ? bodyOverlapNow(jibril) : { overlap: false, counterActive: false };
+      if (overlap && counterActive) {
+        jibrilCounterHit(bodyX, bodyY);
+        patch.bossState = 'chase';
+        patch.bossNextActionAt = nextActionDelay(newGameTime, jibril);
+      } else if (newGameTime >= tr.fireAt) {
+        // 3本同時に撃つ。持ち主は全部本体(偽物が投げた分の弾きも本体の体勢へ届く)。技のキーは既存のランス(E6)。
+        useGameStore.setState(state => ({
+          pumpkinBlasts: [...state.pumpkinBlasts, ...tr.verts.map((v, i) => {
+            const e = tr.ends[i];
+            return {
+              x: (v.x + e.x) / 2, y: (v.y + e.y) / 2, radius: JB_T.lance.halfWidth,
+              damage: jibril.damage, enemyId: jibril.id, postureKey: 'jibril-lance',
+              capsule: { fx: v.x, fy: v.y, tx: e.x, ty: e.y, halfWidth: JB_T.lance.halfWidth },
+              origin: { x: v.x, y: v.y },
+              beam: true as const, // 既存のランスと同じくレーザー扱い(味方の盾が壁になる)
+            };
+          })],
+        }));
+        sfx.beam();
+        // 交わる瞬間(派手さの絵・判定なし): 交点に白い輪・画面の光・揺れ(クリエイティブ監査 #12)。
+        {
+          const fxs = useGameStore.getState();
+          fxs.spawnRing(tr.cx, tr.cy, 10, 120, 'rgba(255,245,235,0.95)', 4, 300, true);
+          fxs.spawnBurst(tr.cx, tr.cy, '#fff1e6', 14);
+          fxs.spawnFlash('rgba(255,225,220,0.15)', 150);
+          fxs.triggerShake(150, 4);
+        }
+        const firedUntil = newGameTime + JB_T.lance.beamMs;
+        patch.jibrilTrinity = { ...(patch.jibrilTrinity ?? tr), firedUntil, fadeOutAt: firedUntil };
+        patch.bossState = 'trinity-recover';
+        patch.bossStateUntil = newGameTime + choreographyRecoverMs(JB_T.lance.recover, (jibril.bossScriptQueue?.length ?? 0) > 0);
+      }
+    }
+  } else if (st === 'trinity-recover') {
+    const { overlap, counterActive } = bodyOverlapNow(jibril);
+    if (overlap && counterActive) {
+      jibrilCounterHit(jcx, jcy);
+      patch.bossState = 'chase';
+      patch.bossNextActionAt = nextActionDelay(newGameTime, jibril);
+    } else if (newGameTime >= (jibril.bossStateUntil ?? 0)) {
+      patch.bossState = 'chase';
+      patch.bossNextActionAt = scriptOrNeutralAt(newGameTime, jibril);
+    }
   } else if (st === 'lance-recover') {
     const { overlap, counterActive } = bodyOverlapNow(jibril);
     if (overlap && counterActive) {
@@ -1684,7 +1834,32 @@ export const runJibrilTick = (
     patch.bossNextActionAt = newGameTime + AN_C.stunNextActionMs;
   }
 
+  settleJibrilTrinity(jibril, patch, newGameTime);
   applyPatch(jibril.id, patch);
+};
+
+/**
+ * 三位の槍の後始末(技の州を出た時は、理由を問わず=崩れ/カウンター/中断/硬直明け、ここを通る)。
+ * ①居ない旗を下ろす ②偽物を消し始める(fadeOutAt) ③消え切ったら記録ごと消す。
+ * 技の州の中(trinity-*)では何もしない。カウンターの中断(bossMoveCutPending)はこの tick を回さずに追跡へ戻すが、
+ * 次のフレームにここを通るので同じく片付く。
+ */
+export const settleJibrilTrinity = (jibril: Enemy, patch: Partial<Enemy>, newGameTime: number): void => {
+  const finalSt = patch.bossState ?? jibril.bossState ?? 'chase';
+  const tr = patch.jibrilTrinity ?? jibril.jibrilTrinity;
+  if (finalSt === 'trinity-windup' || finalSt === 'trinity-recover') return;
+  if (jibril.wraithPhased) patch.wraithPhased = false;
+  if (!tr) return;
+  if (tr.fadeOutAt === undefined) {
+    patch.jibrilTrinity = { ...tr, fadeOutAt: newGameTime };
+    // 途中で止められた: 赤い線は描画側が州で消す。止めた瞬間に偽物の居た所へ光を残す(派手さの絵)。
+    for (let i = 0; i < tr.verts.length; i++) {
+      if (i === tr.bodyIdx || newGameTime < tr.appearAt) continue;
+      useGameStore.getState().spawnRing(tr.verts[i].x, tr.verts[i].y, 6, 60, 'rgba(255,207,92,0.75)', 3, 260);
+    }
+    return;
+  }
+  if (newGameTime >= tr.fadeOutAt + Math.max(JB_T.trinity.cloneFadeMs, JB_T.trinity.appearMs)) patch.jibrilTrinity = undefined;
 };
 
 // --- ジブリル(旧・?jibrilscript=0 専用フォールバック=変更前の実装をそのまま保持) ----------------

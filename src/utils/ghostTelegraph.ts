@@ -348,7 +348,7 @@ put(LEDGER, [
   'consecrate-recover', 'dash-recover', 'downslash-recover', 'gaze-recover', 'harai-recover',
   'idol-aim-recover', 'idol-fan-recover', 'idol-punch-recover', 'idol-roll-recover',
   'idol-snipe-recover', 'idol-orb-recover', 'idol-nade-recover',
-  'issen-recover', 'jump-recover', 'lance-recover', 'lantern-recover', 'laser-recover', 'laser-broken', 'mdash-recover',
+  'issen-recover', 'jump-recover', 'lance-recover', 'trinity-recover', 'lantern-recover', 'laser-recover', 'laser-broken', 'mdash-recover',
   'radial-recover', 'ring-recover', 'ring-spin-recover', 'quadring-recover', 'skadi-blade-recover', 'skadi-ice-recover',
   'spear-recover', 'spike-recover', 'sweep-recover', 'tate-recover', 'thrust-recover',
   // v0.25.4204(アクラシエルの実行フェーズ2つ): どちらもこの州自体には避ける図形が無い。
@@ -402,6 +402,7 @@ put(LEDGER, [
   // 撒かれる骨刃そのもの=既存の 'bone-windup' / 'skadi-blade-windup' と同じ別エンティティ族。
   'quickblades-windup',
   'lance-windup', // v0.25.3199/3204 ジブリルの槍: 危険=lanceLanterns(追尾ランタン)+pumpkinBlastsカプセル(別エンティティ)
+  'trinity-windup', // 三位の槍: 危険=jibrilTrinity の3本の線(撃つ瞬間に pumpkinBlasts のカプセル)
   'skadi-ice', 'skadi-ice-windup', 'skadi-blade', 'skadi-blade-windup',
   // PACING_PUZZLE.md §10(フィル・バッチ2): 光の雨(小円が時間差でblastsへ積まれる=座標はEnemyに乗らない)・
   // 羽根散弾(専用飛翔体=骨/氷刃と同型)。

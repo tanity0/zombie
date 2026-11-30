@@ -2130,6 +2130,11 @@ export const BOSS_PHASE_SHEETS: readonly BossPhaseSheetSpec[] = [
     phases: [
       { state: 'lance-windup', seq: [6, 7, 8, 9, 1, 2, 3, 4, 5, 5], mode: 'cycle', periodMs: 1000, cycles: 3, finale: [6, 7, 8, 9, 10] },
       { state: 'lance-recover', seq: [10, 10, 0], mode: 'stretch' },
+      // 三位の槍(2026-11-30・品質監査 #7): 州の頭(消え始め)から 0〜5 で振りかぶり、**現れ切る瞬間(shownAt)に放つコマ(6)**、
+      //   以後 7〜9 を流して空の手(10)のまま撃つ時刻まで止まる。周期 560ms = 消える+居ない+現れる(ANGEL_JIBRIL_TUNING.trinity の
+      //   vanishMs+hiddenMs+appearMs)。**数値を動かしたらここも合わせる**(jibrilSheets.test.ts が等しいことを止める)。
+      { state: 'trinity-windup', seq: [0, 1, 2, 3, 4, 5], mode: 'cycle', periodMs: 560, cycles: 2, finale: [6, 7, 8, 9, 10] },
+      { state: 'trinity-recover', seq: [10, 10, 0], mode: 'stretch' },
       { state: 'lantern-windup', seq: [0, 1, 2, 3, 4, 5], mode: 'stretch' },
       { state: 'lantern', seq: [6, 7, 8, 9, 2, 3, 4, 5], mode: 'cycle', periodMs: 700, cycles: 8, finale: [6, 7, 8, 9, 10] },
       { state: 'lantern-recover', seq: [9, 10], mode: 'stretch' },

@@ -175,6 +175,7 @@ export const ENEMY_ACTION_CLOCKS: readonly EnemyClockEntry[] = [
   { field: 'mDashReadyAt', kind: 'deadline', base: 'game' },
   { field: 'mSwordRainReadyAt', kind: 'deadline', base: 'game' },
   { field: 'jConsecrateReadyAt', kind: 'deadline', base: 'game' },
+  { field: 'jTrinityReadyAt', kind: 'deadline', base: 'game' }, // 三位の槍のCD(jibrilTrinity の時刻は予告済みの命中予約=除外3)
   { field: 'rSweepReadyAt', kind: 'deadline', base: 'game' },
   { field: 'rFlankReadyAt', kind: 'deadline', base: 'game' },
   { field: 'surielQuadReadyAt', kind: 'deadline', base: 'game' },

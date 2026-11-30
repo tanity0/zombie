@@ -272,6 +272,7 @@ import { dashTelegraphPhase, dashTimes, thorDashArrival, dashStrikeBandEnd, type
 import { thorPlayableAreaCtx } from '../utils/thorDashPushback';
 import { windupProgFromRemain, windupProgFromElapsed, phantomTurretBlastProg, eggArmBlinkAlpha, EGG_ARM_BLINK_TOTAL_MS, bossFireRimAlpha } from '../utils/telegraphFixes';
 import { MIGUEL_SCRIPT_ENABLED, JIBRIL_SCRIPT_ENABLED, RAFI_SCRIPT_ENABLED, lanceRemainingMs } from '../utils/angelBossTick';
+import { trinityBodyPose, trinityClonePose, trinityLanternPos, TRINITY_CLONE_DRIFT_PX } from '../utils/jibrilScript'; // 三位の槍(描画は読むだけ)
 // ★v0.25.3564(ボスメーカー横展開・第3弾): 天使6体の技の数値は angelScript.ts のテーブルが正本。
 // **判定(angelBossTick)と描画(ここ)が同じ実体を読む**ので、手写しのミラー定数は作らないこと
 // (ミラーを置くと、画面で数値を動かした時に絵だけ古い値のまま=「赤いのに当たらない」になる)。
@@ -5279,6 +5280,9 @@ interface ShadowPoolEntry {
  */
 const brawlerAirSuplexHoldNow = (b: { suplexPendingId?: string; airSuplexHoldAt?: number; suplexAt?: number } | undefined, enemyId: string, gameTime: number): number | null =>
   b && b.suplexPendingId === enemyId && b.airSuplexHoldAt !== undefined && b.suplexAt !== undefined && gameTime < b.suplexAt + BRW.BRAWLER_SUPLEX_RISE_MS ? b.airSuplexHoldAt : null;
+/** 三位の槍の偽物(と手元のランタン)の最後に描いた姿(投影前の位置・大きさ・濃さと、投影の付け根)。倒れた時の預かりに使う。 */
+type TrinityCloneLast = { x: number; y: number; sx: number; sy: number; alpha: number; footX: number; footY: number; d: number; mode: 's' | 'fx' };
+
 export class PixiScene {
   private L: SceneLayers;
 
@@ -5592,6 +5596,8 @@ export class PixiScene {
   private jibrilLanternFirePool = new Map<string, Sprite>();
   // v0.25.3204: ランス(1秒置きに3本)の飛行中ランタン。キー=`${enemyId}:${index}`。
   private jibrilLanceLanternPool = new Map<string, Sprite>();
+  /** 三位の槍の偽物2体の絵(キー `${id}:clone${i}`)。偽物は store の jibrilTrinity の中だけに居る=判定なし。 */
+  private jibrilTrinityClonePool = new Map<string, Sprite>();
   // §6.28-16: アクラシエルの結晶の槍(spear-windup中の構えプレビュー用・単純な1枚Sprite)。
   private acrasielSpearReadySprites = new Map<string, Sprite>();
   // ★予兆一括バッチ(v0.25.3344・research/TELL_MOTION_LEDGER.md §4裁定「弾発射=holo-scan/
@@ -14891,6 +14897,7 @@ export class PixiScene {
     // ★慣性バッチ: §7-15消滅側。syncActors(=resetActorFxDefaultsの既定OFF)の後に回し、
     // 「今フレーム描かれなかった武器絵」へ沈み+フェードアウトを描き足す。
     this.flushWeaponVanish(now);
+    this.syncJibrilTrinityFx(s.gameTime, now); // 三位の槍: 光条(倒れても最後まで)と、倒れた時の偽物の預かり
     this.syncLockIndicators(s.enemies, s.homingLocks, now);
     this.syncSkadiHazards(s.skadiIceMarkers, s.skadiIceBlades, s.gameTime, now);
     this.syncWraithDarkness(s.enemies); // 亡霊と戦っている間は地面と遠景だけ暗く、切れかけの灯りのように明滅(WRAITH_MUTANT.md §12)
@@ -22244,6 +22251,30 @@ export class PixiScene {
         flip: disp.flip, skewX: view?.sprite.skew.x ?? 0, heightPx: liftPx, floatFloor: view?.shadowFloatFloor, airK: view?.shadowAirK,
         projected: pjE || undefined, moving: pjE || undefined,
       });
+      // 三位の槍の偽物にも、本体と同じ影を濃さ×0.9(偽物の濃さ)で落とす=影の有無で本体を見分けられない(品質監査 #6)。
+      // 偽物の絵は本体の今のコマを写すので、影も本体の寸法を偽物の足元の遠近へ直して使う。
+      if (e.type === 'jibril' && e.jibrilTrinity && view) {
+        const tr = e.jibrilTrinity;
+        const cp = trinityClonePose(tr, useGameStore.getState().gameTime, JB_T.trinity);
+        if (cp.alpha > 0.002) {
+          const bodyFootX = e.x + e.width / 2;
+          const dB = this.depthScaleEnemy(footY) || 1;
+          tr.verts.forEach((v, i) => {
+            if (i === tr.bodyIdx) return;
+            const vFootY = v.y + e.height / 2;
+            const r = pjE ? 1 : (this.depthScaleEnemy(vFootY) || 1) / dB; // ?proj=1 は s=1 の大きさを渡す(投影が遠近を付ける)
+            const sign = Math.sign(tr.cx - v.x) || 1;
+            const bodySign = disp.flip ? -1 : 1;
+            place({
+              id: `${e.id}:clone${i}`, x: v.x + (cx - bodyFootX) * r * sign * bodySign, y: vFootY + (cy - footY) * r,
+              rawW: (disp.w / airS) * r, rawH: (disp.h / airS) * r, texture: view.sprite.texture,
+              alpha: pjE ? 1 : this.horizonActorAlpha(vFootY), shadowFade: cp.alpha,
+              flip: sign < 0, // 偽物の絵は scale.x の符号=中心を向く向き(drawJibrilTrinityBodies)
+              skewX: 0, heightPx: liftPx, projected: pjE || undefined, moving: pjE || undefined,
+            });
+          });
+        }
+      }
     }
     // ---- ?proj=1 段階6: 回収の残像の影(本体の残像と同じ濃さでフェード=影だけパッと消えない・流れた足元に落とす) ----
     if (this.projFrame) {
@@ -23979,6 +24010,7 @@ export class PixiScene {
         for (const [lk, lsp] of this.jibrilLanceLanternPool) {
           if (lk.startsWith(`${id}:`)) { lsp.destroy(); this.jibrilLanceLanternPool.delete(lk); }
         }
+        this.orphanJibrilTrinity(id, Date.now()); // 偽物は捨てずに預けて沈みながら消す(光条は jibrilTrinityBeams が最後まで描く)
         const spearReadySp = this.acrasielSpearReadySprites.get(id);
         if (spearReadySp) { spearReadySp.destroy(); this.acrasielSpearReadySprites.delete(id); }
         const holoVolleySp = this.holoVolleySprites.get(id);
@@ -26925,6 +26957,12 @@ export class PixiScene {
   // research/CREATIVE_AUDIT_2026-09-11.md #25(b): ジブリルのランタン火はジブリル専用(BossFireは
   // Enemyを運ばない)。ボス級のスタイルを固定で引く。
   private static readonly JIBRIL_TG_STYLE = telegraphStyleFor('jibril');
+  /**
+   * 三位の槍の線だけ、流れをほぼ等速(easePow=1.2)にする(クリエイティブ監査 #11)。既定(ボス級=2.5)だと溜めの最初の2割は
+   * 窓が線の外に居て**消えている間に赤がほとんど見えない**=「現れる前から、どこから来るか読める」(設計の狙い)が成り立たない。
+   * 帯は「頂点→中心」「縁→中心」の2本に分けて描くので、窓は両端から入って中心で消え切る。出る時刻・消え切る時刻・形・幅は既定と同じ。
+   */
+  private static readonly JIBRIL_TRINITY_TG_STYLE = { ...telegraphStyleFor('jibril'), easePow: 1.2 };
   /** E03: ランスのランタンごと(キー `${id}:lance:${bornAt}`)の描いた進行の最大値(単調化+発射の tick の最後のコマ)。 */
   private lanceProgMax = new Map<string, number>();
   /** E05b: 起動後の紫の縁を expireAt へ向けて薄める最後の区間(見え方の叩き台・判定は expireAt で切れる)。 */
@@ -30990,6 +31028,7 @@ export class PixiScene {
       if (lanternSp) lanternSp.visible = false;
       // v0.25.3204: 飛行中ランタン(ランス3本)は既定OFF→下のランス分岐だけが点ける。
       for (const [lk, lsp] of this.jibrilLanceLanternPool) if (lk.startsWith(`${e.id}:`)) lsp.visible = false;
+      for (const [ck, csp] of this.jibrilTrinityClonePool) if (ck.startsWith(`${e.id}:`)) csp.visible = false;
       const spearReadySp = this.acrasielSpearReadySprites.get(e.id);
       if (spearReadySp) spearReadySp.visible = false;
       // ★予兆一括バッチ(v0.25.3344): holo-scan/holo-mini/angel-eyeも同じ作法で既定OFF。
@@ -35118,7 +35157,10 @@ export class PixiScene {
       //   状態の列挙で出していたのが誤りで、列挙漏れの州(chase等)で消えていた。常時表示にする。
       if (e.type === 'jibril') {
         const pl = useGameStore.getState().player;
-        this.drawJibrilLantern(e.id, fb.footX, fb.footY - fb.boxH * 0.55, pl.x + pl.width / 2, pl.y + pl.height / 2, now);
+        // 三位の槍で消えている間は、手元のランタンの絵と床の光も本体と同じ濃さで消す(品質監査 #3)。
+        const triA = e.jibrilTrinity ? trinityBodyPose(e.jibrilTrinity, gameTime, JB_T.trinity).alpha : 1;
+        this.drawJibrilLantern(e.id, fb.footX, fb.footY - fb.boxH * 0.55, pl.x + pl.width / 2, pl.y + pl.height / 2, now, triA);
+        if (scriptActive && e.jibrilTrinity) this.drawJibrilTrinityLances(view, o, e, gameTime, now);
       }
       if (scriptActive && e.type === 'acrasiel') this.drawAcrasielPattern(view, e, gameTime);
       // research/TELEGRAPH_FIXES.md E11: ウリの振り下ろしの帯は zoneCapsuleTick 経由で**毎フレーム無条件に**呼ぶ
@@ -38355,6 +38397,237 @@ export class PixiScene {
     // 被弾フラッシュは hitFlash スプライト(絵を加算で光らせる)へ移行。丸い白フィルは廃止(裏ボスを隠さない・社長指示)。
     // PACING_PUZZLE.md §10 バッチ3: 影/後光/羽/撒き羽根トリガはphillbossの時だけ(本体位置が確定した後=末尾)。
     if (e.type === 'phillboss') this.drawPhillExtras(view, e, gameTime, now);
+    // 三位の槍: 本体の消える/現れる絵と、偽物2体(本体の今のコマ・向き・揺れを写す)。体の絵が確定した末尾で読む。
+    if (e.type === 'jibril' && e.jibrilTrinity) this.drawJibrilTrinityBodies(view, e, gameTime, now, fb.footX, fb.footY);
+  }
+
+  /**
+   * 三位の槍の3本の線(社長指示2026-11-30)。赤い線は**消え始めた瞬間から**3本とも出し、撃つ瞬間に消え切る(流星・掟①②③)。
+   * 1本の判定(頂点→中心→縁のカプセル)を、絵では**「頂点→中心」と「縁→中心」の2本の帯**に分けて描く=赤が両側から中心へ流れ込み、
+   * 中心で消え切った瞬間に当たる(クリエイティブ監査 #11)。2本を足した形と幅は判定のカプセルと同じ(判定・時刻は1つも変えない)。
+   * 止められた時(撃つ前に州を出た)は、窓の続きを150msで流し切って消す(中断の消え方)。
+   * 現れ切ったら手元の高さからランタンが飛び、撃つ時刻ちょうどに縁へ着く。撃った後の光条は場面の層(syncJibrilTrinityFx)が描く。
+   */
+  private drawJibrilTrinityLances(view: ActorView, o: Graphics, e: Enemy, gameTime: number, now: number) {
+    const tr = e.jibrilTrinity;
+    if (!tr) return;
+    const hw = JB_T.lance.halfWidth;
+    const style = PixiScene.JIBRIL_TRINITY_TG_STYLE;
+    const span = Math.max(1, tr.fireAt - tr.startAt);
+    const live = e.bossState === 'trinity-windup' && gameTime < tr.fireAt;
+    const abortAt = !live && tr.firedUntil === undefined ? tr.fadeOutAt : undefined;
+    const ABORT_MS = 150;
+    let prog = -1;
+    let erase: number | undefined;
+    if (live) prog = Math.max(0, Math.min(1, (gameTime - tr.startAt) / span));
+    else if (abortAt !== undefined && gameTime < abortAt + ABORT_MS) {
+      const p0 = Math.max(0, Math.min(1, (abortAt - tr.startAt) / span));
+      const u = Math.max(0, Math.min(1, (gameTime - abortAt) / ABORT_MS));
+      prog = p0 + (1 - p0) * u;
+      erase = Math.max(1e-3, u);
+    }
+    if (prog >= 0) {
+      tr.verts.forEach((v, i) => {
+        const end = tr.ends[i];
+        if (!end) return;
+        // 頂点→中心の側だけ、溜めの最初の30%は窓の濃さに下限0.35=現れる前から「どこから来るか」が線の全長で読める。
+        // 30%を過ぎたら下限を慣性つきで抜く(10%ぶんで0へ・パッと消さない)。出る時刻・消え切る時刻は変わらない(窓の流れは同じ)。
+        const fl = erase !== undefined ? 0 : prog < 0.3 ? 0.35 : prog < 0.4 ? 0.35 * (1 - Math.pow((prog - 0.3) / 0.1, 2)) : 0;
+        this.drawAngelZoneCapsule(view, o, v.x, v.y, tr.cx, tr.cy, hw, prog, now, i * 2, erase, style, undefined, undefined, fl);
+        this.drawAngelZoneCapsule(view, o, end.x, end.y, tr.cx, tr.cy, hw, prog, now, i * 2 + 1, erase, style);
+      });
+    }
+    // ランタン: 手元の高さから放ち、最初の100msで濃さ0→1・大きさ0.6→1。止められたら、その場で濃さ1→0・大きさ1→0.7(ease-in 150ms)。
+    const lanceTex = getTexture('jibril-lantern');
+    if (lanceTex) {
+      const fb = enemyFootBox(e);
+      const dBody = this.depthScaleEnemy(e.y + e.height) || 1;
+      const baseScale = JIBRIL_LANTERN_VIS_H / Math.max(1, lanceTex.height);
+      tr.verts.forEach((v, i) => {
+        const end = tr.ends[i];
+        if (!end) return;
+        const vFootY = v.y + e.height / 2;
+        const hand = { x: v.x, y: vFootY - fb.boxH * 0.55 * ((this.depthScaleEnemy(vFootY) || 1) / dBody) };
+        let pos: { x: number; y: number } | null = null;
+        let a = 1, k = 1;
+        if (live) {
+          pos = trinityLanternPos(hand, end, tr.shownAt, tr.fireAt, gameTime);
+          const u = Math.max(0, Math.min(1, (gameTime - tr.shownAt) / 100));
+          const eo = 1 - (1 - u) * (1 - u);
+          a = eo; k = 0.6 + 0.4 * eo;
+        } else if (abortAt !== undefined && abortAt >= tr.shownAt && gameTime < abortAt + ABORT_MS) {
+          pos = trinityLanternPos(hand, end, tr.shownAt, tr.fireAt, abortAt);
+          const u = Math.max(0, Math.min(1, (gameTime - abortAt) / ABORT_MS));
+          const ei = u * u;
+          a = 1 - ei; k = 1 - 0.3 * ei;
+        }
+        if (!pos || a <= 0.002) return;
+        const key = `${e.id}:tri${i}`;
+        let sp = this.jibrilLanceLanternPool.get(key);
+        if (!sp) { sp = new Sprite(lanceTex); sp.anchor.set(0.5, 0.5); this.L.effectLayer.addChild(sp); this.jibrilLanceLanternPool.set(key, sp); }
+        sp.scale.set(baseScale * k);
+        sp.position.set(pos.x, pos.y);
+        sp.alpha = a;
+        sp.visible = true;
+        if (this.projFrame) this.projFxAt(sp, pos.x, pos.y, 'fx');
+      });
+    }
+    // 撃った後の光条は、ジブリルが倒れても最後まで薄くしてから消す=場面の層へ預ける。
+    if (tr.firedUntil !== undefined) this.jibrilTrinityBeams.set(e.id, { verts: tr.verts, ends: tr.ends, firedUntil: tr.firedUntil });
+  }
+
+  /** 三位の槍の光条の預かり(倒れても最後まで描く)。キー=ジブリールのid。 */
+  private jibrilTrinityBeams = new Map<string, { verts: readonly { x: number; y: number }[]; ends: readonly { x: number; y: number }[]; firedUntil: number }>();
+  private jibrilTrinityBeamGfx: Graphics | null = null;
+  /** 偽物とその手元のランタンの、最後に描いた姿(投影前)。倒れた時に預かって沈みながら消す。 */
+  private jibrilTrinityCloneLast = new Map<string, TrinityCloneLast>();
+  private jibrilTrinityOrphans: { sp: Sprite; at: number; last: TrinityCloneLast }[] = [];
+  /** 光条の尻(0.3→0)を ease-out で消す長さ(クリエイティブ監査 #13)。 */
+  private static readonly TRINITY_BEAM_TAIL_MS = 75;
+
+  /** ジブリールの退場時(syncActors の片付け): 偽物と手元のランタンを捨てずに預け、沈みながら消す(品質監査 #4)。 */
+  private orphanJibrilTrinity(id: string, now: number) {
+    for (const [ck, csp] of this.jibrilTrinityClonePool) {
+      if (!ck.startsWith(`${id}:`)) continue;
+      this.jibrilTrinityClonePool.delete(ck);
+      const last = this.jibrilTrinityCloneLast.get(ck);
+      this.jibrilTrinityCloneLast.delete(ck);
+      if (last && csp.visible && last.alpha > 0.01) this.jibrilTrinityOrphans.push({ sp: csp, at: now, last });
+      else csp.destroy();
+    }
+  }
+
+  /**
+   * 三位の槍の場面の層(毎フレーム・syncActors の後): ①光条(撃ってから beamMs で0.3まで薄れ、尻の0.3→0は ease-out 75ms)
+   * ②倒れたジブリールの偽物の預かり(cloneFadeMs で沈みながら消える=trackWeaponVanish と同じ作り)。
+   */
+  private syncJibrilTrinityFx(gameTime: number, now: number) {
+    if (this.jibrilTrinityBeams.size > 0 || this.jibrilTrinityBeamGfx) {
+      let g = this.jibrilTrinityBeamGfx;
+      if (!g) { g = new Graphics(); this.L.effectLayer.addChild(g); this.jibrilTrinityBeamGfx = g; }
+      g.clear();
+      const hw = JB_T.lance.halfWidth;
+      const tail = PixiScene.TRINITY_BEAM_TAIL_MS;
+      for (const [id, b] of this.jibrilTrinityBeams) {
+        const fireAt = b.firedUntil - JB_T.lance.beamMs;
+        if (gameTime >= b.firedUntil + tail) { this.jibrilTrinityBeams.delete(id); continue; }
+        if (gameTime < fireAt) continue;
+        let a: number;
+        if (gameTime < b.firedUntil) a = 1 - 0.7 * Math.max(0, Math.min(1, (gameTime - fireAt) / JB_T.lance.beamMs));
+        else { const u = (gameTime - b.firedUntil) / tail; a = 0.3 * (1 - u) * (1 - u); } // ease-out(最初に大きく落ちて静かに消える)
+        const gg = g;
+        b.verts.forEach((v, i) => {
+          const end = b.ends[i];
+          if (!end) return;
+          strokeBeamLayers(gg, v.x, v.y, end.x, end.y, hw, false, [
+            { w: hw * 2, color: 0xff3b3b, alpha: 0.6 * a, judge: true },
+            { w: 6, color: 0xffffff, alpha: 0.9 * a, core: true },
+          ]);
+          this.drawBeamTipGfx(gg, `${id}:tri:${i}`, gameTime, v.x, v.y, end.x, end.y, hw, false, 0,
+            { haloW: hw * 2, coreW: 6, haloAlpha: 0.6 * a, coreAlpha: 0.9 * a, halo: 0xff3b3b, core: 0xffffff, part: 0xffc4c4, narrow: true });
+        });
+      }
+    }
+    if (this.jibrilTrinityOrphans.length > 0) {
+      const ms = Math.max(1, JB_T.trinity.cloneFadeMs);
+      this.jibrilTrinityOrphans = this.jibrilTrinityOrphans.filter(o => {
+        const u = (now - o.at) / ms;
+        if (u >= 1 || o.sp.destroyed) { if (!o.sp.destroyed) o.sp.destroy(); return false; }
+        const out = u * u * u; // 加速しながら沈む(武器の消え方と同じ)
+        const L = o.last;
+        o.sp.visible = true;
+        o.sp.alpha = L.alpha * (1 - out);
+        o.sp.scale.set(L.sx * (1 - 0.15 * out), L.sy * (1 - 0.15 * out));
+        o.sp.position.set(L.x, L.y + WEAPON_SPAWN_DROP_PX * out);
+        if (this.projFrame) this.projFxAt(o.sp, L.footX, L.footY, L.mode, 0, L.d);
+        return true;
+      });
+    }
+  }
+
+  /**
+   * 三位の槍の体: ①本体は一気に縮んで消え、居ない間は見えず、頂点で行き過ぎて収まりながら現れる
+   * ②偽物2体は本体の今の絵(コマ・浮遊の揺れ・色)を写し、**それぞれ中心を向く**。濃さだけ90%。地面の影・手元のランタン(と床の光)も90%で付ける
+   * =見た目で本体と見分けられない(社長「絵だけの偽物、90%不透明」)。待機のコマは1体目+80ms・2体目−110msずらす(同期行進に見せない)。
+   * ③消える所・現れる3点に金の魔法陣(転移と同じ素材)。偽物はアクターの層で足元のYで前後を並べる。
+   * 赤い線(view の予告)は入れ物の濃さに乗せない=本体が消えていても線は出たまま。
+   */
+  private drawJibrilTrinityBodies(view: ActorView, e: Enemy, gameTime: number, now: number, footX: number, footY: number) {
+    const tr = e.jibrilTrinity;
+    if (!tr) return;
+    const T = JB_T.trinity;
+    const body = trinityBodyPose(tr, gameTime, T);
+    const sp0 = view.sprite;
+    if (body.alpha < 1 || body.scale !== 1) {
+      sp0.alpha *= body.alpha;
+      sp0.scale.set(sp0.scale.x * body.scale, sp0.scale.y * body.scale);
+      view.shadowFade = (view.shadowFade ?? 1) * body.alpha;
+    }
+    // 消える所・現れる所の魔法陣(派手さの絵=判定なし)。
+    const outT = (gameTime - tr.startAt) / ACRASIEL_WARP_FLASH_MS_VIS;
+    if (outT >= 0 && outT < 1) this.drawWarpCircle(`${e.id}:tri-out`, tr.fromX, tr.fromY + e.height / 2, ANGEL_WARP_CIRCLE_PX, outT, 0xffcf5c, 'vanish', now);
+    const inT = (gameTime - tr.appearAt) / ACRASIEL_WARP_FLASH_MS_VIS;
+    const aborted = tr.fadeOutAt !== undefined && tr.fadeOutAt < tr.appearAt;
+    tr.verts.forEach((v, i) => {
+      if (!aborted && inT >= 0 && inT < 1) this.drawWarpCircle(`${e.id}:tri-in${i}`, v.x, v.y + e.height / 2, ANGEL_WARP_CIRCLE_PX, inT, 0xffcf5c, 'appear', now);
+    });
+    const cp = trinityClonePose(tr, gameTime, T);
+    if (cp.alpha <= 0.002) return;
+    const bodyScale = body.scale || 1;
+    const dBody = this.depthScaleEnemy(footY) || 1;
+    const bodySign = sp0.scale.x < 0 ? -1 : 1;
+    // 待機のコマが出ているなら、偽物は位相をずらしたコマを引く(技のコマ=投げる瞬間は3体で揃える)。
+    const idleKey = this.enemyTexKey(e.type, e.id);
+    const idleNow = this.enemyIdleTexture(idleKey, e, now);
+    const onIdle = idleNow !== null && sp0.texture === idleNow;
+    const lanternTex = getTexture('jibril-lantern');
+    const fb = enemyFootBox(e);
+    let n = 0;
+    tr.verts.forEach((v, i) => {
+      if (i === tr.bodyIdx) return;
+      const phaseMs = n++ === 0 ? 80 : -110;
+      const key = `${e.id}:clone${i}`;
+      const tex = (onIdle ? this.enemyIdleTexture(idleKey, e, now + phaseMs) : null) ?? sp0.texture;
+      let sp = this.jibrilTrinityClonePool.get(key);
+      if (!sp) { sp = new Sprite(tex); this.L.actorLayer.addChild(sp); this.jibrilTrinityClonePool.set(key, sp); }
+      if (sp.texture !== tex) sp.texture = tex;
+      sp.anchor.set(sp0.anchor.x, sp0.anchor.y);
+      sp.rotation = sp0.rotation;
+      sp.tint = sp0.tint;
+      const vFootY = v.y + e.height / 2;
+      const dV = this.depthScaleEnemy(vFootY) || 1;
+      const k = (cp.scale * dV) / (bodyScale * dBody);
+      // 向き: 偽物ごとに中心(狙った相手)を向く。drift=消える時に中心と反対へ流れる量。
+      const sign = Math.sign(tr.cx - v.x) || bodySign;
+      const away = Math.hypot(v.x - tr.cx, v.y - tr.cy) || 1;
+      const fx = v.x + ((v.x - tr.cx) / away) * TRINITY_CLONE_DRIFT_PX * cp.drift;
+      const fy = vFootY + ((v.y - tr.cy) / away) * TRINITY_CLONE_DRIFT_PX * cp.drift;
+      sp.scale.set(Math.abs(sp0.scale.x) * k * sign, sp0.scale.y * k);
+      // 本体の足元からの絵のずれ(浮遊の揺れ・揺さぶり)を偽物の足元へ写す。横のずれは向きに合わせて鏡写し。
+      const ox = (sp0.position.x - footX) * (dV / dBody) * (sign * bodySign);
+      const oy = (sp0.position.y - footY) * (dV / dBody);
+      sp.position.set(fx + ox, fy + oy);
+      sp.alpha = cp.alpha * this.horizonActorAlpha(vFootY);
+      sp.zIndex = vFootY;
+      sp.visible = true;
+      this.jibrilTrinityCloneLast.set(key, { x: sp.position.x, y: sp.position.y, sx: sp.scale.x, sy: sp.scale.y, alpha: sp.alpha, footX: fx, footY: fy, d: dV, mode: 's' });
+      if (this.projFrame) this.projFxAt(sp, fx, fy, 's', 0, dV);
+      // 手元のランタン(本体と同じ絵・同じ床の光を濃さ×0.9)。
+      if (lanternTex) {
+        const lk = `${e.id}:clonelantern${i}`;
+        let ls = this.jibrilTrinityClonePool.get(lk);
+        if (!ls) { ls = new Sprite(lanternTex); ls.anchor.set(0.5, 0.15); this.L.effectLayer.addChild(ls); this.jibrilTrinityClonePool.set(lk, ls); }
+        const hx = fx, hy = fy - fb.boxH * 0.55 * (dV / dBody);
+        ls.scale.set((JIBRIL_LANTERN_VIS_H / Math.max(1, lanternTex.height)) * cp.scale);
+        ls.rotation = Math.atan2(tr.cy - hy, tr.cx - hx) * 0.15;
+        ls.position.set(hx, hy);
+        ls.alpha = cp.alpha;
+        ls.visible = true;
+        this.jibrilTrinityCloneLast.set(lk, { x: hx, y: hy, sx: ls.scale.x, sy: ls.scale.y, alpha: ls.alpha, footX: hx, footY: hy, d: 1, mode: 'fx' });
+        if (this.projFrame) this.projFxAt(ls, hx, hy, 'fx');
+        this.registerWorldLight(hx, hy, 260, 1.4 * cp.alpha, { r: 40, life: 0.7 * cp.alpha, tint: 0xffd9a0 });
+      }
+    });
   }
 
   // =================================================================================================
@@ -39132,6 +39405,7 @@ export class PixiScene {
     // (BAND_SWEEP_ON)はここ→drawSweepBand。省略時=既定(今の値)。判定(halfWidth/座標)は不変。
     style?: TelegraphStyle,
     fillColor = 0xff2a2a, strokeColor = 0xff3b3b,
+    winFloor = 0, // 窓の濃さの下限(BAND_SWEEP_ON の経路だけ・0=今までどおり)
   ) {
     const pulse = 0.55 + 0.45 * Math.sin(now / 80);
     const ddx = tx - fx, ddy = ty - fy;
@@ -39160,7 +39434,7 @@ export class PixiScene {
         view, o, fx, fy, tx, ty, halfWidth, winProg,
         telFillA(uniform ? 1 : winProg, pulse) * TELEGRAPH_FILL_MULT,
         telStrokeA(uniform ? 1 : winProg, pulse),
-        style, fillColor, strokeColor, idx, uniform,
+        style, fillColor, strokeColor, idx, uniform, 0, 0, undefined, winFloor,
       );
       return;
     }
@@ -43485,6 +43759,8 @@ export class PixiScene {
     // 面で終える(影の外の縁は元の終点まで残る)。plan=光線全体の計画(起点は回転の中心)・d0=帯の始点までの距離(懐)。
     // 盾に掛からない縞(スライス)は従来どおりの四角+縁の焼き素材。掛かる縞だけ切った多角形+縁取りの線に替える。
     cut?: { plan: BeamDrawPlan; d0: number },
+    // 窓の濃さの下限(0=今までどおり)。三位の槍の「頂点→中心」の帯だけ、溜めの頭から線の全長を薄く見せるのに使う。
+    winFloor = 0,
   ): void {
     const ddx = tx - fx, ddy = ty - fy;
     const ddl = Math.hypot(ddx, ddy) || 1;
@@ -43499,7 +43775,7 @@ export class PixiScene {
     const halfWin = Math.max(0.02, style?.bandHalfW ?? BAND_SWEEP_W);
     const center = bandSweepCenter(prog, halfWin, CIRCLE_SWEEP_EASE, style?.easePow);
     const peak = uniform ? Math.min(1, fillA) : Math.min(1, fillA * BAND_SWEEP_A);
-    const winAt = (s: number) => (uniform ? 1 : bandSweepAlphaAt(s, center, halfWin));
+    const winAt = (s: number) => (uniform ? 1 : Math.max(winFloor, bandSweepAlphaAt(s, center, halfWin)));
     const st = 1 / BAND_SWEEP_SLICES;
     const pf = this.projFrame;
     // ---- 面: 全長を等分し、スライスごとに窓の濃さを掛ける ----
@@ -48690,7 +48966,7 @@ export class PixiScene {
 
   // §6.28-16 ①: ジブリルのランタン(jibril-lantern)を常に手元に「掲げたまま」表示する(振らない)。
   // 構え(windup)/実行/硬直のすべてで消さない(掟W9)。単純な1枚Spriteなのでkatana系ヘルパは使わない。
-  private drawJibrilLantern(id: string, handX: number, handY: number, aimX: number, aimY: number, now: number) {
+  private drawJibrilLantern(id: string, handX: number, handY: number, aimX: number, aimY: number, now: number, alphaMul = 1) {
     const tex = getTexture('jibril-lantern');
     if (!tex) return;
     let sp = this.jibrilLanternSprites.get(id);
@@ -48702,10 +48978,12 @@ export class PixiScene {
     sp.rotation = Math.atan2(aimY - handY, aimX - handX) * 0.15; // わずかに狙い方向へ傾ける程度(掲げたまま)
     sp.position.set(handX, handY + ease.dy);
     sp.tint = 0xffffff;
-    sp.alpha = ease.alphaMul;
-    sp.visible = true;
+    sp.alpha = ease.alphaMul * alphaMul;
+    sp.visible = sp.alpha > 0.002;
     // ランタン=世界の光(松明と同じ扱い: 近づくと床が明るく周りが締まる)。強さ・濃さは掲げの alphaMul に同期。
-    this.registerWorldLight(handX, handY + ease.dy, 260, 1.4 * ease.alphaMul, { r: 40, life: 0.7 * ease.alphaMul, tint: 0xffd9a0 });
+    // alphaMul=三位の槍で本体が消えている間の濃さ(品質監査 #3)。
+    const la = ease.alphaMul * alphaMul;
+    this.registerWorldLight(handX, handY + ease.dy, 260, 1.4 * la, { r: 40, life: 0.7 * la, tint: 0xffd9a0 });
     // ★慣性バッチ: 消滅側(B7積み残し)。掲げ続けが途切れた後(退場・状態外れ)に
     // flushWeaponVanishが沈み+フェードアウトを描き足す(即時OFFのスナップ廃止)。
     this.trackWeaponVanish(`jibril-lantern:${id}`, now,
@@ -54923,6 +55201,10 @@ export class PixiScene {
     for (const o of this.jibrilLanternSprites.values()) o.destroy();
     for (const o of this.jibrilLanternFirePool.values()) o.destroy();
     for (const o of this.jibrilLanceLanternPool.values()) o.destroy();
+    for (const o of this.jibrilTrinityClonePool.values()) o.destroy();
+    for (const o of this.jibrilTrinityOrphans) if (!o.sp.destroyed) o.sp.destroy();
+    this.jibrilTrinityOrphans = [];
+    this.jibrilTrinityBeamGfx?.destroy();
     for (const o of this.acrasielSpearReadySprites.values()) o.destroy();
     for (const o of this.holoVolleySprites.values()) o.destroy();
     this.killFxText?.destroy(); this.killFxText = null;
