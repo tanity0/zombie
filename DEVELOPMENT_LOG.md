@@ -1,5 +1,9 @@
 # Development Log
 
+## v0.25.5982 — 体勢の削り: 中身の決めを記録(パイルドライバー・至近・居合一閃)【2026-11-30 18:35 JST】
+- ELDEN_RING_REF.md §4 に追記: カウンターの崩れ方は今のまま(社長の実機)・削れる武器だけ整える/パイルドライバー5%・0.7秒(実装中)/至近の代償の推薦(未決定)/居合一閃は続く一閃の削りもそのまま入れる(刀は削る手段が極端に少ない)。
+- 文書のみ。
+
 ## v0.25.5981 — 裏ボス戦の間は深層域のセピアを抜く【2026-11-30 18:23 JST】
 - 社長「裏ボスと戦闘中は深層域でもセピアやめる」。
 - 新規 utils/deepZoneSepia.ts(isUraBossForSepia=isHiddenControllerBoss+偶像 / uraBossFightNow=bossFightNow かつ裏ボスが休眠でなく交戦の抜け距離内 / deepSepiaMult=裏ボス戦は0)。pixiScene は syncDeepZoneGrade の係数の引数を差し替えただけ=約1秒のフェード・ゲートの凍結・ゲート2未クリアの強制OFF・紅き夜の赤・隠しPOIの弱め・逆再生BGMは不変。
