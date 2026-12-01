@@ -3,6 +3,7 @@ import type { SweepSplit } from './enemySweepSheet';
 import type { IdlePlayback } from './enemyIdleSheet';
 // ミーミルの新旧の絵の切り替え(`?mimirart=old`)。mimirArt も何も import しない葉なので環にならない。
 import { MIMIR_ART_OLD } from './mimirArt';
+import { rafiSlamWindupPhase } from './rafiFlankSlam'; // ラフィの挟み斬りの溜めを刃と同じ ms で切る
 // ★敵のアニメーションシートの台帳(**依存ゼロの葉モジュール**)。
 //
 // ★なぜ葉にするか(ENGINEERING_NOTES「循環importは…」): この表は
@@ -1628,6 +1629,15 @@ export const BOSS_PHASE_SHEETS: readonly BossPhaseSheetSpec[] = [
       //   2回目を振り抜いた最後のコマのまま止める。このシートの振り抜きは 10〜12(13〜は立ち直り)=最後の 12 を一枚で保つ。
       //   体を沈める位置のずらしは描画側(pixiScene rafiFlankPauseSinkPx)。伸び縮みはしない。
       { state: 'flank-pause', seq: [12], mode: 'stretch' },
+      // ★挟み斬りの切り裂き=帯めがけて振り上げて叩きつける(社長指示2026-12-01「帯目掛けて叩きつける 砂埃舞う 技に」)。
+      //   描画だけの行: 州は普通の薙ぎと同じ sweep-windup / sweep。段(rFlankStep>0)の時だけ bossPhaseStateOf がこの行を引く
+      //   (普通の薙ぎは待機のコマのまま)。溜めは**残り ms で3行に切る**(刃の時刻 utils/rafiFlankSlam.ts と同じ定数):
+      //   振り上げ(着地の屈み2→爪を振り上げる5)/ 止め HOLD_MS(片腕を高く掲げ切る6)/ 振り下ろし DOWN_MS(振り下ろす爪の弧10)。
+      //   叩きつけ(220ms)=振り抜き(11,12)。12 は一拍(flank-pause)の「振り抜いた最後のコマ」と同じ。
+      { state: 'flank-slam-windup', seq: [2, 2, 5, 5], mode: 'stretch', drawOnly: true },
+      { state: 'flank-slam-hold', seq: [6], mode: 'stretch', drawOnly: true },
+      { state: 'flank-slam-down', seq: [10], mode: 'stretch', drawOnly: true },
+      { state: 'flank-slam', seq: [11, 12], mode: 'stretch', drawOnly: true },
     ],
   },
   // ★ラフィの魔法系(社長支給2026-09-29「**ラフィのその他魔法系**」)。8コマ(支給 1152×153 → 上の空き3行を落として **144×150**・0.69MB)。
@@ -2187,9 +2197,22 @@ export const bossIntroFrame = (phase: BossPhase, sinceStartMs: number, frameMs: 
  * 州のシートを引く時のキー。ミゲルの剣雨十字(`mCrossCombo`)の溜めだけ `cross:` を付けて別の並びを引く
  * (同じ州名でも、払い→縦払いと縦→横の十文字では直前の姿が違う)。それ以外は州名そのまま。
  */
-export const bossPhaseStateOf = (e: { type?: string; bossState?: string; mCrossCombo?: boolean; rFlankStep?: number }): string | undefined => {
+export const bossPhaseStateOf = (
+  e: { type?: string; bossState?: string; bossStateUntil?: number; mCrossCombo?: boolean; rFlankStep?: number },
+  // ラフィの挟み斬りの溜めを残り ms で切るのに使う(省略=振り上げの行)。
+  gameTime?: number,
+): string | undefined => {
   // ラフィ「挟み斬り」の2回目の宙だけ、低く鋭い跳びの行(flank-hop-low・描画だけ)を引く。
   if (e.type === 'rafi' && e.bossState === 'flank-hop' && e.rFlankStep === 2) return 'flank-hop-low';
+  // ラフィ「挟み斬り」の切り裂き(段>0)だけ、叩きつけの行を引く。普通の薙ぎ(段0)は州名のまま=待機のコマ。
+  if (e.type === 'rafi' && (e.rFlankStep ?? 0) > 0) {
+    if (e.bossState === 'sweep-windup') {
+      if (gameTime === undefined || e.bossStateUntil === undefined) return 'flank-slam-windup';
+      const ph = rafiSlamWindupPhase(e.bossStateUntil - gameTime);
+      return ph === 'down' ? 'flank-slam-down' : ph === 'hold' ? 'flank-slam-hold' : 'flank-slam-windup';
+    }
+    if (e.bossState === 'sweep') return 'flank-slam';
+  }
   // ミゲル「剣雨十字」の十文字の溜めだけ、`cross:` の行を引く。
   return e.mCrossCombo && (e.bossState === 'tate-windup' || e.bossState === 'harai-windup') ? `cross:${e.bossState}` : e.bossState;
 };

@@ -1170,6 +1170,8 @@ const ANGEL_SFX: AngelSfx = {
   // PACING_PUZZLE.md §6.28(バッチM53/M55/M57/M61/M62/M63): 予告SE(全技共通=hunter-alert流用・§6.26-9 #5)。
   alert: (gain = 1) => playSfx(BOSS_ALERT_SFX_KEY, gain),
   land: () => playSfx('jump-land'),             // ラフィの挟み斬りの着地(跳びかかり系の着地SEの流用)
+  // ラフィの挟み斬りの叩きつけ(重い打撃=既存の素材を低く流用・段ごとに低く)。3段目は着地の音も重ねる。
+  slam: (rate = 0.85, withLand = false) => { playSfx('heavy-impact', 0.9, undefined, rate); if (withLand) playSfx('jump-land'); },
   // v0.25.3700(社長指示「ボスの技にも対応するSEを・プレイヤー側の近似値を流用」):
   shot: (rate = 1) => playSfx('handgun-fire', 1, undefined, rate), // 弾の発射(全ボス共通の赤弾=音も共通)。rate=ピッチ(スリエルの四重の金環が周ごとに上げる)
   thrust: () => playSfx('thor-thrust'),         // 突き(トールと同じ動作=同じ音)

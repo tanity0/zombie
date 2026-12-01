@@ -282,6 +282,7 @@ import {
   ANGEL_PHILL_TUNING as PH_T,
 } from '../utils/angelScript';
 import { rafiFlankSlashWindupMs, rafiSweepTelegraphProg } from '../utils/rafiScript'; // 挟み斬りの段ごとの溜め=予告の流星(判定と同じ1本)
+import { rafiSlamRaise, rafiSlamSideOf, rafiSlamWindupPose, rafiSlamAfterPose, rafiSlamSinkPx, rafiSlamDustPuffs, rafiSlamCracks, rafiSlamSeed, rafiSlamWaveFrac, RAFI_SLAM_WAVE_MS, RAFI_SLAM_PUSH_PX, RAFI_SLAM_HEAD_FRAC, RAFI_SLAM_SINK_TOTAL_MS, type RafiSlamPose } from '../utils/rafiFlankSlam'; // 挟み斬りの切り裂き=帯へ叩きつける絵(絵だけ)
 // PACING_PUZZLE.md §10-12#17(フィル・羽根の檻/裁きの光/急降下の可視域クランプ=可視短辺の0.45倍上限)。
 import { phillCageInitialRadiusPx, phillWingcomboRed, phillRingtossRed, phillGoldringProg, phillLightrainDrawAt, phillLightrainProg } from '../utils/phillScript';
 // スリィエル: 環の射出 Phase2 の2本目の時刻(社長指示2026-11-30「0.5秒ずらして」)=判定(angelBossTick)と同じ関数を読む。
@@ -4169,6 +4170,7 @@ const VINE_SPIN_END = 0.82;
 const VINE_SPIN_OVERSHOOT = 0.06;
 const SHOCKWAVE_LEN_MAX = 260;     // 波1つの見た目の長さ(px)。帯が短ければ帯長に合わせる
 const SHOCKWAVE_TINT = 0xffe4e4;   // ほんのり赤み(赤い帯と同じ攻撃の絵だと分かる程度。純白だと浮く)
+const SHOCKWAVE_WHITE_TINT = 0xb8cce8; // 白い衝撃波(当たった後の派手さの絵・drawShockwave の white)。雪の地面の上で読める青みの白(0xeef4ff は雪に溶けて見えなかった)
 // 素材=「太い側へ膨らむ同心弧が細い一点に収束するコーン」(左=太い裾/右=細い尖り)。
 // v0.25.3054(社長裁定・案A「太い方に統一」): **太い方が前**(輪が広がりながら進む物理読み)。
 // 走る位置には太い側の縁を合わせ、細い尖りを発生源側へ引きずる。全技この1関数で統一。
@@ -4491,6 +4493,22 @@ const RAFI_FLANK_LAND_MS = 120;
 const RAFI_FLANK_LAND_SINK_PX = 4;
 /** 踏み切り/着地の砂埃=踏み鳴らしの砂埃(DUST_STOMP_SCALE)の何倍か。 */
 const RAFI_FLANK_DUST_MUL = 1.4;
+/** 挟み斬りの叩きつけの衝撃波に使う個体の衝撃波プールの枠(他の型が使う 0〜2・10〜 と重ならない)。 */
+const RAFI_SLAM_SHOCKWAVE_SLOT = 6;
+/**
+ * 刀の振りの絵を「叩きつけ」の見せ方にする指定(drawKatanaSlash の slamLook・ラファエルの挟み斬りだけ)。
+ * band=帯の向き(rad)・side=振り上げた側(+1/-1)・radius=柄から刃先までの距離(px)。
+ */
+interface KatanaSlamLook { band: number; side: 1 | -1; radius: number }
+/**
+ * 白い弧の素材(fx/slash-arc・512×512)の三日月の**本当の円**(濃い画素に円を当てはめて実測)。三日月の円の中心は素材の中心から
+ * 右へずれている(中心 308.5,246.3・半径164)ので、素材の中心を柄に置くと弧が柄の向こう側まで回り込む。叩きつけはこの円の中心を柄に置く。
+ * 弧は膨らみ(-x)から見て −106°〜+78°(98%点。かすれは −123°〜+106°)に広がる。END=終わる側の端を帯に合わせる角(+78°とかすれの間)。
+ */
+const SLASH_ARC_CIRCLE_TEX = { x: 308.5, y: 246.3, r: 164 };
+const SLASH_ARC_END_RAD = 90 * Math.PI / 180;
+/** 叩きつけで刃の下へ回した白い弧の濃さの倍率。 */
+const SLAM_ARC_UNDER_ALPHA = 0.55;
 /** 跳んで着地した切り裂きの溜めの頭 RAFI_FLANK_LAND_MS の間か(3回目は跳ばない=着地ではない)。 */
 const rafiFlankJustLanded = (e: Enemy, gameTime: number): boolean => {
   const step = e.rFlankStep ?? 0;
@@ -24032,6 +24050,9 @@ export class PixiScene {
         this.heroSwordLastTip.delete(id);
         const rafiFx = this.rafiSlashFx.get(id);
         if (rafiFx) { rafiFx.destroy({ children: true }); this.rafiSlashFx.delete(id); }
+        const arcUnder = this.katanaArcUnder.get(id);
+        if (arcUnder) { if (!arcUnder.destroyed) arcUnder.destroy(); this.katanaArcUnder.delete(id); }
+        this.rafiSlamHitAt.delete(id);
         // v0.25.3522: 弧の錨(小さな記録だが、個体が消えたら一緒に片付ける=IDの使い回しで
         // 前の個体の焼き位置を引き継がせない)。鞭スミア/爆発原点の錨も同じ理由でここで消す。
         this.katanaArcAnchor.delete(id);
@@ -31051,6 +31072,7 @@ export class PixiScene {
     // 導入(v0.25.2918)から一度も画面に出ていなかった。既定OFFの役目は syncGlenParts 自身の先頭で
     // 果たしている(count=0で全消し)ので、ここから外して重複させない。
     if (view.shockwaves) for (const s of view.shockwaves) if (s) s.visible = false;
+    { const au = this.katanaArcUnder.get(e.id); if (au && !au.destroyed) au.visible = false; } // 叩きつけの弧の写し(ラファエル)
     // v0.25.3324(v3207の残穴): 被弾フラッシュ(本体ポーズを写した白シルエット)も既定OFF。
     // これがdrawEnemy内(try/catchの中)のOFF分岐頼みだと、例外時に**白く歪んだシルエットが
     // 焼き付いたまま残る**(社長報告v0.25.3323「敵は白く歪んだまま」の一致候補)。
@@ -31789,7 +31811,9 @@ export class PixiScene {
         // ★ラフィの挟み斬りの着地: 着地から120msだけ体を沈めて戻す(位置のずらし・歪みではない=重さの見せ方)。
         + rafiFlankLandSinkPx(e, gameTime)
         // ★挟み斬りの3回目の前の一拍: 振り抜いたまま3px沈め、3回目の溜めの頭で戻す(位置のずらし・歪みではない)。
-        + rafiFlankPauseSinkPx(e, gameTime);
+        + rafiFlankPauseSinkPx(e, gameTime)
+        // ★挟み斬りの叩きつけ: 刃が帯に届いた瞬間に数px沈めて戻す(位置のずらし・歪みではない)。
+        + this.rafiFlankSlamSinkPx(e, gameTime);
       // PACING_PUZZLE.md §10-4(浮遊)+§10-19(登場シーン)。視覚のみ=e.y/当たり判定は不変
       // (CLAUDE.md Y方向5点チェック: 地平線フェード/擬似遠近は上で既に対象外化。可視域/移動可能帯は
       // e.x/e.yそのものを一切動かさないため無関係。this.phillIntroState()が登場時の羽根撒きも駆動する)。
@@ -35452,9 +35476,19 @@ export class PixiScene {
           this.drawRafiKatanaReady(
             e.id, fb.footX, fb.footY - fb.boxH * 0.5, fx, fy, tx, ty, swordAlpha, 'wide', 0, windupTremorPx(prog, now), now,
           );
+          // ★挟み斬りの段: 刃を頭の上へ高く振り上げて引き絞り、溜めの末尾で帯へ振り下ろす(溜めの終わり=当たる瞬間に刃が帯に着く)。
+          //   位置と角度だけ差し替え=震え・出現の慣性はそのまま。
+          if ((e.rFlankStep ?? 0) > 0) this.poseRafiSlamBlade(e.id, fb.footX, fb.footY - fb.boxH * 0.5, fx, fy, tx, ty, rafiSlamWindupPose(prog * rfWindupMs, rfWindupMs, rafiSlamRaise(fx, fy, tx, ty)), true);
         } else if (bs === 'sweep') {
           const activeProg = Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / HB_TH.harai.active));
-          this.drawRafiSlash(e.id, fx, fy, tx, ty, TG_SRC.rafiSweepHalfWidth(), activeProg, true, true, fb.footX, fb.footY - fb.boxH * 0.5, 'wide');
+          // ★挟み斬りの段: 斬撃の筋・弧・炸裂は残す。ただし見せ方を叩きつけに合わせる(rafiSlamSlashLook):
+          //   白い弧=振り下ろしの残像(終わる側の端を帯の向きに合わせ・半径は刃先まで・刃の下に薄く)/ 筋=最大から減衰だけ。
+          const flank = (e.rFlankStep ?? 0) > 0;
+          const raise = rafiSlamRaise(fx, fy, tx, ty);
+          this.drawRafiSlash(e.id, fx, fy, tx, ty, TG_SRC.rafiSweepHalfWidth(), activeProg, true, true, fb.footX, fb.footY - fb.boxH * 0.5, 'wide',
+            flank ? this.rafiSlamSlashLook(fx, fy, tx, ty, rafiSlamSideOf(raise)) : undefined);
+          // 刃は帯に着いたまま保ち、小さく跳ね返って沈めて止める(当たった瞬間=州の頭から数える)。
+          if (flank) this.poseRafiSlamBlade(e.id, fb.footX, fb.footY - fb.boxH * 0.5, fx, fy, tx, ty, rafiSlamAfterPose(this.rafiSlamSinceHit(e, gameTime), raise), false);
         } else {
           // 硬直中も武器を消さない(掟W9): 振り切った姿勢のまま静止。
           // ★挟み斬りの3回目の前の一拍(flank-pause)も同じ扱い=2回目を振り抜いた姿勢のまま刃を出しておく
@@ -35463,6 +35497,12 @@ export class PixiScene {
           this.drawRafiKatanaReady(
             e.id, fb.footX, fb.footY - fb.boxH * 0.5, fx, fy, tx, ty, swordAlpha, 'wide', 1, 0, now,
           );
+          // ★挟み斬りの段の硬直・一拍: 叩きつけた刃を帯の上に沈めて置いたまま。
+          //   一拍の終わりでは刃を起こし、溜めの頭の姿勢(3回目の振りかぶりの始まり)へ戻す。
+          if ((e.rFlankStep ?? 0) > 0) {
+            this.poseRafiSlamBlade(e.id, fb.footX, fb.footY - fb.boxH * 0.5, fx, fy, tx, ty,
+              rafiSlamAfterPose(this.rafiSlamSinceHit(e, gameTime), rafiSlamRaise(fx, fy, tx, ty), bs === 'flank-pause' ? (e.bossStateUntil ?? gameTime) - gameTime : undefined), true);
+          }
         }
       }
       // ---- ラフィ(§6.28-8 #2・理不尽修正・CLAUDE.md「明確なバグ修正」の例外=?rafiscript=0でも
@@ -36506,6 +36546,57 @@ export class PixiScene {
         const landL = this.latchFx(`${e.id}:fkland${k}`, fStep === k && landedNow, DUST_MS, now,
           () => [fb.footX, fb.footY, fR]);
         if (landL) this.drawDust(landL.d[0], landL.d[1], landL.d[2], landL.t, fTint, this.dustAlpha(landL.t), landL.t0, false, this.snowStage);
+        // ★叩きつけ(社長指示2026-12-01「帯目掛けて叩きつける 砂埃舞う」)。刃が帯に着いた瞬間=当たる瞬間(州が sweep へ移った瞬間)に:
+        //   ①刃の頭が着く所(帯の0.7)に白い炸裂1発 ②帯に沿って衝撃波を1本(ease-out) ③その先端が通る時刻に、帯に沿って雪煙が噴き上がる
+        //   (根元に0.8倍・刃の頭に2倍。この2つだけ濃く、他は薄く散らす=プレイヤーを埋めない) ④地割れの鎖(先へ行くほど小さく・先端に連動)。
+        //   派手さの絵=判定なし・帯よりはみ出してよい。帯(aiFrom→aiTarget)は叩きつけの立ち上がりで焼く。当たりは州の頭で出ている=カウンターでも出し切る。
+        //   着地の砂埃と別物に見せる: 白寄りの色(先に出た塊は白・後の塊は青灰へ)・尺1.3倍。ばらつきの種は個体+段+叩きつけの時刻(毎回違う)。
+        const slamArmed = fStep === k && e.bossState === 'sweep';
+        const slamHw = TG_SRC.rafiSweepHalfWidth();
+        const slamDustMs = DUST_MS * 1.3;
+        const slamEarly = this.snowStage ? 0xffffff : lerpColor(this.dustTintForStage(), 0xffffff, 0.55);
+        const slamLate = this.snowStage ? 0xc9d6ea : this.dustTintForStage();
+        const slamL = this.latchFx(`${e.id}:fkslam${k}`, slamArmed, RAFI_SLAM_WAVE_MS + slamDustMs, now,
+          () => [e.aiFromX ?? fb.footX, e.aiFromY ?? fb.footY, e.aiTargetX ?? fb.footX, e.aiTargetY ?? fb.footY]);
+        const slamSeed = rafiSlamSeed(e.id, k, slamL?.t0 ?? 0);
+        if (slamL) {
+          const [ax, ay, bx, by] = slamL.d;
+          const el = now - slamL.t0;
+          // ①白い炸裂(砂埃の絵を半径2倍・尺0.4倍で・刃の頭が着く所)
+          const bp = el / (DUST_MS * 0.4);
+          const hx = ax + (bx - ax) * RAFI_SLAM_HEAD_FRAC, hy = ay + (by - ay) * RAFI_SLAM_HEAD_FRAC;
+          if (bp < 1) this.drawDust(hx, hy, slamHw * 2.6, bp, 0xffffff, Math.min(1, this.dustAlpha(bp) * 1.3), slamL.t0 + 97, true, true);
+          // ②衝撃波(帯の根元→先・ease-out・走り切ったら薄れて消える)。根元→今の先端を1本の帯として渡し、先端に置く
+          //   (素材の尾は先端から後ろへ伸びる=帯全長で渡すと走り出しの尾が根元より後ろ=帯の外へはみ出すため)。
+          if (el < RAFI_SLAM_WAVE_MS * 1.5) {
+            const wf = Math.max(0.04, rafiSlamWaveFrac(el));
+            const wa = el < RAFI_SLAM_WAVE_MS ? 1 : Math.max(0, 1 - (el - RAFI_SLAM_WAVE_MS) / (RAFI_SLAM_WAVE_MS * 0.5));
+            // 白(赤=カウンター/回避の対象の色。当たった後の派手さの絵には使わない)。
+            this.drawShockwave(view, RAFI_SLAM_SHOCKWAVE_SLOT, ax, ay, ax + (bx - ax) * wf, ay + (by - ay) * wf, slamHw, 1, wa, true, 0.8);
+          }
+          // ③雪煙(先端が通った時刻から・上がりと外への流れは ease-out=勢いよく出て減速する)
+          for (const pf of rafiSlamDustPuffs(ax, ay, bx, by, slamHw, slamSeed)) {
+            const p = (el - pf.delayMs) / slamDustMs;
+            if (p < 0 || p >= 1) continue;
+            const r = slamHw * 1.1 * pf.size;
+            const eo = 1 - (1 - p) * (1 - p);
+            const x = pf.x + pf.ox * r * pf.drift * eo;
+            const y = pf.y + pf.oy * r * pf.drift * eo - r * pf.rise * eo;
+            const col = lerpColor(slamEarly, slamLate, Math.min(1, pf.delayMs / RAFI_SLAM_WAVE_MS));
+            this.drawDust(x, y, r, p, col, Math.min(1, this.dustAlpha(p) * (pf.strong ? 1.3 : 0.85)), slamL.t0 + Math.round(pf.f * 1000), false, true);
+          }
+        }
+        // ④地割れの鎖(床の傷は長く残る=砂埃とは別のラッチ。時刻は衝撃波の先端に連動)
+        {
+          const ax = e.aiFromX ?? fb.footX, ay = e.aiFromY ?? fb.footY;
+          const bx = e.aiTargetX ?? fb.footX, by = e.aiTargetY ?? fb.footY;
+          const cracks = rafiSlamCracks(ax, ay, bx, by, slamSeed);
+          for (let ci = 0; ci < 5; ci++) {
+            const ck = cracks[ci];
+            this.latchGroundCrack(`${e.id}:fkslamcrack${k}:${ci}`, slamArmed && ck !== undefined, ck?.delayMs ?? 0, now,
+              () => [ck?.x ?? ax, ck?.y ?? ay, slamHw * 2.2 * (ck?.size ?? 1)]);
+          }
+        }
       }
     }
     {
@@ -44072,10 +44163,16 @@ export class PixiScene {
   private drawShockwave(
     view: ActorView, idx: number, fx: number, fy: number, tx: number, ty: number,
     halfWidth: number, prog: number, alpha: number,
+    // white=true: 白い衝撃波(素材の赤を抜いた写し+雪の白寄りの tint)。当たった後に出す派手さの絵だけが使う
+    // (赤=カウンター/回避の対象の色なので、当たった後の絵に赤を残さない)。省略=従来どおりの赤みの素材と色。
+    white = false,
+    // 波1つの見た目の長さ(尾)の倍率。省略=1(従来どおり)。
+    lenMul = 1,
   ): void {
     if (!FX_RING_ENABLED || alpha <= 0.01) return;
-    const tex = getTexture('fx/shockwave');
-    if (!tex) return;
+    const src = getTexture('fx/shockwave');
+    if (!src) return;
+    const tex = white ? (this.shockwaveWhiteTexture(src) ?? src) : src;
     if (!view.shockwaves) view.shockwaves = [];
     let sp = view.shockwaves[idx];
     if (!sp) {
@@ -44089,16 +44186,51 @@ export class PixiScene {
     const len = Math.hypot(dx, dy) || 1;
     const headX = fx + dx * prog, headY = fy + dy * prog; // 先端の現在位置
     sp.texture = tex;
-    sp.width = Math.min(SHOCKWAVE_LEN_MAX, len);
+    sp.width = Math.min(SHOCKWAVE_LEN_MAX, len) * lenMul;
     sp.height = halfWidth * 2; // 帯の太さに揃える(はみ出させない=判定の外を危険に見せない)
     // v0.25.3054(案A): +πして素材の左(太い裾)を進行方向へ向ける=「輪が広がりながら進む」。
     // 素材は上下対称なので180°回しても破綻しない。細い尖りは発生源側へ尾を引く。
     sp.rotation = Math.atan2(dy, dx) + Math.PI;
     sp.position.set(headX, headY);
-    sp.tint = SHOCKWAVE_TINT;
+    sp.tint = white ? SHOCKWAVE_WHITE_TINT : SHOCKWAVE_TINT;
     sp.alpha = alpha;
     sp.visible = true;
     if (this.projFrame) this.projSpriteMesh(sp, 'shockwaves', PROJ_GRID_SHARP); // ?proj=1(段階4・3-6b): 帯に沿う絵=同じ四角の格子メッシュ
+  }
+
+  /**
+   * 衝撃波の素材(深い赤で描かれている)から赤を抜いた白い写しを1度だけ作る(tint の乗算では赤は白くならないため)。
+   * 明るさ(素材の赤の濃さ)を不透明度へ移し、色は白にする=縞の形はそのまま。素材の画素が読めない時は null(呼ぶ側は元の素材)。
+   * 起動後の初回だけ 104×64 を1回走査する(負荷1/10・以後は同じテクスチャを使い回す)。
+   */
+  private shockwaveWhiteTex: Texture | null | undefined;
+  private shockwaveWhiteTexture(src: Texture): Texture | null {
+    if (this.shockwaveWhiteTex !== undefined) return this.shockwaveWhiteTex;
+    try {
+      const res = src.source.resource as CanvasImageSource | undefined;
+      const fr = src.frame;
+      const w = Math.max(1, Math.round(fr.width)), h = Math.max(1, Math.round(fr.height));
+      if (!res) { this.shockwaveWhiteTex = null; return null; }
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      const ctx = cv.getContext('2d');
+      if (!ctx) { this.shockwaveWhiteTex = null; return null; }
+      ctx.drawImage(res, fr.x, fr.y, fr.width, fr.height, 0, 0, w, h);
+      const img = ctx.getImageData(0, 0, w, h);
+      const d = img.data;
+      let maxR = 1;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0 && d[i] > maxR) maxR = d[i];
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = Math.min(1, d[i] / maxR);
+        d[i] = 255; d[i + 1] = 255; d[i + 2] = 255;
+        d[i + 3] = Math.round(d[i + 3] * (0.35 + 0.65 * lum));
+      }
+      ctx.putImageData(img, 0, 0);
+      this.shockwaveWhiteTex = Texture.from(cv);
+    } catch {
+      this.shockwaveWhiteTex = null;
+    }
+    return this.shockwaveWhiteTex;
   }
 
   /**
@@ -48608,6 +48740,23 @@ export class PixiScene {
     }
   }
 
+  /** 叩きつけの白い弧を刃の下へ描く写し(個体ごとに1枚・入れ物 c の直下に置く)。毎フレーム resetActorFxDefaults で既定OFF。 */
+  private katanaArcUnder = new Map<string, Sprite>();
+  private katanaArcUnderSprite(id: string, c: Container, tex: Texture): Sprite | null {
+    const parent = c.parent;
+    if (!parent) return null;
+    let sp = this.katanaArcUnder.get(id);
+    if (!sp || sp.destroyed) {
+      sp = new Sprite(tex); sp.anchor.set(0.5, 0.5); sp.blendMode = 'add';
+      this.katanaArcUnder.set(id, sp);
+    }
+    if (sp.texture !== tex) sp.texture = tex;
+    if (sp.parent !== parent || parent.getChildIndex(sp) !== parent.getChildIndex(c) - 1) {
+      parent.addChildAt(sp, parent.getChildIndex(c));
+    }
+    return sp;
+  }
+
   private drawKatanaSlash(
     fxMap: Map<string, Container>, gripFrac: { x: number; y: number }, intrinsicAngle: number,
     bladeLenFrac: number, katanaLength: number, katanaTexName: string,
@@ -48616,6 +48765,8 @@ export class PixiScene {
     // PACING_PUZZLE.md §10-12#10(フィル専用レイヤー): 既定はeffectLayer(全角度共通の従来挙動を維持)。
     // フィルの羽攻撃だけphillLayer(filteredWorldの外=DoF対象外)へ差し替える。
     targetLayer?: Container,
+    // 叩きつけの見せ方(ラファエルの挟み斬りだけ渡す・省略=従来どおり)。KatanaSlamLook を参照。
+    slamLook?: KatanaSlamLook,
   ) {
     let c = fxMap.get(id);
     if (!c) {
@@ -48651,13 +48802,18 @@ export class PixiScene {
     const sc = length / Math.max(1, ref.width);
     const vsc = (halfWidth * 2) / Math.max(1, ref.height);
     const tt = Math.max(0, Math.min(1, t));
-    const idx = tt < 0.5 ? Math.min(4, Math.floor((tt / 0.5) * 5)) : Math.max(0, 4 - Math.floor(((tt - 0.5) / 0.5) * 5));
+    // 叩きつけ(slamLook)は刃が帯に着いた瞬間が最大=筋は最大のコマから始めて減衰だけ(伸びていく前半を持たない)。
+    const idx = slamLook
+      ? Math.max(0, 4 - Math.floor(tt * 5))
+      : tt < 0.5 ? Math.min(4, Math.floor((tt / 0.5) * 5)) : Math.max(0, 4 - Math.floor(((tt - 0.5) / 0.5) * 5));
     const stex = getTexture(`fx/slash-streak-${idx}`) ?? ref;
     if (streak.texture !== stex) streak.texture = stex;
     streak.position.set((fx + tx) / 2, (fy + ty) / 2);
     streak.rotation = angle;
     streak.scale.set(sc, vsc);
-    streak.alpha = tt < 0.5 ? (0.35 + 0.5 * (tt / 0.5)) : (1 - Math.max(0, (tt - 0.85) / 0.15));
+    streak.alpha = slamLook
+      ? 1 - tt * tt
+      : tt < 0.5 ? (0.35 + 0.5 * (tt / 0.5)) : (1 - Math.max(0, (tt - 0.85) / 0.15));
     this.projGroundLate(streak, 'mid', fx, fy, tx, ty, 's'); // ?proj=1: 筋=判定の帯(両端を地面の点で投影・分類1=k=s)
     // 白い弧(v0.25.3449): 突き(thrust)には出さない(弧=薙ぎの軌跡の記号・社長指示v0.25.3447)。
     // ★向きの是正(社長指摘v0.25.3455「剣の振りと斬撃の向きが合ってない。上から下に振るなら弧は
@@ -48686,14 +48842,44 @@ export class PixiScene {
       arcSp.rotation = Math.atan2(ty - acy, tx - acx) + Math.PI; // 素材の膨らみ(-x側)を攻撃方向へ
       arcSp.width = arcR * 2;
       arcSp.height = arcR * 2;
+      // width/height の代入は拡大率の符号を保つので、反転は毎フレーム絶対値から付け直す(付けっぱなしで他の振りへ漏らさない)。
+      arcSp.scale.y = Math.abs(arcSp.scale.y);
       arcSp.position.set(acx, acy);
+      if (slamLook) {
+        // 叩きつけ: 三日月の円の中心を柄に、円の半径を刃先までの距離に合わせ、**終わる側の端**を帯の向きにぴたりと合わせる
+        //   (帯を越えて地面の下へ回り込まない)。振り上げた側(side)へ弧が広がるよう、side=+1 は上下反転。
+        const mir = slamLook.side > 0 ? -1 : 1;
+        const k = slamLook.radius / SLASH_ARC_CIRCLE_TEX.r; // 素材1px → 画面px
+        const rot = slamLook.band + slamLook.side * SLASH_ARC_END_RAD + Math.PI;
+        arcSp.rotation = rot;
+        arcSp.scale.set(k, k * mir);
+        const ox = (SLASH_ARC_CIRCLE_TEX.x - arcTex.width / 2) * k, oy = (SLASH_ARC_CIRCLE_TEX.y - arcTex.height / 2) * k * mir;
+        const c0 = Math.cos(rot), s0 = Math.sin(rot);
+        arcSp.position.set(acx - (ox * c0 - oy * s0), acy - (ox * s0 + oy * c0));
+      }
       // ★出す時刻(社長指摘v0.25.3455「斬撃が出る前から薄く表示されてる」): 旧実装は振りの前半50%を
       //   かけて0から薄く立ち上げていたため、斬撃が来る前に幽霊のように見えていた。斬撃の跡は現実でも
       //   **刃が通った瞬間に最大**で、あとは消えるだけ=フェードインを廃止して立ち上がりを切り、
       //   振り始め(12%)までは完全に消しておく。
       arcSp.alpha = tt < 0.12 ? 0 : 0.95 * (1 - Math.max(0, (tt - 0.35) / 0.65));
       arcSp.visible = arcSp.alpha > 0.01;
-      this.projGroundLate(arcSp, 'arc', acx, acy, tx, ty, 's'); // ?proj=1: 中心(柄)は入れ物の写し・切っ先の側は判定の先端の投影へ
+      if (slamLook) {
+        // 叩きつけ: 弧は帯の上に置いた刃と重なる=**刃の下**へ回し、濃さを 0.55 倍にする(刃が弧で2つに切れて見えないように)。
+        //   入れ物の中の並び(筋/炸裂/刃/弧/風圧)は番号で引かれているので並べ替えず、入れ物の直下に置いた写しの1枚へ移す。
+        const under = this.katanaArcUnderSprite(id, c, arcTex);
+        if (under) {
+          under.rotation = arcSp.rotation;
+          under.scale.set(arcSp.scale.x, arcSp.scale.y);
+          under.position.set(arcSp.position.x, arcSp.position.y);
+          under.alpha = arcSp.alpha * SLAM_ARC_UNDER_ALPHA;
+          under.visible = under.alpha > 0.01;
+          // ?proj=1: 'arc' は「素材の中心=柄・向き=先端」の前提で置き直すので使えない(三日月の円の中心を柄に置いているため)。
+          //   置いた点(素材の中心)を地面の点として写す('pt')=形と向きはそのまま。
+          this.projGroundLate(under, 'pt', under.position.x, under.position.y, 0, 0, 's');
+          arcSp.visible = false;
+        }
+      }
+      if (arcSp.visible) this.projGroundLate(arcSp, 'arc', acx, acy, tx, ty, 's'); // ?proj=1: 中心(柄)は入れ物の写し・切っ先の側は判定の先端の投影へ
     } else if (arcSp) {
       arcSp.visible = false;
     }
@@ -48985,10 +49171,11 @@ export class PixiScene {
 
   // §6.28-16(バッチM57): ラフィの薙ぎ(Phase2新規)実行時の描画。骨刃(rafi-blade)を「振る」用途で
   // 流用(§6.28-16「設置と薙ぎで同じ絵=あの刃が来るが一貫する」)。
-  private drawRafiSlash(id: string, fx: number, fy: number, tx: number, ty: number, halfWidth: number, t: number, burst: boolean, showKatana = false, pivotX?: number, pivotY?: number, style: SwordSwingStyle = 'wide') {
+  // slamLook: 挟み斬りの叩きつけの見せ方(KatanaSlamLook)。省略=従来どおり。
+  private drawRafiSlash(id: string, fx: number, fy: number, tx: number, ty: number, halfWidth: number, t: number, burst: boolean, showKatana = false, pivotX?: number, pivotY?: number, style: SwordSwingStyle = 'wide', slamLook?: KatanaSlamLook) {
     this.drawKatanaSlash(
       this.rafiSlashFx, RAFI_BLADE_GRIP_FRAC, RAFI_BLADE_INTRINSIC_ANGLE, RAFI_BLADE_SLASH_LEN_FRAC, RAFI_BLADE_SLASH_LENGTH, 'rafi-blade',
-      id, fx, fy, tx, ty, halfWidth, t, burst, showKatana, pivotX, pivotY, style
+      id, fx, fy, tx, ty, halfWidth, t, burst, showKatana, pivotX, pivotY, style, undefined, slamLook,
     );
   }
   private drawRafiKatanaReady(
@@ -49000,6 +49187,57 @@ export class PixiScene {
       this.rafiSlashFx, RAFI_BLADE_GRIP_FRAC, RAFI_BLADE_INTRINSIC_ANGLE, RAFI_BLADE_SLASH_LEN_FRAC, RAFI_BLADE_SLASH_LENGTH, 'rafi-blade',
       id, pivotX, pivotY, attackFromX, attackFromY, attackToX, attackToY, alpha, style, poseProgress, tremorPx, now,
     );
+  }
+
+  /**
+   * ラフィの挟み斬り(段>0)の刃の姿勢=帯へ叩きつける(社長指示2026-12-01)。drawRafiKatanaReady / drawRafiSlash が
+   * 置いた刃(rafiSlashFx の katana)の**角度と柄の位置だけ**を差し替える(斬撃の筋・弧・炸裂・出現の慣性・震えは既存のまま)。
+   * keepOffset=true: 構えの呼び出しが足した震え・出現のずれを残す(構えの姿勢 pushPx は 0 なので柄=手元+ずれ)。
+   */
+  /** 挟み斬りの叩きつけが当たった時刻(ゲーム内時刻・個体ごと)。sweep の州を見た時に焼き、硬直・一拍・体の沈みが読む。 */
+  private rafiSlamHitAt = new Map<string, number>();
+  /** 当たってからの経過(ms)。sweep の州なら州の頭から焼き直す。焼いていなければ十分経った扱い。 */
+  private rafiSlamSinceHit(e: Enemy, gameTime: number): number {
+    if (e.bossState === 'sweep' && (e.rFlankStep ?? 0) > 0) this.rafiSlamHitAt.set(e.id, (e.bossStateUntil ?? gameTime) - RF_T.sweep.active);
+    const at = this.rafiSlamHitAt.get(e.id);
+    return at === undefined ? 1e9 : gameTime - at;
+  }
+  /** 挟み斬りの叩きつけで体を沈める(下へ+px・位置のずらし)。当たった瞬間=刃が帯に着いた瞬間から(州をまたいでも最後まで)。 */
+  private rafiFlankSlamSinkPx(e: Enemy, gameTime: number): number {
+    if (e.type !== 'rafi' || (e.rFlankStep ?? 0) <= 0) return 0;
+    const since = this.rafiSlamSinceHit(e, gameTime);
+    return since < RAFI_SLAM_SINK_TOTAL_MS ? rafiSlamSinkPx(since) : 0;
+  }
+  /**
+   * 挟み斬りの叩きつけの斬撃の見せ方(drawKatanaSlash の slamLook)。白い弧は**振り下ろしの残像**:
+   * 終わる側の端を帯の向きにぴたりと合わせ(帯を越えて地面の下へ回り込まない)、半径は刃先まで、刃の下に 0.55 倍の濃さで。
+   */
+  private rafiSlamSlashLook(fx: number, fy: number, tx: number, ty: number, side: 1 | -1): KatanaSlamLook {
+    const kref = getTexture('rafi-blade');
+    const tip = (kref ? RAFI_BLADE_SLASH_LENGTH * kref.height / Math.max(1, kref.width) : RAFI_BLADE_SLASH_LENGTH * 3) + RAFI_SLAM_PUSH_PX;
+    return { band: swordAttackAngle(fx, fy, tx, ty), side, radius: tip };
+  }
+  private poseRafiSlamBlade(
+    id: string, pivotX: number, pivotY: number, fx: number, fy: number, tx: number, ty: number,
+    pose: RafiSlamPose, keepOffset: boolean,
+  ): void {
+    const c = this.rafiSlashFx.get(id);
+    const katana = c?.children[2] as Sprite | undefined;
+    const kref = getTexture('rafi-blade');
+    if (!c || !katana || !kref || !katana.visible) return;
+    // 構え(drawKatanaReady)は刃の絵を入れない(振りが1度も出ていない個体だと空のまま)=ここで入れる。
+    if (katana.texture !== kref) katana.texture = kref;
+    const angle = swordAttackAngle(fx, fy, tx, ty);
+    const ux = Math.cos(angle), uy = Math.sin(angle);
+    const baseX = keepOffset ? katana.position.x : pivotX;
+    const baseY = keepOffset ? katana.position.y : pivotY;
+    // 伸び縮みは使わない(薙ぎの振りの中腹の膨らみ scaleMult も外して等倍に戻す)。
+    katana.scale.set(RAFI_BLADE_SLASH_LENGTH / (RAFI_BLADE_SLASH_LEN_FRAC * Math.max(1, kref.width)));
+    katana.rotation = angle + pose.angleOffset - RAFI_BLADE_INTRINSIC_ANGLE;
+    katana.position.set(baseX + ux * pose.alongPx, baseY + uy * pose.alongPx - pose.liftPx);
+    // 構えが途切れた後の沈み+フェード(flushWeaponVanish)が、差し替えた後の高さから沈むように覚え直す。
+    const vanish = this.weaponVanishFx.get(`katana-ready:rafi-blade:${id}`);
+    if (vanish) for (const it of vanish.items) if (it.sp === katana) it.y = katana.position.y;
   }
 
   // PACING_PUZZLE.md §10-10(フィルの羽攻撃=技3/4/5の武器スプライト)。rafi/miguelと全く同じ仕組みを
@@ -50074,7 +50312,7 @@ export class PixiScene {
 
   /** 州の痙攣の位置ずれ(シート画素・`BossPhase.tremble`)。描画の位置だけ。州の時計は bossPhaseStart(コマを選ぶのと同じ)。 */
   private bossPhaseTrembleSheetPx(idleTexKey: string, e: Enemy, gameTime: number): { dx: number; dy: number } {
-    const ph = bossPhaseFor(idleTexKey, bossPhaseStateOf(e))?.phase;
+    const ph = bossPhaseFor(idleTexKey, bossPhaseStateOf(e, gameTime))?.phase;
     if (!ph?.tremble) return { dx: 0, dy: 0 };
     const lat = this.bossPhaseStart.get(e.id);
     if (!lat) return { dx: 0, dy: 0 };
@@ -50084,7 +50322,7 @@ export class PixiScene {
   }
 
   private bossPhaseLiftSheetPx(idleTexKey: string, e: Enemy, gameTime: number): number {
-    const peak = bossPhaseFor(idleTexKey, bossPhaseStateOf(e))?.phase.lift;
+    const peak = bossPhaseFor(idleTexKey, bossPhaseStateOf(e, gameTime))?.phase.lift;
     if (!peak) return 0;
     const lat = this.bossPhaseStart.get(e.id);
     if (!lat) return 0;
@@ -50093,7 +50331,7 @@ export class PixiScene {
   }
 
   private bossPhaseTexture(idleTexKey: string, e: Enemy, gameTime: number): ReturnType<typeof getTexture> {
-    const hit = bossPhaseFor(idleTexKey, bossPhaseStateOf(e));
+    const hit = bossPhaseFor(idleTexKey, bossPhaseStateOf(e, gameTime));
     if (hit === null) { this.bossPhaseStart.delete(e.id); this.bossPhaseGroup.delete(e.id); return null; }
     if ((hit.phase.mode === 'release' || hit.phase.mode === 'intro') && hit.phase.group !== undefined) {
       // 同じ group の間は時計を切らない(溜め↔硬直を何度往復しても、最初の溜めの頭から数える)。

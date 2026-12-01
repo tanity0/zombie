@@ -1,7 +1,13 @@
 // ★ラフィの飛び掛かりのシート(社長支給2026-09-29「ジャンプ幅は入ってないので考慮して」)。
 import { describe, it, expect } from 'vitest';
 import angelTickSrc from './angelBossTick.ts?raw';
-import { BOSS_PHASE_SHEETS, ENEMY_FRAME_OFFSETS, ENEMY_IDLE_BODY_H, bossPhaseFor, bossPhaseFrame } from './enemySheets';
+import { BOSS_PHASE_SHEETS, ENEMY_FRAME_OFFSETS, ENEMY_IDLE_BODY_H, bossPhaseFor, bossPhaseFrame, bossPhaseStateOf } from './enemySheets';
+import {
+  rafiSlamRaise, rafiSlamSideOf, rafiSlamWindupPose, rafiSlamAfterPose, rafiSlamStartPose, rafiSlamDustPuffs, rafiSlamCracks, rafiSlamSeed,
+  rafiSlamSinkPx, rafiSlamRaiseEndMs, rafiSlamDownStartMs, rafiSlamWaveFrac, rafiSlamWaveAt, rafiSlamImpactFor, rafiSlamPuffSizeAt,
+  RAFI_SLAM_SINK_PX, RAFI_SLAM_SINK_TOTAL_MS, RAFI_SLAM_SINK_DOWN_MS, RAFI_SLAM_DOWN_MS, RAFI_SLAM_HOLD_MS, RAFI_SLAM_LAND_HOLD_MS,
+  RAFI_SLAM_REBOUND_MS, RAFI_SLAM_SETTLE_MS, RAFI_SLAM_SETTLE_PX, RAFI_SLAM_REARM_MS, RAFI_SLAM_LIFT_HIGH_PX, RAFI_SLAM_HEAD_FRAC,
+} from './rafiFlankSlam';
 
 describe('ラフィの飛び掛かり', () => {
   const spec = BOSS_PHASE_SHEETS.find(s => s.name === 'rafi-leap')!;
@@ -11,9 +17,9 @@ describe('ラフィの飛び掛かり', () => {
       expect(angelTickSrc.includes(`'${st}'`), st).toBe(true);
     }
     expect(bossPhaseFor('rafi', 'chase')).toBeNull();
-    // シートの全行: 描画だけの行(drawOnly)以外は台本に実在する。描画だけの行は flank-hop-low だけ。
+    // シートの全行: 描画だけの行(drawOnly)以外は台本に実在する。描画だけの行は flank-hop-low と挟み斬りの叩きつけ2行だけ。
     for (const ph of spec.phases) {
-      if (ph.drawOnly) { expect(ph.state).toBe('flank-hop-low'); continue; }
+      if (ph.drawOnly) { expect(['flank-hop-low', 'flank-slam-windup', 'flank-slam-hold', 'flank-slam-down', 'flank-slam']).toContain(ph.state); continue; }
       expect(angelTickSrc.includes(`'${ph.state}'`), ph.state).toBe(true);
     }
   });
@@ -72,5 +78,110 @@ describe('ラフィの魔法系', () => {
     const q = bossPhaseFor('rafi', 'quickblades-recover')!.phase;
     expect(bossPhaseFrame(q, 0, 0, 90)).toBe(4);
     expect(bossPhaseFrame(q, 0.999, 0, 90)).toBe(0);
+  });
+});
+
+describe('ラフィの挟み斬り: 切り裂き=帯へ叩きつける(絵だけ)', () => {
+  const st = (bossState: string, until?: number, rFlankStep = 1) => ({ type: 'rafi', bossState, bossStateUntil: until, rFlankStep });
+  it('段>0の溜めは残り ms で振り上げ/止め/振り下ろしの行に切れる。叩きつけは [11,12]。普通の薙ぎ(段0)は待機のコマのまま', () => {
+    for (const W of [700, 1000]) {
+      const until = 10000 + W;
+      const at = (elapsed: number) => bossPhaseStateOf(st('sweep-windup', until), 10000 + elapsed);
+      expect(at(0)).toBe('flank-slam-windup');
+      expect(at(rafiSlamRaiseEndMs(W) - 1)).toBe('flank-slam-windup');
+      expect(at(rafiSlamRaiseEndMs(W) + 1)).toBe('flank-slam-hold');
+      expect(at(rafiSlamDownStartMs(W) + 1)).toBe('flank-slam-down');
+      expect(at(W)).toBe('flank-slam-down');
+    }
+    expect(bossPhaseStateOf(st('sweep-windup'))).toBe('flank-slam-windup');
+    expect(bossPhaseStateOf(st('sweep', 500, 3))).toBe('flank-slam');
+    expect(bossPhaseStateOf(st('sweep-windup', 500, 0), 400)).toBe('sweep-windup');
+    expect(bossPhaseStateOf(st('sweep-recover', 500, 2))).toBe('sweep-recover');
+    expect(bossPhaseFor('rafi', 'sweep-windup')).toBeNull();
+    const w = bossPhaseFor('rafi', 'flank-slam-windup')!.phase;
+    expect(bossPhaseFrame(w, 0, 0, 90)).toBe(2);       // 着地の屈み
+    expect(w.seq[w.seq.length - 1]).toBe(5);           // 爪を振り上げる
+    expect(bossPhaseFor('rafi', 'flank-slam-hold')!.phase.seq).toEqual([6]);  // 片腕を高く掲げ切る(刃も上がり切って止まる)
+    expect(bossPhaseFor('rafi', 'flank-slam-down')!.phase.seq).toEqual([10]); // 振り下ろす爪の弧(刃が落ちている間)
+    expect(bossPhaseFor('rafi', 'flank-slam')!.phase.seq).toEqual([11, 12]);  // 12=一拍と同じ振り抜きの最後
+    for (const n of ['flank-slam-windup', 'flank-slam-hold', 'flank-slam-down', 'flank-slam']) expect(bossPhaseFor('rafi', n)!.phase.lift).toBeUndefined();
+  });
+  it('振り上げ切った刃は画面の真上±20°(帯が上向きで回転が60°未満なら60°で止めて高く掲げる)', () => {
+    for (let deg = -180; deg < 180; deg += 15) {
+      const a = deg * Math.PI / 180;
+      const r = rafiSlamRaise(0, 0, Math.cos(a) * 310, Math.sin(a) * 310);
+      expect(Math.abs(r.offset)).toBeGreaterThanOrEqual(60 * Math.PI / 180 - 1e-9);
+      const abs = Math.atan2(Math.sin(a + r.offset), Math.cos(a + r.offset));
+      if (r.liftPx === RAFI_SLAM_LIFT_HIGH_PX) continue;
+      expect(Math.abs(abs + Math.PI / 2)).toBeLessThanOrEqual(20 * Math.PI / 180 + 1e-9);
+    }
+    expect(rafiSlamRaise(0, 0, 0, -310).liftPx).toBe(RAFI_SLAM_LIFT_HIGH_PX); // 真上の帯
+  });
+  it('刃は振り上げて止め、溜めの末尾で加速して振り下ろし、溜めの終わり(=当たる瞬間)に帯へ着く', () => {
+    expect(RAFI_SLAM_HOLD_MS).toBe(70); expect(RAFI_SLAM_DOWN_MS).toBe(80);
+    for (const W of [700, 1000]) for (const [tx, ty] of [[310, 0], [-310, 0], [0, 310], [0, -310], [200, -200]]) {
+      const r = rafiSlamRaise(0, 0, tx, ty);
+      const p0 = rafiSlamWindupPose(0, W, r), s0 = rafiSlamStartPose(r);
+      expect(p0.angleOffset).toBeCloseTo(s0.angleOffset, 9); expect(p0.liftPx).toBeCloseTo(s0.liftPx, 9); expect(p0.alongPx).toBeCloseTo(s0.alongPx, 9);
+      const top = rafiSlamWindupPose(rafiSlamRaiseEndMs(W), W, r);
+      expect(top.angleOffset).toBeCloseTo(r.offset, 6); expect(top.liftPx).toBeCloseTo(r.liftPx, 6);
+      expect(rafiSlamWindupPose(rafiSlamDownStartMs(W), W, r).angleOffset).toBeCloseTo(r.offset, 6); // 止めの間は動かない
+      const land = rafiSlamWindupPose(W, W, r);
+      expect(Math.abs(land.angleOffset)).toBeLessThan(1e-9); expect(land.liftPx).toBeCloseTo(0, 9);
+      // 叩きつけの州の頭=着いた形のまま(跳ばない)・LAND_HOLD の間は動かない
+      for (const ms of [0, RAFI_SLAM_LAND_HOLD_MS - 1]) {
+        const p = rafiSlamAfterPose(ms, r);
+        expect(p.angleOffset).toBe(0); expect(p.liftPx).toBeCloseTo(0, 9); expect(p.alongPx).toBeCloseTo(land.alongPx, 6);
+      }
+    }
+    const r = rafiSlamRaise(0, 0, 310, 0);
+    const at = (ms: number) => rafiSlamWindupPose(ms, 700, r).angleOffset;
+    expect(Math.abs(at(700) - at(680))).toBeGreaterThan(Math.abs(at(640) - at(620))); // 加速
+  });
+  it('跳ね返りが収まった後に5px沈めて止まる(周期の上下なし)。一拍の終わりで溜めの頭の姿勢へ戻る', () => {
+    const r = rafiSlamRaise(0, 0, 310, 0);
+    const settled = RAFI_SLAM_LAND_HOLD_MS + RAFI_SLAM_REBOUND_MS;
+    expect(rafiSlamAfterPose(settled, r).liftPx).toBeCloseTo(0, 9);
+    expect(rafiSlamAfterPose(settled + RAFI_SLAM_SETTLE_MS, r).liftPx).toBeCloseTo(-RAFI_SLAM_SETTLE_PX, 9);
+    for (const t of [settled + 200, settled + 500, settled + 900]) expect(rafiSlamAfterPose(t, r).liftPx).toBeCloseTo(-RAFI_SLAM_SETTLE_PX, 9);
+    expect(rafiSlamAfterPose(800, r, RAFI_SLAM_REARM_MS + 1).liftPx).toBeCloseTo(-RAFI_SLAM_SETTLE_PX, 9);
+    const end = rafiSlamAfterPose(800, r, 0), start = rafiSlamStartPose(r);
+    expect(end.angleOffset).toBeCloseTo(start.angleOffset, 9); expect(end.liftPx).toBeCloseTo(start.liftPx, 9); expect(end.alongPx).toBeCloseTo(start.alongPx, 9);
+    expect(rafiSlamSideOf(r)).toBe(Math.sign(start.angleOffset));
+  });
+  it('体の沈みは35msで12pxへ、合わせて255msで戻る', () => {
+    expect(rafiSlamSinkPx(-1)).toBe(0);
+    expect(rafiSlamSinkPx(RAFI_SLAM_SINK_DOWN_MS)).toBeCloseTo(RAFI_SLAM_SINK_PX, 6);
+    expect(RAFI_SLAM_SINK_PX).toBe(12); expect(RAFI_SLAM_SINK_TOTAL_MS).toBe(255);
+    expect(rafiSlamSinkPx(RAFI_SLAM_SINK_TOTAL_MS)).toBe(0);
+  });
+  it('雪煙は根元0.8・刃の頭2倍の2つだけ濃く、他は散らす。地割れと一緒に衝撃波の先端に連動。種は叩きつけの時刻でも変わる', () => {
+    const seed = rafiSlamSeed('enemy-rafi-1', 2, 123456);
+    const puffs = rafiSlamDustPuffs(0, 0, 310, 0, 40, seed);
+    const strong = puffs.filter(p => p.strong);
+    expect(strong.map(p => [p.f, p.size])).toEqual([[0, 0.8], [RAFI_SLAM_HEAD_FRAC, 2]]);
+    expect(strong[0].delayMs).toBe(0);
+    for (const p of puffs) {
+      expect(rafiSlamWaveFrac(p.delayMs)).toBeCloseTo(p.f, 6);
+      if (p.strong) continue;
+      expect(p.rise).toBeGreaterThanOrEqual(0.8); expect(p.rise).toBeLessThanOrEqual(1.8);
+      expect(p.drift).toBeGreaterThanOrEqual(0.3); expect(p.drift).toBeLessThanOrEqual(1.4);
+      expect(p.size).toBeGreaterThanOrEqual(rafiSlamPuffSizeAt(p.f) * 0.85 - 1e-9);
+      expect(p.size).toBeLessThanOrEqual(rafiSlamPuffSizeAt(p.f) * 1.15 + 1e-9);
+    }
+    for (let i = 1; i < puffs.length; i++) expect(puffs[i].delayMs).toBeGreaterThanOrEqual(puffs[i - 1].delayMs);
+    expect(rafiSlamPuffSizeAt(0)).toBeCloseTo(0.8); expect(rafiSlamPuffSizeAt(0.7)).toBeCloseTo(1.6); expect(rafiSlamPuffSizeAt(1)).toBeCloseTo(0.9);
+    expect(rafiSlamDustPuffs(0, 0, 310, 0, 40, seed)).toEqual(puffs);
+    expect(rafiSlamDustPuffs(0, 0, 310, 0, 40, rafiSlamSeed('enemy-rafi-1', 2, 999999))).not.toEqual(puffs);
+    const cr = rafiSlamCracks(0, 0, 310, 0, seed);
+    expect(cr.length).toBeGreaterThanOrEqual(4); expect(cr.length).toBeLessThanOrEqual(5);
+    expect(cr[0].size).toBe(1); expect(cr[cr.length - 1].size).toBeCloseTo(0.6, 6);
+    for (let i = 1; i < cr.length; i++) expect(cr[i].delayMs).toBeGreaterThanOrEqual(cr[i - 1].delayMs);
+    expect(rafiSlamWaveAt(1)).toBeCloseTo(260, 6);
+  });
+  it('段で重くなる(音 0.95/0.80/0.65・揺れ 6/10/16・3段目は着地音も)', () => {
+    expect([1, 2, 3].map(k => rafiSlamImpactFor(k).rate)).toEqual([0.95, 0.80, 0.65]);
+    expect([1, 2, 3].map(k => rafiSlamImpactFor(k).shakeMag)).toEqual([6, 10, 16]);
+    expect([1, 2, 3].map(k => rafiSlamImpactFor(k).landToo)).toEqual([false, false, true]);
   });
 });

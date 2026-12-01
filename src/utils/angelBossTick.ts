@@ -74,6 +74,7 @@ import {
   rafiFlankFacing, rafiFlankBehindPoint, rafiFlankPickLanding,
   rafiFlankSlashCount, rafiFlankSlashWindupMs,
 } from './rafiScript';
+import { rafiSlamImpactFor } from './rafiFlankSlam'; // 挟み斬りの叩きつけの段ごとの重さ(音・揺れだけ)
 import { pickUriMove, uriSweepInnerRadius, URI_PHASE_HP_THRESHOLD } from './uriScript';
 import {
   URI_FIRE, uriRetreatTarget, uriRetreatEase, uriOrbitPosition, planUriRingFlames, planUriSweepFlames,
@@ -147,6 +148,9 @@ export interface AngelSfx {
   alert: (gain?: number) => void;
   // ラフィの挟み斬りの着地(跳びかかりの着地SE 'jump-land' の流用)。
   land: () => void;
+  // ラフィの挟み斬りの叩きつけ(帯へ刃を叩きつける重い一撃・既存の素材 'heavy-impact' を低く流用)。rate=再生速度(段ごとに低く)。
+  // withLand=true(3段目)は着地の音('jump-land')も重ねる(跳んだ着地の land とは別に数える)。
+  slam: (rate?: number, withLand?: boolean) => void;
   // v0.25.3700(社長指示・プレイヤー近似流用): 技SEの追加分。全て () => void。
   shot: (rate?: number) => void;      // 弾発射(playSfx('handgun-fire'))。rate=再生速度(ピッチ・省略=等倍)
   thrust: () => void;    // 突き(playSfx('thor-thrust'))
@@ -165,7 +169,7 @@ export interface AngelSfx {
 export const NOOP_ANGEL_SFX: AngelSfx = {
   counter: () => {}, reward: () => {}, sweep: () => {}, alert: () => {},
   shot: () => {}, thrust: () => {}, dashSlash: () => {}, slashHit: () => {}, beam: () => {}, iceBurst: () => {}, throw: () => {},
-  summon: () => {}, skylight: () => {}, skylightLow: () => {}, land: () => {}, swordRise: () => {},
+  summon: () => {}, skylight: () => {}, skylightLow: () => {}, land: () => {}, slam: () => {}, swordRise: () => {},
 };
 void BOSS_ALERT_SFX_KEY; // (呼び出し側=useGameLoop.tsがplaySfx(BOSS_ALERT_SFX_KEY)をalertへ配線する)
 
@@ -2361,6 +2365,13 @@ export const runRafiTick = (
         }],
       }));
       patch.bossState = 'sweep'; patch.bossStateUntil = newGameTime + RF_T.sweep.active;
+      // ★挟み斬りの段だけ: 帯へ叩きつける重さ=画面の揺れ(下向き)と重い打撃音(絵と音だけ・判定と時刻は上のまま)。
+      //   段が進むほど重く(音を低く・揺れを強く長く)。3段目は着地の音も重ねる。
+      if ((rafi.rFlankStep ?? 0) > 0) {
+        const imp = rafiSlamImpactFor(rafi.rFlankStep ?? 1);
+        sfx.slam(imp.rate, imp.landToo);
+        useGameStore.getState().triggerShake(imp.shakeMs, imp.shakeMag, 0, 1);
+      }
     }
   } else if (st === 'sweep') {
     // ★v0.25.3591(監査 B-6): **同じ薙ぎを持つミゲル/ウリ/スリィエル/アクラシエルには実行中の
