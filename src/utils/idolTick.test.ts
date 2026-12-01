@@ -430,6 +430,43 @@ describe('フェーズの扱い(報告事項)', () => {
     g.step();
     expect(g.st.wavePending).toBe(true);
   });
+  // 第二波の溜めは waveDelayMs(表の溜めより短い)。描画は溜めの頭(bossWindupStartAt)〜明けで流星を流すので、
+  // 第二波の溜めに入った瞬間に頭が打ち直されていること(=流星が途中から出ない)を固定する。
+  for (const m of ['aim', 'fan', 'snipe'] as const) {
+    it(`第二波(${m})の溜めの頭=第二波の溜めに入った時刻・長さ=waveDelayMs`, () => {
+      const g = setup(250);
+      useGameStore.setState(s => ({
+        enemies: s.enemies.map(e => ({ ...e, health: Math.round(e.maxHealth * IDOL_TUNING.phaseHpThreshold * 0.5) })),
+      }));
+      g.step();
+      requestIdolMovePlay(m, { solo: false, loop: false });
+      g.step();
+      const ws = `idol-${m}-windup`;
+      expect(g.state()).toBe(ws);
+      let left = false;
+      let ok = false;
+      for (let i = 0; i < 300; i++) {
+        g.step(10);
+        const st = g.state();
+        if (st !== ws) { left = true; continue; }
+        if (left) {
+          const b = useGameStore.getState().enemies[0];
+          expect(b.bossWindupStartAt).toBe(g.now());
+          expect((b.bossStateUntil ?? 0) - (b.bossWindupStartAt ?? 0)).toBe(IDOL_TUNING.waveDelayMs);
+          ok = true; break;
+        }
+      }
+      expect(ok, '第二波の溜めに入らなかった').toBe(true);
+    });
+  }
+  it('描画: aim/fan/snipe の溜めの予告は溜めの頭〜明けで進む(表の溜めで割らない)', () => {
+    const src = Object.values(import.meta.glob('../pixi/pixiScene.ts', { eager: true, import: 'default', query: '?raw' }) as Record<string, string>)[0] ?? '';
+    for (const st of ['idol-aim-windup', 'idol-fan-windup', 'idol-snipe-windup']) {
+      const i = src.indexOf(`if (bs === '${st}'`);
+      expect(i, st).toBeGreaterThan(0);
+      expect(src.slice(i, i + 600), st).toMatch(/telegraphProgress01\(gameTime, e\.bossWindupStartAt, e\.bossStateUntil\)/);
+    }
+  });
 });
 
 // v0.25.2895(バッチ2 B1): 他のボス(裏ボス/天使)と同じ掟でトラップ拘束(rootUntil)を止める。

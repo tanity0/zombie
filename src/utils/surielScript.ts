@@ -179,6 +179,16 @@ export const SURIEL_QUAD_RING_VIS_SCALE = 1.4;
 export const SURIEL_QUAD_RING_HIT_R = SURIEL_RING_VIS_D * SURIEL_QUAD_RING_VIS_SCALE / 2;
 
 /**
+ * その周の赤い予告の輪(=金環が1周で通る道)。半径 radius ± SURIEL_QUAD_RING_HIT_R(判定=surielQuadRingHits と同じ定数)。
+ * inner=0 は中まで塗った円(半径が当たりの半幅より小さい周)。
+ * 自機の半径は足さない(ほかの技と同じ作法: 赤は技の形、判定は「赤に体が触れたら当たる」=中心が形+自機の半径の内側)。
+ */
+export const surielQuadLapTelegraphBand = (lap: SurielQuadLap): { inner: number; outer: number } => ({
+  inner: Math.max(0, lap.radius - SURIEL_QUAD_RING_HIT_R),
+  outer: lap.radius + SURIEL_QUAD_RING_HIT_R,
+});
+
+/**
  * 金環そのものに (x,y,半径r) の相手が触れているか。金環は1フレームに100px以上進むことがあるので、
  * 前のフレームの位置 (ax,ay) から今の位置 (bx,by) までを結んだカプセル(半径 SURIEL_QUAD_RING_HIT_R)で見る
  * (すり抜け防止)。1〜4周目とも同じ。

@@ -186,3 +186,15 @@ describe('三位の槍(ストアを回す)', () => {
     expect(g.jb().jTrinityReadyAt).toBeCloseTo(g.t() + JB_T.trinity.cdMs, 0);
   });
 });
+
+describe('三位の槍の赤い帯: 薄い下地を付けない(頂点→中心も縁→中心と同じ流星だけ)', () => {
+  it('drawJibrilTrinityLances は帯に窓の濃さの下限(winFloor)を渡さない', () => {
+    const src = Object.values(import.meta.glob('../pixi/pixiScene.ts', { eager: true, import: 'default', query: '?raw' }) as Record<string, string>)[0] ?? '';
+    const i = src.indexOf('private drawJibrilTrinityLances(');
+    expect(i).toBeGreaterThan(0);
+    const body = src.slice(i, src.indexOf('\n  }\n', i));
+    const calls = body.match(/this\.drawAngelZoneCapsule\([^;]*\);/g) ?? [];
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    for (const c of calls) expect(c, c).toMatch(/, style\);$/);
+  });
+});

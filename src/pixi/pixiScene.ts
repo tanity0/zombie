@@ -287,7 +287,7 @@ import { phillCageInitialRadiusPx, phillWingcomboRed, phillRingtossRed, phillGol
 // スリィエル: 環の射出 Phase2 の2本目の時刻(社長指示2026-11-30「0.5秒ずらして」)=判定(angelBossTick)と同じ関数を読む。
 import {
   surielRingshotTimes, SURIEL_RING2_DELAY_MS, surielQuadLapPos, surielQuadGapPos, surielQuadLapAngle,
-  SURIEL_RING_VIS_D, SURIEL_QUAD_RING_VIS_SCALE, SURIEL_QUAD_RING_HIT_R,
+  SURIEL_RING_VIS_D, SURIEL_QUAD_RING_VIS_SCALE, SURIEL_QUAD_RING_HIT_R, surielQuadLapTelegraphBand,
 } from '../utils/surielScript';
 import {
   miguelSwordRainTelegraphProg, MIGUEL_SWORDRAIN_LINGER_MS, MIGUEL_SWORDRAIN_FADE_MS, type MiguelSwordRainLive,
@@ -34934,7 +34934,11 @@ export class PixiScene {
       const gunMz = (aimX: number) => idolGunMuzzle(cx, fb.footY, aimX - cx);
       // T6: 狙い撃ち(終点リング無し=遠隔が通る・本体は来ない)。
       if (bs === 'idol-aim-windup') {
-        const prog = Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / idolAimWindupVis()));
+        // 進み=実際の溜めの頭(bossWindupStartAt)〜明け。Phase2の第二波は溜めが短い(waveDelayMs)ので、
+        // 表の溜めで割ると流星が途中から出る(出る=溜め開始の掟)。頭が無い時だけ表の溜めで引く(追尾弾と同じ作法)。
+        const prog = e.bossWindupStartAt !== undefined
+          ? telegraphProgress01(gameTime, e.bossWindupStartAt, e.bossStateUntil)
+          : Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / idolAimWindupVis()));
         // ★v0.25.3978: 狙い=**tickが書いたヘイト対象(aiTarget)**を読む(守護霊を狙う時に赤だけが
         // プレイヤー向きになる嘘を修正)。未書込の1フレームだけプレイヤーへフォールバック。
         const pl = useGameStore.getState().player;
@@ -34944,7 +34948,10 @@ export class PixiScene {
       }
       // T6が扇状に3本(Phase2で5本): 連射。
       if (bs === 'idol-fan-windup') {
-        const prog = Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / idolFanWindupVis()));
+        // 進み=実際の溜めの頭〜明け(第二波の短い溜めでも流星が頭から出る・idol-aim-windup と同じ)。
+        const prog = e.bossWindupStartAt !== undefined
+          ? telegraphProgress01(gameTime, e.bossWindupStartAt, e.bossStateUntil)
+          : Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / idolFanWindupVis()));
         // ★v0.25.3978: 狙い=tickが書いたヘイト対象(aiTarget)。詳細はidol-aim-windup側のコメント。
         const pl = useGameStore.getState().player;
         const ax = e.aiTargetX ?? (pl.x + pl.width / 2), ay = e.aiTargetY ?? (pl.y + pl.height / 2);
@@ -34963,7 +34970,10 @@ export class PixiScene {
       // T2帯(長): 狙撃線。**溜め開始でロックした2点(aiFrom→aiTarget)をそのまま描く**ので、
       // 赤帯と当たり判定(idolTick の distToSegment)は同じ線・同じ半幅で厳密に一致する。
       if (bs === 'idol-snipe-windup' && e.aiTargetX !== undefined && e.aiTargetY !== undefined) {
-        const prog = Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / IDOL_TIMING.snipe.windup));
+        // 進み=実際の溜めの頭〜明け(第二波の短い溜めでも流星が頭から出る・idol-aim-windup と同じ)。
+        const prog = e.bossWindupStartAt !== undefined
+          ? telegraphProgress01(gameTime, e.bossWindupStartAt, e.bossStateUntil)
+          : Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / IDOL_TIMING.snipe.windup));
         // ★v0.25.3591: idolの狙撃も**カウンター不可**(馬乗りの懲罰狙撃と同じ裁定・同じ輸入元)=紫。
         this.drawAngelZoneCapsule(view, o, e.aiFromX ?? cx, e.aiFromY ?? cy, e.aiTargetX, e.aiTargetY, IDOL_TUNING.shape.snipeHalfWidth, prog, now, 0, undefined, telegraphStyleFor(e.type), 0x9333ea, 0xa855f7);
       }
@@ -35616,11 +35626,14 @@ export class PixiScene {
       // ---- スリィエル: 四重の金環(社長指示2026-11-30)。周ごとに、その周が通る円/輪の帯へ赤い流星 ----
       //   溜め(1周目=技の溜め / 2〜4周目=周の間)=外→内へ流れて、消え切った瞬間にその周の判定が始まる。
       //   回っている間(判定が毎フレーム生きている)は回転斬と同じく同じ帯を周期ループさせ続ける(§11-4)。
-      //   形は判定と同じ Enemy.surielQuad.laps(angelBossTick が書いた値をそのまま読む=分類①)。
+      //   形は判定と同じ Enemy.surielQuad.laps の半径 ± SURIEL_QUAD_RING_HIT_R(surielQuadLapTelegraphBand=分類①)。
       else if (scriptActive && e.type === 'suriel' && (bs === 'quadring-windup' || bs === 'quadring-spin') && e.surielQuad) {
         const q = e.surielQuad;
-        const lap = q.laps[q.lap];
-        if (lap) {
+        const qLap = q.laps[q.lap];
+        if (qLap) {
+          // 赤の輪=金環がこの周で通る道(半径 ± 金環の当たりの半幅・判定 surielQuadRingHits と同じ定数を読む)。
+          const qBand = surielQuadLapTelegraphBand(qLap);
+          const lap = { cx: qLap.cx, cy: qLap.cy, inner: qBand.inner, outer: qBand.outer };
           const qStyle = telegraphStyleFor(e.type);
           const pulse = 0.5 + 0.5 * Math.sin(now / qStyle.pulseMs);
           const qWind = bs === 'quadring-windup';
@@ -38490,10 +38503,8 @@ export class PixiScene {
       tr.verts.forEach((v, i) => {
         const end = tr.ends[i];
         if (!end) return;
-        // 頂点→中心の側だけ、溜めの最初の30%は窓の濃さに下限0.35=現れる前から「どこから来るか」が線の全長で読める。
-        // 30%を過ぎたら下限を慣性つきで抜く(10%ぶんで0へ・パッと消さない)。出る時刻・消え切る時刻は変わらない(窓の流れは同じ)。
-        const fl = erase !== undefined ? 0 : prog < 0.3 ? 0.35 : prog < 0.4 ? 0.35 * (1 - Math.pow((prog - 0.3) / 0.1, 2)) : 0;
-        this.drawAngelZoneCapsule(view, o, v.x, v.y, tr.cx, tr.cy, hw, prog, now, i * 2, erase, style, undefined, undefined, fl);
+        // 頂点→中心の帯も縁→中心と同じ流星だけ(全長に出る薄い下地は付けない=「赤帯の薄い下地はいらない」の決め)。
+        this.drawAngelZoneCapsule(view, o, v.x, v.y, tr.cx, tr.cy, hw, prog, now, i * 2, erase, style);
         this.drawAngelZoneCapsule(view, o, end.x, end.y, tr.cx, tr.cy, hw, prog, now, i * 2 + 1, erase, style);
       });
     }

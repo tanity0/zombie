@@ -6,6 +6,7 @@ import {
   surielQuadLapAngle, surielQuadLapPos, surielQuadLapVel, surielQuadGapPos, surielQuadStartAngles, SURIEL_QUAD_DIRS,
   pickSurielMove, surielMoveEligible, SURIEL_MOVE_WEIGHTS, SURIEL_QUADRING_CD_MS, SURIEL_QUADRING_LAPS,
   SURIEL_RING2_DELAY_MS, surielQuadRingHits, SURIEL_QUAD_RING_HIT_R, SURIEL_RING_VIS_D, SURIEL_QUAD_RING_VIS_SCALE,
+  surielQuadLapTelegraphBand,
 } from './surielScript';
 import { ANGEL_SURIEL_TUNING as SR_T } from './angelScript';
 import { counterMoveKeyOf, counterWeightOf, COUNTER_MOVE_ROWS } from './postureChip';
@@ -153,6 +154,50 @@ describe('四重の金環: 判定は金環そのもの(社長指示2026-11-30「
     // 四重の金環の州の間は、金環の絵の回転の中心を輪の中心(素材の上から48.5px)へ寄せる=縁取りの中心と輪の中心を揃える。
     expect(src).toMatch(/const SURIEL_RING_HOOP_ANCHOR_Y = 48\.5 \/ 128;/);
     expect(src).toMatch(/views\.ring1\.anchor\.set\(0\.5, ancY\)/);
+  });
+});
+
+describe('四重の金環: 赤い予告の輪=金環が通る道(赤いのに当たらない/赤くないのに当たる、を作らない)', () => {
+  const PR = 12;
+  it('輪=半径 ± 金環の当たりの半幅。1周目も輪(中まで塗らない)', () => {
+    const laps = surielQuadLaps(30, -40, 0, 0, ARENA, SR_T.ringspin.radius, HW);
+    for (const l of laps) {
+      const b = surielQuadLapTelegraphBand(l);
+      expect(b.outer).toBeCloseTo(l.radius + SURIEL_QUAD_RING_HIT_R, 9);
+      expect(b.inner).toBeCloseTo(Math.max(0, l.radius - SURIEL_QUAD_RING_HIT_R), 9);
+    }
+    expect(surielQuadLapTelegraphBand(laps[0]).inner).toBeGreaterThan(0);
+  });
+
+  it('赤の縁+自機の半径の内側は、金環が来れば当たる/外側は1周のどこでも当たらない(1〜4周目)', () => {
+    const laps = surielQuadLaps(0, 0, 0, 0, ARENA, SR_T.ringspin.radius, HW);
+    for (let k = 0; k < 4; k++) {
+      const l = laps[k];
+      const b = surielQuadLapTelegraphBand(l);
+      // 1周を細かく刻んだ金環の通り道(連続フレームのカプセル)のどれかに触れるか
+      const N = 720;
+      const hitAny = (x: number, y: number): boolean => {
+        for (let i = 0; i < N; i++) {
+          const p0 = surielQuadLapPos(l, k, 0, i / N), p1 = surielQuadLapPos(l, k, 0, (i + 1) / N);
+          if (surielQuadRingHits(p0.x, p0.y, p1.x, p1.y, x, y, PR)) return true;
+        }
+        return false;
+      };
+      for (const ang of [0.3, 2.1, 4.4]) {
+        const c = Math.cos(ang), sn = Math.sin(ang);
+        expect(hitAny(l.cx + c * (b.outer + PR - 0.5), l.cy + sn * (b.outer + PR - 0.5)), `lap${k + 1} 外縁の内`).toBe(true);
+        expect(hitAny(l.cx + c * (b.outer + PR + 0.5), l.cy + sn * (b.outer + PR + 0.5)), `lap${k + 1} 外縁の外`).toBe(false);
+        if (b.inner - PR > 1) {
+          expect(hitAny(l.cx + c * (b.inner - PR + 0.5), l.cy + sn * (b.inner - PR + 0.5)), `lap${k + 1} 内縁の内`).toBe(true);
+          expect(hitAny(l.cx + c * (b.inner - PR - 0.5), l.cy + sn * (b.inner - PR - 0.5)), `lap${k + 1} 内縁の外`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('描画は輪の内外を surielQuadLapTelegraphBand から作る(自前の半幅を持たない)', () => {
+    const src = Object.values(import.meta.glob('../pixi/pixiScene.ts', { eager: true, import: 'default', query: '?raw' }) as Record<string, string>)[0] ?? '';
+    expect(src).toMatch(/const qBand = surielQuadLapTelegraphBand\(qLap\);/);
   });
 });
 

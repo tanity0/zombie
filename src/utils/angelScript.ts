@@ -257,7 +257,7 @@ export interface AngelSurielTuning extends AngelSharedHolder {
   /**
    * 四重の金環(社長指示2026-11-30): 金環が高速で1周する攻撃を半径を変えて4回。
    * windup=1周目の溜め(技の溜め)/gapMs=2〜4周目の溜め(周の間)/lapMs=1周の判定時間/
-   * halfWidth=2〜4周目の輪の帯の半幅(1周目は回転斬と同じ円)。半径は surielScript.surielQuadLaps が決める。
+   * halfWidth=各周の半径を決める時の余白(surielScript.surielQuadLaps)。赤い予告の輪の半幅は金環の当たりの半幅(surielQuadLapTelegraphBand)。
    */
   quadring: { windup: number; gapMs: number; lapMs: number; recover: number; halfWidth: number };
   /** 本体の薙ぎ(前方カプセル)。 */
@@ -279,7 +279,7 @@ export const ANGEL_SURIEL_TUNING: AngelSurielTuning = {
   // radius 92→200 = v0.25.3590 貼り戻し(社長確定)。
   ringspin: { windup: 800, active: 600, recover: withRecoverFloor(700), radius: 200 },
   // 四重の金環: windup/recover は回転斬の値を流用。1周0.5秒・周の間0.25秒(設計チャットの決め)。
-  // halfWidth 27 = 予告の帯の半幅(金環の絵の半径・surielScript.SURIEL_RING_VIS_D=54 の半分)=金環が通り得る道。判定は金環そのもの(SURIEL_QUAD_RING_HIT_R)。
+  // halfWidth 27 = 各周の半径を決める余白(金環の絵の半径・surielScript.SURIEL_RING_VIS_D=54 の半分)。判定と赤い予告の輪の半幅は金環そのもの(SURIEL_QUAD_RING_HIT_R)。
   quadring: { windup: 800, gapMs: 250, lapMs: 500, recover: withRecoverFloor(700), halfWidth: 27 },
   sweep: { windup: 800, active: 220, recover: withRecoverFloor(650), range: 310, halfWidth: 40 },
   // ★v0.25.3590 貼り戻し+手書き「10連射に変更」: windup300/recover100を1発のサイクルとして
