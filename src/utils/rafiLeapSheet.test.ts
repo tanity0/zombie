@@ -1,9 +1,10 @@
 // ★ラフィの飛び掛かりのシート(社長支給2026-09-29「ジャンプ幅は入ってないので考慮して」)。
 import { describe, it, expect } from 'vitest';
 import angelTickSrc from './angelBossTick.ts?raw';
+import { RAFI_BLADE_NATIVE_ANGLE, SKADI_BLADE_NATIVE_ANGLE } from './bladeArt';
 import { BOSS_PHASE_SHEETS, ENEMY_FRAME_OFFSETS, ENEMY_IDLE_BODY_H, bossPhaseFor, bossPhaseFrame, bossPhaseStateOf } from './enemySheets';
 import {
-  rafiSlamRaise, rafiSlamSideOf, rafiSlamWindupPose, rafiSlamAfterPose, rafiSlamStartPose, rafiSlamDustPuffs, rafiSlamCracks, rafiSlamSeed,
+  rafiSlamRaise, rafiSlamSideOf, rafiSlamBladeMirror, rafiSlamWindupPose, rafiSlamAfterPose, rafiSlamStartPose, rafiSlamDustPuffs, rafiSlamCracks, rafiSlamSeed,
   rafiSlamSinkPx, rafiSlamRaiseEndMs, rafiSlamDownStartMs, rafiSlamWaveFrac, rafiSlamWaveAt, rafiSlamImpactFor, rafiSlamPuffSizeAt,
   RAFI_SLAM_SINK_PX, RAFI_SLAM_SINK_TOTAL_MS, RAFI_SLAM_SINK_DOWN_MS, RAFI_SLAM_DOWN_MS, RAFI_SLAM_HOLD_MS, RAFI_SLAM_LAND_HOLD_MS,
   RAFI_SLAM_REBOUND_MS, RAFI_SLAM_SETTLE_MS, RAFI_SLAM_SETTLE_PX, RAFI_SLAM_REARM_MS, RAFI_SLAM_LIFT_HIGH_PX, RAFI_SLAM_HEAD_FRAC,
@@ -183,5 +184,29 @@ describe('ラフィの挟み斬り: 切り裂き=帯へ叩きつける(絵だけ
     expect([1, 2, 3].map(k => rafiSlamImpactFor(k).rate)).toEqual([0.95, 0.80, 0.65]);
     expect([1, 2, 3].map(k => rafiSlamImpactFor(k).shakeMag)).toEqual([6, 10, 16]);
     expect([1, 2, 3].map(k => rafiSlamImpactFor(k).landToo)).toEqual([false, false, true]);
+  });
+});
+
+describe('ラフィの骨の刃の向き(社長指示2026-12-01「左から叩く際に、骨の上下が逆」「投げる時、骨の尖ってる方を前に」)', () => {
+  it('叩きつけの刃の鏡映: 右へ叩くは等倍(+1)、左へ叩くは裏返し(-1)=左右で同じ側(棘)が振り下ろしの先に来る', () => {
+    expect(rafiSlamBladeMirror(rafiSlamRaise(0, 0, 300, 0))).toBe(1);
+    expect(rafiSlamBladeMirror(rafiSlamRaise(0, 0, -300, 0))).toBe(-1);
+    // 斜めも左右で決まる(右下・右上=+1 / 左下・左上=-1)
+    expect(rafiSlamBladeMirror(rafiSlamRaise(0, 0, 300, 200))).toBe(1);
+    expect(rafiSlamBladeMirror(rafiSlamRaise(0, 0, 300, -200))).toBe(1);
+    expect(rafiSlamBladeMirror(rafiSlamRaise(0, 0, -300, 200))).toBe(-1);
+    expect(rafiSlamBladeMirror(rafiSlamRaise(0, 0, -300, -200))).toBe(-1);
+  });
+  it('鏡映は振り下ろしの回る向きに従う(全方向で 符号 = -振り上げる側)=上下の帯でも振りと絵が食い違わない', () => {
+    for (let deg = -180; deg < 180; deg += 5) {
+      const a = deg * Math.PI / 180;
+      const r = rafiSlamRaise(0, 0, Math.cos(a) * 300, Math.sin(a) * 300);
+      expect(rafiSlamBladeMirror(r)).toBe(-rafiSlamSideOf(r));
+    }
+  });
+  it('飛ぶ骨は下の細い尾(尖った先)を進む向きへ向ける=絵の中心→尾の先(下やや右)。氷の刃の値は変えない', () => {
+    expect(RAFI_BLADE_NATIVE_ANGLE * 180 / Math.PI).toBeGreaterThan(75);
+    expect(RAFI_BLADE_NATIVE_ANGLE * 180 / Math.PI).toBeLessThan(90);
+    expect(SKADI_BLADE_NATIVE_ANGLE * 180 / Math.PI).toBeCloseTo(-62.8, 6);
   });
 });

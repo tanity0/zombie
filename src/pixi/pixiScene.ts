@@ -282,7 +282,7 @@ import {
   ANGEL_PHILL_TUNING as PH_T,
 } from '../utils/angelScript';
 import { rafiFlankSlashWindupMs, rafiSweepTelegraphProg } from '../utils/rafiScript'; // 挟み斬りの段ごとの溜め=予告の流星(判定と同じ1本)
-import { rafiSlamRaise, rafiSlamSideOf, rafiSlamWindupPose, rafiSlamAfterPose, rafiSlamSinkPx, rafiSlamDustPuffs, rafiSlamCracks, rafiSlamSeed, rafiSlamWaveFrac, RAFI_SLAM_WAVE_MS, RAFI_SLAM_PUSH_PX, RAFI_SLAM_HEAD_FRAC, RAFI_SLAM_SINK_TOTAL_MS, type RafiSlamPose } from '../utils/rafiFlankSlam'; // 挟み斬りの切り裂き=帯へ叩きつける絵(絵だけ)
+import { rafiSlamRaise, rafiSlamSideOf, rafiSlamBladeMirror, rafiSlamWindupPose, rafiSlamAfterPose, rafiSlamSinkPx, rafiSlamDustPuffs, rafiSlamCracks, rafiSlamSeed, rafiSlamWaveFrac, RAFI_SLAM_WAVE_MS, RAFI_SLAM_PUSH_PX, RAFI_SLAM_HEAD_FRAC, RAFI_SLAM_SINK_TOTAL_MS, type RafiSlamPose } from '../utils/rafiFlankSlam'; // 挟み斬りの切り裂き=帯へ叩きつける絵(絵だけ)
 // PACING_PUZZLE.md §10-12#17(フィル・羽根の檻/裁きの光/急降下の可視域クランプ=可視短辺の0.45倍上限)。
 import { phillCageInitialRadiusPx, phillWingcomboRed, phillRingtossRed, phillGoldringProg, phillLightrainDrawAt, phillLightrainProg } from '../utils/phillScript';
 // スリィエル: 環の射出 Phase2 の2本目の時刻(社長指示2026-11-30「0.5秒ずらして」)=判定(angelBossTick)と同じ関数を読む。
@@ -49308,7 +49308,10 @@ export class PixiScene {
     const baseX = keepOffset ? katana.position.x : pivotX;
     const baseY = keepOffset ? katana.position.y : pivotY;
     // 伸び縮みは使わない(薙ぎの振りの中腹の膨らみ scaleMult も外して等倍に戻す)。
-    katana.scale.set(RAFI_BLADE_SLASH_LENGTH / (RAFI_BLADE_SLASH_LEN_FRAC * Math.max(1, kref.width)));
+    // 左右だけは叩く向きで鏡映する(棘の並ぶ側を振り下ろしの進む側へ=左へ叩く時に骨の上下が逆さに見えない・rafiSlamBladeMirror)。
+    // 握り(RAFI_BLADE_GRIP_FRAC.x=0.5)は刃の軸の上=鏡映しても柄の位置は動かない。
+    const k = RAFI_BLADE_SLASH_LENGTH / (RAFI_BLADE_SLASH_LEN_FRAC * Math.max(1, kref.width));
+    katana.scale.set(k * rafiSlamBladeMirror(rafiSlamRaise(fx, fy, tx, ty)), k);
     katana.rotation = angle + pose.angleOffset - RAFI_BLADE_INTRINSIC_ANGLE;
     katana.position.set(baseX + ux * pose.alongPx, baseY + uy * pose.alongPx - pose.liftPx);
     // 構えが途切れた後の沈み+フェード(flushWeaponVanish)が、差し替えた後の高さから沈むように覚え直す。

@@ -89,6 +89,14 @@ export const rafiSlamRaise = (fx: number, fy: number, tx: number, ty: number): R
 /** 振り上げる側(+1/-1)。 */
 export const rafiSlamSideOf = (r: RafiSlamRaise): 1 | -1 => (r.offset < 0 ? -1 : 1);
 
+/**
+ * 骨の刃の絵の左右(刃の長さの軸に対する鏡映・スプライトの scale.x の符号)。社長指示2026-12-01「左から叩く際に、骨の上下が逆」。
+ * 絵の右側(棘が並ぶ側)を**振り下ろしで先に進む側**へ向ける: 振り下ろしの回転は角度が r.offset → 0 へ戻る向き(=−side)で、
+ * 回転が正の向きの時に前へ出るのは絵の右側なので、符号は −side。右へ叩く(side=−1)は +1=これまでどおり、左へ叩く(side=+1)は −1。
+ * 叩く向きだけで決まる(振りかぶり〜叩きつけ〜硬直の間ずっと同じ=途中で絵が裏返らない)。
+ */
+export const rafiSlamBladeMirror = (r: RafiSlamRaise): 1 | -1 => (rafiSlamSideOf(r) === 1 ? -1 : 1);
+
 export interface RafiSlamPose {
   /** 帯の向きに足す刃の角度(rad)。 */
   angleOffset: number;
