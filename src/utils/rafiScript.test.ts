@@ -21,7 +21,7 @@ describe('RAFI_MOVE_WEIGHTS — 間合い分担(v0.25.3593裁定)の不変条件
     }
   });
 
-  it('【裁定v0.25.3593】近距離(密着/近)は sweep/roll・中遠は jump/bone(+挟み斬りは近〜中)', () => {
+  it('【裁定v0.25.3593】近距離(密着/近)は sweep/roll・中遠は jump/bone(+挟み斬りは全ゾーン)', () => {
     for (const d of [60, 200]) {
       expect(rafiMoveEligible('jump', d, 2), `jump d=${d}`).toBe(false);
       expect(rafiMoveEligible('bone', d, 2), `bone d=${d}`).toBe(false);
@@ -34,11 +34,8 @@ describe('RAFI_MOVE_WEIGHTS — 間合い分担(v0.25.3593裁定)の不変条件
       expect(rafiMoveEligible('roll', d, 2), `roll d=${d}`).toBe(false);
       expect(rafiMoveEligible('sweep', d, 2), `sweep d=${d}`).toBe(false);
     }
-    // 挟み斬り: 近(200)と中(450)だけ。密着(60)は跳び越える間合いが無い/遠(900)は出ない。
-    expect(rafiMoveEligible('flank', 60, 2)).toBe(false);
-    expect(rafiMoveEligible('flank', 200, 2)).toBe(true);
-    expect(rafiMoveEligible('flank', 450, 2)).toBe(true);
-    expect(rafiMoveEligible('flank', 900, 2)).toBe(false);
+    // 挟み斬り: 全ゾーンで出る(社長指示2026-11-30「この技自体があまり出してこない」)。
+    for (const d of BAND_SAMPLES) expect(rafiMoveEligible('flank', d, 2), `flank d=${d}`).toBe(true);
   });
 
   it('全3技がアリーナの実効間合い(0〜565px)のどこかで発動しうる', () => {
@@ -80,21 +77,21 @@ describe('pickRafiMove', () => {
   it('注入した乱数で決定的に選べる(重み比例ルーレットの先頭=bone)', () => {
     expect(pickRafiMove(900, 1, true, () => 0)).toBe('bone');
   });
-  it('Phase1の密着はロール台本のみ(sweepはPhase2解禁のままという既存裁定の帰結)', () => {
+  it('Phase1の密着はロール台本+挟み斬り(sweepはPhase2解禁のままという既存裁定の帰結)', () => {
     const seen = new Set<RafiMove>();
     for (let i = 0; i < 200; i++) {
       const m = pickRafiMove(60, 1, true);
       if (m) seen.add(m);
     }
-    expect([...seen].sort()).toEqual(['roll']);
+    expect([...seen].sort()).toEqual(['flank', 'roll']);
   });
-  it('Phase2の密着は sweep / roll の2本立て(v0.25.3593裁定)', () => {
+  it('Phase2の密着は sweep / roll(v0.25.3593裁定)+挟み斬り', () => {
     const seen = new Set<RafiMove>();
     for (let i = 0; i < 600; i++) {
       const m = pickRafiMove(60, 2, true);
       if (m) seen.add(m);
     }
-    expect([...seen].sort()).toEqual(['roll', 'sweep']);
+    expect([...seen].sort()).toEqual(['flank', 'roll', 'sweep']);
   });
   it('中距離は jump / bone(v0.25.3593裁定)+挟み斬り', () => {
     const seen = new Set<RafiMove>();

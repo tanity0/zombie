@@ -1624,6 +1624,10 @@ export const BOSS_PHASE_SHEETS: readonly BossPhaseSheetSpec[] = [
       { state: 'flank-hop', seq: [3, 4, 5, 6, 7], mode: 'stretch', lift: 60 },
       // 2回目の跳びだけ低く鋭く(絵だけ・尺は同じ)。州名ではなく描画が rFlankStep=2 の宙でこの行を引く(pixiScene bossPhaseStateOf)。
       { state: 'flank-hop-low', seq: [4, 5, 6], mode: 'stretch', lift: 42, drawOnly: true },
+      // 3回目の前の一拍(flank-pause・体力50%以下だけ)=「終わったふり」(社長指示2026-11-30「ラフィ、推薦で」)。
+      //   2回目を振り抜いた最後のコマのまま止める。このシートの振り抜きは 10〜12(13〜は立ち直り)=最後の 12 を一枚で保つ。
+      //   体を沈める位置のずらしは描画側(pixiScene rafiFlankPauseSinkPx)。伸び縮みはしない。
+      { state: 'flank-pause', seq: [12], mode: 'stretch' },
     ],
   },
   // ★ラフィの魔法系(社長支給2026-09-29「**ラフィのその他魔法系**」)。8コマ(支給 1152×153 → 上の空き3行を落として **144×150**・0.69MB)。

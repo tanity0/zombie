@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6011', items: ['ラフィは挟み斬りをよく使うようになった。三撃目の前は、振り抜いた姿勢のまま止まって終わったふりをする']},
   { version: '0.25.6010', items: ['ミゲルの剣雨十字は、どこから振っても縦と横がひとつの点で交わり、十の字になる']},
   { version: '0.25.6009', items: ['ジブリールの新しい技「三位の槍」。一瞬消えて、三体に分かれて取り囲み、中心へ向けて三本のランスを同時に放つ。本物は一体だけ']},
   { version: '0.25.6008', items: [

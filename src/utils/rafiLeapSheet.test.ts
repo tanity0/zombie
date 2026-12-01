@@ -41,6 +41,21 @@ describe('ラフィの飛び掛かり', () => {
   });
 });
 
+describe('ラフィの挟み斬り: 3回目の前の一拍(flank-pause)=「終わったふり」', () => {
+  it('一拍の間は振り抜きの最後のコマ(12)で止まったまま(伸び縮み・浮きなし)。州名は台本に実在する', () => {
+    const hit = bossPhaseFor('rafi', 'flank-pause');
+    expect(hit?.spec.name).toBe('rafi-leap');
+    expect(angelTickSrc.includes("'flank-pause'")).toBe(true);
+    const ph = hit!.phase;
+    expect(ph.seq).toEqual([12]);
+    expect(ph.lift).toBeUndefined();
+    // 振り抜き(着地の回転斬りの硬直 8〜15 のうち、立ち直り 13〜 の直前=振り抜きの最後)と同じコマ
+    const rec = bossPhaseFor('rafi', 'jump-recover')!.phase;
+    expect(rec.seq.indexOf(12)).toBe(rec.seq.indexOf(13) - 1);
+    for (const p of [0, 0.25, 0.5, 0.75, 0.999]) for (const ms of [0, 300, 590]) expect(bossPhaseFrame(ph, p, ms, 90)).toBe(12);
+  });
+});
+
 describe('ラフィの魔法系', () => {
   it('骨刃・ロール後の速い刃がこのシートを引く(薙ぎ払いとロールは待機のまま)。州名は台本に実在する', () => {
     for (const st of ['bone-windup', 'bone', 'bone-recover', 'quickblades-windup', 'quickblades-recover']) {

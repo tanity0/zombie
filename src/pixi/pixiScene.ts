@@ -4498,6 +4498,28 @@ const rafiFlankLandSinkPx = (e: Enemy, gameTime: number): number => {
   const start = (e.bossStateUntil ?? gameTime) - rafiFlankSlashWindupMs(e.rFlankStep ?? 0, RF_T.sweep.windup, RF_T.flank.thirdExtraWindupMs);
   return RAFI_FLANK_LAND_SINK_PX * Math.sin(Math.PI * (gameTime - start) / RAFI_FLANK_LAND_MS);
 };
+/** 3回目の前の一拍(flank-pause)で体を沈める深さ(px・位置のずらし)。「終わったふり」=振り抜いたまま力を抜く。 */
+const RAFI_FLANK_PAUSE_SINK_PX = 3;
+/** 一拍の頭で沈み切るまで(ease-out)。 */
+const RAFI_FLANK_PAUSE_SINK_IN_MS = 200;
+/** 3回目の溜めに入った瞬間から戻し切るまで(ease-in-out)。 */
+const RAFI_FLANK_PAUSE_SINK_OUT_MS = 150;
+/** 一拍の沈み(下へ+px)。一拍の間は沈み、3回目の溜めの頭で戻す。判定・時刻は読むだけ。 */
+const rafiFlankPauseSinkPx = (e: Enemy, gameTime: number): number => {
+  if (e.type !== 'rafi') return 0;
+  if (e.bossState === 'flank-pause') {
+    const el = RF_T.flank.thirdGapMs - ((e.bossStateUntil ?? gameTime) - gameTime);
+    const u = Math.max(0, Math.min(1, el / RAFI_FLANK_PAUSE_SINK_IN_MS));
+    return RAFI_FLANK_PAUSE_SINK_PX * (1 - (1 - u) * (1 - u) * (1 - u));
+  }
+  if (e.bossState === 'sweep-windup' && e.rFlankStep === 3) {
+    const start = (e.bossStateUntil ?? gameTime) - rafiFlankSlashWindupMs(3, RF_T.sweep.windup, RF_T.flank.thirdExtraWindupMs);
+    const u = Math.max(0, Math.min(1, (gameTime - start) / RAFI_FLANK_PAUSE_SINK_OUT_MS));
+    if (u >= 1) return 0;
+    return RAFI_FLANK_PAUSE_SINK_PX * (1 - u * u * (3 - 2 * u));
+  }
+  return 0;
+};
 /** 挟み斬りの宙で、プレイヤーの頭上を越える間(弧の真ん中)=手前に描く(鞭の叩きつけの ohV.front と同じ扱い)。 */
 const rafiFlankOverhead = (e: Enemy, gameTime: number): boolean => {
   if (e.type !== 'rafi' || e.bossState !== 'flank-hop') return false;
@@ -31731,7 +31753,9 @@ export class PixiScene {
         ? IDOL_LEAP_CROUCH_SINK_PX * Math.sin(Math.min(1, telegraphProgress01(gameTime, e.bossWindupStartAt, e.bossStateUntil) / 0.45) * Math.PI / 2)
         : 0)
         // ★ラフィの挟み斬りの着地: 着地から120msだけ体を沈めて戻す(位置のずらし・歪みではない=重さの見せ方)。
-        + rafiFlankLandSinkPx(e, gameTime);
+        + rafiFlankLandSinkPx(e, gameTime)
+        // ★挟み斬りの3回目の前の一拍: 振り抜いたまま3px沈め、3回目の溜めの頭で戻す(位置のずらし・歪みではない)。
+        + rafiFlankPauseSinkPx(e, gameTime);
       // PACING_PUZZLE.md §10-4(浮遊)+§10-19(登場シーン)。視覚のみ=e.y/当たり判定は不変
       // (CLAUDE.md Y方向5点チェック: 地平線フェード/擬似遠近は上で既に対象外化。可視域/移動可能帯は
       // e.x/e.yそのものを一切動かさないため無関係。this.phillIntroState()が登場時の羽根撒きも駆動する)。
@@ -35371,7 +35395,7 @@ export class PixiScene {
       }
       // ---- ジブリル(§6.28-16 ①): ランタンを常に手元に掲げる(windup/実行/硬直=消さない・掟W9) ----
       // ---- ラフィ(§6.28-8・M57新規): 薙ぎ(Phase2)=T3帯+骨刃を振る絵 ----
-      else if (scriptActive && e.type === 'rafi' && (bs === 'sweep-windup' || bs === 'sweep' || bs === 'sweep-recover')) {
+      else if (scriptActive && e.type === 'rafi' && (bs === 'sweep-windup' || bs === 'sweep' || bs === 'sweep-recover' || bs === 'flank-pause')) {
         const fx = e.aiFromX ?? cx, fy = e.aiFromY ?? cy;
         const tx = e.aiTargetX ?? cx, ty = e.aiTargetY ?? cy;
         if (bs === 'sweep-windup') {
@@ -35389,6 +35413,8 @@ export class PixiScene {
           this.drawRafiSlash(e.id, fx, fy, tx, ty, TG_SRC.rafiSweepHalfWidth(), activeProg, true, true, fb.footX, fb.footY - fb.boxH * 0.5, 'wide');
         } else {
           // 硬直中も武器を消さない(掟W9): 振り切った姿勢のまま静止。
+          // ★挟み斬りの3回目の前の一拍(flank-pause)も同じ扱い=2回目を振り抜いた姿勢のまま刃を出しておく
+          //   (向きは2回目の帯=aiFrom/aiTarget のまま。一拍の終わりに薄れ、3回目の溜めの頭から出直す)。
           const swordAlpha = swordFadeOutAlpha((e.bossStateUntil ?? gameTime) - gameTime);
           this.drawRafiKatanaReady(
             e.id, fb.footX, fb.footY - fb.boxH * 0.5, fx, fy, tx, ty, swordAlpha, 'wide', 1, 0, now,
@@ -35895,7 +35921,7 @@ export class PixiScene {
         const sweepWind = bs === 'sweep-windup', sweepActive = bs === 'sweep';
         this.latchSwordCompletion(
           `${e.id}:rafi-sweep-complete`, sweepWind || sweepActive,
-          sweepWind || sweepActive || bs === 'sweep-recover', sweepWind ? swordRemain : 0,
+          sweepWind || sweepActive || bs === 'sweep-recover' || bs === 'flank-pause', sweepWind ? swordRemain : 0,
           sweepWind ? HB_TH.harai.active : sweepActive ? swordRemain : HB_TH.harai.active, now,
           this.rafiSlashFx, RAFI_BLADE_GRIP_FRAC, RAFI_BLADE_INTRINSIC_ANGLE,
           RAFI_BLADE_SLASH_LEN_FRAC, RAFI_BLADE_SLASH_LENGTH, 'rafi-blade',

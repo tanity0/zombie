@@ -207,9 +207,10 @@ export const ANGEL_RAFI_TUNING: AngelRafiTuning = {
   // 刃はlaunchDelayMs後に射出(既存骨刃の1000msと違い短い=「高速で飛んでくる」の正体)。
   roll: { rollMs: 300, rollDist: 190 },
   quickblades: { windup: 350, count: 2, gapMs: 120, launchDelayMs: 250, sideOffsetPx: 40, recover: withRecoverFloor(900) },
-  // ★挟み斬り: 数値は叩き台(設計チャットの決め=踏み切り0.2秒・跳び0.3秒・CD12秒・3回目は体力50%以下で溜め+0.3秒)。
+  // ★挟み斬り: 数値は叩き台(設計チャットの決め=踏み切り0.2秒・跳び0.3秒・3回目は体力50%以下で溜め+0.3秒)。
+  // CD は 12秒→8秒(社長指示2026-11-30「この技自体があまり出してこない」)。
   // landDistPx=110 は薙ぎの帯(310)の内側=着地してすぐ振れば届く距離。thirdGapMs=600 は通常の段の間(踏み切り200+跳び300=500)より少し長い。
-  flank: { takeoffMs: 200, hopMs: 300, landDistPx: 110, cdMs: 12000, thirdHpFrac: 0.5, thirdExtraWindupMs: 300, thirdGapMs: 600 },
+  flank: { takeoffMs: 200, hopMs: 300, landDistPx: 110, cdMs: 8000, thirdHpFrac: 0.5, thirdExtraWindupMs: 300, thirdGapMs: 600 },
 };
 
 // =================================================================================================

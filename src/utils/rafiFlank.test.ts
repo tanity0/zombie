@@ -113,15 +113,15 @@ describe('挟み斬り: 跳ぶ先(純関数)', () => {
 });
 
 describe('挟み斬り: 抽選', () => {
-  it('近〜中だけ・密着と遠は0。体力100%(Phase1)から出る', () => {
-    expect(RAFI_MOVE_WEIGHTS.flank).toEqual({ melee: 0, near: 50, mid: 40, far: 0 });
-    expect(rafiMoveWeight('flank', 200, 1)).toBe(50);
-    expect(rafiMoveWeight('flank', 450, 1)).toBe(40);
-    expect(rafiMoveWeight('flank', 60, 1)).toBe(0);
-    expect(rafiMoveWeight('flank', 900, 1)).toBe(0);
+  it('全ゾーンで出る(密着40・近70・中60・遠30)。体力100%(Phase1)から出る', () => {
+    expect(RAFI_MOVE_WEIGHTS.flank).toEqual({ melee: 40, near: 70, mid: 60, far: 30 });
+    expect(rafiMoveWeight('flank', 60, 1)).toBe(40);
+    expect(rafiMoveWeight('flank', 200, 1)).toBe(70);
+    expect(rafiMoveWeight('flank', 450, 1)).toBe(60);
+    expect(rafiMoveWeight('flank', 900, 1)).toBe(30);
   });
-  it('CD は12秒。CD中は選ばない', () => {
-    expect(RF_T.flank.cdMs).toBe(12000);
+  it('CD は8秒。CD中は選ばない', () => {
+    expect(RF_T.flank.cdMs).toBe(8000);
     for (let i = 0; i < 300; i++) expect(pickRafiMove(200, 1, true, Math.random, false)).not.toBe('flank');
     const seen = new Set<string>();
     for (let i = 0; i < 300; i++) seen.add(pickRafiMove(200, 1, true, Math.random, true) ?? '');

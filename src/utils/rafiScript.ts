@@ -35,9 +35,9 @@ export const RAFI_MOVE_WEIGHTS: BossMoveWeights<RafiMove> = {
   jump:  { melee: 0, near: 0, mid: 45, far: 75 },
   sweep: { melee: 50, near: 50, mid: 0, far: 0 },
   roll:  { melee: 50, near: 50, mid: 0, far: 0 },
-  // ★挟み斬り: 近〜中(設計チャットの決め「近〜中の帯で既存と同程度」)。近=sweep/rollと同じ50、中=bone/jumpの間の40。
-  //   密着(≤120)は跳び越える間合いが無いので0(Phase1の密着=ロール台本のみ、は従来どおり)。体力100%から出る(フェーズ制約なし)。
-  flank: { melee: 0, near: 50, mid: 40, far: 0 },
+  // ★挟み斬り: 全ゾーンで出す(社長指示2026-11-30「この技自体があまり出してこない」)。密着40・近70・中60・遠30。
+  //   旧値は密着0・近50・中40・遠0(設計チャットの叩き台「近〜中の帯で既存と同程度」)。体力100%から出る(フェーズ制約なし)。
+  flank: { melee: 40, near: 70, mid: 60, far: 30 },
 };
 
 /** 技×距離×フェーズ→実効重み。sweepはPhase2で解禁(§6.28-8 #4・従来どおり)。 */
@@ -60,7 +60,7 @@ const ALL_MOVES: RafiMove[] = ['bone', 'jump', 'sweep', 'roll', 'flank'];
 /**
  * CD明けかつ現在ゾーンの重み>0の技から重み比例で1つ。該当無しはnull。
  * sweepReady: 薙ぎ専用CD(rSweepReadyAt)明けか(骨刃/飛び掛かりは一般行動ゲートのみで足りる)。
- * flankReady: 挟み斬り専用CD(rFlankReadyAt・12秒)明けか。
+ * flankReady: 挟み斬り専用CD(rFlankReadyAt・8秒)明けか。
  */
 export const pickRafiMove = (
   distance: number,
