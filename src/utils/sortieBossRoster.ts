@@ -12,6 +12,8 @@
 import { PRACTICE_SLOTS, PRACTICE_HIDDEN_SLOT_KEYS, type PracticeSlot } from './bossPractice';
 import { HERO_PATROL_STAGES } from './heroScript';
 import { PHANTOM_BRAWLER_ENCOUNTER_KEY, PHANTOM_BRAWLER_STAGES } from './phantomBrawlerSpawn';
+import { LAKE_RARE_STAGES, LAKE_RARE_ENCOUNTER_KEY } from './lakeRare';
+import { LAKE_LORD_NAME } from './lakeLordScript';
 
 /** 拳鬼の一覧の絵(research/BRAWLER_PHANTOM.md §8)。 */
 export const PHANTOM_BRAWLER_ICON_SPRITE = 'kenki-idle'; // 拳鬼の待機の絵(社長支給2026-11-10)
@@ -77,6 +79,10 @@ export const sortieBossRoster = (
       if (!slot) continue;
       out.push({ encounterKey: key, bossType: slot.bossType, kind: 'mutant', label: slot.label, known: isKnown(key), iconStageId: stageId });
     }
+  }
+  // ②-b 湖の主(徘徊の枠の4人目・ステージ4だけ・research/LAKE_LORD.md)。対策室の枠は無い=型と名前をここで持つ。
+  if (LAKE_RARE_STAGES.includes(stageId)) {
+    out.push({ encounterKey: LAKE_RARE_ENCOUNTER_KEY, bossType: 'lake-lord', kind: 'mutant', label: LAKE_LORD_NAME, known: isKnown(LAKE_RARE_ENCOUNTER_KEY), iconStageId: stageId, iconSprite: 'lake-lord' });
   }
   // ③ 固有の幻影「拳鬼」(research/BRAWLER_PHANTOM.md §6-3)。本編の出るステージは PHANTOM_BRAWLER_STAGES 1本。
   // 一時停止の一覧は「この出撃で出現した物だけ」を出す(bossAppearances.appearedOnly)ので、ステージ1の条件(城のボスを倒した後)は出現の側で効く。

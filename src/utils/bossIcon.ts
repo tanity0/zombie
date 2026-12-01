@@ -30,6 +30,8 @@ const BOSS_ICON: Record<string, string> = {
   'mutant-astro': 'mutant-astro',
   // research/WRAITH_MUTANT.md: 立ち絵(浮遊の0コマ目)。
   'mutant-wraith': 'mutant-wraith',
+  // research/LAKE_LORD.md §8-18: 湖の主の立ち絵(シートのコマ1を切り出し)。
+  'lake-lord': 'lake-lord',
 };
 
 // 城ボス(giantbat)だけは**全ステージに出る同じ敵**で、絵はステージごとに差し替わる

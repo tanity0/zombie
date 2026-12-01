@@ -169,6 +169,7 @@ const DEFERRED_SPRITE_GROUPS: Record<string, { name: string; scaleMode?: 'linear
     { name: 'mutant-liberty-weapon', scaleMode: 'nearest' }, // 70x86 = 0.02MB(旗手の旗・社長支給のドット絵)
     { name: 'mutant-astro', scaleMode: 'nearest' },    // 156x182 = 0.11MB(宇宙飛行群(変異)の立ち絵=浮遊シートの0コマ目を切り出し)
     { name: 'mutant-wraith', scaleMode: 'nearest' },   // 96x152 = 0.06MB(亡霊(変異体)の立ち絵=浮遊シートの0コマ目を切り出し)
+    { name: 'lake-lord', scaleMode: 'nearest' },       // 162x152 = 0.10MB(湖の主の立ち絵=シートのコマ1を切り出し・research/LAKE_LORD.md)
   ],
   /**
    * 宇宙飛行群(変異)の浮遊(11コマ・1716x182=1.25MB)と投げ(13コマ・1898x182=1.38MB)。research/ASTRONAUT_HORDE.md。
@@ -188,6 +189,17 @@ const DEFERRED_SPRITE_GROUPS: Record<string, { name: string; scaleMode?: 'linear
    * 亡霊(変異体)の浮遊(16コマ・1536x152=0.93MB)と叫び(16コマ・1216x135=0.66MB)。research/WRAITH_MUTANT.md。
    * 宇宙飛行群と同じく遠くを彷徨う個体=遅延組・網だけで拾う。姿が見えた時点で描画(`pixiScene.wraithTexture`)が叫びのシートも引く。
    */
+  /**
+   * 湖の主(research/LAKE_LORD.md)の立ち絵+技のシート(16コマ・2592x152=1.57MB)。ステージ4の湖のレアボス=湖が出てから浮上するまで
+   * 姿を見せない(前触れのある出現)=遅延組・網だけで拾う。湖が出た時点で描画(pixiScene.lakeLordTexture)が引く。外れても立ち絵へ落ちる。
+   */
+  lake: [
+    { name: 'lake-lord-sheet', scaleMode: 'nearest' },
+    // 触手(社長支給2026-12-01・1570x130=0.82MB・10コマ×157)。潜っている間だけ水面から出る。
+    { name: 'lake-lord-tentacle', scaleMode: 'nearest' },
+    // 水の下を泳ぐ本体(社長支給2026-12-01・1530x130=0.80MB・10コマ×153)。潜っている間ずっと薄く描く。
+    { name: 'lake-lord-swim', scaleMode: 'nearest' },
+  ],
   wraith: [
     { name: 'mutant-wraith-float', scaleMode: 'nearest' },
     { name: 'mutant-wraith-scream', scaleMode: 'nearest' },

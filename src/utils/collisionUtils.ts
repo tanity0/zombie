@@ -260,7 +260,7 @@ export const checkEnemySummonCollisions = (
   for (const enemy of enemies) {
     if (isCorpse(enemy)) continue; // KILL吹き飛び(死体・SKILL_BUILD_REDESIGN.md §26-2): 召喚への接触ダメージから除外
     if (jormBurrowContactOff(enemy, gameTime)) continue; // ヨルムンガルドの潜行中と出た直後の溜めの頭は接触しない
-    if (enemy.type === 'mutant-hero' || enemy.type === 'mutant-liberty' || enemy.type === 'mutant-astro' || enemy.type === 'mutant-wraith') continue; // research/MUTANT_HERO.md: 英雄は接触で傷つけない(damage 0の被弾演出も出さない)
+    if (enemy.type === 'mutant-hero' || enemy.type === 'mutant-liberty' || enemy.type === 'mutant-astro' || enemy.type === 'mutant-wraith' || enemy.type === 'lake-lord') continue; // research/MUTANT_HERO.md: 英雄は接触で傷つけない(damage 0の被弾演出も出さない)
     for (const s of summons) {
       // research/HERO_DOG.md §6: 英雄の犬も接触で傷つく(去りかけ=expiresAt ありは当たらない)。
       if (s.kind !== 'normal' && s.kind !== 'ghost-ally' && !(s.kind === 'hero-dog' && s.expiresAt === undefined)) continue;

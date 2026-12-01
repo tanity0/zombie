@@ -1,4 +1,5 @@
 import type { Enemy, EnemyType } from '../types/game';
+import { lakeLordDamageMult, LAKE_LORD_POSTURE } from './lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
 import { isEngageableBoss } from './bossEngagement';
 import { hasStrongIndividualMark, isBountyType, isGuardianPhantom } from './enemyUtils';
 import { REAPER2_CONFIG } from '../config/reaper'; // PACING_PUZZLE.md §14-4-5(?rp2post=)
@@ -69,7 +70,9 @@ export const usesPostureSystem = (e: PostureSubject): boolean =>
     // research/ASTRONAUT_HORDE.md: 宇宙飛行群も同じ(ボス級・ENGAGEABLE の外)。
     || e.type === 'mutant-astro'
     // research/WRAITH_MUTANT.md: 亡霊も同じ(ボス級・ENGAGEABLE の外)。
-    || e.type === 'mutant-wraith');
+    || e.type === 'mutant-wraith'
+    // research/LAKE_LORD.md §8-4: 湖の主も同じ(ボス級・ENGAGEABLE の外)。
+    || e.type === 'lake-lord');
 
 /**
  * 当たりの種類(カウンターの旗・対人の体勢 pvpPosture の削り・計測の分類に使う)。
@@ -123,6 +126,7 @@ export const bossPostureMax = (e: PostureSubject): number => {
   if (type === 'mutant-liberty') return 90; // research/LIBERTY_HORDE.md §7: 英雄と同じ90
   if (type === 'mutant-astro') return 90; // research/ASTRONAUT_HORDE.md: 解放軍群と同じ90
   if (type === 'mutant-wraith') return 90; // research/WRAITH_MUTANT.md §8 A1: 宇宙飛行群と同じ90
+  if (type === 'lake-lord') return LAKE_LORD_POSTURE; // research/LAKE_LORD.md: 亡霊と同じ90(触手への削りは0.5倍)
   return 100;
 };
 
@@ -175,9 +179,12 @@ export const currentPostureCoopMult = (): number => {
  */
 export const applyBossPostureDamage = (
   enemy: Enemy,
-  chip: PostureChip,
+  chipIn: PostureChip,
   gameTime: number,
 ): { patch: Partial<Enemy>; triggered: boolean } | null => {
+  // research/LAKE_LORD.md §8-2: 潜っている湖の主の当たり=触手への削りは0.5倍(HP の0.5倍と同じ倍率・入口はここ1か所)。
+  const lakeMult = lakeLordDamageMult(enemy.id);
+  const chip = lakeMult !== 1 ? { ...chipIn, pct: chipIn.pct * lakeMult } : chipIn;
   if (!usesPostureSystem(enemy)) return null;
   if (!(chip.pct > 0)) return null;
   // DPSシミュレーションの計測(値は変えない・sim 以外は呼ばない)。

@@ -265,7 +265,7 @@ export const inWraithTerritory = (territory: { x: number; y: number } | null, px
  * 徘徊の枠(本編のステージ1・3・4・5で1ランに1体だけ出るボス級)の中身。'brawler'=固有の幻影「拳鬼」
  * (research/BRAWLER_PHANTOM.md §6・社長指示2026-11-10「出現は徘徊の枠で、亡霊か宇宙飛行が出てる時は出ない。この3人の中で抽選」)。
  */
-// 'lake'=湖のレアボス(utils/lakeRare・ステージ4だけ・社長指示2026-12-01)。今はボス本体が無く、湖だけが出る。
+// 'lake'=湖のレアボス(utils/lakeRare・ステージ4だけ・社長指示2026-12-01)。湖が出て、湖の主(research/LAKE_LORD.md・utils/lakeLordTick)が潜ったまま現れる。
 export type RunMutantBoss = 'astro' | 'wraith' | 'brawler' | 'lake' | 'none';
 export interface RunPatrolPool {
   /** 拳鬼を抽選に入れるか(拳鬼の出るステージで、ステージ1なら城のボスを一度倒した後=phantomBrawlerStageEligible)。 */

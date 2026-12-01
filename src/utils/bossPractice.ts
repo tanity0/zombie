@@ -123,7 +123,8 @@ export const practiceForces = (p: Exclude<PracticeParam, null>): boolean => {
 /** 練習 or 開発用ボス戦テスト(遭遇を記録してはいけないラン)。 */
 export const isBossTestOrPracticeRun = (): boolean =>
   isPracticeRun()
-  || ['bossnow', 'idolnow', 'gateboss', 'castlenow', 'bossmaker'].some(k => param(k) === '1');
+  // 亡霊・宇宙飛行群・湖の主の確認用の枠も開発用(出会い・倒した記録を書かない・research/LAKE_LORD.md 品質監査 A8)。
+  || ['bossnow', 'idolnow', 'gateboss', 'castlenow', 'bossmaker', 'wraithnow', 'astronow', 'lakenow'].some(k => param(k) === '1');
 
 // ---------------------------------------------------------------------------------------------
 // 台帳: 守護霊メニューと同じ基礎台帳(GHOST_DOSSIER_SLOTS)+形態別の派生枠

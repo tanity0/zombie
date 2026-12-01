@@ -16,6 +16,7 @@ import { enemyHitStrip } from '../pixi/renderSpec';
 import { worldDist } from '../config/worldScale'; // 世界の距離スケール(v0.25.4293)
 import { getProjGameView, projGameSpawnRect } from './projGameView'; // ?proj=1 段階6(★#36・§3-9o ア)
 import { PROJ_GAME_SPAWN } from './projFlag';
+import { lakeLordHidden } from './lakeLordScript'; // 湖の主が触手ごと潜っている間は何も通らない(research/LAKE_LORD.md)
 import { isJormBurrowState } from './jormBurrow'; // ★ヨルムンガルドの潜行中(潜る・地中・出現)は何も通らない
 
 // 固定ビュー矩形からの「画面外」バンド(px・社長指示Bで具体値決め直し)。全辺一律で「画面端から○px外」を意味する。
@@ -185,6 +186,9 @@ export const ENEMY_STATS: Record<EnemyType, EnemyStats> = {
   'mutant-astro': { width: 110, height: 60, speed: 70, health: 2000, damage: 0, experienceValue: 0 },
   // research/WRAITH_MUTANT.md §8 A1: 亡霊(変異体)。動かすのは wraithTick、体力はスポーン側(宇宙飛行群と同じ式)。
   'mutant-wraith': { width: 60, height: 50, speed: 80, health: 2000, damage: 0, experienceValue: 0 },
+  // research/LAKE_LORD.md §8-4: 湖の主(ボス級)。動かすのは lakeLordTick、体力はスポーン側(亡霊と同じ式)。体の接触ダメージ0・経験値0。
+  //  判定の箱は本体も触手も同じ(潜っている間は当たりを一番近い触手へ置く=utils/lakeLordScript)。
+  'lake-lord': { width: 100, height: 56, speed: 0, health: 2000, damage: 0, experienceValue: 0 },
   // research/LAB_CRAWLER.md §4: ステージ2の変異塊の代理(攻撃を受ける窓口だけ)。寸法・体力は utils/labCrawlerProxy.ts が
   // 毎フレーム塊に合わせて書く(ここの値は使わない)。動かない・接触ダメージ0・経験値0。
   'lab-crawler': { width: 742, height: 300, speed: 0, health: 37564, damage: 0, experienceValue: 0 },
@@ -204,7 +208,7 @@ export const isMutantHero = (t: EnemyType): boolean => t === 'mutant-hero';
  * 英雄は本編で出撃直後から最後まで遠くの輪を回っているので、数えると**上限の枠を1つずっと食う**(初心者ゾーンの密度まで下がる)。
  */
 export const countsTowardEnemyCap = (e: { type: EnemyType; hordeLeaderId?: string }): boolean =>
-  e.type !== 'mutant-hero' && e.type !== 'mutant-liberty' && e.type !== 'mutant-astro' && e.type !== 'mutant-wraith' && e.hordeLeaderId === undefined // 解放軍群(旗手+取り巻き)も別カウント(LIBERTY_HORDE §6)
+  e.type !== 'mutant-hero' && e.type !== 'mutant-liberty' && e.type !== 'mutant-astro' && e.type !== 'mutant-wraith' && e.type !== 'lake-lord' && e.hordeLeaderId === undefined // 解放軍群(旗手+取り巻き)も別カウント(LIBERTY_HORDE §6)
   && !isLabCrawlerProxyType(e.type); // ステージ2の変異塊の代理は敵の数に入れない(LAB_CRAWLER §4)
 /**
  * research/LAB_CRAWLER.md §4(第2版): ステージ2の変異塊の**代理**か。攻撃を受ける窓口だけの Enemy(描かない・動かない・
@@ -247,6 +251,8 @@ export const isBodyWallBoss = (t: EnemyType): boolean => t === 'mutant-hero' || 
 export const isMutantAstro = (t: EnemyType): boolean => t === 'mutant-astro';
 /** research/WRAITH_MUTANT.md: 亡霊(変異体)か。動かすのは wraithTick だけ(updateEnemies は素通り)。 */
 export const isMutantWraith = (t: EnemyType): boolean => t === 'mutant-wraith';
+/** research/LAKE_LORD.md: 湖の主か。動かすのは lakeLordTick だけ(updateEnemies は素通り)。 */
+export const isLakeLord = (t: EnemyType): boolean => t === 'lake-lord';
 /** 列に並んでいる/戻っている取り巻き(通常AIを素通りし、旗手の制御が座標を書く)。 */
 export const isHordeFollower = (e: { hordeLeaderId?: string; hordeState?: string }): boolean =>
   e.hordeLeaderId !== undefined && (e.hordeState === 'follow' || e.hordeState === 'return');
@@ -407,7 +413,7 @@ export const isBiteExemptType = (t: EnemyType): boolean =>
  * ★旧実装は `isBossType` で除外していた=**強個体とハンターまで除外**していた(isBossType は強個体を含む別目的の表・英雄の犬で同じ取り違えを直した前例 HERO_DOG §5)。
  */
 export const isHeroLureExempt = (t: EnemyType): boolean =>
-  isTrueBossType(t) || t === 'giantbat' || isBodyWallBoss(t);
+  isTrueBossType(t) || t === 'giantbat' || isBodyWallBoss(t) || isLakeLord(t);
 
 export const isTrueBossType = (t: EnemyType): boolean =>
   t === 'mimir' || t === 'jormungand' || t === 'skadi' || t === 'thor' ||
@@ -431,6 +437,8 @@ export const isBossType = (t: EnemyType): boolean =>
   isMutantAstro(t) ||
   // research/WRAITH_MUTANT.md: 亡霊もボス級(社長回答2026-10-29)。「ボス戦」には入れない(宇宙飛行群と同じ)。
   isMutantWraith(t) ||
+  // research/LAKE_LORD.md §8-4: 湖の主もボス級。「ボス戦」には入れない(亡霊と同じ)。
+  isLakeLord(t) ||
   // research/LAB_CRAWLER.md §4: ステージ2の変異塊の代理もボス級の固さ(社長「ノックバックしない・体勢は崩れない」)。「ボス戦」には入れない。
   isLabCrawlerProxyType(t);
 
@@ -526,7 +534,8 @@ export const isCorpse = (e: Pick<Enemy, 'corpseUntil'>): boolean => e.corpseUnti
 // ★空中投げで投げられて飛んでいる敵(research/BRAWLER.md §34-6 #5)も、着いて爆撃するまでは何も当たらない(brThrown)。
 // ★鞭で絡め取られて振り回されている・投げられて飛んでいる敵(research/WHIP_FOLLOWUP.md §8-7)も同じ: 弾は素通り・狙いから外す・ほかの当たりを受けない(whipHeld)。
 // ★本編の孫悟空が2分で跳んで帰る最中(kenkiLeaveAt・utils/kenkiLeave)も同じ: 去り始めたら何も当たらない。
-export const isUntouchable = (e: Pick<Enemy, 'bossState' | 'labBait' | 'wraithPhased'> & Pick<Partial<Enemy>, 'brThrown' | 'whipHeld' | 'kenkiLeaveAt'>): boolean => e.bossState === 'hero-ascend' || isJormBurrowState(e.bossState) || !!e.labBait?.active || !!e.wraithPhased || !!e.brThrown || !!e.whipHeld || e.kenkiLeaveAt !== undefined;
+// ★湖の主が突き上げのために触手ごと潜っている間(research/LAKE_LORD.md §4-4・lakeLordHidden)も同じ。
+export const isUntouchable = (e: Pick<Enemy, 'bossState' | 'labBait' | 'wraithPhased'> & Pick<Partial<Enemy>, 'brThrown' | 'whipHeld' | 'kenkiLeaveAt' | 'lakeLord'>): boolean => e.bossState === 'hero-ascend' || isJormBurrowState(e.bossState) || !!e.labBait?.active || !!e.wraithPhased || !!e.brThrown || !!e.whipHeld || e.kenkiLeaveAt !== undefined || (e.lakeLord !== undefined && lakeLordHidden(e.lakeLord.phase));
 
 // UNIQUE_WEAPONS.md §19-3(監査A2・A9の是正): 銃の自動照準(weaponUtils.ts の module-local
 // `pickTarget`)と**同じ選び方**を、Player型に縛られない座標引数の形へ切り出したもの。
@@ -861,7 +870,9 @@ const CONSTANT_STRENGTH_TYPES = new Set<EnemyType>(['giantbat', 'reaper', 'hange
   // research/ASTRONAUT_HORDE.md(宇宙飛行群): 同上(体力はスポーン側が決める)。
   'mutant-astro',
   // research/WRAITH_MUTANT.md(亡霊): 同上。
-  'mutant-wraith']);
+  'mutant-wraith',
+  // research/LAKE_LORD.md(湖の主): 同上。
+  'lake-lord']);
 // ステージ2(ラボ)専用の敵は固定難易度(エリア/色/時間で変動させない・社長指定)。lab-zombie 本来のステータスを使う。
 const LAB_FIXED_TYPES = new Set<EnemyType>(['lab-zombie-1', 'lab-zombie-2', 'lab-zombie-3']);
 // エリア → [青影, 紫影, 赤影] の出現確率(絶対値・社長指定)。残りは無色。
@@ -1412,6 +1423,7 @@ export const getEnemyColor = (type: EnemyType): string => {
   switch (type) {
     case 'bat':      return '#1f1b2c';  // near-black purple
     case 'skeleton': return '#e7e3d3';  // bone white
+    case 'lake-lord': return '#5b2f3a'; // 湖の主=赤黒い鱗(崩れ散る粒の色・research/LAKE_LORD.md)
     case 'mutant-wraith': return '#cfc8d6'; // 亡霊(変異体)=くすんだ白布(崩れ散る粒の色・research/WRAITH_MUTANT.md)
     case 'zombie':   return '#5a7a3c';  // sickly green
     case 'plant':    return '#7e2a86';  // pink-purple

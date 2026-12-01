@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   LAKE_RARE_STAGES, lakeRareStageEligible, lakePlacement, lakeRadii, lakeAppearPose, lakeSplashPose, lakePortraitViewW,
   LAKE_APPEAR_MS, LAKE_WIDTH_SCREEN_MUL, LAKE_SPLASH_MS, LAKE_ASPECT,
-  LAKE_SIDE_VIEW_W, LAKE_APPEAR_Y_LAG, lakeGrowCurve, lakeIdleRipple, lakeSkySway,
+  LAKE_SIDE_VIEW_W, LAKE_APPEAR_Y_LAG, LAKE_RADIUS_X, lakeGrowCurve, lakeIdleRipple, lakeSkySway,
 } from './lakeRare';
 import { isRectInPlayableArea, type PlayableAreaCtx } from '../world/playableArea';
 import { LAB_CORRIDOR_Y_LIMIT_PX } from '../world/labWalls';
@@ -21,12 +21,18 @@ describe('出られるステージ', () => {
 });
 
 describe('置く所', () => {
+  it('湖の大きさは世界の固定値(端末の画面の大きさで変わらない・LAKE_LORD §8-8)', () => {
+    for (const v of [{ viewW: 375, viewH: 667 }, { viewW: 430, viewH: 932 }, { viewW: 1280, viewH: 720 }]) {
+      expect(lakePlacement({ px: 0, py: 0, ...v, vx: 0, vy: 0, ctx: OPEN, rng: () => 0.9 }).r).toBe(LAKE_RADIUS_X);
+    }
+  });
   it('横幅は縦持ちの画面の幅の1.5〜2倍・楕円(縦は横より短い)', () => {
     const p = lakePlacement({ px: 0, py: 0, ...VIEW, vx: 0, vy: 0, ctx: OPEN, rng: () => 0.9 });
     const { rx, ry } = lakeRadii(p.r);
     expect((rx * 2) / VIEW.viewW).toBeGreaterThanOrEqual(1.5);
     expect((rx * 2) / VIEW.viewW).toBeLessThanOrEqual(2);
-    expect((rx * 2) / VIEW.viewW).toBeCloseTo(LAKE_WIDTH_SCREEN_MUL, 5);
+    expect(rx).toBeCloseTo((VIEW.viewW * LAKE_WIDTH_SCREEN_MUL) / 2, 0); // 縦持ち430幅の時の値(LAKE_RADIUS_X=376)
+    expect(rx).toBe(LAKE_RADIUS_X);
     expect(ry).toBeCloseTo(rx * LAKE_ASPECT, 5);
     expect(ry).toBeLessThan(rx);
   });
@@ -112,5 +118,43 @@ describe('出切った後の水面', () => {
   });
   it('空の映りの揺れは ±0.06 の中', () => {
     for (let t = 0; t < 80000; t += 137) expect(Math.abs(lakeSkySway(t))).toBeLessThanOrEqual(0.06 + 1e-9);
+  });
+});
+
+describe('見える水面の縁(品質監査 A-1・A-2: 見える水と判定を同じ楕円1本に)', () => {
+  it('判定の楕円(k=1)で濃さ0・内側のぼかしの始まりまでは1・間は単調に落ちる', async () => {
+    const { lakeEdgeAlpha, LAKE_EDGE_SOFT_FROM, LAKE_SWIM_CLIP_K } = await import('./lakeRare');
+    expect(lakeEdgeAlpha(0)).toBe(1);
+    expect(lakeEdgeAlpha(LAKE_EDGE_SOFT_FROM)).toBe(1);
+    expect(lakeEdgeAlpha(1)).toBe(0);
+    expect(lakeEdgeAlpha(1.2)).toBe(0);
+    let prev = 1;
+    for (let k = LAKE_EDGE_SOFT_FROM; k <= 1.0001; k += 0.01) { const a = lakeEdgeAlpha(k); expect(a).toBeLessThanOrEqual(prev + 1e-9); prev = a; }
+    // 泳ぐ姿を切る楕円は、見える縁(半分の濃さ)の所
+    expect(lakeEdgeAlpha(LAKE_SWIM_CLIP_K)).toBeCloseTo(0.5, 6);
+  });
+});
+
+describe('干上がり(社長指示「湖の主倒したら湖も干上がり」)', () => {
+  it('縁から内へ: 最初が速く最後がゆっくり縮み、濃さは終わりへ向けて0・終わりで done', async () => {
+    const { lakeDryPose, LAKE_DRY_MS, LAKE_DRY_SCALE_END } = await import('./lakeRare');
+    expect(lakeDryPose(0)).toEqual({ scale: 1, alpha: 1, done: false });
+    const end = lakeDryPose(LAKE_DRY_MS);
+    expect(end.done).toBe(true); expect(end.alpha).toBe(0); expect(end.scale).toBeCloseTo(LAKE_DRY_SCALE_END, 9);
+    const q1 = 1 - lakeDryPose(LAKE_DRY_MS / 4).scale, q4 = lakeDryPose(LAKE_DRY_MS * 3 / 4).scale - LAKE_DRY_SCALE_END;
+    expect(q1).toBeGreaterThan(0.5); // 最初の1/4で半分以上縮む
+    expect(q4).toBeLessThan(0.05); // 最後の1/4はほとんど動かない
+    let prev = 2;
+    for (let t = 0; t <= LAKE_DRY_MS; t += 50) { const p = lakeDryPose(t); expect(p.scale).toBeLessThan(prev); prev = p.scale; }
+  });
+  it('水の縁が k を通り過ぎる時刻は lakeDryPose の大きさと一致する', async () => {
+    const { lakeDryPose, lakeDryReachMs, LAKE_DRY_MS } = await import('./lakeRare');
+    for (const k of [0.9, 0.6, 0.3, 0.1]) expect(lakeDryPose(lakeDryReachMs(k)).scale).toBeCloseTo(k, 6);
+    expect(lakeDryReachMs(1.2)).toBe(0);
+    expect(lakeDryReachMs(0.01)).toBe(LAKE_DRY_MS);
+  });
+  it('跡のひび割れは全部湖の楕円の中', async () => {
+    const { LAKE_DRY_CRACKS } = await import('./lakeRare');
+    for (const c of LAKE_DRY_CRACKS) expect(Math.hypot(c.u, c.v)).toBeLessThan(0.9);
   });
 });

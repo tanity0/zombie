@@ -8,6 +8,8 @@
 // ~35% of cells spawn, ±cell/2 jitter, scale 0.85..1.25, foot pushed down by
 // 32*scale).
 
+import { isLakeCleared, pickLakeSunk } from './lakeClearing'; // ステージ4の湖に沈んだ置き物は欠番
+import type { LakeEllipse } from './lakeArea';
 import { Rect, footRect, resolveAabb } from './obstacles';
 import { isObstacleDestroyed } from './destructibles';
 import { isGlenClearedTree } from './glenClearing';
@@ -136,9 +138,15 @@ export const treesInRegion = (
 ): TreeInstance[] => {
   const all = treesInRegionRaw(minX, minY, maxX, maxY);
   // ステージ7 グレンの変身の場面の空き地(world/glenClearing・社長指示2026-11-25「木はグレンの前に生やさない」)も同じく欠番。
-  const gone = (t: TreeInstance) => isObstacleDestroyed(t.key) || isGlenClearedTree(t.key);
+  // ステージ4の湖に沈んだ木(world/lakeClearing・社長指示2026-12-01「湖にはオブジェクトを置かないで。沈めて」)も欠番。
+  const gone = (t: TreeInstance) => isObstacleDestroyed(t.key) || isGlenClearedTree(t.key) || isLakeCleared(t.footX, t.footY);
   return all.some(gone) ? all.filter(t => !gone(t)) : all;
 };
+
+/** 湖に沈む木(壊される前・グレンの空き地の外)。湖が湧いた瞬間から沈み切るまで、描画が沈む絵を出すのに使う(当たりは無い)。 */
+export const treesSunkByLake = (lake: LakeEllipse): TreeInstance[] =>
+  pickLakeSunk(treesInRegionRaw(lake.cx - lake.r - TREE_CELL, lake.cy - lake.r - TREE_CELL, lake.cx + lake.r + TREE_CELL, lake.cy + lake.r + TREE_CELL), lake)
+    .filter(t => !isObstacleDestroyed(t.key) && !isGlenClearedTree(t.key));
 
 /**
  * 絵の矩形 art(と判定の隙間)に届き得る木(壊される前・絵と判定の形つき)。下の層の「上の層を避ける」に使う。

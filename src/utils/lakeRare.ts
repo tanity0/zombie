@@ -2,17 +2,21 @@
 // 社長の言葉「ステージ4 ランダムで突如、湖を出現させたい。素材はステージ1で使ってる水たまり(縁無し)を拡大して使って。
 //   あとでこの湖専用のボスを準備します。なので広めに出現させる。レアボス」
 // 裁定: ①湖は見た目だけ(判定・移動・湧き・弾は何も変えない) ②出す時期は徘徊と同じ抽選(作戦室で引く)。
+// ★research/LAKE_LORD.md §8-8(2026-12-01)で①を更新: 湖の楕円は湖の主の行動範囲・交戦の範囲・メイルシュトロームの判定にも使う
+//   (楕円の内外は world/lakeArea の純関数)。プレイヤー・雑魚の移動・湧き・弾は今までどおり湖を見ない(湖の上を歩ける)。
+//   端末で判定が変わらないよう、湖の大きさは世界の固定値(横 LAKE_RADIUS_X・縦はその LAKE_ASPECT 倍)。
 //
 // ここは判定と曲線だけの純関数(React/PixiJS 非依存)。
 // - 抽選の顔ぶれへの入り方: utils/sortiePatrolPlan(作戦室)・utils/phantomBrawlerSpawn.rollRunPatrolSlot(作戦室を通らない出撃)。
 // - 出す所: hooks/useGameLoop(宇宙飛行群・亡霊と同じ時刻・同じウェルカム中の待ち)。store には湖の状態(LakeState)だけを書く。
 // - 描く所: pixi/lakeLayer.ts(読むだけ・地面の層の一番下)。
-// ボス本体はまだ無い=出さない。前兆の一言も無い。出会いの記録も付けない(地図ではずっと「?」)。
+// ボス本体(湖の主)は utils/lakeLordScript・lakeLordTick。湖が出た瞬間に useGameLoop の spawnLakeRareBoss が出す。
 import { clampRectToPlayableArea, type PlayableAreaCtx } from '../world/playableArea';
+import { LAKE_AREA_ASPECT } from '../world/lakeArea';
 
 /** 出られるステージ(ステージ4だけ)。 */
 export const LAKE_RARE_STAGES: readonly string[] = ['stage-4'];
-/** 地図・台帳で照らすキー(encounterSlotKey の形)。出会いの記録はまだ付けない(ボス本体が無い)。 */
+/** 地図・台帳で照らすキー(encounterSlotKey の形)。出会いの記録は湖の主が初めて浮上した時か倒した時に付ける(LAKE_LORD §8-18)。 */
 export const LAKE_RARE_ENCOUNTER_KEY = 'lake-rare';
 /** 出る時刻(出撃からの ms)。宇宙飛行群・亡霊の徘徊の枠と同じ「出撃3秒」。 */
 export const LAKE_RARE_SPAWN_AT_MS = 3000;
@@ -20,7 +24,7 @@ export const LAKE_RARE_SPAWN_AT_MS = 3000;
 /** そのステージで湖のレアボスが抽選に入るか。 */
 export const lakeRareStageEligible = (stageId: string): boolean => LAKE_RARE_STAGES.includes(stageId);
 
-/** store が持つ湖の状態(出た/中心/半径/出た時刻)。null=出ていない。見た目だけ(判定には使わない)。 */
+/** store が持つ湖の状態(出た/中心/半径/出た時刻)。null=出ていない。楕円は湖の主の行動範囲・メイルシュトロームの判定にも使う(world/lakeArea)。 */
 export interface LakeState {
   /** 中心(世界座標)。 */
   cx: number;
@@ -29,12 +33,22 @@ export interface LakeState {
   r: number;
   /** 出た時刻(gameTime・ms)。広がる途中の曲線の起点。 */
   at: number;
+  /**
+   * 干上がり始めた時刻(gameTime・ms・湖の主の死体が沈み切った時・社長指示2026-12-01「湖の主倒したら湖も干上がり」)。
+   * 干上がり切った後も状態は残す(同じランで湖をもう一度出さない・跡のひび割れを描く)。描画は lakeDryPose が done なら水を出さない。
+   */
+  dryAt?: number;
 }
 
-/** 縦の半径 / 横の半径(楕円の潰れ・地面に寝た水面)。 */
-export const LAKE_ASPECT = 0.5;
-/** 横幅 = 縦持ちの画面の幅 × これ(社長指示「広めに」・設計の目安 1.5〜2 倍)。 */
+/** 縦の半径 / 横の半径(楕円の潰れ・地面に寝た水面)。値の正本は world/lakeArea(判定と同じ1本)。 */
+export const LAKE_ASPECT = LAKE_AREA_ASPECT;
+/** 横幅 = 縦持ちの画面の幅 × これ(社長指示「広めに」・設計の目安 1.5〜2 倍)。横の半径 LAKE_RADIUS_X の出どころ(430幅の時の値)。 */
 export const LAKE_WIDTH_SCREEN_MUL = 1.75;
+/**
+ * 湖の横の半径(世界 px・固定値)。research/LAKE_LORD.md §8-8: 判定にも使うので端末で変えない(縦持ち430幅の時の値 430×1.75÷2≒376)。
+ * 縦の半径は × LAKE_ASPECT=188。
+ */
+export const LAKE_RADIUS_X = 376;
 /** 縦持ちの画面の縦横比(幅/高さ)。横長(PC・タブレットの横持ち)の時は高さからこの比で「縦持ちの幅」を出す。 */
 export const LAKE_PORTRAIT_ASPECT = 430 / 932;
 /** プレイヤーの足元と湖の縁の間(画面の高さに対する割合)。 */
@@ -65,7 +79,7 @@ export interface LakePlacementInput {
   /** プレイヤーの中心(世界座標)。 */
   px: number;
   py: number;
-  /** 画面の論理寸法(ズーム1で見える世界の幅・高さ)。その時のズームは掛けない=引き・寄せで湖の大きさが変わらない。 */
+  /** 画面の論理寸法(ズーム1で見える世界の幅・高さ)。湖の大きさには使わない(固定値)。置く所の横寄せ・手前の間にだけ使う。 */
   viewW: number;
   viewH: number;
   /** プレイヤーの速度(横の向きだけ使う)。 */
@@ -78,7 +92,7 @@ export interface LakePlacementInput {
 }
 
 /**
- * 湖を置く所(純関数)。横の半径=縦持ちの画面の幅×LAKE_WIDTH_SCREEN_MUL の半分。
+ * 湖を置く所(純関数)。横の半径=LAKE_RADIUS_X(世界の固定値・LAKE_LORD §8-8)。
  * 縦: プレイヤーの手前側(画面の下側)へ、縦の半径+間だけ離す(=湖がプレイヤーに重ならない・中心は画面の中)。
  * ★上(奥)へは置かない: 湖が縦に大きいので、上に置くと奥の縁が地平線を越えて遠景の上に乗り、地平線のフェードで湖ごと透ける
  *   (CLAUDE.md「Y方向に何かを動かす時の必須チェック」=地平線フェード)。
@@ -86,7 +100,7 @@ export interface LakePlacementInput {
  * 最後に上下左右の端を移動可能帯の中へ寄せる(clampRectToPlayableArea)。
  */
 export const lakePlacement = (i: LakePlacementInput): { cx: number; cy: number; r: number } => {
-  const r = (lakePortraitViewW(i.viewW, i.viewH) * LAKE_WIDTH_SCREEN_MUL) / 2;
+  const r = LAKE_RADIUS_X;
   const { rx, ry } = lakeRadii(r);
   const side = Math.abs(i.vx) > 1 ? Math.sign(i.vx) : (i.rng() < 0.5 ? -1 : 1);
   let cx = i.px + side * lakePortraitViewW(i.viewW, i.viewH) * LAKE_SIDE_VIEW_W;
@@ -170,3 +184,54 @@ export const LAKE_SKY_ALPHA = 0.38;
 /** 引いた時(ズームがこれ未満)は空の映りを足す(小さく見える湖でも水と読めるように)。 */
 export const LAKE_SKY_ZOOM_OUT = 0.6;
 export const LAKE_SKY_ZOOM_OUT_ADD = 0.1;
+
+// ---- 見える水面の縁(品質監査 A-1: 見える水と判定を同じ楕円1本に揃える) ----
+/**
+ * 水面の縁のぼかしが始まる所(湖の楕円の正規化距離 k・0=中心 1=判定の楕円)。ここから k=1 へ向けて濃さが 1→0 へ落ちる。
+ * 見える水の外縁=判定の楕円(world/lakeArea の lakeEllipseK と同じ k)。
+ */
+export const LAKE_EDGE_SOFT_FROM = 0.8;
+/** 正規化距離 k → 水面の濃さ(0..1)。k≤LAKE_EDGE_SOFT_FROM は1、k≥1 は0、間は smoothstep で落ちる(柔らかい縁)。 */
+export const lakeEdgeAlpha = (k: number): number => {
+  if (!(k > LAKE_EDGE_SOFT_FROM)) return 1;
+  if (k >= 1) return 0;
+  const t = (k - LAKE_EDGE_SOFT_FROM) / (1 - LAKE_EDGE_SOFT_FROM);
+  return 1 - t * t * (3 - 2 * t);
+};
+/** 水の下を泳ぐ姿を切る楕円(縁のぼかしの真ん中=見える水の縁が半分の濃さの所・品質監査 A-2)。 */
+export const LAKE_SWIM_CLIP_K = (1 + LAKE_EDGE_SOFT_FROM) / 2;
+
+// ---- 干上がり(社長指示2026-12-01「湖の主倒したら湖も干上がり」) ----
+/** 干上がり切るまで(ms・叩き台)。 */
+export const LAKE_DRY_MS = 2500;
+/** 干上がり切る瞬間の大きさ(最初に対する倍率・ここで濃さも0になる)。 */
+export const LAKE_DRY_SCALE_END = 0.06;
+const easeOutCubic = (t: number): number => 1 - (1 - t) ** 3;
+/**
+ * 干上がり始めてからの経過(ms)→ 水面の大きさ(倍率)と濃さ。縁から内へ・最初が速く最後がゆっくり(ease-out-cubic)。
+ * 濃さは ease-in(終わりへ向けて薄れて消える)。done=干上がり切った(水を出さない)。
+ */
+export const lakeDryPose = (elapsedMs: number): { scale: number; alpha: number; done: boolean } => {
+  const u = Math.max(0, Math.min(1, elapsedMs / LAKE_DRY_MS));
+  return { scale: 1 - (1 - LAKE_DRY_SCALE_END) * easeOutCubic(u), alpha: 1 - u * u, done: u >= 1 };
+};
+/** 縮む水の縁が正規化距離 k の所を通り過ぎる時刻(干上がり始めからの ms)。k が水の外なら0、最後まで水の中なら LAKE_DRY_MS。 */
+export const lakeDryReachMs = (k: number): number => {
+  if (k >= 1) return 0;
+  if (k <= LAKE_DRY_SCALE_END) return LAKE_DRY_MS;
+  const eo = (1 - k) / (1 - LAKE_DRY_SCALE_END); // easeOutCubic(u) = eo
+  return (1 - Math.cbrt(1 - eo)) * LAKE_DRY_MS;
+};
+/** 干上がった跡のひび割れ(湖の楕円の単位座標 u,v と大きさ=横の半径に対する割合)。水の縁が通り過ぎた所から順に割れる。 */
+export const LAKE_DRY_CRACKS: readonly { u: number; v: number; size: number }[] = [
+  { u: -0.62, v: 0.18, size: 0.26 },
+  { u: 0.58, v: -0.22, size: 0.24 },
+  { u: -0.18, v: -0.48, size: 0.22 },
+  { u: 0.24, v: 0.52, size: 0.25 },
+  { u: 0.74, v: 0.3, size: 0.18 },
+  { u: -0.8, v: -0.28, size: 0.17 },
+  { u: 0.06, v: 0.04, size: 0.34 },
+];
+/** 干上がる間の湯気(水の縁から立つ・間隔 ms と1回の数)。 */
+export const LAKE_DRY_STEAM_GAP_MS = 90;
+export const LAKE_DRY_STEAM_PER = 3;

@@ -32,5 +32,6 @@ export const BOSS_HEAD_CROPS: Readonly<Record<string, BossHeadCrop>> = {
   idol: { w: 190, h: 256, u: 0.38, v: 0.159, r: 0.0975 },
   'mutant-astro': { w: 156, h: 182, u: 0.45, v: 0.231, r: 0.135 },
   'mutant-wraith': { w: 96, h: 152, u: 0.47, v: 0.156, r: 0.12 },
+  'lake-lord': { w: 162, h: 152, u: 0.72, v: 0.46, r: 0.2 }, // 湖の主(research/LAKE_LORD.md §8-18): 立ち絵(コマ1)の口を開いた頭
   'kenki-idle': { w: 65, h: 80, u: 0.62, v: 0.215, r: 0.15 },
 };

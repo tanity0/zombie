@@ -352,6 +352,10 @@ export const COUNTER_MOVE_ROWS: readonly CounterMoveRow[] = [
   row('M16', '宇宙飛行士 国旗', 5, 'astro-flag'),
   row('M17', '宇宙飛行士 残骸(1枚ごと)', 1, 'astro-debris'),
   rowPerHit('M18', '亡霊 呪いの墓石(1つごと)', 2, 'wraith-grave'), // 社長「10%でいいかも」: 1つ10%・同じフレームの複数も1つごとに削る
+  // research/LAKE_LORD.md §8-13: 湖の主(重み1=叩き台)。突進=段ごと・突き上げ・触手の散弾の打ち返し。
+  row('M19', '湖の主 突進(段ごと)', 1, 'lake-dash'),
+  row('M20', '湖の主 突き上げ', 1, 'lake-uppercut'),
+  row('M21', '湖の主 触手の散弾(打ち返し)', 1, 'lake-shot'),
   // 強個体(型)
   row('S1', 'パンプキン 跳び', 5, 'pumpkin-jump'),
   row('S2', '研究所ゾンビ3 跳び', 5, 'lab-zombie-3-jump'),

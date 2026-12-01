@@ -1,4 +1,5 @@
 import { Rect, footRect, resolveAabb } from './obstacles';
+import { isLakeCleared } from './lakeClearing'; // ステージ4の湖の中は欠番
 import { isInPoiClearing, isClearOfHandPlaced } from './poiClearings';
 import { isGlenClearedTorch } from './glenClearing';
 import { treeFootprintsNear } from './trees';
@@ -125,7 +126,9 @@ export const torchesInRegion = (
 ): TorchInstance[] => {
   const all = torchCellsInRegion(minX, minY, maxX, maxY, TORCH_BASE_CHANCE + bonusChance);
   // ステージ7 グレンの変身の場面の空き地(world/glenClearing)で消えた松明は欠番(置き場所・下の層の避け方は変えない)。
-  return all.some(t => isGlenClearedTorch(t.id)) ? all.filter(t => !isGlenClearedTorch(t.id)) : all;
+  // ステージ4の湖の中(world/lakeClearing)も欠番。
+  const gone = (t: TorchInstance) => isGlenClearedTorch(t.id) || isLakeCleared(t.footX, t.footY);
+  return all.some(gone) ? all.filter(t => !gone(t)) : all;
 };
 
 /**

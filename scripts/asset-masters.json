@@ -1,6 +1,6 @@
 {
  "note": "原盤台帳(scripts/asset-masters.mjs が読み書きする)。手で編集しない。",
- "generatedFor": "1147 files / 復号後 約724MB",
+ "generatedFor": "1151 files / 復号後 約727MB",
  "files": {
   "app-icon.jpg": {
    "w": 214,
@@ -3235,6 +3235,30 @@
    "h": 189,
    "bytes": 1869,
    "sha": "d5d74bfd8b2c7d85"
+  },
+  "sprites/lake-lord-sheet.png": {
+   "w": 2592,
+   "h": 152,
+   "bytes": 303982,
+   "sha": "687580580f1ef6f6"
+  },
+  "sprites/lake-lord-swim.png": {
+   "w": 1530,
+   "h": 130,
+   "bytes": 93239,
+   "sha": "520d3ae4bdefe76e"
+  },
+  "sprites/lake-lord-tentacle.png": {
+   "w": 1570,
+   "h": 130,
+   "bytes": 170550,
+   "sha": "1e4895a817a5bfd8"
+  },
+  "sprites/lake-lord.png": {
+   "w": 162,
+   "h": 152,
+   "bytes": 8590,
+   "sha": "581bfcc04c774da0"
   },
   "sprites/lich-common-attack.png": {
    "w": 1595,

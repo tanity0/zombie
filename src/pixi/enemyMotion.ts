@@ -98,6 +98,8 @@ const ENEMY_MOTION_TABLE: Partial<Record<string, EnemyMotionSpec>> = {
   'mutant-astro': { kind: 'hover', bobPx: 0, rockRad: 0, sqAmp: 0, strideHz: 0.5, uneven: 0, faceMove: true },
   // research/WRAITH_MUTANT.md: 亡霊(変異体)。浮遊のコマと漂いは描画が自分で付ける=歩行の揺れ・傾ぎは掛けない。
   'mutant-wraith': { kind: 'hover', bobPx: 0, rockRad: 0, sqAmp: 0, strideHz: 0.5, uneven: 0, faceMove: true },
+  // research/LAKE_LORD.md: 湖の主。コマは制御の段(立ち絵のピンポン・技)が送る=歩行の揺れ・傾ぎは掛けない。絵は右向き。
+  'lake-lord': { kind: 'hover', bobPx: 0, rockRad: 0, sqAmp: 0, strideHz: 0.5, uneven: 0, faceMove: true, faceRight: true },
   'guardian-phantom': { kind: 'walk', bobPx: 1.0, rockRad: 0.026, sqAmp: 0.024, strideHz: 2.1, uneven: 0, faceMove: false },
 };
 

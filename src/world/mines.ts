@@ -1,3 +1,4 @@
+import { isLakeCleared } from './lakeClearing'; // ステージ4の湖の中は欠番
 import { Rect, footRect } from './obstacles';
 
 export const MINE_CELL = 720;
@@ -101,7 +102,8 @@ export const minesInRegion = (
       out.push(...minesInCell(cx, cy));
     }
   }
-  return out;
+  // ステージ4の湖の中(world/lakeClearing)には置かない。
+  return out.some(m => isLakeCleared(m.footX, m.footY)) ? out.filter(m => !isLakeCleared(m.footX, m.footY)) : out;
 };
 
 export const pressureMinesNearPlayer = (

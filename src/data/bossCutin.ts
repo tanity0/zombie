@@ -53,6 +53,8 @@ const NAMED_BOSS_CUTIN_NAME: Partial<Record<EnemyType, string>> = {
   'mutant-astro': '宇宙飛行群',
   // research/WRAITH_MUTANT.md: 社長命名2026-10-29。
   'mutant-wraith': '亡霊',
+  // research/LAKE_LORD.md §8-4: 表示名(仮)。
+  'lake-lord': '湖の主',
 };
 
 /**

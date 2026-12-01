@@ -243,7 +243,8 @@ import type { AstroThrowEntry, AstroScatterPiece } from '../utils/astroScript'; 
 import type { WraithGrowth } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md §9
 import { isWraithForced } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md §17
 import { clearWraithGraves, resolveWraithGraveCollision } from '../world/wraithGraves';
-import { isBossType, isTrueBossType, isHiddenBoss, usesBossCrit, resistsChipKnockback, enemyRangeRect, getsDramaticDeath, getsDeathAttention, getEnemyColor, resolveEnemyTarget, spawnEnemyAt, areaIndexForPos, OFFSCREEN_RECYCLE_MARGIN, getEnemyBaseSpeed, setCorridorSpawn, setAreaDistanceScale, createEnemyProjectile, isFinalBossKill, isCorpse, isUntouchable, corpseEligible, isBountyType, isGuardianPhantom, isMutantHero, isLibertyBearer, isMutantAstro, isMutantWraith, isBodyWallBoss, isHordeFollower, isArenaSweepProtected, setStageDifficultyMults, isPumpkinTier, isBiteExemptType, isReaperFamily, isTerminalReaper, isGate2AngelBoss, isHangedman, AREA_THRESHOLDS, pickNearestTarget, isEscortAggroMob, isLabCrawlerProxyType, blastAnchorOf } from '../utils/enemyUtils';
+import { isBossType, isTrueBossType, isHiddenBoss, usesBossCrit, resistsChipKnockback, enemyRangeRect, getsDramaticDeath, getsDeathAttention, getEnemyColor, resolveEnemyTarget, spawnEnemyAt, areaIndexForPos, OFFSCREEN_RECYCLE_MARGIN, getEnemyBaseSpeed, setCorridorSpawn, setAreaDistanceScale, createEnemyProjectile, isFinalBossKill, isCorpse, isUntouchable, corpseEligible, isBountyType, isGuardianPhantom, isMutantHero, isLibertyBearer, isMutantAstro, isMutantWraith, isLakeLord, isBodyWallBoss, isHordeFollower, isArenaSweepProtected, setStageDifficultyMults, isPumpkinTier, isBiteExemptType, isReaperFamily, isTerminalReaper, isGate2AngelBoss, isHangedman, AREA_THRESHOLDS, pickNearestTarget, isEscortAggroMob, isLabCrawlerProxyType, blastAnchorOf } from '../utils/enemyUtils';
+import { lakeLordDamageMult, lakeLordHidden, LAKE_LAUNCH_FALL_MOVE } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md): 触手は0.5倍・潜っている間は当たらない・打ち上げの落下
 import { isJormBurrowState } from '../utils/jormBurrow'; // ★ヨルムンガルドの潜行中は何も通らない(damageEnemy の入口)
 // 二人組クエストv2(EVENT_QUEST_DESIGN.md §2-3・B2): 出現位置のジオメトリ(純関数)+賞金首の索敵圏既定値。
 import { BOUNTY_AGGRO_RANGE_DEFAULT } from '../utils/bountyDims'; // ★葉から取る(bountyTick から直接取ると循環import=起動全損・v0.25.4097)
@@ -459,6 +460,7 @@ import { attentionZoomFor, findAttentionSubject, type AttentionSubject } from '.
 import { findAttentionTarget, type AttentionTarget } from '../utils/attentionTarget'; // 遅れて出す寄りの「写す相手」(寄り先の追従・診断)
 import { clearDestroyedObstacles } from '../world/destructibles';
 import { clearGlenClearing } from '../world/glenClearing';
+import { clearLakeClearing, isLakeCleared } from '../world/lakeClearing';
 import { resolveCityPropCollision, setCityPropsDisabled, cityPropsInRegion, cityPropRect, cityPropDef } from '../world/cityProps';
 import { hospitalPos as hospitalSpot, resolveHospitalCollision, touchesHospital, isApproachingHospital, hospitalRect } from '../world/hospital';
 import { detourAngleOffset } from '../world/detourPoi';
@@ -2500,6 +2502,7 @@ const ENEMY_DEATH_LABELS: Record<string, string> = {
   'mutant-liberty': '解放群', // research/LIBERTY_HORDE.md(社長命名2026-10-04「解放軍群」→2026-10-29「解放群」)
   'mutant-astro': '宇宙飛行群', // research/ASTRONAUT_HORDE.md(社長命名2026-10-29)
   'mutant-wraith': '亡霊', // research/WRAITH_MUTANT.md(社長命名2026-10-29)
+  'lake-lord': '湖の主', // research/LAKE_LORD.md(仮・§8-4)
 };
 // 社長指示v0.25.3451「なぜUIによって名前の出し方を変えるの?全部の箇所で統一に決まってる」:
 // 城ボス(giantbat)もステージ別の台帳名(bossCutin=名前の正本)で表示する。死因・討伐バナー・歴史年表の
@@ -5886,7 +5889,8 @@ export const BOSS_TEST_RUN =
   typeof window !== 'undefined'
   // v0.25.2858: ボスラッシュの練習ラン(`?practice=1`)も同じ扱い=チュートリアルも護衛NPCも出さない。
   // DPSシミュレーションモード(research/DPS_SIM_PLAN.md)も開発用の出撃=チュートリアル・護衛NPCを出さず、進行を書かない。
-  && (['bossnow', 'idolnow', 'gateboss', 'castlenow', 'bossmaker', 'practice', 'dpssim']
+  // 徘徊・裏ボスの確認用の枠(亡霊・宇宙飛行群・湖の主)も同じ(本編の記録へ入れない・research/LAKE_LORD.md 品質監査 A8)。
+  && (['bossnow', 'idolnow', 'gateboss', 'castlenow', 'bossmaker', 'practice', 'dpssim', 'wraithnow', 'astronow', 'lakenow']
     .some(k => new URLSearchParams(window.location.search).get(k) === '1')
     // BOSS_MAKER.md §21(1対1の間合い): 開発用の枠なので**進行を書かない**
     // (死神を倒すとスキル解放と年表記録が走る=テストのつもりが本編の保存へ入る)。
@@ -11639,6 +11643,8 @@ export interface PumpkinBlast {
    * 盾(blastBlockedByShield)は今までどおり防ぐ(盾はカウンターではない)。
    */
   noParry?: boolean;
+  /** research/LAKE_LORD.md §8-12: この一撃では死なない(倍率の後の量で体力1を残す)。湖の主の突き上げの1発目(落下の2発目で死ぬ)。 */
+  nonLethal?: boolean;
   /**
    * ★被弾反撃(research/HIT_RETALIATION.md §2): **近接系の技の当たりにだけ**積む側が立てる。立っている時だけ、combatTick の解決行が
    * `damagePlayer` へ `retaliateFromId`(=enemyId)を渡し、食らった相手へのはじき返しの窓が開く。
@@ -12244,7 +12250,8 @@ interface GameState {
   // この出撃の天候(research/WEATHER_WET.md §4)。resetGame で pendingStageWeather から1回だけ入る=出撃の間は変わらない。描画はこれを読むだけ。
   stageWeather: StageWeather;
   // ステージ4の湖(湖のレアボスの舞台・utils/lakeRare)。出た/中心/半径/出た時刻だけ。null=出ていない。resetGame で null。
-  // ★見た目だけ: 判定・移動・湧き・弾には使わない(社長裁定2026-12-01)。書くのは useGameLoop、描画(pixi/lakeLayer)は読むだけ。
+  // 楕円(world/lakeArea)は湖の主の行動範囲・交戦の範囲・メイルシュトロームの判定に使う(research/LAKE_LORD.md §8-8)。プレイヤー・雑魚の移動・湧き・弾は湖を見ない。
+  // 大きさは世界の固定値(lakeRare.LAKE_RADIUS_X)。書くのは useGameLoop、描画(pixi/lakeLayer)は読むだけ。
   lake: LakeState | null;
   // 「1周目会話中」(§7.7 A3): 到着/お礼の通信の間だけ立つ。到着=世界は止めない(v4の通信と同じ)/お礼=納品ロック(v4の納品と同じ)。
   stage1LoopTalk: Loop1Talk | null;
@@ -12787,7 +12794,7 @@ interface GameState {
   mouseSnap: ProjAimSnapInput | null;
   setTouchActive: (active: boolean) => void;
   setLastDirection: (direction: { x: number; y: number } | null) => void;
-  damagePlayer: (amount: number, source?: string, fromX?: number, fromY?: number, damagerType?: EnemyType, damagerWasNamed?: boolean, damageSourceMove?: string, sourceId?: string, retaliateFromId?: string, killerHint?: { type?: EnemyType; id?: string }, opts?: { dot?: boolean; knockback?: 'none' | { speed: number; dirX: number; dirY: number; ms?: number }; guardDir?: { x: number; y: number }; guardFrom?: { x: number; y: number }; leverGuard?: 'damageOnly' | 'none'; projectile?: boolean }) => boolean; // opts.projectile: 敵の弾の被弾(格闘の弱い構えで受けた時の押しを短くする・社長指示2026-11-13「ボスの弾の弾かれは少しだけ」) // opts.guardDir/guardFrom/leverGuard: ★格闘のレバーガード(research/BRAWLER.md §12-1c)の「攻撃の向き」の材料。guardDir=弾が飛んできた向き(弾の速度)/ guardFrom=爆発・範囲技の中心(爆心)/ leverGuard:'damageOnly'=掴み・演出つきの技(半減だけ掛け、押し・怯みは今どおり)・'none'=床と置かれた火(踏んでいる間ダメージを受け続ける物=「攻撃してきた相手」ではない=ガードにしない)。どれも未指定=被弾の点(fromX/Y)と攻撃してきた個体の位置から引く // opts.knockback: ★組み込みの被弾の押しの差し替え(research/BRAWLER_PHANTOM.md §4-8・格闘の幻影の段ごとの押し)。'none'=押さない(揺れの向きは残す)/ 速さと向き=その押し。ms=押しの長さ(未指定=被弾の段の長さ・幻影の格闘は雑魚と同じ長さを渡す)。未指定=今どおり / opts.dot: ★持続ダメージ(炎・延焼。UNIQUE_WEAPONS.md §17-6b)=HPと記録だけ減らし、怯み・ストップ・揺れ・全体の被弾無敵・反撃の窓・被弾で動くスキルを起こさない(敵ごとの被弾無敵は通常どおり) // killerHint: ★倒した相手の記録専用(リザルトの絵・宿敵昇格)。被弾無敵・被弾反撃には効かない(弾の発射元など、id を渡すと挙動が変わる経路用) // retaliateFromId: ★被弾反撃の相手(近接系の敵の個体id・指名された被弾だけが窓を開く。research/HIT_RETALIATION.md §2。sourceIdは被弾無敵を動かすので流用しない) // sourceId: ★被弾無敵を「敵ごと」に見る(社長裁定2026-09-17) // fromX/Y=被弾源(指定時、そこから離れる方向へプレイヤーをノックバック)。damagerType/damagerWasNamed=宿敵昇格判定用(§5.14 M13)。damageSourceMove=どのボス技の被弾か(G4a計測タグ・記録専用。既定undefined=従来どおり。hateSourceと同じ流儀)
+  damagePlayer: (amount: number, source?: string, fromX?: number, fromY?: number, damagerType?: EnemyType, damagerWasNamed?: boolean, damageSourceMove?: string, sourceId?: string, retaliateFromId?: string, killerHint?: { type?: EnemyType; id?: string }, opts?: { dot?: boolean; knockback?: 'none' | { speed: number; dirX: number; dirY: number; ms?: number }; guardDir?: { x: number; y: number }; guardFrom?: { x: number; y: number }; leverGuard?: 'damageOnly' | 'none'; projectile?: boolean; nonLethal?: boolean }) => boolean; // opts.projectile: 敵の弾の被弾(格闘の弱い構えで受けた時の押しを短くする・社長指示2026-11-13「ボスの弾の弾かれは少しだけ」) // opts.guardDir/guardFrom/leverGuard: ★格闘のレバーガード(research/BRAWLER.md §12-1c)の「攻撃の向き」の材料。guardDir=弾が飛んできた向き(弾の速度)/ guardFrom=爆発・範囲技の中心(爆心)/ leverGuard:'damageOnly'=掴み・演出つきの技(半減だけ掛け、押し・怯みは今どおり)・'none'=床と置かれた火(踏んでいる間ダメージを受け続ける物=「攻撃してきた相手」ではない=ガードにしない)。どれも未指定=被弾の点(fromX/Y)と攻撃してきた個体の位置から引く // opts.knockback: ★組み込みの被弾の押しの差し替え(research/BRAWLER_PHANTOM.md §4-8・格闘の幻影の段ごとの押し)。'none'=押さない(揺れの向きは残す)/ 速さと向き=その押し。ms=押しの長さ(未指定=被弾の段の長さ・幻影の格闘は雑魚と同じ長さを渡す)。未指定=今どおり / opts.dot: ★持続ダメージ(炎・延焼。UNIQUE_WEAPONS.md §17-6b)=HPと記録だけ減らし、怯み・ストップ・揺れ・全体の被弾無敵・反撃の窓・被弾で動くスキルを起こさない(敵ごとの被弾無敵は通常どおり) // killerHint: ★倒した相手の記録専用(リザルトの絵・宿敵昇格)。被弾無敵・被弾反撃には効かない(弾の発射元など、id を渡すと挙動が変わる経路用) // retaliateFromId: ★被弾反撃の相手(近接系の敵の個体id・指名された被弾だけが窓を開く。research/HIT_RETALIATION.md §2。sourceIdは被弾無敵を動かすので流用しない) // sourceId: ★被弾無敵を「敵ごと」に見る(社長裁定2026-09-17) // fromX/Y=被弾源(指定時、そこから離れる方向へプレイヤーをノックバック)。damagerType/damagerWasNamed=宿敵昇格判定用(§5.14 M13)。damageSourceMove=どのボス技の被弾か(G4a計測タグ・記録専用。既定undefined=従来どおり。hateSourceと同じ流儀)
   lastDamageSource: string; // 直近に被弾した原因ラベル(死因表示用)。被弾のたびに更新。
   gainExperience: (amount: number) => void;
   levelUp: () => void;
@@ -15616,8 +15623,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           ? Math.max(1, Math.round(dmgVs * (0.55 + (1 - Math.sqrt(d2) / bashRange) * 0.45)))
           : dmgVs) * gpDmgScale * BRC.airHitMultFor(enemy, now); // 空中の敵への倍率(§16)
         dealtSum += eDmg;
-        skMasteryHits.push({ enemy, amount: eDmg });
-        const nh = enemyHealthAfterHit(enemy, eDmg);
+        skMasteryHits.push({ enemy, amount: eDmg * lakeLordDamageMult(enemy.id) });
+        const nh = enemyHealthAfterHit(enemy, eDmg * lakeLordDamageMult(enemy.id));
         if (nh <= 0) { killedList.push({ enemy, finisher: false }); continue; }
         out.push({
           ...enemy, health: nh, lastHit: now, meleeAggro: true,
@@ -16526,9 +16533,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           }
         }
         recordShieldBashDamage(dmg); // G4a(§2.9(3)・記録専用): バッシュ与ダメの様式カウンタ
-        meleeDamageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health, scan: bashScanShown });
-        swingMasteryHits.push({ enemy, amount: dmg, key: 'shield', crit: true });
-        const newHealth = enemyHealthAfterHit(enemy, dmg);
+        meleeDamageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg * lakeLordDamageMult(enemy.id), crit: true, hp: enemy.health, scan: bashScanShown });
+        swingMasteryHits.push({ enemy, amount: dmg * lakeLordDamageMult(enemy.id), key: 'shield', crit: true });
+        const newHealth = enemyHealthAfterHit(enemy, dmg * lakeLordDamageMult(enemy.id));
         if (newHealth <= 0) { killed.push({ enemy, finisher: false }); continue; }
         survivors.push({
           ...enemy,
@@ -16589,12 +16596,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         //   極端だった。本裁定は**紫かどうか**で分ける(ボスと同じ物差し)。
         // ※3×のダメージ・黄色のクリ表示・浮きは常にそのまま(変えるのは演出の有無だけ)。
         if (fatal) bossFatalHits.push({ x: ecx, y: ecy, labelY: enemy.y - 6, w: enemy.width, h: enemy.height });
-        meleeDamageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health, scan: heavyScanMult !== 1 });
-        swingMasteryHits.push({ enemy, amount: dmg, key: swingMk, crit: true });
+        meleeDamageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg * lakeLordDamageMult(enemy.id), crit: true, hp: enemy.health, scan: heavyScanMult !== 1 });
+        swingMasteryHits.push({ enemy, amount: dmg * lakeLordDamageMult(enemy.id), key: swingMk, crit: true });
         recordCritHit('guaranteed', stunnedHit.kind === 'boss'); // §7-11c(4): meleeExecuteの紫中フィニッシュ
         // §5.21-追補4: スタン中ボスへの5×近接(と強個体への3×)はボスにとっての「フィニッシュ」経路
         // そのもの(finisher:trueの即時処刑に相当)。
-        const newHealth = enemyHealthAfterHit(enemy, dmg);
+        const newHealth = enemyHealthAfterHit(enemy, dmg * lakeLordDamageMult(enemy.id));
         if (newHealth <= 0) {
           if (bs?.combo) noteBrawlerKillLink(enemy, gameTime, now, bs); // 倒した1発も「N HIT」に数える(§23)
           killed.push({ enemy, finisher: false });
@@ -16660,10 +16667,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             : { pvpPosture: ps };
         }
       }
-      meleeDamageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg, crit, hp: enemy.health, scan: scanMult !== 1 });
-      swingMasteryHits.push({ enemy, amount: dmg, key: swingMk, crit });
+      meleeDamageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg * lakeLordDamageMult(enemy.id), crit, hp: enemy.health, scan: scanMult !== 1 });
+      swingMasteryHits.push({ enemy, amount: dmg * lakeLordDamageMult(enemy.id), key: swingMk, crit });
       recordCritHit(crit ? 'rng' : 'none', isBossType(enemy.type)); // §7-11c(4): 近接クリ計測口
-      const newHealth = enemyHealthAfterHit(enemy, dmg);
+      const newHealth = enemyHealthAfterHit(enemy, dmg * lakeLordDamageMult(enemy.id));
       if (newHealth <= 0) {
         if (bs?.combo) noteBrawlerKillLink(enemy, gameTime, now, bs); // 倒した1発も「N HIT」に数える(§23)
         killed.push({ enemy, finisher: false });
@@ -17157,12 +17164,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (usesBossStunnedMelee(enemy.type)) {
           bossFinishHit = true;
           const dmg = cloneExecBaseVs * BOSS_MELEE_STUN_MULT;
-          damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health });
+          damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg * lakeLordDamageMult(enemy.id), crit: true, hp: enemy.health });
           if (!isGhost) recordCritHit('guaranteed', true); // §7-11c(4): meleeExecuteの紫中フィニッシュ(プレイヤー起因のみ)
           cloneDealt.set(enemy.id, (cloneDealt.get(enemy.id) ?? 0) + dmg);
-          cloneMasteryHits.push({ enemy, amount: dmg, crit: true });
+          cloneMasteryHits.push({ enemy, amount: dmg * lakeLordDamageMult(enemy.id), crit: true });
           // §5.21-追補4: スタン中ボスへの5×近接=ボスのフィニッシュ経路そのものなのでclampしない。
-          const nh = enemyHealthAfterHit(enemy, dmg);
+          const nh = enemyHealthAfterHit(enemy, dmg * lakeLordDamageMult(enemy.id));
           if (nh <= 0) killed.push({ enemy, finisher: false });
           else survivors.push({ ...enemy, health: nh, stunUntil: undefined, lastHit: now, liftUntil: now + 420 });
           continue;
@@ -17171,11 +17178,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (stunnedMeleeOutcome(enemy, gameTime) === 'heavy') {
           bossFinishHit = true;
           const dmg = cloneExecBaseVs * ELITE_MELEE_STUN_MULT;
-          damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health });
+          damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg * lakeLordDamageMult(enemy.id), crit: true, hp: enemy.health });
           if (!isGhost) recordCritHit('guaranteed', false); // §7-11c(4): meleeExecuteの紫中フィニッシュ(強個体=非ボス扱い)
           cloneDealt.set(enemy.id, (cloneDealt.get(enemy.id) ?? 0) + dmg);
-          cloneMasteryHits.push({ enemy, amount: dmg, crit: true });
-          const nh = enemyHealthAfterHit(enemy, dmg);
+          cloneMasteryHits.push({ enemy, amount: dmg * lakeLordDamageMult(enemy.id), crit: true });
+          const nh = enemyHealthAfterHit(enemy, dmg * lakeLordDamageMult(enemy.id));
           if (nh <= 0) killed.push({ enemy, finisher: false });
           else survivors.push({ ...enemy, health: nh, stunUntil: undefined, lastHit: now, liftUntil: now + 420 });
           continue;
@@ -17187,11 +17194,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       const crit = dpsSimCrit(Math.random() < meleeHitCritChance(meleeCritChance, player, gameTime, enemy)); // DPSシミュレーションのクリの扱い
       const dmg = meleeDamage * (crit ? skillCritMult(player, CRIT_DAMAGE_MULT) : 1) * skillOutgoingDamageMult(player) * meleeComboMult * gpDmgScale * (isGhost ? 1 : BRC.airHitMultFor(enemy, now)) // 空中の敵への倍率(§16・守護霊の分身は対象外) // 分身はサブ武器=血の覚醒の×1.5は掛けない(社長裁定: 与ダメ+50%は近接+銃だけ・検収品質監査C)
         * cloneMmVs; // 熟練度: 分身=shadow-clone(幻影には乗せない)
-      damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg, crit, hp: enemy.health });
+      damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg * lakeLordDamageMult(enemy.id), crit, hp: enemy.health });
       if (!isGhost) recordCritHit(crit ? 'rng' : 'none', isBossType(enemy.type)); // §7-11c(4): 近接クリ計測口
       cloneDealt.set(enemy.id, (cloneDealt.get(enemy.id) ?? 0) + dmg);
-      cloneMasteryHits.push({ enemy, amount: dmg, crit });
-      const nh = enemyHealthAfterHit(enemy, dmg);
+      cloneMasteryHits.push({ enemy, amount: dmg * lakeLordDamageMult(enemy.id), crit });
+      const nh = enemyHealthAfterHit(enemy, dmg * lakeLordDamageMult(enemy.id));
       if (nh <= 0) { killed.push({ enemy, finisher: false }); continue; }
       if (crit) critStunAt.push({ x: ecx, y: ecy - idolAirLift(enemy) });
       // CRIT-UNIFY §9.4(現行漏れの解消): 分身のクリも銃/ナイフ/刀と同じく裏ボスの完全気絶カウントに乗せる。
@@ -17959,11 +17966,11 @@ export const useGameStore = create<GameState>((set, get) => ({
           bossFinishHit = true;
           const dmg = fatal?.damage ?? katanaExecBaseVs * gpDmgScale * BOSS_MELEE_STUN_MULT;
           if (fatal) katanaBossFatalHits.push({ x: ecx, y: ecy, labelY: enemy.y - 6, w: enemy.width, h: enemy.height });
-          damageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health });
-          katanaMasteryHits.push({ enemy, amount: dmg, crit: true });
+          damageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg * lakeLordDamageMult(enemy.id), crit: true, hp: enemy.health });
+          katanaMasteryHits.push({ enemy, amount: dmg * lakeLordDamageMult(enemy.id), crit: true });
           if (!isGhost) recordCritHit('guaranteed', true); // §7-11c(4): meleeExecuteの紫中フィニッシュ(プレイヤー起因のみ)
           // §5.21-追補4: スタン中ボスへの5×一閃=ボスのフィニッシュ経路そのものなのでclampしない。
-          const newHealth = enemyHealthAfterHit(enemy, dmg);
+          const newHealth = enemyHealthAfterHit(enemy, dmg * lakeLordDamageMult(enemy.id));
           if (newHealth <= 0) {
             killed.push({ enemy, finisher: false });
           } else {
@@ -17986,10 +17993,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           if (heavyScanMult !== 1) noteScanDetonation(enemy.id, ecx, ecy); // §4-2: 一閃は手動の近接=起爆
           const dmg = katanaExecBaseVs * gpDmgScale * ELITE_MELEE_STUN_MULT * heavyScanMult;
           // ★v0.25.4154: 紫中の強個体はここへ来ない(即死=execute へ回る)。ここは通常の気絶からの3×だけ。
-          damageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health, scan: heavyScanMult !== 1 });
-          katanaMasteryHits.push({ enemy, amount: dmg, crit: true });
+          damageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg * lakeLordDamageMult(enemy.id), crit: true, hp: enemy.health, scan: heavyScanMult !== 1 });
+          katanaMasteryHits.push({ enemy, amount: dmg * lakeLordDamageMult(enemy.id), crit: true });
           if (!isGhost) recordCritHit('guaranteed', false); // §7-11c(4): meleeExecuteの紫中フィニッシュ(強個体=非ボス扱い)
-          const newHealth = enemyHealthAfterHit(enemy, dmg);
+          const newHealth = enemyHealthAfterHit(enemy, dmg * lakeLordDamageMult(enemy.id));
           if (newHealth <= 0) {
             killed.push({ enemy, finisher: false });
           } else {
@@ -18038,10 +18045,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             : { pvpPosture: ps };
         }
       }
-      damageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg, crit, hp: enemy.health, scan: katanaScanMult !== 1 });
-      katanaMasteryHits.push({ enemy, amount: dmg, crit });
+      damageNumbers.push({ x: numAt.x, y: numAt.y - idolAirLift(enemy), value: dmg * lakeLordDamageMult(enemy.id), crit, hp: enemy.health, scan: katanaScanMult !== 1 });
+      katanaMasteryHits.push({ enemy, amount: dmg * lakeLordDamageMult(enemy.id), crit });
       if (!isGhost) recordCritHit(crit ? 'rng' : 'none', isBossType(enemy.type)); // §7-11c(4): 近接クリ計測口
-      const newHealth = enemyHealthAfterHit(enemy, dmg);
+      const newHealth = enemyHealthAfterHit(enemy, dmg * lakeLordDamageMult(enemy.id));
       if (newHealth <= 0) {
         killed.push({ enemy, finisher: false });
         continue;
@@ -18380,11 +18387,11 @@ export const useGameStore = create<GameState>((set, get) => ({
           const fatal = !isGhost ? applyBrokenMeleeFatal(enemy, whipExecBase, gameTime) : null;
           const dmg = fatal?.damage ?? whipExecBase * BOSS_MELEE_STUN_MULT;
           if (fatal) whipBossFatalHits.push({ x: ecx, y: ecy, labelY: enemy.y - 6, w: enemy.width, h: enemy.height });
-          damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health });
-          whipMasteryHits.push({ enemy, amount: dmg, crit: true });
+          damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg * lakeLordDamageMult(enemy.id), crit: true, hp: enemy.health });
+          whipMasteryHits.push({ enemy, amount: dmg * lakeLordDamageMult(enemy.id), crit: true });
           if (!isGhost) recordCritHit('guaranteed', true); // §7-11c(4): meleeExecuteの紫中フィニッシュ
           // §5.21-追補4: スタン中ボスへの5×鞭打ち=ボスのフィニッシュ経路そのものなのでclampしない。
-          const newHealth = enemyHealthAfterHit(enemy, dmg);
+          const newHealth = enemyHealthAfterHit(enemy, dmg * lakeLordDamageMult(enemy.id));
           if (newHealth <= 0) killed.push({ enemy, finisher: false });
           else survivors.push({ ...enemy, health: newHealth, stunUntil: undefined, lastHit: now, liftUntil: now + 420, ...(fatal?.patch ?? {}) });
           continue;
@@ -18396,10 +18403,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           if (heavyScanMult !== 1) noteScanDetonation(enemy.id, ecx, ecy); // §4-2: 手動の近接=起爆(重ねを使い切る・消すのは次のフレームの頭)。自動の斬り(刀の自動斬り・分身・追撃・波及)は起爆しない。
           const dmg = whipExecBase * ELITE_MELEE_STUN_MULT * heavyScanMult;
           // ★v0.25.4154: 紫中の強個体はここへ来ない(即死=execute へ回る)。ここは通常の気絶からの3×だけ。
-          damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg, crit: true, hp: enemy.health, scan: heavyScanMult !== 1 });
-          whipMasteryHits.push({ enemy, amount: dmg, crit: true });
+          damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg * lakeLordDamageMult(enemy.id), crit: true, hp: enemy.health, scan: heavyScanMult !== 1 });
+          whipMasteryHits.push({ enemy, amount: dmg * lakeLordDamageMult(enemy.id), crit: true });
           if (!isGhost) recordCritHit('guaranteed', false); // §7-11c(4): meleeExecuteの紫中フィニッシュ(強個体=非ボス扱い)
-          const newHealth = enemyHealthAfterHit(enemy, dmg);
+          const newHealth = enemyHealthAfterHit(enemy, dmg * lakeLordDamageMult(enemy.id));
           if (newHealth <= 0) {
             killed.push({ enemy, finisher: false });
           } else {
@@ -18453,10 +18460,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             : { pvpPosture: ps };
         }
       }
-      damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg, crit: crit || tipHit, hp: enemy.health, scan: whipScanMult !== 1 }); // 先端の数字は会心の色
-      whipMasteryHits.push({ enemy, amount: dmg, crit: crit || tipHit });
+      damageNumbers.push({ x: ecx, y: enemy.y - idolAirLift(enemy), value: dmg * lakeLordDamageMult(enemy.id), crit: crit || tipHit, hp: enemy.health, scan: whipScanMult !== 1 }); // 先端の数字は会心の色
+      whipMasteryHits.push({ enemy, amount: dmg * lakeLordDamageMult(enemy.id), crit: crit || tipHit });
       if (!isGhost) recordCritHit(crit ? 'rng' : 'none', isBossType(enemy.type)); // §7-11c(4): 近接クリ計測口
-      const newHealth = enemyHealthAfterHit(enemy, dmg);
+      const newHealth = enemyHealthAfterHit(enemy, dmg * lakeLordDamageMult(enemy.id));
       if (newHealth <= 0) { killed.push({ enemy, finisher: false }); continue; }
       if (!isGhost) noteSlasherSeed(enemy.id, whipSlasherSeed); // 受け皿はプレイヤーの鞭の振り(3連撃の各段)だけが立てる(振り回しのぶつかり・被弾反撃は積まない)
       if (crit) critStunAt.push({ x: ecx, y: ecy - idolAirLift(enemy) });
@@ -19857,8 +19864,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     // `sourceId` を渡さない経路(ボスの技・罠・環境)は**従来どおり**=1bitも変えない。
     // ★技の無敵(ステップの出始め・5段目の突き抜け・一閃・縮地)は sourceId の有無に関わらず受けない(被弾の無敵は下のとおり敵ごと)。
     //   幻影の攻撃は今どおり素通り(playerIframeApplies)。
-    if (abilityInvulnActive(player, Date.now()) && playerIframeApplies(damagerType)) return false;
-    if (sourceId !== undefined) {
+    // research/LAKE_LORD.md §8-12: 湖の主に打ち上げられている間は他の攻撃に当たらない。落下の2発目(技キー LAKE_LAUNCH_FALL_MOVE)だけは
+    // 被弾無敵を通り抜けて当たる(打ち上げの1発目が張った無敵の中で着地するため)。
+    const lakeFall = damageSourceMove === LAKE_LAUNCH_FALL_MOVE;
+    if (!lakeFall && player.lakeLaunch && get().gameTime < player.lakeLaunch.until) return false;
+    if (!lakeFall && abilityInvulnActive(player, Date.now()) && playerIframeApplies(damagerType)) return false;
+    if (lakeFall) {
+      // 被弾無敵を通り抜ける(下の無敵の判定を見ない)。
+    } else if (sourceId !== undefined) {
       const lastFromThis = player.iframeBySource?.[sourceId];
       if (lastFromThis !== undefined && Date.now() - lastFromThis < INVULN_MS) return false;
     } else if (player.invulnerable && playerIframeApplies(damagerType)) {
@@ -19950,7 +19963,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // 「**当たったことが分かる**」がこの部屋の目的(BOSS_MAKER.md §1-2)なので、こちらが正しい。
     // 訓練(M0)の「HP1で踏みとどまる」は**従来どおり**(社長指示v0.25.2302・意図が別物)。
     const makerInvincible = get().bossMaker.active && get().bossMaker.invincible;
-    const noDeath = get().farBackdrop === 'tutorial';
+    // research/LAKE_LORD.md §8-12(品質監査 A5): 打ち上げの1発目は倍率を掛けた後の量で体力1を残す(空中で死なない=落下の2発目で死ぬ)。
+    const noDeath = get().farBackdrop === 'tutorial' || opts?.nonLethal === true;
     const amount = noDeath && skilled > 0
       ? Math.min(skilled, Math.max(0, player.health - 1))
       : skilled;
@@ -21643,7 +21657,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     }));
   },
   
-  damageEnemy: (id, amount, blast = false, crit = false, viaMeleeFinish = false, damageChannel = 'other', hateSourceIn = 'player', postureImpact = null, postureImpactMult = 1, gpSource = null, killChainSlowOk, gpAttack, postureSpec) => {
+  damageEnemy: (id, amountIn, blast = false, crit = false, viaMeleeFinish = false, damageChannel = 'other', hateSourceIn = 'player', postureImpact = null, postureImpactMult = 1, gpSource = null, killChainSlowOk, gpAttack, postureSpec) => {
+    // research/LAKE_LORD.md §8-1/§8-2: 潜っている湖の主の当たり=触手。触手が受けるダメージ(燃焼などの継続も)は0.5倍(体勢の削りは bossPosture の入口)。
+    const amount = amountIn * lakeLordDamageMult(id);
     if (blast) blastHitIds.add(id); // ★爆発の浮き(§14): 爆発のダメージが当たった敵だけが浮く(次の tickBrawler で待ち行列と突き合わせる)
     // research/ESCORT_TARGETED.md §5: 進軍NPCの弾は起因側 `escort:<id>`。**ヘイトのバケツだけ**軍人ごとに積み(下の hatePatch)、
     // それ以外の判定(揺れ・クリ・撃破カウント・英雄の被弾記録 …)はこれまでどおり 'player' 扱いのまま=軍人の弾の挙動は1bitも変えない。
@@ -21699,6 +21715,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (isMutantHero(enemy.type) && enemy.bossState === 'hero-ascend') return { enemies };
       // research/WRAITH_MUTANT.md §8 A3: 亡霊のワープ中(消えて現れるまで)は何も通らない(銃・継続ダメージ・爆風の入口。近接と鞭は triggerCounter・performWhipStrike で別に素通り)。
       if (enemy.wraithPhased) return { enemies };
+      // research/LAKE_LORD.md §4-4: 湖の主が突き上げのために触手ごと潜っている間は何も通らない。
+      if (enemy.lakeLord && lakeLordHidden(enemy.lakeLord.phase)) return { enemies };
       // ★ヨルムンガルドの潜行中(潜る・地中・出現=utils/jormBurrow)も何も通らない(銃・継続・爆風の入口)。
       if (isJormBurrowState(enemy.bossState)) return { enemies };
       // 本編の孫悟空が2分で跳んで帰る最中(utils/kenkiLeave)も何も通らない(撃破扱いにしない)。
@@ -22927,6 +22945,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (isMutantAstro(enemy.type)) return enemy;
         // research/WRAITH_MUTANT.md: 亡霊も wraithTick だけが動かす。
         if (isMutantWraith(enemy.type)) return enemy;
+        // research/LAKE_LORD.md: 湖の主も lakeLordTick だけが動かす。
+        if (isLakeLord(enemy.type)) return enemy;
         // 案山子(utils/scarecrow.ts): 何もしない打ち込み台。押されて飛ぶ所(上のノックバック・行ける帯へのクランプ)までは
         // 雑魚と同じで、追跡AI(歩いて戻る・寄ってくる・技)には入らない=押された先でそのまま立つ。
         if (isScarecrow(enemy.type)) return (enemy.vx || enemy.vy) ? { ...enemy, vx: 0, vy: 0 } : enemy;
@@ -27742,7 +27762,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (isMutantHero(enemy.type)) return;
     // research/LIBERTY_HORDE.md §5: 補充されたバット男は何も落とさない(社長裁定)。旗手は★未決 #2「旗手の報酬」の裁定まで落とさない。
     if (enemy.hordeRefill || isLibertyBearer(enemy.type)) return;
-    if (isMutantAstro(enemy.type) || isMutantWraith(enemy.type)) return; // research/ASTRONAUT_HORDE.md・WRAITH_MUTANT.md §5: 経験値は落とさない
+    if (isMutantAstro(enemy.type) || isMutantWraith(enemy.type) || isLakeLord(enemy.type)) return; // research/ASTRONAUT_HORDE.md・WRAITH_MUTANT.md §5: 経験値は落とさない(湖の主も亡霊と同格・LAKE_LORD §8-19)
     // 難易度⑤(DirectorRank): HARVEST相当のフェーズ中だけ有効な倍率(通常は1)。useGameLoopが毎フレーム更新。
     // 宿敵は同じ型の普通の敵の4倍(社長指示2026-10-09「報酬は元の敵の4倍の中身」・NAMED_LOOT_MULT)。
     const v = Math.round((value ?? enemy.experienceValue) * getDirectorRewardMult() * (enemy.isNamed ? NAMED_LOOT_MULT : 1));
@@ -27758,7 +27778,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (enemy.m0NoReward) return; // 訓練(M0)#9 の台本のハンター: 撃破の報酬は出さない(上と同じ)
     if (isMutantHero(enemy.type)) return; // research/MUTANT_HERO.md: 英雄は何も落とさない(上と同じ)
     if (enemy.hordeRefill || isLibertyBearer(enemy.type)) return; // research/LIBERTY_HORDE.md §5(上と同じ)
-    if (isMutantAstro(enemy.type) || isMutantWraith(enemy.type)) return; // research/ASTRONAUT_HORDE.md・WRAITH_MUTANT.md(上と同じ)
+    if (isMutantAstro(enemy.type) || isMutantWraith(enemy.type) || isLakeLord(enemy.type)) return; // research/ASTRONAUT_HORDE.md・WRAITH_MUTANT.md(上と同じ)
     // PACING_PUZZLE.md §7-11c(3): レール(elite)のドロップバイアス=トレジャー。既定(rail未指定)は
     // railTreasureDropMultが1を返すため無改変。トレジャー抽選の唯一の出どころ(dropEnemyCurrency)に乗算。
     const treasureChance = Math.max(0, Math.min(1,
@@ -28211,6 +28231,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (!pid.startsWith('torch-') || prop.type !== 'torch') continue;
         if (state.destroyedBreakableProps[pid]) continue;
         if (next.some(n => n.id === pid)) continue;
+        if (isLakeCleared(prop.footX, prop.footY)) continue; // ステージ4の湖に沈んだ松明は画面内でも残さない(world/lakeClearing・品質監査 A-1)
         if (prop.footX >= camera.x - pad && prop.footX <= camera.x + bounds.width + pad
           && prop.footY >= camera.y - pad && prop.footY <= camera.y + bounds.height + pad) {
           next.push(prop);
@@ -31086,6 +31107,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     resetHandcannonDecay(); // UNIQUE_WEAPONS.md §13-1: ハンドキャノン減衰の台帳も新ランでクリア
     clearDestroyedObstacles(); // 裏ボスに壊された木/プロップの欠番を新ランで復活させる。
     clearGlenClearing(); // ステージ7 グレンの変身の場面の空き地(world/glenClearing)も新ランで消す。
+    clearLakeClearing(); // ステージ4の湖に沈めた置き物(world/lakeClearing)も新ランで戻す。
     clearWraithGraves(); // 亡霊の近くに生えた墓石の壁も新ランで消す(research/WRAITH_MUTANT.md §9)。
     const validClass = ['warrior', 'mage', 'rogue', 'necromancer'].includes(characterClass)
       ? characterClass as CharacterClass

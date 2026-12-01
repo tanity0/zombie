@@ -78,6 +78,7 @@ export const BOSS_UNLOCK: Record<string, string> = {
   // research/ASTRONAUT_HORDE.md ★未決 #7「報酬」(社長指示2026-10-29「このボスを倒すと塊銃(グラヴィティガン)の設計図」)。
   'mutant-astro': 'glauncher-t2-blob', // 宇宙飛行群(変異)→グラヴィティガン(旧名=塊弾・社長命名2026-10-29。旧・店売りの仮置きから移した)
   'mutant-wraith': 'shotgun-t2-satellite', // 亡霊(変異体)→呪銃(旧名=衛星弾・社長指示2026-10-29「亡霊倒すと衛星弾の設計図」。店売りの仮置きから移した)
+  'lake-lord': 'handgun-t2-scan', // 湖の主→スキャンセンサー(research/LAKE_LORD.md §8-19・社長裁定2026-12-01。店売りの仮置きから移した)
 };
 
 // ボス撃破→サブウェポンの「設計図」入手(UNIQUE_WEAPONS.md §19-6・監査A1の是正)。
@@ -132,10 +133,10 @@ export const subBlueprintToastShown = (
 // どちらか一方に属する(排反かつ網羅)。入れ忘れた武器は永久に入手不能になる。
 // UNIQUE_WEAPONS.md §16(バッチA)/§16-2(バッチB)/§18-3: クロスボウ・ボルトアクションは店売り。
 // 切替式SGもバッチBで店売りに加わった(BOSS_UNLOCKに割当が無い=社長の割当表§18-1に対応行なし)。
-// research/NEW_GUNS.md(第4版)の3挺: 設計書は「入手は既存の特殊銃と同じ(ドロップ・武器箱)」までで、解放元
-// (ボスの設計図か店売りか)の割当が無い。★仮に店売りへ置いた(入れ忘れると永久に入手不能になるため)。割当が決まったら移す。
+// research/NEW_GUNS.md(第4版)の3挺は、3挺とも徘徊のボスの設計図へ移した(店売りの仮置きは無くなった):
 // 塊弾は宇宙飛行群(変異)の設計図へ移した(社長指示2026-10-29)。
 // 衛星弾(呪銃)は亡霊(変異体)の設計図へ移した(社長指示2026-10-29)。
-export const STORE_SOLD_KEYS: string[] = ['handgun-t1-crossbow', 'rifle-t1-bolt', 'shotgun-t1-cycle', 'handgun-t2-scan'];
+// スキャンセンサーは湖の主の設計図へ移した(research/LAKE_LORD.md §8-19・社長裁定2026-12-01)。
+export const STORE_SOLD_KEYS: string[] = ['handgun-t1-crossbow', 'rifle-t1-bolt', 'shotgun-t1-cycle'];
 /** research/NEW_GUNS.md の3挺。「全武器開発」の実績(FEAT_ALL_WEAPON_KEYS)の対象に入れない=既に達成した人が未達に戻らない(品質監査#15)。 */
 export const FEAT_EXCLUDED_WEAPON_KEYS: readonly string[] = ['glauncher-t2-blob', 'shotgun-t2-satellite', 'handgun-t2-scan'];

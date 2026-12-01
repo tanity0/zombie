@@ -25,7 +25,7 @@
 //   host.lake で「とても大きな水面だけの水たまり(waterOnly)を1つ」として同じ道に載せる(投影のメッシュ・空の色・風景の映り・
 //   キャラの映り・光の線・踏んだ波紋・地平線のフェード・重なり順)。晴れでも湖だけ出せる入口は host.lakeOnly
 //   (野の水たまり・雨粒・雫・照り・松明の筋は出さない。色行列・霧の色は pixiScene が掛けない)。
-//   湖だけの値(大きさ・広がり方・色・霜の輪・波紋)は LAKE_* と syncLake/placeLake。湖が無い時は何も増えない=雨の見え方は不変。
+//   湖だけの値(大きさ・広がり方・色・波紋)は LAKE_* と syncLake/placeLake。縁の層(水たまりの縁の絵・霜の輪)は湖では出さない(社長指示2026-12-01)。湖が無い時は何も増えない=雨の見え方は不変。
 
 import { ColorMatrixFilter, Container, Matrix, Point, Rectangle, Sprite, Texture, TilingSprite, type Filter, type RenderTexture } from 'pixi.js';
 import { getTexture } from './pixiTextures';
@@ -56,7 +56,7 @@ import {
 } from '../utils/weatherWet';
 import { buildWetGradeMatrixMix, mixMatrixFromIdentity } from '../utils/stage7Weather';
 import { easeInOutSine } from '../utils/weatherWet';
-import { lakeIdleRipple, LAKE_SPLASHES, LAKE_SPLASH_MS, LAKE_APPEAR_MS } from '../utils/lakeRare';
+import { lakeIdleRipple, lakeEdgeAlpha, LAKE_SPLASHES, LAKE_SPLASH_MS, LAKE_APPEAR_MS } from '../utils/lakeRare';
 import { ImageSource } from 'pixi.js';
 
 const PFLAT = makeProjFlatOut(); // ?proj=1(段階3・G5.ripple・★#30): 寝かせる倍率の作り置き
@@ -123,8 +123,48 @@ const TORCH_STREAK_MAX = 6;
 // ---- ステージ4の湖(host.lake・水たまりの値は変えない=湖だけの値) ----
 /** 湖に使う水面の絵(水たまりの中で一番大きく丸い「水面だけ」の絵)。 */
 const LAKE_VARIANT = 'puddle-r5' as const;
-/** 楕円の半径より少し大きく貼る(絵の縁の薄い所を楕円に合わせる)。 */
-const LAKE_ART_FIT = 1.08;
+/**
+ * ★見える水面=判定の楕円(品質監査 A-1): 水たまりの絵の縁はいびつ(楕円より最大13%外・内へ食い込む所もある)なので、
+ * 絵の色の揺らぎだけを借り、形は「縁の無い柔らかい楕円」で焼き直す(濃さ=utils/lakeRare.lakeEdgeAlpha・k=1 で0=判定の楕円)。
+ * 512×256(0.5MB・1枚だけ・使い回し)。貼る大きさは楕円の直径そのもの(奥行きの倍率を掛けない=世界の楕円と同じ所に出る)。
+ */
+const LAKE_WATER_TEX_W = 512;
+const LAKE_WATER_TEX_H = 256;
+/** 元の絵を楕円より大きく引き伸ばして敷く倍率(いびつな縁を楕円の外へ追い出す)。 */
+const LAKE_WATER_SRC_OVER = 1.4;
+let lakeWaterTex: { raw: Texture; tex: Texture } | null = null;
+const lakeWaterTexOf = (raw: Texture): Texture => {
+  if (lakeWaterTex?.raw === raw) return lakeWaterTex.tex;
+  const W = LAKE_WATER_TEX_W, H = LAKE_WATER_TEX_H;
+  let tex: Texture;
+  try {
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d', { willReadFrequently: true })!;
+    ctx.imageSmoothingEnabled = true;
+    const fr = raw.frame, res = raw.source.resolution || 1, o = LAKE_WATER_SRC_OVER;
+    ctx.drawImage(raw.source.resource as CanvasImageSource, fr.x * res, fr.y * res, fr.width * res, fr.height * res,
+      (W * (1 - o)) / 2, (H * (1 - o)) / 2, W * o, H * o);
+    const img = ctx.getImageData(0, 0, W, H), px = img.data;
+    let sr = 0, sg = 0, sb = 0, sa = 0;
+    for (let i = 0; i < px.length; i += 4) { const a = px[i + 3]; sr += px[i] * a; sg += px[i + 1] * a; sb += px[i + 2] * a; sa += a; }
+    const mr = sa > 0 ? sr / sa : 128, mg = sa > 0 ? sg / sa : 128, mb = sa > 0 ? sb / sa : 128;
+    for (let y = 0; y < H; y++) {
+      const ny = (y + 0.5 - H / 2) / (H / 2);
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4, a = px[i + 3] / 255, nx = (x + 0.5 - W / 2) / (W / 2);
+        px[i] = px[i] * a + mr * (1 - a); px[i + 1] = px[i + 1] * a + mg * (1 - a); px[i + 2] = px[i + 2] * a + mb * (1 - a); // 絵の外は平均の色で埋める
+        px[i + 3] = Math.round(255 * lakeEdgeAlpha(Math.hypot(nx, ny)));
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    tex = Texture.from(cv);
+  } catch {
+    tex = linearOf(raw); // 焼けない環境では今までの絵(形はいびつなまま)
+  }
+  lakeWaterTex = { raw, tex };
+  return tex;
+};
 /** 水面の乗算の色と濃さ(夜の冷たい水の藍・水たまりより濃い=水だと読める)。 */
 const LAKE_WATER_TINT = 0x3a4f78;
 const LAKE_WATER_ALPHA = 0.6;
@@ -132,10 +172,6 @@ const LAKE_WATER_ALPHA = 0.6;
 const LAKE_SKY_TINT = 0x5f78b8;
 const LAKE_SKY_SCALE = 0.7;
 const LAKE_SKY_BACK = 0.25;
-/** 霜の輪: 同じ絵を水面の下(縁の層)に少し大きく・白く薄く敷く(岸の縁取り)。 */
-const LAKE_FROST_SCALE = 1.06;
-const LAKE_FROST_TINT = 0xd8e2f0;
-const LAKE_FROST_ALPHA = 0.22;
 /** 波紋(水たまりの波紋の粒を使う)。大きさの掛け率・色・濃さの上限(粒の濃さ 0.6 に対する掛け率で渡す)。 */
 const LAKE_SPLASH_SIZE = 1.8;
 const LAKE_RIPPLE_TINT = 0xa9bde0;
@@ -373,6 +409,8 @@ export interface WetLake {
   elapsedMs: number;
   /** 空の映りの濃さ(揺れ・引いた時の足し込み済み)。 */
   skyAlpha: number;
+  /** 干上がっている途中(sx/sy/a に干上がりの縮みと薄れを掛けてある)。いつもの波紋を立てない。 */
+  dry?: boolean;
 }
 export interface WetAtmosphere {
   fog: readonly (Sprite | TilingSprite)[];
@@ -742,7 +780,7 @@ export class WeatherWetLayer {
         LAKE_SPLASH_ALPHA / RIPPLE_WATER_ALPHA, null, false, LAKE_RIPPLE_TINT);
     }
     // 出切った後も、不規則な間で湖の中のランダムな所に1個ずつ(水だと分かる手がかり・見た目だけの乱数)。
-    if (lk.elapsedMs >= this.lakeIdleNextAt) {
+    if (!lk.dry && lk.elapsedMs >= this.lakeIdleNextAt) {
       const r = lakeIdleRipple(Math.random);
       this.spawnRipple(lk.x + r.u * lk.rx, lk.y + r.v * lk.ry, true, r.size * LAKE_SPLASH_SIZE, h.now,
         LAKE_IDLE_ALPHA / RIPPLE_WATER_ALPHA, null, false, LAKE_RIPPLE_TINT);
@@ -753,22 +791,21 @@ export class WeatherWetLayer {
   /** 湖の水たまりを置く(placePuddle の湖版: 水面・空の映り・型・霜の輪=縁の Sprite を同じ水面の絵で)。 */
   private placeLake(pv: PuddleView, h: WetHost, ha: number): void {
     const p = pv.p, lk = pv.lake!;
-    const d = h.depthScale(p.y);
+    // 湖は地面に寝た世界の楕円そのもの=奥行きの倍率を掛けない(判定の楕円と同じ所・同じ大きさに出す・品質監査 A-1)。
+    const d = 1;
     pv.d = d;
     pv.alpha = ha;
     const raw = getTexture(`weather/${LAKE_VARIANT}-water`);
     if (!raw) return;
-    const tex = linearOf(raw);
-    for (const sp of [pv.ground, pv.water, pv.sky, pv.landMask]) if (sp.texture !== tex) sp.texture = tex;
+    const tex = lakeWaterTexOf(raw);
+    for (const sp of [pv.water, pv.sky, pv.landMask]) if (sp.texture !== tex) sp.texture = tex;
     const tw = tex.width || 1, th = tex.height || 1;
-    const W = 2 * p.rx * LAKE_ART_FIT * d, H = 2 * p.ry * LAKE_ART_FIT * d;
+    const W = 2 * p.rx, H = 2 * p.ry;
     const env = { r: ((h.envTint >> 16) & 255) / 255, g: ((h.envTint >> 8) & 255) / 255, b: (h.envTint & 255) / 255 };
-    // 霜の輪(縁の層=水面の下)
-    pv.ground.visible = true;
-    pv.ground.position.set(p.x, p.y);
-    pv.ground.scale.set((W * LAKE_FROST_SCALE) / tw, (H * LAKE_FROST_SCALE) / th);
-    pv.ground.tint = mulTint(LAKE_FROST_TINT, env);
-    pv.ground.alpha = LAKE_FROST_ALPHA * ha;
+    // ★縁の層(水たまりの縁の絵・霜の輪)は湖では出さない(社長指示2026-12-01「縁のある絵ではなく、縁が無い方の素材使ってください。」)。
+    pv.ground.visible = false;
+    pv.ground.alpha = 0;
+    if (pv.groundMoon) pv.groundMoon.visible = false;
     for (const sp of [pv.water, pv.landMask]) {
       sp.position.set(p.x, p.y);
       sp.scale.set(W / tw, H / th);
@@ -971,6 +1008,8 @@ export class WeatherWetLayer {
       projMeshFromSprite(m, f, sp, PROJ_GRID_SOFT, k);
       sp.visible = false;
     }
+    // 湖は縁の層(水たまりの縁の絵・霜の輪)を出さない(社長指示2026-12-01・placeLake と同じ)。
+    if (pv.lake) { pv.pm.ground.visible = false; if (pv.pm.groundMoon) pv.pm.groundMoon.visible = false; }
     // 水面の中心(映りの型・光の筋が読む)
     const q = projectInto(f, pv.water.position.x, pv.water.position.y, this.projPt);
     pv.projX = q.x; pv.projY = q.y; pv.projS = q.s;

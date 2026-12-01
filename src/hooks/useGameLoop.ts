@@ -289,7 +289,12 @@ import { uniquePhantomSpec } from '../data/uniquePhantoms'; // research/BRAWLER_
 import {
   rollRunPatrolSlot, kenkiPatrolStep, kenkiPatrolSpawnTimeReached, phantomBrawlerSceneBlocked, phantomBrawlerSpawnOffset, PHANTOM_BRAWLER_ENCOUNTER_KEY, PHANTOM_BRAWLER_KIND,
 } from '../utils/phantomBrawlerSpawn'; // research/BRAWLER_PHANTOM.md §6: 拳鬼の本編の出現(徘徊の枠)
-import { lakePlacement, LAKE_RARE_SPAWN_AT_MS, LAKE_APPEAR_SHAKE_MS, LAKE_APPEAR_SHAKE_MAG, type LakeState } from '../utils/lakeRare'; // ステージ4の湖のレアボス(徘徊の枠・今は湖だけ)
+import { setLakeClearing, lakeSinkStartMs } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
+import { treesSunkByLake } from '../world/trees';
+import { cityPropsSunkByLake } from '../world/cityProps';
+import { lakePlacement, LAKE_APPEAR_MS, LAKE_RARE_SPAWN_AT_MS, LAKE_APPEAR_SHAKE_MS, LAKE_APPEAR_SHAKE_MAG, LAKE_RARE_ENCOUNTER_KEY, lakeDryPose, lakeRadii, LAKE_DRY_MS, LAKE_DRY_STEAM_GAP_MS, LAKE_DRY_STEAM_PER, type LakeState } from '../utils/lakeRare';
+import { runLakeLordTick, createLakeLordTickState, pickActiveLakeLord, releaseLakeLord, runLakeLaunchLanding } from '../utils/lakeLordTick'; // 湖の主(research/LAKE_LORD.md)
+import { createLakeLordFields, lakeLordViewZoom, lakeLordCorpseSunkMs, LAKE_LORD_BASE_HP, LAKE_LORD_TYPE } from '../utils/lakeLordScript'; // ステージ4の湖のレアボス(徘徊の枠・今は湖だけ)
 import { phantomSlotFree } from '../utils/phantomExclusive'; // 汎用の幻影と孫悟空を同時に出さない(相手が居る間は待つ)
 import { kenkiLeaveStep, kenkiLeaveAfterMs, KENKI_LEAVE_CROUCH_MS, phantomLeaveStep, genericPhantomMeetNow } from '../utils/kenkiLeave'; // 本編の孫悟空の「2分で跳んで帰る」
 import { createFleeSources, fleeSourcesActive, fleeSourcesExceptKenki, kenkiFleeActive, type FleeSources } from '../utils/fleeSources'; // 「他の敵が逃げる」旗の合成(裏ボス/アイドル/孫悟空)
@@ -1620,6 +1625,7 @@ const hunterNotBusy = (phase: string): boolean => phase === 'idle' || phase === 
 let astroThrowsErrLogged = false;
 let astroCtrlErrLogged = false;                      // 宇宙飛行群(変異)制御例外のログも初回だけ(本体はastroTick.ts)
 let wraithCtrlErrLogged = false; // research/WRAITH_MUTANT.md
+let lakeLordCtrlErrLogged = false; // research/LAKE_LORD.md
 let libertyCtrlErrLogged = false;                    // 解放軍群(変異)制御例外のログも初回だけ(本体はlibertyTick.ts)
 let heroCtrlErrLogged = false;                       // 英雄(変異)制御例外のログも初回だけ(本体はheroTick.ts)
 let loopErrLogged = false;                           // ループ本体例外のログも初回だけ
@@ -2215,6 +2221,15 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
   const mutantOmenDoneRef = useRef(false); // 変異体の前触れの一言(このランで判定済みか)
   const wraithStateRef = useRef(createWraithTickState());
   const wraithCutinIdRef = useRef<string | null>(null);
+  // research/LAKE_LORD.md: 湖の主の制御の持ち物と、倒れた時の出会いの記録(1体に1回)。
+  const lakeLordStateRef = useRef(createLakeLordTickState());
+  const lakeLordDeathNotedRef = useRef<string | null>(null);
+  // ステージ4の湖に沈む置き物の、波紋としぶきを出す予定(足元・沈み始めの gameTime)。
+  const lakeSinkFxRef = useRef<{ x: number; y: number; at: number }[]>([]);
+  /** 湖を干上がらせる時刻(Date.now の時計=死体の沈みと同じ時計)と、干上がる間の次の湯気(gameTime)。社長指示「湖の主倒したら湖も干上がり」。 */
+  const lakeDryWallRef = useRef<number | null>(null);
+  const lakeDryNotedRef = useRef(0);
+  const lakeSteamAtRef = useRef(0);
   // §6.38 B2a: 賞金首のラン内状態(照準速度/懲罰タイマ/コンボ進行/取り巻き召喚済みか)。
   // idolStateRefと同じ流儀(idolTick.tsを手本・bountyTick.ts参照)。同時1体なので単一refでよい。
   const bountyStateRef = useRef(createBountyTickState());
@@ -2981,6 +2996,12 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         if (corpse && corpse.diedAt !== bossCorpseSfxRef.current) {
           bossCorpseSfxRef.current = corpse.diedAt;
           playSfx('boss-death');
+        }
+        // 湖の主の死体: 沈み切る時刻(死体と同じ Date.now の時計)を覚える。死亡のアテンション中(この後で早期 return)も拾う
+        // =湖の干上がりは死体が沈み切った瞬間に始まる(下の「湖の干上がり」)。
+        if (corpse && corpse.type === LAKE_LORD_TYPE && lakeDryNotedRef.current !== corpse.diedAt) {
+          lakeDryNotedRef.current = corpse.diedAt;
+          lakeDryWallRef.current = corpse.diedAt + lakeLordCorpseSunkMs(corpse.holdMs);
         }
       }
 
@@ -4003,6 +4024,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           libertyForceRef.current = false; libertyStateRef.current = createLibertyTickState(); resetOrphanLibertyArrows(); libertyCutinIdRef.current = null; // 解放軍群(research/LIBERTY_HORDE.md)
           astroForceRef.current = false; astroStateRef.current = createAstroTickState(); astroCutinIdRef.current = null; // 宇宙飛行群(research/ASTRONAUT_HORDE.md)
           wraithForceRef.current = false; wraithStateRef.current = createWraithTickState(); wraithCutinIdRef.current = null; // 亡霊(research/WRAITH_MUTANT.md)
+          lakeLordStateRef.current = createLakeLordTickState(); lakeLordDeathNotedRef.current = null; lakeSinkFxRef.current = []; lakeDryWallRef.current = null; lakeDryNotedRef.current = 0; lakeSteamAtRef.current = 0; // 湖の主(research/LAKE_LORD.md)
           runMutantBossRef.current = null; // 次のランで引き直す
           mutantOmenDoneRef.current = false;
           // ★SAME_ARENA O-5: 幻影の人格も新ランで捨てる。持ち越すと**前のランの他人**の癖・名前で
@@ -7483,6 +7505,26 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             if (Date.now() - corpse.diedAt >= (corpse.holdMs ?? 0) + BOSS_FADE_MS) useGameStore.setState({ bossCorpse: null }); // v0.25.2955: hold(無傷保持)の尺を足す
           }
         }
+        // 湖の干上がり(社長指示「湖の主倒したら湖も干上がり」): 死体が沈み切った瞬間に始め、縁から内へ縮める間は縁から湯気を立てる。
+        // 干上がり切った後も store の湖は「干上がった」状態で残す(同じランで湖をもう一度出さない・跡のひび割れ)。沈めた置き物は戻さない。
+        {
+          const lkD = useGameStore.getState().lake;
+          if (lakeDryWallRef.current !== null && Date.now() >= lakeDryWallRef.current) {
+            lakeDryWallRef.current = null;
+            if (lkD && lkD.dryAt === undefined) { useGameStore.setState({ lake: { ...lkD, dryAt: newGameTime } }); lakeSteamAtRef.current = newGameTime; }
+          } else if (lkD && lkD.dryAt !== undefined && newGameTime - lkD.dryAt < LAKE_DRY_MS && newGameTime >= lakeSteamAtRef.current) {
+            lakeSteamAtRef.current = newGameTime + LAKE_DRY_STEAM_GAP_MS;
+            const dp = lakeDryPose(newGameTime - lkD.dryAt);
+            const { rx, ry } = lakeRadii(lkD.r);
+            const stD = useGameStore.getState();
+            for (let i = 0; i < LAKE_DRY_STEAM_PER; i++) {
+              // 縮む水の縁の近く(縁から少し内)に立てる=縁から内へ湯気の帯が追いかけて縮む。派手さの絵(判定ゼロ)なので大きめに。
+              const a = Math.random() * Math.PI * 2, k = dp.scale * (0.55 + Math.random() * 0.45);
+              stD.spawnSmoke(lkD.cx + Math.cos(a) * rx * k, lkD.cy + Math.sin(a) * ry * k, 70, 230, 0xeef3f6,
+                { alpha: 0.5 * (0.5 + 0.5 * dp.alpha), duration: 1800, hRatio: 0.85, driftX: (Math.random() - 0.5) * 24, driftY: -60 });
+            }
+          }
+        }
 
         // ?gateboss=1 診断(PACING_PUZZLE.md §5.21-追補8): ラン開始直後、そのステージのゲート2ボス型を
         // 実ゲート2と同じ形でforce-spawnして即テストできるようにする。将来ステージが増えたら
@@ -10607,8 +10649,10 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           }
           // ステージ4の湖のレアボス(utils/lakeRare・社長指示2026-12-01「ステージ4 ランダムで突如、湖を出現させたい」)。
           // 徘徊の枠の4人目=抽選は上の3人と同じ(作戦室で引いた保存/作戦室を通らない出撃は rollRunPatrolSlot)。出る時刻とウェルカム中の待ちも
-          // 宇宙飛行群・亡霊と同じ(出撃3秒・patrolHeldByWelcome)。ボス本体はまだ無い=湖だけ出す。前兆の一言・出会いの記録も無い。
-          // ★湖は見た目だけ: store には出た/中心/半径/出た時刻だけを書く(判定・移動・湧き・弾には使わない)。描画は pixi/lakeLayer が読むだけ。
+          // 宇宙飛行群・亡霊と同じ(出撃3秒・patrolHeldByWelcome)。湖が出た瞬間に湖の主を潜ったまま出す(spawnLakeRareBoss)。前兆の一言は無い。
+          // 出会いの記録は湖の主の本体が初めて見えた時か倒した時(下の制御)。
+          // store には出た/中心/半径/出た時刻だけを書く。楕円は湖の主の行動範囲・交戦の範囲・メイルシュトロームの判定に使う(world/lakeArea・LAKE_LORD §8-8)。
+          // プレイヤー・雑魚の移動・湧き・弾は湖を見ない。描画は pixi/lakeLayer が読むだけ。
           {
             const patrolLakeStage = !HERO_PATROL_BLOCKED && !isPracticeRun() && !isBossMakerRun() && !dpsSimBlocks('mutant')
               && (HERO_PATROL_STAGES.includes(getSelectedStageId() ?? '') && !firstLoop);
@@ -10617,13 +10661,21 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             const forceLake = FORCE_LAKE && !isPracticeRun() && !isBossMakerRun();
             /**
              * 湖のレアボスの呼び口(1か所)。湖が出た瞬間に1回だけ呼ばれる(本編の抽選でも ?lakenow=1 でも)。
-             * ★今はボス本体がまだ無いので何もしない。後で湖専用のボスを足す時は、ここでボスを出す
-             *   (このフックの中のクロージャ=spawnEnemyAt・addEnemy・newGameTime・bossRef などがそのまま使える。湖の中心・半径・出た時刻は lake)。
-             *   練習ラン・ボステスト・ボスメーカーは上のゲートで既に外れている(徘徊の枠と同じ)。
-             *   ボスを出した時は出会いの記録(markBossesEncountered(new Set([LAKE_RARE_ENCOUNTER_KEY])))もここで付ける=地図の「?」が顔に変わる。
+             * 湖の主(research/LAKE_LORD.md)を潜ったまま出す(触手だけ・姿は見せない)。体力は亡霊と同じ式(基礎 LAKE_LORD_BASE_HP)。
+             * 出会いの記録とカットインは初めて浮上した時(下の制御)。練習ラン・ボスメーカーは上のゲートで既に外れている(徘徊の枠と同じ)。
              */
             const spawnLakeRareBoss = (lake: LakeState): void => {
-              void lake; // まだボスが無い
+              const lE = spawnEnemyAt(LAKE_LORD_TYPE, lake.cx - 50, lake.cy - 28, newGameTime);
+              const lHp = Math.round(mutantFieldMaxHealth(areaIndexForPos(lake.cx, lake.cy), newGameTime, LAKE_LORD_BASE_HP) * stageBossDiffMults().hp);
+              lE.health = lHp; lE.maxHealth = lHp;
+              lE.dormant = false;
+              lE.fixed = true; // 上限の間引き・距離の回収・イベントの一掃で消さない(別カウント)
+              lE.heroFaceX = -1;
+              lE.lakeLord = createLakeLordFields(lake, newGameTime, Math.random);
+              useGameStore.setState(stt => ({ enemies: stt.enemies.filter(e => e.type !== LAKE_LORD_TYPE) }));
+              addEnemy(lE);
+              lakeLordStateRef.current = createLakeLordTickState();
+              lakeLordDeathNotedRef.current = null;
             };
             if ((forceLake || patrolLake) && !useGameStore.getState().lake && newGameTime >= LAKE_RARE_SPAWN_AT_MS) {
               const lst = useGameStore.getState();
@@ -10639,6 +10691,14 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               });
               const lake: LakeState = { cx: at.cx, cy: at.cy, r: at.r, at: newGameTime };
               useGameStore.setState({ lake });
+              // 湖の中の置き物を沈める(社長指示2026-12-01「湖にはオブジェクトを置かないでください。沈めてください。」・world/lakeClearing)。
+              // 当たり(壁)はこの瞬間に消える(treesInRegion/cityPropsInRegion が欠番にする)。沈む絵は描画、波紋としぶきは下の湖の主の制御の所で出す。
+              {
+                const sunkTrees = treesSunkByLake(lake);
+                const sunkProps = cityPropsSunkByLake(lst.farBackdrop, lake);
+                setLakeClearing(lake, newGameTime);
+                lakeSinkFxRef.current = [...sunkTrees, ...sunkProps].map(o => ({ x: o.footX, y: o.footY, at: newGameTime + lakeSinkStartMs(lake, o.footX, o.footY, LAKE_APPEAR_MS) }));
+              }
               // 出る瞬間の弱い揺れ(描画だけの画面の揺れ・400ms)。水の系統の SE は既存の素材に無いので鳴らさない。
               useGameStore.getState().triggerShake(LAKE_APPEAR_SHAKE_MS, LAKE_APPEAR_SHAKE_MAG);
               spawnLakeRareBoss(lake);
@@ -11285,6 +11345,57 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           if (!wraithCtrlErrLogged) { wraithCtrlErrLogged = true; console.error('[wraith] controller error (suppressed after first):', err); }
           reportSuppressedError('wraith', err);
          }
+         // --- 湖の主(research/LAKE_LORD.md)コントローラ ---
+         // ★この1体を動かすのはここだけ(gameStore.updateEnemies は isLakeLord で素通りする)。
+         try {
+          const gsL = useGameStore.getState();
+          const activeLake = pickActiveLakeLord(gsL.enemies);
+          if (activeLake && gsL.lake && !gsL.bossMaker.paused) {
+            // 待ちへ戻す場面(§8-7): ステージボス戦・ボスに追われている・紅き夜・大きなイベント・屋内・帰還サークル・カットイン。
+            const lBlocked = gsL.bossFightNow || gsL.bossChasing || gsL.redNight?.phase === 'active' || !!gsL.activeEvent || gsL.indoorMode || gsL.returnCircle !== null;
+            if (!gsL.attention) {
+              const lr = runLakeLordTick(activeLake, gsL.lake, lakeLordStateRef.current, newGameTime, deltaTime, Date.now(), lBlocked);
+              // 本体が初めて見えた時(崩されて浮上した時も): 出会いの記録(地図の「?」が顔に変わる・§8-18)。
+              if (lr.firstSeen) { markBossesEncountered(new Set([LAKE_RARE_ENCOUNTER_KEY])); markBossAppeared(LAKE_RARE_ENCOUNTER_KEY); }
+              // カットインと名前の帯は待ちの場面(ステージボス戦・帰還サークル・大きなイベント)の外になってから(品質監査 A7)。
+              if (lr.cutin) {
+                const lNow = useGameStore.getState().enemies.find(e => e.id === activeLake.id) ?? activeLake;
+                const lAc = bossArtCenter(lNow);
+                useGameStore.getState().triggerAttention(lAc.x, lAc.y, bossCutinPayload(LAKE_LORD_TYPE));
+                useGameStore.setState({ eventBannerText: '湖の主が現れた', eventBannerUntil: newGameTime + BOUNTY_APPEAR_BANNER_MS });
+              }
+            }
+          }
+          releaseLakeLord(activeLake);
+          // 倒した時: 出会いの記録(浮上を見ずに倒した場合も・§8-18)と、強制の浮上の大きな水しぶき(死体は pixiScene が浮上→沈める・品質監査 A4)。
+          const lCorpse = gsL.bossCorpse?.type === LAKE_LORD_TYPE ? gsL.bossCorpse : null;
+          if (lCorpse && lakeLordDeathNotedRef.current !== String(lCorpse.diedAt)) {
+            lakeLordDeathNotedRef.current = String(lCorpse.diedAt);
+            markBossesEncountered(new Set([LAKE_RARE_ENCOUNTER_KEY])); markBossAppeared(LAKE_RARE_ENCOUNTER_KEY);
+            const fx0 = lCorpse.x + lCorpse.w / 2, fy0 = lCorpse.y + lCorpse.h;
+            const stL = useGameStore.getState();
+            stL.spawnRing(fx0, fy0, 20, 230, 'rgba(190,225,240,0.7)', 7, 820);
+            stL.spawnRing(fx0, fy0, 10, 150, 'rgba(240,250,255,0.6)', 3, 560);
+            stL.spawnBurst(fx0, fy0 - 10, '#9fcfe0', 16, 0, -1);
+            stL.spawnBurst(fx0, fy0 - 10, '#eaf7ff', 24, 0, -1);
+          }
+          runLakeLaunchLanding(newGameTime); // 打ち上げの着地(湖の主が倒れた後でも)
+          // 湖に沈む置き物の波紋としぶき(沈み始めの瞬間に1回ずつ・world/lakeClearing)。
+          if (lakeSinkFxRef.current.length) {
+            const stS = useGameStore.getState();
+            lakeSinkFxRef.current = lakeSinkFxRef.current.filter(o => {
+              if (newGameTime < o.at) return true;
+              stS.spawnRing(o.x, o.y, 10, 110, 'rgba(200,230,245,0.6)', 5, 760);
+              stS.spawnRing(o.x, o.y, 6, 60, 'rgba(240,250,255,0.55)', 3, 520);
+              stS.spawnBurst(o.x, o.y - 6, '#9fcfe0', 8);
+              stS.spawnBurst(o.x, o.y - 6, '#eaf7ff', 6);
+              return false;
+            });
+          }
+         } catch (err) {
+          if (!lakeLordCtrlErrLogged) { lakeLordCtrlErrLogged = true; console.error('[lake-lord] controller error (suppressed after first):', err); }
+          reportSuppressedError('lake-lord', err);
+         }
          // 投げた物の台帳は投げ手の制御と別に回す(制御が例外で止まっても、飛んでいる物は予告どおり当たる・§8 A7)。
          try {
           runAstroThrows(newGameTime);
@@ -11738,7 +11849,10 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // 宇宙飛行群の隕石の間も一番引く(research/ASTRONAUT_HORDE.md §12-8・描画 pixiScene と同じ式)。
           const meteorView = astroMeteorView(useGameStore.getState().astroThrows, useGameStore.getState().gameTime);
           const baitZoomRaw = labBaitZoomTarget(useGameStore.getState().labBaitScene);
-          const baitZoom = meteorView ? Math.min(baitZoomRaw ?? 1, meteorView.zoom) : baitZoomRaw;
+          // 湖の主と交戦中は湖全体が入る引き(research/LAKE_LORD.md §8-16・描画 pixiScene と同じ式)。
+          const lakeZoomL = lakeLordViewZoom(useGameStore.getState().enemies, useGameStore.getState().lake, useGameStore.getState().gameBounds.width, ZOOM_MIN_ABS);
+          const baitZoom0 = meteorView ? Math.min(baitZoomRaw ?? 1, meteorView.zoom) : baitZoomRaw;
+          const baitZoom = lakeZoomL != null ? Math.min(baitZoom0 ?? 1, lakeZoomL) : baitZoom0;
           const camZoomTarget = contextZoomTarget(0, false, baitZoom != null ? Math.min(bossTargetNow ?? 1, baitZoom) : bossTargetNow);
           // v0.25.3019(社長裁定「案2で少し慣性を入れたら?」): 交戦中は描画側と同じ臨界減衰バネで
           // 距離に直結+慣性。解除後の戻りは従来の1次(RETURN_TAU)のまま。速度は解除時に捨てる。

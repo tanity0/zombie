@@ -86,10 +86,9 @@ describe('孫悟空(徘徊の拳鬼)は抽選で選ばれたら必ず出る(社�
 
 describe('湖のレアボス(徘徊の枠・社長指示2026-12-01「次に作るレアボスもこれ」)', () => {
   const base = { sortieableStageIds: ALL_STAGES, defeated: new Set<string>(), patrol: { boss: 'lake' as const, stageId: 'stage-4' } };
-  it('確定した時はステージ4に「?」(絵も出会いの記録も無い=いつも「?」)', () => {
-    const want = [{ key: 'lake-rare', stageId: 'stage-4', sprite: '', patrol: true, unknown: true }];
-    expect(mapBossFaces({ ...base, encountered: new Set() })).toEqual(want);
-    expect(mapBossFaces({ ...base, encountered: new Set(['lake-rare']) })).toEqual(want);
+  it('確定した時はステージ4に出す。出会うまでは「?」・出会ったら湖の主の顔(research/LAKE_LORD.md §8-18)', () => {
+    expect(mapBossFaces({ ...base, encountered: new Set() })).toEqual([{ key: 'lake-rare', stageId: 'stage-4', sprite: 'lake-lord', patrol: true, unknown: true }]);
+    expect(mapBossFaces({ ...base, encountered: new Set(['lake-rare']) })).toEqual([{ key: 'lake-rare', stageId: 'stage-4', sprite: 'lake-lord', patrol: true }]);
   });
   it('ステージ4へ出撃できない時は出さない', () => {
     expect(mapBossFaces({ ...base, encountered: new Set(), sortieableStageIds: new Set(['stage-1']) })).toEqual([]);

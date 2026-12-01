@@ -9,6 +9,7 @@ import type { MasteryKey } from '../data/mastery'; // 熟練度のキー(依存�
 import type { AvatarId } from '../data/avatars'; // アバターシステム(試験・第1弾)。依存ゼロの純データモジュール(循環しない)。
 import type { BrawlerJuggleFields } from '../utils/brawlerJuggleTypes'; // ★プレイヤーの浮き(research/BRAWLER.md §36-0・型だけ)
 import type { BrawlerState, KenkiPrepTex } from '../utils/brawlerTypes'; // サブウェポン「格闘」の状態機械(research/BRAWLER.md・型だけ)
+import type { LakeLordFields } from '../utils/lakeLordScript'; // 湖の主の状態(research/LAKE_LORD.md・型だけ)
 import type { SwordLungePlan } from '../utils/swordLunge'; // 剣ボスの踏み込み計画(依存ゼロの純関数モジュール=循環しない)。
 
 // Game state types
@@ -191,6 +192,11 @@ export interface Player extends DashLocomotionState {
    * 連続で掴まれない。社長裁定2026-09-16「つかまれた直後から1秒無敵時間あるからいいんじゃない?」)。
    */
   grabbedUntil?: number;
+  /**
+   * research/LAKE_LORD.md §8-12: 湖の主の突き上げで打ち上げられている間(gameTime)。描画だけの持ち上げ(y は動かさない)・
+   * 動けない(grabbedUntil を同じ時刻まで張る)・他の攻撃に当たらない(damagePlayer の入口)。着地(until)で落下の2発目(fallDmg)。
+   */
+  lakeLaunch?: { at: number; until: number; fallDmg: number; srcId: string };
   /**
    * ★被弾無敵を「敵ごと」に持つ(社長裁定2026-09-17)。キー=敵のid、値=その敵に最後に食らった Date.now。
    * **同じ敵からの連打は防ぐ / 別の敵からは食らう**=エルデンリングと同じ。
@@ -1837,6 +1843,8 @@ export interface Enemy {
   astroHoverFrame?: number;
   // research/WRAITH_MUTANT.md: 亡霊の叫びの溜めの始まり(gameTime・居る間は叫び中)/ワープの消え始め(gameTime)/ワープ中=当たらない(照準・弾・爆風・damageEnemy の入口が見る)/漂いとコマの個体ごとの位相。
   wraithScreamAt?: number;
+  /** research/LAKE_LORD.md: 湖の主の状態(utils/lakeLordTick だけが書く・描画は utils/lakeLordScript.lakeLordLook で読む)。 */
+  lakeLord?: LakeLordFields;
   /** research/WRAITH_MUTANT.md §15: 召喚(コウモリを呼ぶ)の溜めの始まり(gameTime)。叫びと同じモーションだが予告・判定は無い。 */
   wraithSummonAt?: number;
   /** §15: 亡霊に呼ばれたコウモリ(描画=置き場所の地面から這い上がる・spawnedAt 起点。判定・扱いは普通の雑魚)。 */
@@ -2434,6 +2442,8 @@ export type EnemyType =
   | 'mutant-astro'
   // research/WRAITH_MUTANT.md: 亡霊(変異体)。浮いて彷徨い、見つけた相手の周りを回る。撃つとたまに反対側へワープ。叫び(紫=弾けない)(ボス級・1体)。
   | 'mutant-wraith'
+  // research/LAKE_LORD.md: 湖の主(ステージ4の湖のレアボス・ボス級・1体)。ふだんは潜って触手だけを水面に出し、たまに浮上する。
+  | 'lake-lord'
   // research/LAB_CRAWLER.md §4(第2版): ステージ2の変異塊の**代理**。攻撃を受ける窓口だけ(描かない・動かない・落とさない)。
   // 本体は store の labCrawler(world/labCrawler.ts)。代理の作り方と同期は utils/labCrawlerProxy.ts / labCrawlerTick.ts。
   | 'lab-crawler'

@@ -57,6 +57,8 @@ const ENEMY_VISUAL_SCALE: Partial<Record<Enemy['type'], number>> = {
   'mutant-astro': 2.16,
   // research/WRAITH_MUTANT.md: 亡霊。絵(96×152)を約1.1倍で出す(枠の高さ 50×2.2×1.5=165)。実寸で撮って詰める。
   'mutant-wraith': 2.2,
+  // research/LAKE_LORD.md: 湖の主。絵(162×152)を枠の高さ 56×3.0×1.5=252px に収める(背丈≒252px=ボス帯)。実寸で撮って詰める。
+  'lake-lord': 3.0,
 };
 
 // A foot-anchored draw box in WORLD space. `footX/footY` is the bottom-centre

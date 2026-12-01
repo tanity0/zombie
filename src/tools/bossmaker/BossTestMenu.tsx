@@ -33,6 +33,7 @@ const PARAM_NOTE: Record<BossTestEntry['param'], string> = {
   libertynow: '3秒後に画面の上へ旗手+バット男5体・雑魚は湧かない(連れているコウモリだけ・research/LIBERTY_HORDE.md)',
   astronow: '3秒後に画面の上へ宇宙飛行群・雑魚は湧かない(research/ASTRONAUT_HORDE.md)',
   wraithnow: '3秒後に画面の上へ亡霊・雑魚は湧かない(research/WRAITH_MUTANT.md)',
+  lakenow: '3秒後に手前へ湖と湖の主・雑魚は湧かない(research/LAKE_LORD.md)',
 };
 
 // 社長報告v0.25.2852「ボス戦モードが守護霊必須になっててソロで戦えない」: **なし(ソロ)を先頭に足す**。

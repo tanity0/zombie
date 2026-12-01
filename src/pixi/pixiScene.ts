@@ -625,7 +625,12 @@ import { TREE_VISUAL_SCALE, TREE_BOX_W, TREE_BOX_H, LEAFY_TREE_SKINS, STAGE3_TRE
 import { cityPropsInRegion, cityPropDef, STAGE_PROPS, CITY_ZONE } from '../world/cityProps';
 import { forestFlowersInRegion, FLOWER_ZONE, FLOWER_DISPLAY_H } from '../world/forestDecor';
 import { WeatherWetLayer, type WetActor, type WetLake, type WetLandscape, type WetLight, type WetTree } from './weatherWet';
-import { LAKE_RARE_STAGES, lakeAppearPose, lakeRadii, lakeSkySway, LAKE_SKY_ALPHA, LAKE_SKY_ZOOM_OUT, LAKE_SKY_ZOOM_OUT_ADD } from '../utils/lakeRare'; // ステージ4の湖(水たまりと同じ道)
+import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ANCHOR_X, LAKE_LORD_TENT_HIT_H, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordViewZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
+import { mimirLaserFill01 as lakeJetFill01 } from '../utils/mimirLaserTrack';
+import { lakeClearingNow, lakeSinkStartMs, lakeSinkK, LAKE_SINK_MS } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
+import { treesSunkByLake } from '../world/trees';
+import { cityPropsSunkByLake } from '../world/cityProps';
+import { LAKE_RARE_STAGES, LAKE_APPEAR_MS, lakeAppearPose, lakeDryPose, lakeDryReachMs, LAKE_DRY_CRACKS, LAKE_SWIM_CLIP_K, lakeRadii, lakeSkySway, LAKE_SKY_ALPHA, LAKE_SKY_ZOOM_OUT, LAKE_SKY_ZOOM_OUT_ADD } from '../utils/lakeRare'; // ステージ4の湖(水たまりと同じ道)
 import { StageFrameLayer } from './stageFrameLayer'; // 横長画面の左右の枠(research/STAGE_FRAMES.md)
 import { weatherWetActive, stepWetLightMix, wetLightMult, lerpRgb, easeInOutSine, wetSoilTint, shaftLightAt, type ShaftPoly, wetCloudShadowMult, RAIN_INTENSITY_LOW_MAX, wetNightGradeAlpha, wetNightEnvTint, stage1TreeTint, stage3TreeTint, stage4TreeTint, WET_MOON_SHAFT_MULT, WET_MOON_SHAFT_COLOR, stage1NightActive, s1nCloudShadowAlpha, S1N_MOON_SHAFT_MULT, S1N_MOON_SHAFT_COLOR, S1N_NIGHT_GRADE_ALPHA_MUL, S1N_MOON_POOL_ALPHA, S1N_MOON_POOL_COLOR, moonPoolPieces, TORCH_STREAK_EASE } from '../utils/weatherWet';
 import { WeatherThunderLayer } from './weatherThunder'; // 雨の場面の雷(社長指示2026-11-26「雷も入れて」・演出だけ)
@@ -14013,7 +14018,10 @@ export class PixiScene {
     // 宇宙飛行群の隕石の間も一番引く(ASTRONAUT_HORDE.md §12-8・useGameLoop のカメラ推定と同じ式)。
     const meteorView = astroMeteorView(s.astroThrows, s.gameTime);
     const baitZoomRaw = labBaitZoomTarget(s.labBaitScene);
-    const baitZoom = meteorView ? Math.min(baitZoomRaw ?? 1, meteorView.zoom) : baitZoomRaw;
+    // 湖の主と交戦中は湖全体が入る引き(research/LAKE_LORD.md §8-16・useGameLoop のカメラ推定と同じ式)。
+    const lakeZoomL = lakeLordViewZoom(s.enemies, s.lake, s.gameBounds.width, ZOOM_MIN_ABS);
+    const baitZoom0 = meteorView ? Math.min(baitZoomRaw ?? 1, meteorView.zoom) : baitZoomRaw;
+    const baitZoom = lakeZoomL != null ? Math.min(baitZoom0 ?? 1, lakeZoomL) : baitZoom0;
     let czTarget = contextZoomTarget(nearCount, hasLargeForZoom, baitZoom != null ? Math.min(bossDistanceTarget ?? 1, baitZoom) : bossDistanceTarget);
     // ★B9 走りのズーム引き(社長裁定2026-10-16「3秒かけてじわじわ広がる で」): 同じ向きに1秒以上走り続け(=速度ランプの
     //   sustain・utils/speedRamp)、近くに敵が居ない時だけ、3秒かけて RUN_ZOOM_MIN(0.85)まで引く。敵が近づく/止まる/切り返すと
@@ -15024,6 +15032,8 @@ export class PixiScene {
     this.syncLibertyArrows(s.enemies, s.gameTime, zoomedViewportBounds(s.camera, s.gameBounds, s.viewZoom).top, s.libertyOrphanArrows); // research/LIBERTY_HORDE.md §4c: 矢の雨(旗手が画面外でも描く)
     this.syncAstroThrows(s.astroThrows, s.astroScatter, s.gameTime, zoomedViewportBounds(s.camera, s.gameBounds, s.viewZoom).top, now); // research/ASTRONAUT_HORDE.md §4: 投げた物(投げ手が画面外・倒れた後でも描く)・§11 周りの残骸
     this.syncWraithTelegraph(s.enemies, s.gameTime); // research/WRAITH_MUTANT.md §4: 亡霊の叫びの紫の円
+    this.syncLakeLordTelegraph(s.enemies, s.lake, s.gameTime, now); // research/LAKE_LORD.md §4: 湖の主の5つの技の予告と水鉄砲
+    this.syncLakeLordTentacle(s.enemies, s.gameTime); // 湖の主の触手(潜っている間の当たり・1本)
     this.syncMiguelSwordRain(s.miguelSwordRain, s.gameTime, zoomedViewportBounds(s.camera, s.gameBounds, s.viewZoom).top); // ミゲル「剣雨十字」: 剣ごとの紫の予告・影+降る剣
     this.syncPlayerArrowRain(s.arrowRainShots, s.arrowRainStuck, s.gameTime); // research/ARROW_RAIN.md
     this.syncGroundFires(s.groundFires, now, s.gameTime); // 火炎瓶(molotov)の地面の火(松明と同じ炎を流用)
@@ -15195,6 +15205,7 @@ export class PixiScene {
     if (this.armoryShadow) this.armoryShadow.alpha *= 1 - 0.5 * facGray;
     if (this.policeShadow) this.policeShadow.alpha *= 1 - 0.5 * facGray;
     this.resetBloodPools(); // 血溜まり(E-5): 前フレームで使った枚数を超えたぶんを消す(消し忘れ防止)
+    this.syncLakeDryCracks(s.lake, s.gameTime); // ステージ4の湖が干上がった跡のひび割れ(地割れの使い回し・resetBloodPools の後)
     this.syncHunterVision(s.enemies, now);
     this.drawEscorts(escortsDrawn, now, s.gameTime, s.junDeparture); // 護衛軍人NPC(屋外のみ。屋内/ラボでは s.escorts=[] でプルーン)
     this.drawSupportSniper(s.supportSniperNpc, s.gameTime); // 援護射撃NPC(非出撃の軍人立ち絵・画面縁のスライドイン→発射→後退)
@@ -17801,6 +17812,15 @@ export class PixiScene {
       const fading = glenClearingFadingTrees<TreeInstance>(Date.now());
       if (fading.length > 0) trees = trees.concat(fading);
     }
+    // ステージ4の湖(world/lakeClearing): 湖の中の木は当たりごと欠番だが、湖の広がりに合わせて沈み切るまでは足して描く(下で applyLakeSink)。
+    const lakeClr = lakeClearingNow();
+    const lakeEl = lakeClr ? useGameStore.getState().gameTime - lakeClr.at : Infinity;
+    const lakeSinkAt = new Map<string, number>();
+    if (!noTrees && lakeClr && lakeEl < LAKE_APPEAR_MS + LAKE_SINK_MS) {
+      const sunk = treesSunkByLake(lakeClr.lake);
+      for (const t of sunk) lakeSinkAt.set(t.key, lakeSinkStartMs(lakeClr.lake, t.footX, t.footY, LAKE_APPEAR_MS));
+      if (sunk.length > 0) trees = trees.concat(sunk);
+    }
     // 屋内(研究施設): 内部には木を出さない。壁の外側=野外マージンだけ「森」として残す(社長指示)。
     if (indoor) {
       const b = LAB_BOUNDS;
@@ -17872,6 +17892,7 @@ export class PixiScene {
         this.applyObstacleAlpha(entry.sprite, entry.footY, entry.texKey !== 'base', fresh || gkP < 1, pp);
         if (gkP < 1) entry.sprite.alpha *= gkP;
         entry.sprite.skew.x = this.windNow * TREE_WIND_SKEW;
+        if (lakeSinkAt.size) { const bt = leafyTex ?? tex ?? null; if (bt && entry.sprite.texture !== bt && !lakeSinkAt.has(t.key)) entry.sprite.texture = bt; this.applyLakeSink(entry.sprite, bt, lakeSinkAt.get(t.key), lakeEl); }
         continue;
       }
       // Depth scale every frame: a tree's apparent size shifts as the player
@@ -17885,6 +17906,7 @@ export class PixiScene {
       //   **木は当たり判定を持つ**(`trees.ts` の幹の矩形)。判定は動かないので、
       //   絵だけ大きく動かすと「見た目と当たりがズレている」ことになる=揺れは葉のそよぎ程度に留める。
       entry.sprite.skew.x = this.windNow * TREE_WIND_SKEW;
+      if (lakeSinkAt.size) { const bt = leafyTex ?? tex ?? null; if (lakeSinkAt.has(t.key)) entry.sprite.y = t.footY; this.applyLakeSink(entry.sprite, bt, lakeSinkAt.get(t.key), lakeEl); }
     }
     for (const [key, entry] of this.trees) {
       if (!seen.has(key)) {
@@ -18176,6 +18198,13 @@ export class PixiScene {
       : [];
     const tint = this.envTintNow(); // 昼=本来色 / 夜=ENV_TINT
     const seen = new Set<string>();
+    // ステージ4の湖(world/lakeClearing): 湖の中の置物は当たりごと欠番。沈み切るまでは足して描く(applyLakeSink)。
+    const lakeClrP = enabled ? lakeClearingNow() : null;
+    const lakeElP = lakeClrP ? s.gameTime - lakeClrP.at : Infinity;
+    const lakeSinkAtP = new Map<string, number>();
+    if (lakeClrP && lakeElP < LAKE_APPEAR_MS + LAKE_SINK_MS) {
+      for (const p of cityPropsSunkByLake(farKey, lakeClrP.lake)) { lakeSinkAtP.set(p.id, lakeSinkStartMs(lakeClrP.lake, p.footX, p.footY, LAKE_APPEAR_MS)); props.push(p); }
+    }
     for (const p of props) {
       const def = cityPropDef(farKey, p.variant);
       if (projOn && def) {
@@ -18223,6 +18252,7 @@ export class PixiScene {
         } else {
           const pp = this.projPlaceStatic(entry, p.footX, p.footY);
           this.applyObstacleAlpha(entry.sprite, entry.footY, false, false, pp);
+          if (lakeSinkAtP.has(p.id)) this.applyLakeSink(entry.sprite, getTexture(def.tex), lakeSinkAtP.get(p.id), lakeElP);
         }
         continue;
       }
@@ -18230,6 +18260,10 @@ export class PixiScene {
       // 立ち物は裏回りで透ける。地面デカール(groundLayer)はプレイヤーの下なので通常alphaのまま。
       if (def.decal) entry.sprite.alpha = this.horizonActorAlpha(entry.footY);
       else this.applyObstacleAlpha(entry.sprite, entry.footY);
+      if (lakeSinkAtP.has(p.id)) {
+        if (def.decal) entry.sprite.alpha *= 1 - lakeSinkK(lakeElP, lakeSinkAtP.get(p.id) as number);
+        else { const bt = getTexture(def.tex); if (bt) entry.sprite.y = p.footY; this.applyLakeSink(entry.sprite, bt, lakeSinkAtP.get(p.id), lakeElP); }
+      }
     }
     for (const [id, entry] of this.cityPropObjs) {
       if (!seen.has(id)) { entry.sprite.destroy(); if (entry.decalMesh) this.destroyShadowMesh(entry.decalMesh); this.cityPropObjs.delete(id); }
@@ -18388,10 +18422,15 @@ export class PixiScene {
     if (!lk) return null;
     const elapsedMs = s.gameTime - lk.at;
     const pose = lakeAppearPose(elapsedMs);
+    // 干上がり(湖の主の死体が沈み切った後・社長指示「湖の主倒したら湖も干上がり」): 縁から内へ縮めて薄れさせる。
+    // 干上がり切ったら水を出さない(null=雨上がりの層が湖の大きい焼きを返す)。
+    const dry = lk.dryAt !== undefined ? lakeDryPose(s.gameTime - lk.dryAt) : null;
+    if (dry?.done) return null;
+    const ds = dry ? dry.scale : 1, da = dry ? dry.alpha : 1;
     const { rx, ry } = lakeRadii(lk.r);
     const z = s.viewZoom;
     const skyAlpha = LAKE_SKY_ALPHA + lakeSkySway(s.gameTime) + (z > 0 && z < LAKE_SKY_ZOOM_OUT ? LAKE_SKY_ZOOM_OUT_ADD : 0);
-    return { id: String(lk.at), x: lk.cx, y: lk.cy, rx, ry, sx: pose.scaleX, sy: pose.scaleY, a: pose.alpha, elapsedMs, skyAlpha };
+    return { id: String(lk.at), x: lk.cx, y: lk.cy, rx, ry, sx: pose.scaleX * ds, sy: pose.scaleY * ds, a: pose.alpha * da, elapsedMs, skyAlpha, dry: !!dry };
   }
   /** 雨の場面の雷(雨の層が初めて出た時に作る・utils/weatherThunder.ts)。 */
   private thunder: WeatherThunderLayer | null = null;
@@ -29714,7 +29753,9 @@ export class PixiScene {
       playerAirPx = st0.h + bump;
       if (brSelfDrive) playerAirD = dsc; // 姿勢の跳びと同じ δ(高さ×dsc)
       // research/BRAWLER_PHANTOM.md §4-9: 格闘の幻影に打ち上げられた時の見た目の浮き(操作は奪わない)。追いかけの浮きと max で合わせる。
-      { const hL = playerLaunchHeightPx(tAir, bodyH); if (hL > playerAirPx) { playerAirPx = hL; playerAirD = dsc; } } // proj-lift: Z1(δ=d の枝)
+      { const hL = playerLaunchHeightPx(tAir, bodyH); if (hL > playerAirPx) { playerAirPx = hL; playerAirD = dsc; } }
+      // research/LAKE_LORD.md §8-12: 湖の主の突き上げの打ち上げ(描画だけの持ち上げ・y は動かさない・カメラは追わない)。
+      if (p.lakeLaunch) { const hK = lakeLaunchHeightPx(useGameStore.getState().gameTime - p.lakeLaunch.at); if (hK > playerAirPx) { playerAirPx = hK; playerAirD = dsc; } } // proj-lift: Z1(δ=d の枝)
       // ★§36-0: 浮かせる攻撃で本当に浮いている(動けない)間は、雑魚の浮きと同じ弧の高さ(体の高さに比例・敵と同じ係数)。
       if (p.brAir && brawlerAirborne(p.brAir, tAir)) { const hJ = brawlerJuggleHeightRel(p.brAir, tAir) * bodyH * BRW.BRAWLER_LIFT_VIS_BODY_K; if (hJ > playerAirPx) { playerAirPx = hJ; playerAirD = dsc; } } // proj-lift: Z1(δ=d の枝)
       // 姿勢: 上り=縦に伸びる / 頂点=少し縮む / 落下=やや伸びる / 飛び立ち前=沈む。コマ替えで跳ねないよう時間で寄せる。前傾は敵の方へ。
@@ -31336,7 +31377,8 @@ export class PixiScene {
     const bossStopped = bossStoppedForArt(e, gameTime, isHiddenBoss(e.type));
     // research/ASTRONAUT_HORDE.md §3: 宇宙飛行群の浮遊・投げのコマ。崩れて落ちる間も逆再生で降りる絵を出す(§8 B3)=止まった時の立ち絵の例外。
     // research/WRAITH_MUTANT.md: 亡霊の浮遊・叫びのコマも同じ通し(止まった時の立ち絵の例外=崩れている間も漂う)。
-    const astroTex = e.type === 'mutant-astro' ? this.astroTexture(e, gameTime) : e.type === 'mutant-wraith' ? this.wraithTexture(e, gameTime) : null;
+    const astroTex = e.type === 'mutant-astro' ? this.astroTexture(e, gameTime) : e.type === 'mutant-wraith' ? this.wraithTexture(e, gameTime)
+      : e.type === 'lake-lord' && e.lakeLord && !isCorpse(e) ? this.lakeLordTexture(e, e.lakeLord, gameTime) : null; // research/LAKE_LORD.md: 湖の主の立ち絵・技のコマ
     const atkTex = astroTex ?? (bossStopped ? null : this.enemyScreamTexture(idleTexKey, e, gameTime)
       ?? this.enemySweepTexture(idleTexKey, e, gameTime)
       ?? this.enemyJumpTexture(idleTexKey, e, gameTime)
@@ -31755,7 +31797,9 @@ export class PixiScene {
       ? Math.max(0, 1 - (gameTime - e.hunterLeavingAt) / HUNTER_LEAVE_FADE_MS)
       : 1) * (e.type === 'hunter' ? hunterWarpAlpha(gameTime, e.hunterWarpOutAt, e.hunterWarpInAt) : 1)
       // research/WRAITH_MUTANT.md §8 A3: 亡霊のワープ(薄れて消える→反対側に薄れて現れる)も同じ「そこに居ない」の濃さ(本体・影・光)。
-      * (e.type === 'mutant-wraith' ? wraithWarpState(gameTime, e.wraithWarpOutAt).alpha : 1);
+      * (e.type === 'mutant-wraith' ? wraithWarpState(gameTime, e.wraithWarpOutAt).alpha : 1)
+      // research/LAKE_LORD.md §8-17: 湖の主は水上に出ている量で濃さ(潜り切ったら0=本体・影・投影影・光を全部切る)。
+      * (e.type === 'lake-lord' && e.lakeLord && !isCorpse(e) ? lakeLordLook(e.lakeLord, gameTime).alpha : 1);
     // PACING_PUZZLE.md §6.38 B1(賞金首): 滞在1分満了+帰巣完了後のフェード退場(hunterLeaveFadeと同型)。
     const bountyDepartFade = e.bountyDepartAt !== undefined
       ? Math.max(0, 1 - (gameTime - e.bountyDepartAt) / BOUNTY_DEPART_FADE_MS)
@@ -32281,7 +32325,7 @@ export class PixiScene {
           : backpedalFaceSide(vx, e.x + e.width / 2, bpPl.x + bpPl.width / 2);
         // research/MUTANT_HERO.md: 英雄の向きは制御(heroTick)が決める(左右が入れ替わる前に一拍止まってから)。
         // research/LIBERTY_HORDE.md: 解放軍群の旗手も、止まって叫ぶ間は相手の方を向く(制御が heroFaceX を書く)。
-        const heroFace = (e.type === 'mutant-hero' || e.type === 'mutant-liberty' || e.type === 'mutant-astro' || e.type === 'mutant-wraith') && e.heroFaceX !== undefined ? (e.heroFaceX > 0 ? toRight : -toRight) : 0;
+        const heroFace = (e.type === 'mutant-hero' || e.type === 'mutant-liberty' || e.type === 'mutant-astro' || e.type === 'mutant-wraith' || e.type === 'lake-lord') && e.heroFaceX !== undefined ? (e.heroFaceX > 0 ? toRight : -toRight) : 0;
         // 英雄の昇天に見とれている間は英雄の方を向く(社長裁定2026-10-05)。向き直りは通常の振り向き(ENEMY_TURN_MS)で滑らかに。
         const aweFace = e.aweUntil !== undefined && now < e.aweUntil && e.aweFaceX !== undefined
           ? (e.aweFaceX >= e.x + e.width / 2 ? toRight : -toRight) : 0;
@@ -32336,7 +32380,9 @@ export class PixiScene {
     // research/MUTANT_HERO.md: 英雄の跳躍の高さ(見た目だけ・判定は地面のまま=CLAUDE.md「Y方向」の掟)。
     // research/ASTRONAUT_HORDE.md §8 A4: 宇宙飛行群の浮遊も同じ(絵だけ持ち上げる・判定・影・帯の y は地面のまま)。
     const heroLift = e.type === 'mutant-hero' ? heroLiftPx(e, gameTime) : e.type === 'mutant-astro' ? astroLiftPx(astroHoverFrameF(e.astroHoverFrame ?? 0, e.astroHoverAcc ?? 0, e.astroHoverDir ?? 1))
-      : e.type === 'mutant-wraith' ? wraithLiftPx(gameTime, e.wraithPhase ?? 0) + ((e.wraithScreamAt ?? e.wraithSummonAt) !== undefined ? wraithScreamRisePx(gameTime - (e.wraithScreamAt ?? e.wraithSummonAt as number), e.wraithScreamAt !== undefined ? WRAITH_SCREAM_WINDUP_MS : WRAITH_SUMMON_WINDUP_MS) : 0) : 0;
+      : e.type === 'mutant-wraith' ? wraithLiftPx(gameTime, e.wraithPhase ?? 0) + ((e.wraithScreamAt ?? e.wraithSummonAt) !== undefined ? wraithScreamRisePx(gameTime - (e.wraithScreamAt ?? e.wraithSummonAt as number), e.wraithScreamAt !== undefined ? WRAITH_SCREAM_WINDUP_MS : WRAITH_SUMMON_WINDUP_MS) : 0)
+      // research/LAKE_LORD.md §8-17: 湖の主の浮上・潜行は沈み込み(絵を下へずらす・判定は動かさない)。
+      : e.type === 'lake-lord' && e.lakeLord && !isCorpse(e) ? ((lk) => lk.bobPx - lk.sinkPx)(lakeLordLook(e.lakeLord, gameTime, lakeLordSeed(e.id))) : 0; // 立っている間の浮き沈みも(水面の切り取りは lakeLordTexture)
     // 亡霊: 叫び続けている間(当たった後)は体が震える(位置だけ=絵は歪めない・クリエイティブ監査#8)。
     // 召喚(§15)も叫びと同じモーション(浮き上がり・震え・コマ)。紫の予告・地面の明滅は叫びだけ(召喚は何も当てない)。
     const wraithMouthAt = e.wraithScreamAt ?? e.wraithSummonAt;
@@ -32362,6 +32408,8 @@ export class PixiScene {
     view.sprite.position.set(Math.round(fb.footX + liftShake + sweepWindupTremor + wraithTremor + wraithPush + uriLeadX),
       Math.round(fb.footY - liftHop - aiHop - kbHop - motBob + eggSinkPx - heroLift - flingLift + uriLeadY));
     view.sprite.rotation = motRot; // 足元アンカー(0.5,1)なので回転=足元支点の傾ぎ。毎フレーム代入=OFF時は0へ戻る
+    // research/LAKE_LORD.md §4-4: 突き上げは体を上向きに傾ける(慣性つき・向きに合わせて頭が上へ=右向きは反時計回り)。
+    if (e.type === 'lake-lord' && e.lakeLord && !isCorpse(e)) view.sprite.rotation -= lakeLordLook(e.lakeLord, gameTime).tilt * (view.sprite.scale.x < 0 ? -1 : 1);
     // ★スープレックスの投げ越し(research/BRAWLER.md §34-3・§34-7・社長実機報告2026-11-19): 掴まれた相手の絵だけを、頭の上を越えて背中側へ運び、
     //   反りの頂点で逆さまに叩きつけ、起き上がりながら元の位置へ戻す。体の中心で回す(足元の anchor から中心へ補う)。判定・位置・影は動かさない。
     let s5SupH = 0; // ?proj=1(段階5・Z13): 空中のスープレックスの上昇と投げ越しの持ち上げ(上=正)
@@ -38623,7 +38671,13 @@ export class PixiScene {
     // なので従来どおりアクターの位置フェード(artFade)に従う。
     const ov = view.overlay;
     const hx = cx;
-    this.drawHealthBar(ov, e, now, gameTime, 0);
+    if (e.type === 'lake-lord' && e.lakeLord) {
+      // research/LAKE_LORD.md(クリエイティブ #19): 体の上(足元−表示の背丈−12px)。潜っている間(触手の時)は薄く。
+      const exposedL = lakeLordBodyExposed(e.lakeLord.phase);
+      const dispH = exposedL ? Math.abs(view.sprite.scale.y) * (view.sprite.texture?.height ?? 152)
+        : (this.lakeTentSp ? Math.abs(this.lakeTentSp.scale.y) * 130 : 150);
+      this.drawHealthBar(ov, e, now, gameTime, 0, e.y + e.height - dispH - 12, exposedL ? 1 : 0.4);
+    } else this.drawHealthBar(ov, e, now, gameTime, 0);
     // 社長指示v0.25.3297「トラップの効果中は敵の頭上に小さいターゲットマークを表示」:
     // 拘束(rootUntil)中、頭上に小さな照準マーク(円+十字4ティック+中心点)。トラップ本体と同じ
     // シアン系=罠の効果だと読める。overlayは毎フレーム描き直しの既存Graphics=数図形の追加のみ。
@@ -39568,7 +39622,7 @@ export class PixiScene {
     view.light.alpha = (boss ? 0.18 : 0.08) + hitT * 0.22;
   }
 
-  private drawHealthBar(g: Graphics, e: Enemy, now: number, gameTime: number, xShift = 0) {
+  private drawHealthBar(g: Graphics, e: Enemy, now: number, gameTime: number, xShift = 0, yOverride?: number, aMul = 1) {
     // v0.25.3295: 体勢ゲージは紫システム保有者全員(交戦ボス+パンプキン等の強敵=usesPostureSystem)。
     const postureBoss = usesPostureSystem(e);
     const postureMax = postureBoss ? bossPostureMax(e) : 0;
@@ -39577,8 +39631,8 @@ export class PixiScene {
     const w = e.width;
     const h = 3;
     const x = e.x + xShift; // T4(擬似3D): 傾きで動いた頭の位置に追従(既定0)
-    const y = e.y - h - 2;
-    g.rect(x, y, w, h).fill({ color: 0x000000, alpha: BAR_BG_ALPHA });
+    const y = yOverride ?? e.y - h - 2; // 湖の主は足元−表示の背丈−12px(体の上)
+    g.rect(x, y, w, h).fill({ color: 0x000000, alpha: BAR_BG_ALPHA * aMul });
     const pct = e.health / e.maxHealth;
     let barColor = pct < 0.3 ? STATUS_RED : STATUS_GREEN;
     // M51(社長裁定6.26-9 #4): フェーズを持つボス(ジャイアント)はバー色をフェーズで決める
@@ -39618,19 +39672,19 @@ export class PixiScene {
         barColor = Math.sin(now / 60) > 0 ? 0xffffff : barColor; // 点滅の速さは実時間のまま(見た目は不変)
       }
     }
-    g.rect(x, y, w * pct, h).fill({ color: barColor });
+    g.rect(x, y, w * pct, h).fill({ color: barColor, alpha: aMul });
     // 体勢崩し中に取り切れる最大HP25%ぶんを、現在HPの内側へ紫の報酬領域として重ねる。
     if (isBossPostureBroken(e, gameTime) && (e.bossBreakRewardRemaining ?? 0) > 0) {
       const rewardFrac = Math.min(pct, (e.bossBreakRewardRemaining ?? 0) / e.maxHealth);
-      g.rect(x + w * (pct - rewardFrac), y, w * rewardFrac, h).fill({ color: 0xa855f7, alpha: 0.95 });
+      g.rect(x + w * (pct - rewardFrac), y, w * rewardFrac, h).fill({ color: 0xa855f7, alpha: 0.95 * aMul });
     }
     if (postureBoss) {
       const py = y - 4;
       const posturePct = postureMax > 0 ? posture / postureMax : 0;
-      g.rect(x, py, w, 2).fill({ color: 0x09090b, alpha: BAR_BG_ALPHA });
-      g.rect(x, py, w * posturePct, 2).fill({ color: isBossPostureBroken(e, gameTime) ? 0xd8b4fe : 0xf59e0b, alpha: 0.95 });
+      g.rect(x, py, w, 2).fill({ color: 0x09090b, alpha: BAR_BG_ALPHA * aMul });
+      g.rect(x, py, w * posturePct, 2).fill({ color: isBossPostureBroken(e, gameTime) ? 0xd8b4fe : 0xf59e0b, alpha: 0.95 * aMul });
       for (const mark of [0.25, 0.5, 0.75]) {
-        g.rect(x + w * mark, py, 1, 2).fill({ color: 0xfef3c7, alpha: 0.7 });
+        g.rect(x + w * mark, py, 1, 2).fill({ color: 0xfef3c7, alpha: 0.7 * aMul });
       }
     }
   }
@@ -45307,6 +45361,24 @@ export class PixiScene {
   }
 
   /**
+   * 干上がった湖の跡のひび割れ(社長指示「湖の主倒したら湖も干上がり」・既存の地割れの絵 fx/ground-crack の使い回し)。
+   * 縮む水の縁が通り過ぎた所から順に割れて、そのランの間は残る(消えない=床の傷)。判定ゼロ(分類②)。
+   */
+  private syncLakeDryCracks(lake: { cx: number; cy: number; r: number; dryAt?: number } | null, gameTime: number): void {
+    if (!lake || lake.dryAt === undefined) return;
+    const el = gameTime - lake.dryAt;
+    const { rx, ry } = lakeRadii(lake.r);
+    for (let i = 0; i < LAKE_DRY_CRACKS.length; i++) {
+      const c = LAKE_DRY_CRACKS[i];
+      const since = el - lakeDryReachMs(Math.hypot(c.u, c.v));
+      if (since < 0) continue;
+      // 割れて広がる所(地割れの最初の12%)だけ動かし、以後は消え始める手前で据え置く(跡として残る)。
+      const prog = Math.min(GROUND_CRACK_FADE_FROM * 0.98, since / GROUND_CRACK_MS);
+      this.drawGroundCrack(lake.cx + c.u * rx, lake.cy + c.v * ry, (c.size * rx) / GROUND_CRACK_SIZE_MULT, prog, 7919 + i * 131);
+    }
+  }
+
+  /**
    * 「着地衝撃・踏み鳴らし」という**動作**に地割れを敷く共通配線(v0.25.2426の教訓=技ではなく動作で洗う)。
    * 砂埃と同じ latch の作法(溜め/滞空の立ち上がりで着弾点と時刻を焼き付け、着弾から再生)だが、
    * 床の傷は砂埃より長く残す(GROUND_CRACK_MS)ので**別のlatch**にしてある(砂埃の尺は1msも変えない)。
@@ -45412,6 +45484,9 @@ export class PixiScene {
   private syncBossCorpse(corpse: { type: string; x: number; y: number; w: number; h: number; diedAt: number; holdMs?: number; glenBoss2?: boolean; phantomUnique?: string } | null, now: number) {
     const sp = this.bossCorpseSprite;
     if (!corpse) { if (sp.visible) sp.visible = false; return; }
+    // research/LAKE_LORD.md(品質監査 A4): 湖の主は強制で浮上→沈む(崩れない)。
+    if (corpse.type === 'lake-lord') { this.syncLakeLordCorpse(sp, corpse); return; }
+    sp.rotation = 0; // 湖の主の死体の傾きを持ち越さない
     // 絵の選択は生体と同じチェーン(enemyTexKey)。ここを2段しか見ていなかったのが
     // 「ステージ4で倒すとステージ1の見た目になる」の原因(社長報告・v0.25.2383で修正)。
     // glenBoss2(v0.25.3029): グレン第二形態の死体は変身後の絵で崩す(生体と同じglen-boss2)。
@@ -50666,6 +50741,407 @@ export class PixiScene {
    * 円の中心と半径は制御が積む爆風と同じ(体の判定の中心・WRAITH_SCREAM_RADIUS)。
    */
   private wraithTeleGfx = new Graphics();
+
+  /**
+   * research/LAKE_LORD.md: 湖の主の立ち絵・技のコマ(シート16コマ)。外れたら立ち絵。
+   * ★水面の切り取り(クリエイティブ監査 #1): 沈み込み(sinkPx)と浮き沈み(bobPx)で水面より下に入った行を、テクスチャの trim で落とす
+   *   (orig は元の寸法のまま=枠への収まり・足元のアンカーは変わらない)。scale は前のフレームの絵の倍率。
+   */
+
+  /**
+   * research/LAKE_LORD.md §2・§8-1: 湖の主の触手(1本・人の姿の疑似餌の付いた曲がった触手)。潜っている間だけ水面から出る。
+   * 足元=触手の当たりの箱の底(疑似餌の下)。根元(左下の茎)と出入りの途中は水面で切る(テクスチャの trim=元の寸法のまま)。
+   * 向きはプレイヤーの方(絵は右向き)。叩かれた瞬間は位置だけ小さく震える(絵は歪めない)。
+   */
+  private lakeTentSp: Sprite | null = null;
+  /** 生きている触手の最後の姿(撃破の後に引っ込める動きを描き切る・品質監査 A-4)。 */
+  private lakeTentLast: { at: number; base: Texture; x: number; y: number; scale: number; d: number; sinkPx: number } | null = null;
+  private syncLakeLordTentacle(enemies: readonly Enemy[], gameTime: number): void {
+    let sp = this.lakeTentSp;
+    const e = enemies.find(q => q.type === 'lake-lord' && q.lakeLord && !isCorpse(q));
+    if (!e || !e.lakeLord || !e.lakeLord.tentacles[0]) {
+      // 撃破の瞬間に出ていた触手は、死体と同じ時計(diedAt)で引っ込める動き(TENT_IN_MS・ease-in・水面で切る)を描き切る(品質監査 A-4)。
+      const last = this.lakeTentLast, corpse = useGameStore.getState().bossCorpse;
+      if (sp && last && corpse?.type === 'lake-lord' && corpse.diedAt - last.at < 600) {
+        const tr = Math.max(0, Date.now() - corpse.diedAt);
+        const k = easeInQuad(Math.min(1, tr / LAKE_LORD_TENT_IN_MS));
+        const sinkPx = last.sinkPx + (LAKE_LORD_TENT_SINK_PX - last.sinkPx) * k;
+        if (k < 1 && sinkPx < LAKE_LORD_TENT_SINK_PX - 1) {
+          const sinkScr = sinkPx * last.d;
+          sp.texture = this.lakeTrimBottom(last.base, sinkScr / Math.max(0.01, last.scale)) ?? last.base;
+          sp.position.set(Math.round(last.x), Math.round(last.y + sinkScr));
+          sp.visible = true;
+          this.lakeTentProj(sp, last.x, last.y, last.d);
+          return;
+        }
+      }
+      if (sp) sp.visible = false;
+      return;
+    }
+    getTexture(LAKE_LORD_TENT_SHEET); // 網(遅延組 lake)
+    const ll = e.lakeLord;
+    const lk = lakeLordTentLook(ll, gameTime, lakeLordSeed(e.id));
+    const base = this.sheetSlices(LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES)?.[lk.frame] ?? null;
+    if (!base || lk.alpha <= 0) { if (sp) sp.visible = false; return; }
+    if (!sp) { sp = new Sprite(base); sp.anchor.set(LAKE_LORD_TENT_ANCHOR_X, 1); this.lakeTentSp = sp; }
+    if (sp.parent !== this.L.actorLayer) this.L.actorLayer.addChild(sp);
+    const t0 = ll.tentacles[0];
+    const footX = t0.x, footY = t0.y + LAKE_LORD_TENT_HIT_H / 2;
+    const scale = LAKE_LORD_TENT_PX * this.depthScaleEnemy(footY) * this.stageEnemyVisualMul('lake-lord');
+    const pl = useGameStore.getState().player;
+    const face = pl.x + pl.width / 2 >= footX ? 1 : -1;
+    const sinkScr = lk.sinkPx * this.depthScaleEnemy(footY);
+    sp.texture = this.lakeTrimBottom(base, sinkScr / Math.max(0.01, scale)) ?? base;
+    sp.visible = true;
+    sp.tint = this.envTintNow();
+    sp.scale.set(scale * face, scale);
+    const hitT = Date.now() - (e.lastHit ?? 0);
+    const shake = hitT >= 0 && hitT < 140 ? Math.sin(hitT / 14) * 3 * (1 - hitT / 140) : 0;
+    sp.position.set(Math.round(footX + shake), Math.round(footY + sinkScr));
+    sp.zIndex = footY;
+    sp.alpha = this.horizonActorAlpha(footY);
+    this.lakeTentLast = { at: Date.now(), base, x: footX, y: footY, scale, d: this.depthScaleEnemy(footY), sinkPx: lk.sinkPx };
+    this.lakeTentProj(sp, footX, footY, this.depthScaleEnemy(footY));
+  }
+  /** ?proj=1: 触手の足元で写す(生きている間も撃破の後の引っ込めも同じ記録)。 */
+  private lakeTentProj(sp: Sprite, x: number, y: number, d: number): void {
+    if (this.projFrame) {
+      this.projLoose('lakeTentacle', x, y, d);
+      this.projLooseAdd(sp);
+    }
+  }
+  /** 絵 base を、下から cutRows 行だけ落とした絵(元の寸法を保つ=足元・大きさは変わらない)。湖の主・触手・湖に沈む置き物が使う。 */
+  private lakeTrimMap = new Map<string, Texture>();
+  private lakeTrimBottom(base: Texture, cutRows: number): Texture | null {
+    const h = base.frame.height;
+    const cut = Math.max(0, Math.min(h - 1, Math.round(cutRows)));
+    if (cut === 0) return base;
+    const key = `${base.uid}:${cut}`;
+    let t = this.lakeTrimMap.get(key);
+    if (!t) {
+      const fr = base.frame;
+      t = new Texture({ source: base.source, frame: new Rectangle(fr.x, fr.y, fr.width, h - cut), orig: new Rectangle(0, 0, fr.width, h), trim: new Rectangle(0, 0, fr.width, h - cut) });
+      if (this.lakeTrimMap.size > 4000) this.lakeTrimMap.clear();
+      this.lakeTrimMap.set(key, t);
+    }
+    return t;
+  }
+  /**
+   * 湖に沈む置き物(社長指示2026-12-01「湖にはオブジェクトを置かないでください。沈めてください。」・world/lakeClearing)。
+   * 湖の広がりに合わせて、下へずらしながら水面(足元)で切る(加速→減速)。沈み切ったら隠す。当たりは湖が湧いた瞬間に消えている(描画は読むだけ)。
+   */
+  private applyLakeSink(sprite: Sprite, base: Texture | null, startMs: number | undefined, elapsedMs: number): void {
+    if (!base || startMs === undefined) return;
+    const k = lakeSinkK(elapsedMs, startMs);
+    if (k <= 0) return;
+    if (k >= 1) { sprite.visible = false; return; }
+    if (sprite.rotation !== 0) { sprite.alpha *= 1 - k; return; } // 中心アンカーで回した物は薄れるだけ
+    const cut = k * base.frame.height;
+    sprite.texture = this.lakeTrimBottom(base, cut) ?? base;
+    sprite.y += cut * Math.abs(sprite.scale.y);
+  }
+  private lakeTrimTex = new Map<string, Texture>();
+  private lakeLordTexture(e: Enemy, ll: LakeLordFields, gameTime: number): ReturnType<typeof getTexture> {
+    const lk = lakeLordLook(ll, gameTime, lakeLordSeed(e.id));
+    const view = this.enemies.get(e.id);
+    const sc = view ? Math.abs(view.sprite.scale.y) : 0;
+    return this.lakeLordTrimmed(lk.frame, sc > 0.01 ? (lk.sinkPx - lk.bobPx) / sc : 0);
+  }
+  /** シートのコマ f を、下から cutRows 行だけ落とした絵(元の寸法を保つ)。 */
+  private lakeLordTrimmed(f: number, cutRows: number): Texture | null {
+    const base = this.sheetSlices(LAKE_LORD_SHEET, LAKE_LORD_FRAMES)?.[f] ?? null;
+    if (!base) return null;
+    const h = base.frame.height;
+    const cut = Math.max(0, Math.min(h - 1, Math.round(cutRows)));
+    if (cut === 0) return base;
+    const key = `${f}:${cut}`;
+    let t = this.lakeTrimTex.get(key);
+    if (!t) {
+      const fr = base.frame;
+      t = new Texture({
+        source: base.source, frame: new Rectangle(fr.x, fr.y, fr.width, h - cut),
+        orig: new Rectangle(0, 0, fr.width, h), trim: new Rectangle(0, 0, fr.width, h - cut),
+      });
+      if (this.lakeTrimTex.size > 2600) this.lakeTrimTex.clear();
+      this.lakeTrimTex.set(key, t);
+    }
+    return t;
+  }
+  /** 生きている湖の主の最後の見た目(死体が引き継ぐ・品質監査 A4)。 */
+  private lakeLastLook: { f: number; face: number; tilt: number; surf: number; at: number } | null = null;
+  private lakeCorpseLook: { diedAt: number; f: number; face: number; tilt: number; surf: number } | null = null;
+  /**
+   * 湖の主の死体(品質監査 A4・クリエイティブ #21): 倒れた位置で 300ms で強制的に浮上 → 1.6秒の ease-in で沈む(水面の切り取りつき)。
+   * 傾きは 400ms で0へ。コマと向きは生きていた最後の姿を引き継ぐ。崩れの揺れ・潰れは掛けない(水に沈む)。
+   */
+  private syncLakeLordCorpse(sp: Sprite, corpse: { x: number; y: number; w: number; h: number; diedAt: number; holdMs?: number }): void {
+    if (this.lakeCorpseLook?.diedAt !== corpse.diedAt) {
+      const ll = this.lakeLastLook;
+      const ok = ll && corpse.diedAt - ll.at < 600;
+      this.lakeCorpseLook = { diedAt: corpse.diedAt, f: ok ? ll.f : 0, face: ok ? ll.face : 1, tilt: ok ? ll.tilt : 0, surf: ok ? ll.surf : 0 };
+    }
+    const lc = this.lakeCorpseLook;
+    const tr = Math.max(0, Date.now() - corpse.diedAt);
+    const sinkFrom = Math.max(LAKE_LORD_CORPSE_RISE_MS, corpse.holdMs ?? 0);
+    const up = lc.surf + (1 - lc.surf) * easeOutCubic(tr / LAKE_LORD_CORPSE_RISE_MS);
+    const surf = tr < sinkFrom ? up : 1 - easeInQuad((tr - sinkFrom) / LAKE_LORD_CORPSE_SINK_MS);
+    const sinkPx = (1 - surf) * LAKE_LORD_SINK_PX;
+    // 死体の箱は本体の箱(触手を叩いて倒した時も、本体の大きさで浮上させる)。足元は倒れた所。
+    const cfx = corpse.x + corpse.w / 2, cfy = corpse.y + corpse.h;
+    const fb = enemyFootBox({ x: cfx - LAKE_LORD_HIT_W / 2, y: cfy - LAKE_LORD_HIT_H, width: LAKE_LORD_HIT_W, height: LAKE_LORD_HIT_H, type: 'lake-lord' } as Enemy);
+    const base = this.sheetSlices(LAKE_LORD_SHEET, LAKE_LORD_FRAMES)?.[lc.f] ?? getTexture('lake-lord');
+    if (!base) { sp.visible = false; return; }
+    const scale = containScale(fb.boxW, fb.boxH, base.width, base.height) * this.depthScaleEnemy(fb.footY) * this.stageEnemyVisualMul('lake-lord');
+    const tex = this.lakeLordTrimmed(lc.f, sinkPx / Math.max(0.01, scale)) ?? base;
+    sp.visible = surf > 0.02;
+    sp.texture = tex;
+    sp.tint = 0xffffff;
+    sp.anchor.set(0.5, 1);
+    sp.scale.set(scale * lc.face, scale);
+    sp.rotation = -lc.tilt * (1 - easeOutCubic(tr / 400)) * lc.face;
+    sp.position.set(Math.round(fb.footX), Math.round(fb.footY + sinkPx));
+    sp.zIndex = fb.footY + 1;
+    sp.alpha = 1;
+    if (this.projFrame) {
+      this.bossCorpseProjD = this.depthScaleEnemy(fb.footY);
+      this.projLoose('lakeCorpse', fb.footX, fb.footY, this.bossCorpseProjD);
+      this.projLooseAdd(sp);
+    }
+  }
+
+  /**
+   * research/LAKE_LORD.md §4: 湖の主の予告(赤い予告の4つの掟)と水の見せ方。?proj=1 は全部の図形を投影する(品質監査 A3)。
+   *  突進=段ごとの溜めの流星の線(溜めの始まりに出て走り出しで描き切る)+走りの間の走る道の細い線(dashBodyLineTick=体の位置で食われる)。
+   *  メイルシュトローム=湖全体の楕円を紫が外から内へ(溜めの始まりに出て、渦の始まりで消え切る)→渦の5秒は縁に紫・回る渦の腕・暗い芯。
+   *  水鉄砲=ミーミルのレーザーの色違い。予告(紫の線+カラオケ塗り・点滅・ロックの白線)は地面、発射の帯(水色)は effectLayer。
+   *  突き上げ=赤い円(足元)が外から内へ(潜った瞬間に出て、突き上げで消え切る)+白青の泡の輪+水の下の影。
+   *  散弾=1回ごとに触手から5本の赤い流星の線(その回の溜めの始まりに出て、発射で消え切る)。
+   */
+  private lakeTeleGfx = new Graphics();
+  private lakeBeamGfx = new Graphics();
+  private lakeShadowSp: Sprite | null = null;
+  /** 泳ぐ姿を見える水の楕円で切る型(品質監査 A-2・?proj=1 は投影した楕円)。 */
+  private lakeSwimMask = new Graphics();
+  /** 生きている泳ぐ姿の最後の濃さ(撃破の後に同じ時計で薄れる・品質監査 A-4)。 */
+  private lakeSwimLast: { at: number; alpha: number } | null = null;
+  private lakeRingPulse: { key: number; at: number } | null = null;
+  private syncLakeLordTelegraph(enemies: readonly Enemy[], lake: { cx: number; cy: number; r: number } | null, gameTime: number, now: number): void {
+    const pf = this.projFrame;
+    const g = this.lakeTeleGfx;
+    if (g.parent !== this.L.groundLayer) this.L.groundLayer.addChild(g);
+    g.clear();
+    const bg = this.lakeBeamGfx;
+    if (bg.parent !== this.L.effectLayer) this.L.effectLayer.addChild(bg);
+    bg.clear();
+    if (!this.lakeShadowSp) { this.lakeShadowSp = new Sprite(); this.lakeShadowSp.anchor.set(0.5, 1); }
+    const shadow = this.lakeShadowSp;
+    if (shadow.parent !== this.L.groundLayer) this.L.groundLayer.addChild(shadow);
+    // 泳ぐ姿は見える水の縁(楕円・縁のぼかしの真ん中)で切る=奥側で陸へはみ出さない(品質監査 A-2)。
+    const smask = this.lakeSwimMask;
+    if (smask.parent !== this.L.groundLayer) this.L.groundLayer.addChild(smask);
+    smask.clear();
+    if (lake) {
+      const { rx: lrx, ry: lry } = lakeRadii(lake.r);
+      if (pf) projEllipse(smask, pf, lake.cx, lake.cy, lrx * LAKE_SWIM_CLIP_K, lry * LAKE_SWIM_CLIP_K, 0, { color: 0xffffff, alpha: 1 });
+      else smask.ellipse(lake.cx, lake.cy, lrx * LAKE_SWIM_CLIP_K, lry * LAKE_SWIM_CLIP_K).fill({ color: 0xffffff, alpha: 1 });
+      if (shadow.mask !== smask) shadow.mask = smask;
+    }
+    const swimLast = this.lakeSwimLast;
+    if (shadow.visible && swimLast) {
+      // 撃破の瞬間に出ていた泳ぐ姿は、死体と同じ時計(diedAt)で薄れて消える(死体の浮上と入れ替わる・品質監査 A-4)。
+      const corpse = useGameStore.getState().bossCorpse;
+      const alive = enemies.some(q => q.type === 'lake-lord' && q.lakeLord && !isCorpse(q));
+      if (!alive && corpse?.type === 'lake-lord' && corpse.diedAt - swimLast.at < 600) {
+        const tr = Math.max(0, Date.now() - corpse.diedAt);
+        const k = Math.min(1, tr / LAKE_LORD_CORPSE_SWIM_FADE_MS);
+        shadow.alpha = swimLast.alpha * (1 - k * k * (3 - 2 * k));
+        shadow.visible = k < 1;
+        return;
+      }
+    }
+    shadow.visible = false;
+    if (lake) { getTexture(LAKE_LORD_SHEET); getTexture(LAKE_LORD_UNDERWATER_TEX); } // 網: 湖が出た時点で(浮上より先に)シートを取りに行く=浮上の1コマ目が欠けない
+    const e = enemies.find(q => q.type === 'lake-lord' && q.lakeLord && !isCorpse(q));
+    if (!e || !e.lakeLord) { this.lakeSwimLast = null; return; }
+    const ll = e.lakeLord;
+    const seed = lakeLordSeed(e.id);
+    const look = lakeLordLook(ll, gameTime, seed);
+    const view = this.enemies.get(e.id);
+    const face = view && view.sprite.scale.x < 0 ? -1 : 1;
+    this.lakeLastLook = { f: look.frame, face, tilt: look.tilt, surf: look.surf, at: Date.now() };
+    // 水の下を泳ぐ本体(社長支給の絵・差し替え口=LAKE_LORD_UNDERWATER_TEX)。潜っている間ずっと・本体の位置(次に浮上・突き上げで出る所)に薄く。
+    // 水の色へ沈め、浮上の量 0.12〜0.26 で立ち絵と入れ替える。影・投影影・映り込みは付けない(groundLayer の素の Sprite)。進む向きで左右を返す。
+    {
+      const sw = lakeLordSwimLook(ll, gameTime, seed);
+      const swTex = sw.alpha > 0.01 ? this.sheetSlices(LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_SWIM_FRAMES)?.[sw.frame] ?? null : null;
+      const bodyNow = ll.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
+      if (swTex) {
+        shadow.texture = swTex;
+        shadow.visible = true;
+        shadow.tint = LAKE_LORD_SWIM_TINT;
+        shadow.alpha = sw.alpha;
+        this.lakeSwimLast = { at: Date.now(), alpha: sw.alpha };
+        const sface = ll.swimFace ?? 1;
+        const fy = bodyNow.y + LAKE_LORD_HIT_H / 2;
+        if (pf) {
+          const q = projectInto(pf, bodyNow.x, fy, this.projScratch2);
+          shadow.position.set(q.x, q.y);
+          shadow.scale.set(LAKE_LORD_SWIM_PX * q.s * sface, LAKE_LORD_SWIM_PX * q.s);
+        } else {
+          const d = this.depthScaleEnemy(fy);
+          shadow.position.set(bodyNow.x, fy);
+          shadow.scale.set(LAKE_LORD_SWIM_PX * d * sface, LAKE_LORD_SWIM_PX * d);
+        }
+      }
+    }
+    const style = telegraphStyleFor('lake-lord');
+    const footOff = e.height / 2;
+    const body = ll.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
+    // 浮上・潜行の途中: 水面の線に泡の楕円(幅=体の幅×0.9・縦14・濃さ0.5)。
+    if ((ll.phase === 'rise' || ll.phase === 'sink' || ll.phase === 'uprise' || ll.phase === 'stun') && look.surf > 0.02 && look.surf < 0.98) {
+      const bw = (view ? Math.abs(view.sprite.width) : 240) * 0.9;
+      if (pf) projEllipse(g, pf, body.x, body.y + footOff, bw / 2, 7, 0, { color: 0xeaf7ff, alpha: 0.5 }); else g.ellipse(body.x, body.y + footOff, bw / 2, 7).fill({ color: 0xeaf7ff, alpha: 0.5 });
+    }
+    // 1: 突進
+    if (ll.phase === 'dash' && ll.segFrom && ll.segTo && ll.segAt !== undefined) {
+      const key = `${e.id}:lakedash:${ll.seg ?? 0}`;
+      const run = ll.segRunAt !== undefined;
+      const wMs = ll.segWindupMs ?? LAKE_LORD_DASH_WINDUP_MS;
+      const until = run ? (ll.segRunAt as number) + (ll.segRunMs ?? 0) : ll.segAt + wMs;
+      const foot = (p: { x: number; y: number }) => ({ x: p.x, y: p.y + footOff });
+      this.dashBodyLineTick(g, key, run ? 'run' : 'windup', gameTime, wMs, until, 'straight', foot(run ? body : ll.segFrom),
+        foot(ll.segTo), foot(ll.segTo), now, style);
+    }
+    // 2: メイルシュトローム(紫・湖全体)
+    if (ll.phase === 'mael' && lake && ll.maelAt !== undefined) {
+      const rx = lake.r, ry = lake.r * 0.5;
+      if (gameTime < ll.maelAt) {
+        const prog = Math.max(0, Math.min(1, 1 - (ll.maelAt - gameTime) / LAKE_LORD_MAEL_WINDUP_MS));
+        const mask = this.drawSweepEllipseFill(g, lake.cx, lake.cy, rx, ry, prog, 0x9333ea, 0.32, style);
+        if (pf) projEllipse(g, pf, lake.cx, lake.cy, rx, ry, 0, undefined, { width: 3, color: 0xc084fc, alpha: 0.9 * mask }); else g.ellipse(lake.cx, lake.cy, rx, ry).stroke({ width: 3, color: 0xc084fc, alpha: 0.9 * mask });
+      } else if (gameTime < ll.maelAt + LAKE_LORD_MAEL_ACTIVE_MS) {
+        // 渦の間=縁に紫が在る(終わりと同時に消える)。中は回る渦の腕3本(外から中心へ巻く)と暗い芯(派手さの絵)。
+        const t = (gameTime - ll.maelAt) / 1000;
+        const pulse = 0.75 + 0.25 * Math.sin(now / 120);
+        if (pf) projEllipse(g, pf, lake.cx, lake.cy, rx, ry, 0, { color: 0x7e22ce, alpha: 0.16 * pulse }); else g.ellipse(lake.cx, lake.cy, rx, ry).fill({ color: 0x7e22ce, alpha: 0.16 * pulse });
+        if (pf) projEllipse(g, pf, lake.cx, lake.cy, rx, ry, 0, undefined, { width: 5, color: 0xc084fc, alpha: 0.9 * pulse }); else g.ellipse(lake.cx, lake.cy, rx, ry).stroke({ width: 5, color: 0xc084fc, alpha: 0.9 * pulse });
+        const spin = 0.9 * t;
+        for (let arm = 0; arm < 3; arm++) {
+          const pts: number[] = [];
+          for (let k = 0; k <= 24; k++) {
+            const u = k / 24; // 0=縁 1=中心
+            const r = rx * (1 - u) * 0.95;
+            const a = spin + (arm * Math.PI * 2) / 3 + u * Math.PI * 1.6;
+            pts.push(lake.cx + Math.cos(a) * r, lake.cy + Math.sin(a) * r * (ry / rx));
+          }
+          if (pf) projLine(g, pf, pts, { width: 4, color: 0xe9d5ff, alpha: 0.42 });
+          else { g.moveTo(pts[0], pts[1]); for (let k = 2; k < pts.length; k += 2) g.lineTo(pts[k], pts[k + 1]); g.stroke({ width: 4, color: 0xe9d5ff, alpha: 0.42 }); }
+        }
+        const cr = rx * 0.18;
+        if (pf) projEllipse(g, pf, lake.cx, lake.cy, cr, cr * (ry / rx), spin, { color: 0x120a24, alpha: 0.55 }); else g.ellipse(lake.cx, lake.cy, cr, cr * (ry / rx)).fill({ color: 0x120a24, alpha: 0.55 });
+        const ca = spin * 2.2;
+        if (pf) projArcLine(g, pf, lake.cx, lake.cy, cr * 0.8, ca, ca + 1.6, { width: 3, color: 0x6d28d9, alpha: 0.6 });
+        else g.ellipse(lake.cx + Math.cos(ca) * cr * 0.55, lake.cy + Math.sin(ca) * cr * 0.55 * (ry / rx), cr * 0.25, cr * 0.12).fill({ color: 0x6d28d9, alpha: 0.6 });
+      }
+    }
+    // 3: 水鉄砲(ミーミルのレーザーの色違い: 予告は紫のまま、発射の帯は水色)
+    if (ll.phase === 'jet' && ll.aim && ll.fireAt !== undefined) {
+      const b = body;
+      const ax = ll.aim.x - b.x, ay = ll.aim.y - b.y;
+      const al = Math.hypot(ax, ay) || 1, ux = ax / al, uy = ay / al;
+      const ex2 = b.x + ux * LAKE_LORD_JET_RANGE, ey2 = b.y + uy * LAKE_LORD_JET_RANGE;
+      if (gameTime < ll.fireAt) {
+        const prog = Math.max(0, Math.min(1, 1 - (ll.fireAt - gameTime) / LAKE_LORD_JET_WINDUP_MS));
+        const remainMs = Math.max(0, ll.fireAt - gameTime);
+        const blinkPeriod = remainMs > 2000 ? 400 : remainMs > 1000 ? 250 : 140;
+        const blink = remainMs <= 3000 ? (Math.sin((now / blinkPeriod) * Math.PI * 2) >= 0 ? 1 : 0.45) : 1;
+        const pulse = 0.55 + 0.45 * Math.sin(now / 80);
+        const a1 = (0.18 + 0.5 * prog) * (0.7 + 0.3 * pulse) * blink;
+        if (pf) projSeg(g, pf, b.x, b.y, ex2, ey2, { width: 2 + 7 * prog, color: 0xa855f7, alpha: a1, cap: 'round' }); else g.moveTo(b.x, b.y).lineTo(ex2, ey2).stroke({ width: 2 + 7 * prog, color: 0xa855f7, alpha: a1, cap: 'round' });
+        if (pf) projSeg(g, pf, b.x, b.y, ex2, ey2, { width: 1 + 2 * prog, color: 0xf3e8ff, alpha: (0.45 + 0.45 * prog) * blink, cap: 'round' }); else g.moveTo(b.x, b.y).lineTo(ex2, ey2).stroke({ width: 1 + 2 * prog, color: 0xf3e8ff, alpha: (0.45 + 0.45 * prog) * blink, cap: 'round' });
+        const fill = lakeJetFill01(gameTime, ll.fireAt);
+        const pl = useGameStore.getState().player;
+        const pDist = Math.min(Math.hypot(pl.x + pl.width / 2 - b.x, pl.y + pl.height / 2 - b.y), LAKE_LORD_JET_RANGE);
+        const fx2 = b.x + ux * pDist * fill, fy2 = b.y + uy * pDist * fill;
+        if (pf) projSeg(g, pf, b.x, b.y, fx2, fy2, { width: 8, color: 0xc084fc, alpha: 0.9 * blink, cap: 'round' }); else g.moveTo(b.x, b.y).lineTo(fx2, fy2).stroke({ width: 8, color: 0xc084fc, alpha: 0.9 * blink, cap: 'round' });
+        if (pf) projSeg(g, pf, b.x, b.y, fx2, fy2, { width: 3, color: 0xffffff, alpha: 0.95 * blink, cap: 'round' }); else g.moveTo(b.x, b.y).lineTo(fx2, fy2).stroke({ width: 3, color: 0xffffff, alpha: 0.95 * blink, cap: 'round' });
+        if (pf) projGlyphCircle(g, pf, fx2, fy2, 6, { color: 0xffffff, alpha: 0.95 }); else g.circle(fx2, fy2, 6).fill({ color: 0xffffff, alpha: 0.95 });
+        if (remainMs <= LASER_TRACK_LOCK_MS) {
+          const flick = 0.5 + 0.5 * Math.sin(now / 45);
+          if (pf) projSeg(g, pf, b.x, b.y, ex2, ey2, { width: 10, color: 0xffffff, alpha: 0.25 + 0.45 * flick, cap: 'round' }); else g.moveTo(b.x, b.y).lineTo(ex2, ey2).stroke({ width: 10, color: 0xffffff, alpha: 0.25 + 0.45 * flick, cap: 'round' });
+        }
+      } else if (gameTime < ll.fireAt + LAKE_LORD_JET_FIRE_MS) {
+        const life = Math.max(0, Math.min(1, (ll.fireAt + LAKE_LORD_JET_FIRE_MS - gameTime) / LAKE_LORD_JET_FIRE_MS));
+        const fade = Math.min(1, life / 0.25);
+        const flick = 0.9 + 0.1 * Math.sin(now / 40);
+        const w = LAKE_LORD_JET_HALF_W * 2 * flick;
+        // 口から判定の起点へ落ちる水の柱(派手さの絵・帯の0.5倍→1倍の幅・中間色)。判定は起点(体の中心)からのまま。
+        const mx = b.x + face * LAKE_LORD_MOUTH_DX, my = b.y + LAKE_LORD_MOUTH_DY;
+        for (let k = 0; k < 3; k++) {
+          const u0 = k / 3, u1 = (k + 1) / 3;
+          const x0 = mx + (b.x - mx) * u0, y0 = my + (b.y - my) * u0, x1 = mx + (b.x - mx) * u1, y1 = my + (b.y - my) * u1;
+          const ww = w * (0.5 + 0.5 * (u0 + u1) / 2);
+          if (pf) projSeg(bg, pf, x0, y0, x1, y1, { width: ww, color: 0x9fd6e3, alpha: 0.6 * fade, cap: 'round' }); else bg.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: ww, color: 0x9fd6e3, alpha: 0.6 * fade, cap: 'round' });
+        }
+        strokeBeamLayers(bg, b.x, b.y, ex2, ey2, LAKE_LORD_JET_HALF_W, true, [
+          { w, color: 0x3a8fa8, alpha: 0.5 * fade, judge: true },
+          { w: w * 0.5, color: 0x9fd6e3, alpha: 0.85 * fade, judge: true },
+          { w: Math.max(3, w * 0.18), color: 0xf2fbff, alpha: 0.97 * fade, core: true, judge: true },
+        ]);
+        this.drawBeamTipGfx(bg, `${e.id}:lakejet`, gameTime, b.x, b.y, ex2, ey2, LAKE_LORD_JET_HALF_W, true, 0,
+          { haloW: w, coreW: w * 0.5, haloAlpha: 0.5 * fade, coreAlpha: 0.85 * fade, halo: 0x3a8fa8, core: 0x9fd6e3, part: 0xf2fbff });
+      }
+    }
+    // 4: 突き上げ(赤い円・足元)+白青の泡の輪+水の下の影
+    if (ll.phase === 'upper' && ll.ring && ll.hitAt !== undefined) {
+      const rx0 = ll.ring.x, ry0 = ll.ring.y;
+      const prog = Math.max(0, Math.min(1, (gameTime - ll.at) / Math.max(1, ll.hitAt - ll.at)));
+      const mask = this.drawSweepCircleFill(g, rx0, ry0, LAKE_LORD_UPPER_RADIUS, prog, 0xff2a2a, 0.34, style);
+      if (pf) projCircle(g, pf, rx0, ry0, LAKE_LORD_UPPER_RADIUS, undefined, { width: 2.5, color: 0xff5a5a, alpha: 0.9 * mask }); else g.circle(rx0, ry0, LAKE_LORD_UPPER_RADIUS).stroke({ width: 2.5, color: 0xff5a5a, alpha: 0.9 * mask });
+      // 泡の輪: 追う間は薄く(0.2)、止まった瞬間に0.6へ跳ね、半径72→84を140msで1回だけ膨らむ。
+      const lockAt = ll.hitAt - LAKE_LORD_UPPER_LOCK_MS;
+      if (gameTime >= lockAt && this.lakeRingPulse?.key !== ll.hitAt) this.lakeRingPulse = { key: ll.hitAt, at: gameTime };
+      const locked = gameTime >= lockAt;
+      const pu = locked && this.lakeRingPulse ? Math.min(1, (gameTime - this.lakeRingPulse.at) / 140) : 1;
+      const bubR = LAKE_LORD_UPPER_RADIUS + (locked ? 12 * Math.sin(Math.PI * pu) : 0);
+      const bubA = locked ? 0.6 : 0.2;
+      const jit = 0.85 + Math.random() * 0.3; // 泡のちらつきは不規則に(sin の規則的な明滅にしない)
+      if (pf) projCircle(g, pf, rx0, ry0, bubR, undefined, { width: 4, color: 0xd6eef7, alpha: bubA * jit }); else g.circle(rx0, ry0, bubR).stroke({ width: 4, color: 0xd6eef7, alpha: bubA * jit });
+      if (pf) projEllipse(g, pf, rx0, ry0, LAKE_LORD_UPPER_RADIUS * (0.35 + 0.25 * prog), LAKE_LORD_UPPER_RADIUS * (0.15 + 0.12 * prog), 0, { color: 0xe0f2fe, alpha: (0.15 + 0.2 * prog) * jit });
+      else g.ellipse(rx0, ry0, LAKE_LORD_UPPER_RADIUS * (0.35 + 0.25 * prog), LAKE_LORD_UPPER_RADIUS * (0.15 + 0.12 * prog)).fill({ color: 0xe0f2fe, alpha: (0.15 + 0.2 * prog) * jit });
+    }
+    // 5: 触手の散弾(段ごとの赤い流星の線)
+    if (ll.phase === 'shot' && ll.volleys) {
+      for (const v of ll.volleys) {
+        if (gameTime < v.windupAt || gameTime >= v.fireAt) continue;
+        const prog = (gameTime - v.windupAt) / Math.max(1, v.fireAt - v.windupAt);
+        for (const d of v.dirs) {
+          this.drawAngelDashLine(g, v.from.x, v.from.y, v.from.x + d.x * LAKE_LORD_SHOT_LINE_PX, v.from.y + d.y * LAKE_LORD_SHOT_LINE_PX, now, prog, undefined, style);
+        }
+      }
+    }
+  }
+
+  /** drawSweepCircleFill の楕円版(湖の楕円・縦の半径 ry)。帯が中心で消え切った瞬間=判定の始まり。?proj=1 は楕円を投影する。 */
+  private drawSweepEllipseFill(
+    o: Graphics, cx: number, cy: number, rx: number, ry: number, prog: number, color: number, peakAlpha: number, style?: TelegraphStyle,
+  ): number {
+    const halfW = Math.max(1, rx * (style?.haloRel ?? CIRCLE_SWEEP_W));
+    const band = circleSweepBand(prog, rx, halfW, CIRCLE_SWEEP_EASE, style?.easePow);
+    const lo = Math.max(0, band - halfW), hi = Math.min(rx, band + halfW);
+    const pf = this.projFrame;
+    if (hi > lo) {
+      const step = (hi - lo) / CIRCLE_SWEEP_STEPS;
+      const k = ry / rx;
+      for (let i = 0; i < CIRCLE_SWEEP_STEPS; i++) {
+        const r = lo + step * (i + 0.5);
+        const a = Math.min(1, peakAlpha * CIRCLE_SWEEP_A) * circleSweepAlphaAt(r, band, halfW);
+        if (a <= 0.003) continue;
+        if (pf) projEllipse(o, pf, cx, cy, r, r * k, 0, undefined, { width: step + 0.6, color, alpha: a }); else o.ellipse(cx, cy, r, r * k).stroke({ width: step + 0.6, color, alpha: a });
+      }
+    }
+    return CIRCLE_SWEEP_RING_ALWAYS ? 1 : circleSweepAlphaAt(rx, band, halfW);
+  }
   private syncWraithTelegraph(enemies: readonly Enemy[], gameTime: number): void {
     const pf = this.projFrame; // ?proj=1(段階4): 形は頂点ごとに投影(else は今の行のまま)
     const g = this.wraithTeleGfx;

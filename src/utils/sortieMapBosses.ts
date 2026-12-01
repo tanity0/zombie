@@ -22,16 +22,12 @@ import { kenkiLevelLook, type KenkiLevel } from './kenkiLevel';
 /** 地図に載せない型(reachable を将来変えても漏れないように明示)。 */
 export const MAP_BOSS_EXCLUDED_TYPES: readonly EnemyType[] = ['hunter', 'reaper', 'hangedman', 'lab-crawler', 'mutant-hero', 'mutant-liberty'];
 
-/** 徘徊の枠の1人 → 記録のキー・型・絵の名前(湖のレアボスは絵も型もまだ無い=PATROL_MAP_UNKNOWN_ONLY)。 */
-export const PATROL_MAP_BOSS: Readonly<Record<Exclude<RunMutantBoss, 'none' | 'lake'>, { key: string; type: EnemyType; sprite: string }>> = {
+/** 徘徊の枠の1人 → 記録のキー・型・絵の名前。湖のレアボス=湖の主(research/LAKE_LORD.md §8-18: 出会うまで「?」・初めて浮上したか倒した時に顔)。 */
+export const PATROL_MAP_BOSS: Readonly<Record<Exclude<RunMutantBoss, 'none'>, { key: string; type: EnemyType; sprite: string }>> = {
   astro: { key: 'mutant-astro', type: 'mutant-astro', sprite: 'mutant-astro' },
   wraith: { key: 'mutant-wraith', type: 'mutant-wraith', sprite: 'mutant-wraith' },
   brawler: { key: 'phantom-brawler', type: 'guardian-phantom', sprite: 'kenki-idle' },
-};
-
-/** 徘徊の枠のうち、絵が無く「?」だけで出る人 → 記録のキー。 */
-export const PATROL_MAP_UNKNOWN_ONLY: Readonly<Record<'lake', { key: string }>> = {
-  lake: { key: LAKE_RARE_ENCOUNTER_KEY },
+  lake: { key: LAKE_RARE_ENCOUNTER_KEY, type: 'lake-lord', sprite: 'lake-lord' },
 };
 
 export interface MapBossFace {
@@ -86,11 +82,6 @@ export const mapBossFaces = (input: MapBossInput): MapBossFace[] => {
   const out = stageFixedMapBossCandidates().filter(f => input.encountered.has(f.key) && !input.defeated.has(f.key) && placed(f.stageId));
   const p = input.patrol;
   if (p && p.boss !== 'none' && p.stageId) {
-    if (p.boss === 'lake') {
-      // 湖のレアボス: 絵も出会いの記録もまだ無い=いつも「?」。
-      if (placed(p.stageId)) out.push({ key: PATROL_MAP_UNKNOWN_ONLY.lake.key, stageId: p.stageId, sprite: '', patrol: true, unknown: true });
-      return out;
-    }
     const pb = PATROL_MAP_BOSS[p.boss];
     const isKenki = p.boss === 'brawler';
     // 徘徊は撃破を見ない(選ばれたら、場所がある限り出す)。まだ出会っていなければ「?」(名前・レベルの色は出さない)。

@@ -5,6 +5,8 @@
 // RENDERER-AGNOSTIC: PixiJS を import しない。描画は pixi 側が CITY_PROPS / cityPropsInRegion を
 // 読んで Sprite を並べるだけ。当たり判定は store が cityPropRect / resolveCityPropCollision を使う。
 // 当たり判定は「大きい物だけ」(社長指示)。decal(血痕/草/小石)は素通り。
+import { isLakeCleared, pickLakeSunk } from './lakeClearing'; // ステージ4の湖に沈んだ置き物は欠番
+import type { LakeEllipse } from './lakeArea';
 import { Rect, footRect, resolveAabb } from './obstacles';
 import { isObstacleDestroyed } from './destructibles';
 import { isInPoiClearing, isClearOfHandPlaced } from './poiClearings';
@@ -332,8 +334,15 @@ export const cityPropsInRegion = (
   farKey: string, minX: number, minY: number, maxX: number, maxY: number
 ): CityProp[] => {
   const all = cityPropsInRegionRaw(farKey, minX, minY, maxX, maxY);
-  return all.some(p => isObstacleDestroyed(p.id)) ? all.filter(p => !isObstacleDestroyed(p.id)) : all;
+  // ステージ4の湖に沈んだ置物(world/lakeClearing)も欠番(描画・当たり判定とも)。
+  const gone = (p: CityProp) => isObstacleDestroyed(p.id) || isLakeCleared(p.footX, p.footY);
+  return all.some(gone) ? all.filter(p => !gone(p)) : all;
 };
+
+/** 湖に沈む置物(壊される前)。湖が湧いた瞬間から沈み切るまで、描画が沈む絵を出すのに使う(当たりは無い)。 */
+export const cityPropsSunkByLake = (farKey: string, lake: LakeEllipse): CityProp[] =>
+  pickLakeSunk(cityPropsInRegionRaw(farKey, lake.cx - lake.r - 300, lake.cy - lake.r - 300, lake.cx + lake.r + 300, lake.cy + lake.r + 300), lake)
+    .filter(p => !isObstacleDestroyed(p.id));
 
 /**
  * 絵の矩形 art(と判定の隙間)に届き得る、立っている置物(デカールを除く・壊される前・形つき)。

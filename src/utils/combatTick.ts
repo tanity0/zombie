@@ -295,7 +295,7 @@ export const applyPumpkinBlastDamage = (fx: CombatEffects, tunables: Pick<Combat
   // スカジ氷=専用SE(社長提供) / それ以外(パンプキン着地等)=heavy-impact。
   // research/MUTANT_HERO.md: 英雄の斬撃・タックルは自分の音(下)。叩きつけ(棹立ち・跳躍)は重い音のまま。
   // ステージ2の這う塊(crawler-slam)は自分の配線(labCrawlerTick)が距離で弱めて鳴らすので、ここでは鳴らさない。
-  if (blasts.some(b => !b.ice && !b.moveKey?.startsWith('hero-') && b.moveKey !== 'liberty-flag' && b.moveKey !== 'liberty-arrow' && b.moveKey !== 'crawler-slam' && b.moveKey !== 'astro-flag' && b.moveKey !== 'astro-debris' && b.moveKey !== 'wraith-scream' && b.moveKey !== 'miguel-swordrain')) fx.playSfx('heavy-impact');
+  if (blasts.some(b => !b.ice && !b.moveKey?.startsWith('hero-') && b.moveKey !== 'liberty-flag' && b.moveKey !== 'liberty-arrow' && b.moveKey !== 'crawler-slam' && b.moveKey !== 'astro-flag' && b.moveKey !== 'astro-debris' && b.moveKey !== 'wraith-scream' && b.moveKey !== 'miguel-swordrain' && b.moveKey !== 'lake-dash' && b.moveKey !== 'lake-uppercut')) fx.playSfx('heavy-impact'); // 湖の主の突進(毎フレーム積む体当たり)・突き上げは爆発ではない(音は lakeLordTick が段ごとに1回)
   // ミゲル「剣雨十字」の剣が地面に刺さる音(爆発ではない)。同じフレームに何本刺さっても1回。
   if (blasts.some(b => b.moveKey === 'miguel-swordrain')) fx.playSfx('anchor-plant', 0.6);
   // research/ASTRONAUT_HORDE.md §4: 宇宙飛行群の投げ物。爆発(ミサイル・隕石)は爆発音を重ね、国旗・残骸は地面に刺さる音。
@@ -418,6 +418,12 @@ export const applyPumpkinBlastDamage = (fx: CombatEffects, tunables: Pick<Combat
       // 爆発ではない=全画面の橙のフラッシュは出さない。輪は太さ・速さ・色をばらす(等間隔の波紋にしない)。
       // 判定の円の縁より外まで届く一番大きな輪だけここで出す(追い打ちの輪・頭の高さの輪・光は wraithTick が時間をずらして出す)。
       fx.spawnRing(b.x, b.y, 24, b.radius * 1.5, 'rgba(196,160,255,0.85)', 12, 700);
+    } else if (b.moveKey === 'lake-dash') {
+      // research/LAKE_LORD.md: 湖の主の突進の体当たり。走りの間は毎フレーム積む=ここでは何も出さない(水しぶき・航跡は lakeLordTick が走りに合わせて出す)。
+    } else if (b.moveKey === 'lake-uppercut') {
+      // research/LAKE_LORD.md §4-4: 突き上げ。水が噴き上がる(爆発ではない=全画面の明滅なし・橙は出さない)。大きな水しぶきは lakeLordTick の splash。
+      fx.spawnRing(b.x, b.y, 8, b.radius * 1.6, 'rgba(200,230,245,0.8)', 6, 520);
+      fx.spawnBurst(b.x, b.y, '#eaf7ff', 14);
     } else if (b.moveKey === 'wraith-grave') {
       // research/WRAITH_MUTANT.md §11 呪い: 墓石が砕ける。石の破片(明るい灰と苔の暗い緑)と土煙(爆発ではない=全画面の明滅なし)。
       // 派手さの絵=判定の半径より大きく外へ散らす。量は1つずつ揺らす(5つ続くので同じ型を押したように見せない)。
@@ -520,13 +526,13 @@ export const applyPumpkinBlastDamage = (fx: CombatEffects, tunables: Pick<Combat
         const deathMoveLabel = b.moveKey === 'driller-thrust' ? '突き' : b.moveKey === 'logger-sweep' ? '薙ぎ払い'
           : b.moveKey === 'hero-slash' ? '斬撃' : b.moveKey === 'hero-slam' ? '叩きつけ' : b.moveKey === 'hero-tackle' ? '体当たり'
           : b.moveKey === 'jo-slam' || b.moveKey === 'crawler-slam' ? '叩きつけ' : b.moveKey === 'liberty-flag' ? '旗の一振り' : b.moveKey === 'liberty-arrow' ? '矢の雨'
-          : b.moveKey === 'astro-missile' ? 'ミサイル' : b.moveKey === 'astro-flag' ? '国旗' : b.moveKey === 'astro-debris' ? '残骸' : b.moveKey === 'astro-meteor' ? '隕石' : b.moveKey === 'wraith-scream' ? '叫び' : b.moveKey === 'wraith-grave' ? '墓石' : b.moveKey === 'miguel-swordrain' ? '剣の雨' : '落下攻撃'; // jo-slam=ヨルムンガルドの弾幕の導入(research/JORM_DANMAKU.md・検収監査 B-4)
+          : b.moveKey === 'astro-missile' ? 'ミサイル' : b.moveKey === 'astro-flag' ? '国旗' : b.moveKey === 'astro-debris' ? '残骸' : b.moveKey === 'astro-meteor' ? '隕石' : b.moveKey === 'wraith-scream' ? '叫び' : b.moveKey === 'wraith-grave' ? '墓石' : b.moveKey === 'miguel-swordrain' ? '剣の雨' : b.moveKey === 'lake-dash' ? '体当たり' : b.moveKey === 'lake-uppercut' ? '突き上げ' : '落下攻撃'; // jo-slam=ヨルムンガルドの弾幕の導入(research/JORM_DANMAKU.md・検収監査 B-4)
         const hurtAtBefore = useGameStore.getState().player.lastHurtAt; // この一撃で段が付いたかを見分ける(下の押し出し)
         const armoredAtBefore = useGameStore.getState().player.hurtArmoredAt; // B12: アーマーで受けたかを見分ける(下の押し出し)
         const leverGuardBefore = leverGuardCount(useGameStore.getState().player); // 格闘のレバーガードで受けたかを見分ける(下の押し出し・research/BRAWLER.md §12-1c)
         // ★レバーガードの「攻撃の向き」= 爆心(扇の要・帯の根元・塊の中心)から離れる向き(社長2026-11-10「爆発は爆心から離れる向き」)。
         const guardFrom = b.pushFrom ?? (b.fan ? { x: b.fan.cx, y: b.fan.cy } : b.capsule ? (b.origin ?? { x: b.capsule.fx, y: b.capsule.fy }) : { x: b.x, y: b.y });
-        const died = useGameStore.getState().damagePlayer(b.damage, `${enemyDeathLabel(blastOwnerLabel)}の${deathMoveLabel}`, undefined, undefined, undefined, undefined, b.moveKey, undefined, b.retaliate ? b.enemyId : undefined, { type: blastEnemyType, id: b.enemyId }, { guardFrom }); // 被弾反撃: 近接系の技(retaliate旗つき)だけ窓を開く
+        const died = useGameStore.getState().damagePlayer(b.damage, `${enemyDeathLabel(blastOwnerLabel)}の${deathMoveLabel}`, undefined, undefined, undefined, undefined, b.moveKey, undefined, b.retaliate ? b.enemyId : undefined, { type: blastEnemyType, id: b.enemyId }, { guardFrom, ...(b.nonLethal ? { nonLethal: true } : {}) }); // 被弾反撃: 近接系の技(retaliate旗つき)だけ窓を開く
         fx.playSfx('player-damage');
         // 弾き出し: 爆心から外向きにプレイヤーをノックバック。
         // v0.25.2653: **技ごとの押し量**(b.kbSpeed/kbMs)があればそれを使う。
@@ -2083,7 +2089,7 @@ export const applyContactDamage = (
     if (enemy.labBait?.active) return;
     // research/MUTANT_HERO.md: 英雄は接触ダメージを持たない(damage 0)。ここを通すと0ダメージの被弾が
     // 毎フレーム入り続けていた(社長報告2026-10-04「重なって延々とダメージ受けちゃう」)。当たるのは技だけ。
-    if (isMutantHero(enemy.type) || enemy.type === 'mutant-liberty' || enemy.type === 'mutant-astro' || enemy.type === 'mutant-wraith') return; // 解放軍群の旗手・宇宙飛行群も接触ダメージ0(LIBERTY_HORDE §7・ASTRONAUT_HORDE §2c)
+    if (isMutantHero(enemy.type) || enemy.type === 'mutant-liberty' || enemy.type === 'mutant-astro' || enemy.type === 'mutant-wraith' || enemy.type === 'lake-lord') return; // 解放軍群の旗手・宇宙飛行群も接触ダメージ0(LIBERTY_HORDE §7・ASTRONAUT_HORDE §2c)
     // PACING_PUZZLE.md §14-4-8b(A-3): 神付きは1tickにつき1体。既に発火していたら、この関数呼び出し
     // (=このtick)の残りの接触解決を丸ごと打ち切る(forEachの実質break)。
     if (kamitsukiTriggeredThisTick) return;
