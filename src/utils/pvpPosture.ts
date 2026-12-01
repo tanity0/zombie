@@ -22,7 +22,7 @@ export const PVP_BREAK_MS = 3000;        // 紫=3秒(社長指示。ボスの5�
 export const PVP_SLOW_MULT = 2 / 3;      // クリ被弾の移動減速(社長指示。ボスは0.5)
 export const PVP_SLOW_MS = 3000;         // 減速窓(ボスのBOSS_CRIT_SLOW_MSと同値)
 export const PVP_FATAL_MULT = 5;         // 致命の一撃=近接×5(裁定②・ボスと同型)
-export const PVP_FATAL_HP_RATIO = 0.25;  // +被害者の最大HP25%(裁定②)
+export const PVP_FATAL_HP_RATIO = 0.20;  // +被害者の最大HP20%(社長指示2026-12-01「幻影も揃えて」・旧25%)
 export const PVP_FATAL_DAZE_MS = BOSS_FATAL_DAZE_MS;        // 致命後2秒停止(ボスと同値)
 export const PVP_REBREAK_LOCK_MS = BOSS_POSTURE_REBREAK_LOCK_MS; // 6秒(ボスと同値)
 
