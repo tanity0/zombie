@@ -107,3 +107,52 @@ export const horizonFadeAlphaAt = (localY: number, footLocal: number, zoom: numb
   if (fadePx <= 0) return d >= 0 ? 1 : 0;
   return Math.max(0, Math.min(1, d / fadePx));
 };
+
+// ---------------------------------------------------------------------------------------------
+// ステージ1(森の遠景)の「地面の絵の上端の延長」(社長裁定2026-12-01)。
+// 横長(PC)では論理の高さが小さく、森1(高さの下限120×1.5で固定)の下端と地面の上端(farH)の間を森2が覆い切れず、
+// 奥の城と山の絵の青い霧が湖のように見えていた。隙間が開く画面の時だけ、地面の絵の上端を森1の不透明な下端の少し上
+// (森1の下に潜る位置)まで伸ばす。森1の不透明な下端は「絵の不透明な下端」と「森1の下端のフェード(マスク)の始まり」の上の方
+// (フェードの中は絵が不透明でも透ける=実測でそこに青い線が残った)。森1・森2・城・月の位置と大きさ、farH(歩ける範囲・湧き・カメラ・判定の基準)は変えない=絵だけ。
+// 重なっている画面(スマホ)は null=延長しない。
+
+/** 森1の絵(horizon-forest-band.png・高さ941)の不透明な下端の割合(実測: 876行目まで不透明・877行目から半透明の裾)。絵を差し替えたら測り直す。 */
+export const HORIZON_FOREST_OPAQUE_BOTTOM_FRAC = 877 / 941;
+/** 森2の絵(stage1-near-forest.png・高さ512)の不透明な地面の上端の割合(実測: 381行目から95%以上が不透明)。絵を差し替えたら測り直す。 */
+export const STAGE1_NEAR_FOREST_OPAQUE_TOP_FRAC = 381 / 512;
+/** 伸ばした地面の上端を、森1の不透明な下端よりこれだけ上(森1の下)に潜らせる(px・論理)。 */
+export const STAGE1_GROUND_CAP_TUCK_PX = 3;
+
+/** 森1が見た目の上で不透明な下端(絵の不透明な下端と、下端のフェードの始まりの上の方)。 */
+export const horizonForestVisibleOpaqueBottom = (farTop: number, farHeight: number, opaqueBottomFrac: number, bottomFadePx: number): number =>
+  farTop + Math.min(farHeight * opaqueBottomFrac, farHeight - Math.max(0, bottomFadePx));
+
+/** 地面の延長の判定に使う配置値(すべて同じ座標系=worldGroup のローカル)。 */
+export interface GroundCapInput {
+  /** 森1の上端・高さ・不透明な下端の割合。 */
+  farTop: number;
+  farHeight: number;
+  farOpaqueBottomFrac: number;
+  /** 森1の下端に掛かる透明へのフェード(pixiScene.updateHorizonForestFadeMask)の幅(px)。ここから下は絵が不透明でも透けて見える。 */
+  farBottomFadePx: number;
+  /** 森2の上端・高さ・不透明な地面の上端の割合。 */
+  nearTop: number;
+  nearHeight: number;
+  nearOpaqueTopFrac: number;
+  /** 地面の絵の今の上端(groundBase の位置)。 */
+  groundTop: number;
+  /** 潜らせる量(px)。 */
+  tuckPx: number;
+}
+
+/**
+ * 伸ばした地面の上端(同じ座標系)。隙間が開かない(森2の不透明な地面が森1の不透明な下端まで届いている/地面がすでに
+ * 森1の下に入っている)時は null=延長しない。
+ */
+export const groundCapTopFor = (i: GroundCapInput): number | null => {
+  const farOpaqueBottom = horizonForestVisibleOpaqueBottom(i.farTop, i.farHeight, i.farOpaqueBottomFrac, i.farBottomFadePx);
+  const nearOpaqueTop = i.nearTop + i.nearHeight * i.nearOpaqueTopFrac;
+  if (nearOpaqueTop <= farOpaqueBottom) return null; // 森2が森1の下端まで覆っている=隙間なし
+  const top = farOpaqueBottom - i.tuckPx;
+  return top < i.groundTop ? top : null;
+};

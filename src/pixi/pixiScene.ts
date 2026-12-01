@@ -20,7 +20,7 @@ import { setViewTransform, setViewProjection, getLastCursorScreen, projAimStats 
 import { getHudAvoidRects, slideOutOfRects } from '../utils/hudAvoidRects';
 import { projFrameBase, projGroundPersp, projAimAllowed, projCamDownFracFor, projAttentionAnchorReleased, LAB_FAR_BOUNDARY_YR, type ProjScene, getProjGameView, projGameViewContains, projPropRegionRect, projFadeInBrightness, type ProjFrameBaseParams } from '../utils/projGameView';
 import { projEnemyFadeAlpha, projGhostAlpha, projBulletGhostAlpha, projGhostOverflow, projGhostDrift, projRecycledNear, PROJ_GHOST_DRIFT_TAU_MS, PROJ_BULLET_GHOST_DRIFT_TAU_MS, type ProjRecycleGhost, type ProjBulletGhost } from '../utils/projSpawnFade'; // ?proj=1 段階6(★#36・★#37) // 投影の組み立て(§3-9d=ゲーム側と1本)
-import { HORIZON_FOREST_UP_BY_STAGE, HORIZON_ACTOR_HIDE_OFFSET_PX, horizonForestHeightFor, horizonForestYFor, type HorizonForestInput } from '../utils/horizonForestLine'; // 森1の配置(§3-9d=ゲーム側と1本)
+import { HORIZON_FOREST_UP_BY_STAGE, HORIZON_ACTOR_HIDE_OFFSET_PX, horizonForestHeightFor, horizonForestYFor, type HorizonForestInput, HORIZON_FOREST_OPAQUE_BOTTOM_FRAC, STAGE1_NEAR_FOREST_OPAQUE_TOP_FRAC, STAGE1_GROUND_CAP_TUCK_PX, groundCapTopFor } from '../utils/horizonForestLine'; // 森1の配置(§3-9d=ゲーム側と1本)
 import {
   PROJ_ON, PROJ_NEAR, PROJ_ZREF, PROJ_FAR_END, PROJ_FAR_START, OBJ_DEPTH_MODE, PROJ_GAME_SPAWN, PROJ_GAME_RECYCLE,
   GROUND_TILE_SCALE_X, GROUND_TILE_SCALE_Y_NEAR, GROUND_TILE_SCALE_Y_FAR, GROUND_PERSPECTIVE_CURVE,
@@ -6397,6 +6397,7 @@ export class PixiScene {
   // 原則どおり同一スケール)。静的サイズ(resize/farH変更時のみ再計算)+マスクのY位置だけ毎フレーム
   // post-zoom追従(worldFadeMaskと同じ確立済みパターン)。
   private worldGapBand: Sprite | null = null;
+  private stage1GroundCap: TilingSprite | null = null; // ステージ1の地面の絵の上端の延長(syncStage1GroundCap・隙間が開く画面だけ可視)
   private worldGapColorKey = ''; // どの遠景キーの色でグラデを焼いたか(差し替え検知・v0.25.2990ずれ修正)
   private worldGapMask: Sprite | null = null;
   private worldGapTex: Texture | null = null;
@@ -13602,6 +13603,56 @@ export class PixiScene {
     for (let i = stripCount; i < strips.length; i++) strips[i].visible = false;
   }
 
+  /**
+   * ステージ1(森の遠景)の地面の絵の上端の延長(社長裁定2026-12-01・utils/horizonForestLine.groundCapTopFor)。
+   * 横長(PC)では森1の不透明な下端と地面の上端(farH)の間を森2が覆い切れず、奥の城と山の絵の霧が湖のように見えていた。
+   * 隙間が開く画面の時だけ、最遠の地面ストリップ(strips[0])の模様をそのまま上へ継いだ帯を、森1の不透明な下端の少し上まで敷く
+   * (森1の半透明の裾がその上に乗って馴染む)。farH・groundBase の位置・ストリップは触らない=歩ける範囲・湧き・カメラ・判定・
+   * 地平線フェード・投影は不変(絵だけ)。重なっている画面(スマホ)では非表示=1pxも変わらない。
+   * 置き場所は strips[0] と同じブラーの束の一番奥(strips[0] の下に潜る=同じボケ・同じ tint)。負荷: TilingSprite 1枚の代入のみ=1/10。
+   */
+  private syncStage1GroundCap(outdoor: boolean) {
+    const strip0 = this.L.groundStrips[0];
+    const hf = this.L.horizonForest, nh = this.L.nearHorizon, gb = this.L.groundBase;
+    let capTop: number | null = null;
+    if (outdoor && strip0 && strip0.visible && gb.visible && hf.visible && nh.visible && !this.isLabStage
+      && this.nearHorizonKeyNow === 'forest' && getSelectedStageId() === 'stage-1') {
+      const hzY = this.hzFixed.position.y; // 森1/森2は hzFixed の子(scale=1)=worldGroup のローカルへ足すだけ
+      capTop = groundCapTopFor({
+        farTop: hzY + hf.position.y,
+        farHeight: hf.height,
+        farOpaqueBottomFrac: HORIZON_FOREST_OPAQUE_BOTTOM_FRAC,
+        // 森1の下端のフェード幅(updateHorizonForestFadeMask の非snowの式と同じ)。
+        farBottomFadePx: Math.min(HORIZON_FOREST_BOTTOM_FADE_PX, hf.height * HORIZON_FOREST_MAX_FADE_FRAC),
+        nearTop: hzY + nh.position.y,
+        nearHeight: nh.height,
+        nearOpaqueTopFrac: STAGE1_NEAR_FOREST_OPAQUE_TOP_FRAC,
+        groundTop: gb.position.y,
+        tuckPx: STAGE1_GROUND_CAP_TUCK_PX,
+      });
+    }
+    let cap = this.stage1GroundCap;
+    if (capTop === null || !strip0) { if (cap) cap.visible = false; return; }
+    if (!cap) {
+      cap = new TilingSprite({ texture: strip0.texture, width: 1, height: 1 });
+      cap.eventMode = 'none';
+      this.stage1GroundCap = cap;
+    }
+    const host = strip0.parent ?? gb;
+    if (cap.parent !== host) host.addChildAt(cap, 0); // strips[0] より奥(下に潜る)
+    const ext = gb.position.y - capTop; // groundBase のローカルで上へ伸ばす量(>0)
+    if (cap.texture !== strip0.texture) cap.texture = strip0.texture;
+    cap.tint = strip0.tint;
+    cap.alpha = strip0.alpha;
+    cap.position.set(strip0.position.x, strip0.position.y - ext);
+    cap.width = strip0.width;
+    cap.height = ext + 2; // +2=strips[0] の上端の下へ少し差し込む(端数の継ぎ目を出さない)
+    cap.tileScale.set(strip0.tileScale.x, strip0.tileScale.y);
+    // 模様の連続: 同じ行の模様が strips[0] と一致するよう、上へずらした分だけ tilePosition を下げる。
+    cap.tilePosition.set(strip0.tilePosition.x, strip0.tilePosition.y + ext);
+    cap.visible = !HIDE_LAYERS.has('strips');
+  }
+
   // 背景プレビューが所有する変更だけを次フレームの最初に戻す。
   // 既存の昼/夜・屋内・素材差し替え処理が元値から進むため、同じ夜テーマへの移動でも漏れない。
   private forestPreviewOriginals = new Map<Sprite | TilingSprite, { tint: number; alpha: number; active: boolean }>();
@@ -14682,6 +14733,7 @@ export class PixiScene {
         epoch: `${getSelectedStageId()}|${s.stageTheme}|${s.indoorMode ? 1 : 0}|${s.corridorMode ? 1 : 0}|${this.groundScrollRunEpoch}`,
       },
     );
+    this.syncStage1GroundCap(!corridorOut && !s.indoorMode);
     if (!corridorOut) {
       const frontH = this.frontForestHeight();
       this.L.frontForest.position.set(sx * 0.75, this.screenH - frontH + this.frontForestYOffset(frontH));
