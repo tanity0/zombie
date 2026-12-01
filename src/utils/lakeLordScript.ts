@@ -94,22 +94,39 @@ export const LAKE_LORD_TENTACLE_SWITCH_PX = 60;
 export const LAKE_LORD_ENGAGE_MARGIN_PX = 200;
 
 // ---- 台本(§8-6・★叩き台) ----
-/** 潜行から浮上までの間(ms・★未決 #1)。 */
-export const LAKE_LORD_SURFACE_GAP_MS: readonly [number, number] = [12000, 18000];
-/** 浮上して立ち尽くす長さ(ms)。 */
+/** 潜行から浮上までの間(ms・★未決 #1)。社長指示2026-12-01「突き上げとメイルシュトロームと散弾が多い」で 12000〜18000 → 7000〜10000(浮上の技を見せる)。 */
+export const LAKE_LORD_SURFACE_GAP_MS: readonly [number, number] = [7000, 10000];
+/**
+ * 潜行の技の途中で浮上の時刻が来ていた時は、技が終わって潜行へ戻ってからこれだけ後に浮上する(浮上の予兆 0.8 秒を含む)。
+ * 潜行の技と技の間(LAKE_LORD_SUB_GAP_MS の下限)より短い=次の潜行の技より先に浮上する。
+ */
+export const LAKE_LORD_SURFACE_AFTER_SUB_MS = 2000;
+/**
+ * 潜行へ戻る時の次の浮上の時刻(純関数)。
+ * - rearm(浮上した・崩されて浮いた後): 新しい間(gapMs)を取る。
+ * - それ以外(潜行の技が終わった・交戦の外で取りやめた): 時計はそのまま。技の途中で時刻が過ぎていたら、戻ってから
+ *   LAKE_LORD_SURFACE_AFTER_SUB_MS 後に浮上する(★2026-12-01 の不具合: ここで新しい間を取り直していたため、
+ *   潜行の技の最中に浮上の時刻が来るたびに浮上が先送りされ、湖の中で戦うと突進・水鉄砲がほとんど出なかった)。
+ */
+export const lakeLordNextSurfaceAt = (prevAt: number, gt: number, rearm: boolean, gapMs: number): number =>
+  rearm ? gt + gapMs : Math.max(prevAt, gt + LAKE_LORD_SURFACE_AFTER_SUB_MS);
+/** 浮上して立ち尽くす長さ(ms)。2026-12-01 から浮上の技の選択肢に立ち尽くしは無い(開発用の ?lakeskill=stand だけが使う)。 */
 export const LAKE_LORD_STAND_MS = 5000;
 /** 突き上げの後の立ち尽くし(ms・★未決 #7)。 */
 export const LAKE_LORD_UPPER_STAND_MS = 2000;
-/** 潜行中の技と技の間(ms)。 */
-export const LAKE_LORD_SUB_GAP_MS: readonly [number, number] = [4000, 6000];
+/** 潜行中の技と技の間(ms)。社長指示2026-12-01「突き上げとメイルシュトロームと散弾が多い」で 4000〜6000 → 6000〜9000。 */
+export const LAKE_LORD_SUB_GAP_MS: readonly [number, number] = [6000, 9000];
 /** 浮上・潜行の長さ(ms)と、沈む深さ(絵の px・本体を2倍にした時に 260 → 520)。 */
 export const LAKE_LORD_RISE_MS = 700;
 export const LAKE_LORD_SINK_MS = 600;
 export const LAKE_LORD_SINK_PX = 520;
 /** 崩された時の強制の浮上(速く)。 */
 export const LAKE_LORD_FORCE_RISE_MS = 300;
-/** 技の後に体を戻す短い立ち(コマ 15→16 を出してから潜る)。 */
-export const LAKE_LORD_AFTER_SKILL_STAND_MS = 700;
+/**
+ * 浮上の技(突進・水鉄砲)の後の立ち尽くし(コマ 15→16 を出してから潜る)。本体を叩ける隙。
+ * 2026-12-01 に浮上の技の選択肢から立ち尽くし(5秒)を外した代わりに 700 → 2000(突き上げの後の2秒と揃える)。
+ */
+export const LAKE_LORD_AFTER_SKILL_STAND_MS = 2000;
 
 // ---- 立ち絵・技のコマ(シート 16コマ・0始まり) ----
 export const LAKE_LORD_SHEET = 'lake-lord-sheet';
@@ -211,8 +228,11 @@ export const LAKE_LORD_DASH_COUNTER_STUN_MS = 1500;
 // ---- 2: メイルシュトローム(§4-2・§8-14) ----
 /** 受け入れ条件の材料: 歩く速さ(store の PLAYER_BASE_SPEED と同じ値・テストで揃える)。 */
 export const LAKE_LORD_WALK_REF_PX_S = 87;
-/** 溜め ≥ 中心から縁(横の半径)÷歩く速さ+0.6秒(§8-14)。 */
-export const LAKE_LORD_MAEL_WINDUP_MS = Math.ceil(((LAKE_RADIUS_X / LAKE_LORD_WALK_REF_PX_S) * 1000 + 600) / 100) * 100;
+/**
+ * 溜め(社長指示2026-12-01「メイルシュトロームは6秒に」=固定値。湖の大きさから式で延ばさない)。
+ * 受け入れ条件(§8-14 を最短距離に読み替え)= 中心から一番近い縁(縦の半径)÷歩く速さ+0.6秒 ≤ これ(テストで確かめる)。
+ */
+export const LAKE_LORD_MAEL_WINDUP_MS = 6000;
 /** 続く長さ(社長確定5秒)・1回のダメージ(刻みは被弾無敵1秒に任せる)・使った後の待ち。 */
 export const LAKE_LORD_MAEL_ACTIVE_MS = 5000;
 export const LAKE_LORD_MAEL_DAMAGE = 10;
@@ -547,9 +567,12 @@ export const pickLakeLordSubSkill = (
   const cands = all.length > 1 ? all.filter(s => s !== o.last) : all;
   return cands[Math.min(cands.length - 1, Math.floor(rng() * cands.length))];
 };
-/** 浮上した時の技(突進/水鉄砲/立ち尽くし)。同じ技は続けない。 */
+/**
+ * 浮上した時の技(突進/水鉄砲の2つ・社長指示2026-12-01)。同じ技は続けない=1回目だけ乱数・以後は交互。
+ * 技の後に LAKE_LORD_AFTER_SKILL_STAND_MS だけ立ち尽くす(叩ける隙)。
+ */
 export const pickLakeLordSurfaceSkill = (rng: () => number, last: LakeLordSkill | null): LakeLordSkill => {
-  const all: LakeLordSkill[] = ['dash', 'jet', 'stand'];
+  const all: LakeLordSkill[] = ['dash', 'jet'];
   const cands = all.filter(s => s !== last);
   return cands[Math.min(cands.length - 1, Math.floor(rng() * cands.length))];
 };

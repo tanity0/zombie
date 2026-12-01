@@ -23,7 +23,7 @@ import type { LakeState } from './lakeRare';
 import {
   LAKE_LORD_TYPE, type LakeLordFields, type LakeLordSkill, type LakeLordPt, lakeTween, lakeTweenAt, createLakeLordFields,
   lakeLordEngaged, lakeLordBodyExposed, lakeLordHidden, stepMover,
-  pickLakeLordSubSkill, pickLakeLordSurfaceSkill, lakeLordDashEnd, lakeLordDashRunMs, lakeLordDashPos,
+  pickLakeLordSubSkill, pickLakeLordSurfaceSkill, lakeLordNextSurfaceAt, lakeLordDashEnd, lakeLordDashRunMs, lakeLordDashPos,
   lakeLordVolleyTimes, lakeLordShotDirs, stepLakeLordRing, setLakeLordTentacleHitId,
   LAKE_LORD_SURFACE_GAP_MS, LAKE_LORD_SUB_GAP_MS, LAKE_LORD_STAND_MS,
   LAKE_LORD_RISE_MS, LAKE_LORD_SINK_MS, LAKE_LORD_FORCE_RISE_MS, LAKE_LORD_AFTER_SKILL_STAND_MS, LAKE_LORD_UPPER_STAND_MS,
@@ -45,6 +45,8 @@ import {
 export interface LakeLordTickState {
   activeId: string | null;
   nextSurfaceAt: number; nextSkillAt: number;
+  /** 浮上した(崩されて浮いた)後か=潜行へ戻った時に浮上の間を取り直す(lakeLordNextSurfaceAt)。 */
+  surfaceRearm: boolean;
   lastSub: LakeLordSkill | null; lastSurf: LakeLordSkill | null;
   maelReadyAt: number;
   /** 浮上の後に使う技(rise の間に決めておく)。 */
@@ -67,7 +69,7 @@ export interface LakeLordTickState {
   lastGt: number | null;
 }
 export const createLakeLordTickState = (): LakeLordTickState => ({
-  activeId: null, nextSurfaceAt: 0, nextSkillAt: 0, lastSub: null, lastSurf: null, maelReadyAt: 0, pendingSurf: null,
+  activeId: null, nextSurfaceAt: 0, nextSkillAt: 0, surfaceRearm: false, lastSub: null, lastSurf: null, maelReadyAt: 0, pendingSurf: null,
   swimTarget: null, swimCruise: LAKE_LORD_SWIM_CRUISE[0], segRunReal: 0, segDone: false, prevDir: null, prevBody: null,
   upperBlast: null, upperReal: 0, surfacedOnce: false, cutinPending: false, lastGt: null,
   nextRippleAt: 0, tentRippleAt: 0, dashFxAt: 0, dashWakeAt: 0, upperFxAt: 0, maelFxAcc: 0, maelShakeAt: 0, maelBubbleAt: 0, columns: [], jetFxAt: 0,
@@ -179,7 +181,9 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       seg: undefined, segAt: undefined, segRunAt: undefined, segFrom: undefined, segTo: undefined, aim: undefined, fireAt: undefined,
       maelAt: undefined, ring: undefined, hitAt: undefined, volleys: undefined });
     s.nextSkillAt = gt + gapMs(LAKE_LORD_SUB_GAP_MS);
-    if (s.nextSurfaceAt < gt + 2000) s.nextSurfaceAt = gt + gapMs(LAKE_LORD_SURFACE_GAP_MS);
+    // 浮上の後だけ間を取り直す。潜行の技の途中で時刻が来ていたら、戻ってから少し後に浮上する(取り直すと浮上が先送りされ続けた)。
+    s.nextSurfaceAt = lakeLordNextSurfaceAt(s.nextSurfaceAt, gt, s.surfaceRearm, gapMs(LAKE_LORD_SURFACE_GAP_MS));
+    s.surfaceRearm = false;
   };
   const toSink = (): void => {
     const b = body();
@@ -235,6 +239,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       seg: undefined, segAt: undefined, segFrom: undefined, segTo: undefined, aim: undefined, fireAt: undefined, maelAt: undefined, ring: undefined, hitAt: undefined,
       tilt: lakeTween(lakeTweenAt(ll.tilt, gt), 0, gt, LAKE_LORD_UPPER_TILT_OUT_MS) });
     s.upperBlast = null;
+    s.surfaceRearm = true;
   }
 
   // ---- 段ごと ----
@@ -255,6 +260,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       if (surfReady) {
         const b = placeBody(lake, body(), e.width, e.height); // 泳いでいた所から浮上する
         s.pendingSurf = FORCE_SURF ? FORCE_SKILL : pickLakeLordSurfaceSkill(Math.random, s.lastSurf);
+        s.surfaceRearm = true;
         set({ phase: 'rise', at: gt, until: gt + LAKE_LORD_RISE_MS, body: b, surf: lakeTween(0, 1, gt, LAKE_LORD_RISE_MS, 'outCubic'), tilt: lakeTween(0, 0, gt, 0) });
         splash(b.x, b.y + e.height / 2, true);
         break;

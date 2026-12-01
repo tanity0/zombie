@@ -8,10 +8,12 @@ import {
   LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_WALK_REF_PX_S, LAKE_LORD_SHOT_VOLLEYS, LAKE_LORD_SHOT_WINDUP_MS, LAKE_LORD_SHOT_PELLETS,
   LAKE_LORD_UPPER_FOLLOW_MS, LAKE_LORD_UPPER_LOCK_MS, LAKE_LAUNCH_MS, LAKE_LAUNCH_PEAK_PX, LAKE_LORD_ENGAGE_MARGIN_PX,
   LAKE_LORD_TENTACLE_SWITCH_PX, LAKE_LORD_TENTACLES, LAKE_LORD_DASH_INSET, LAKE_LORD_FRAMES, LAKE_LORD_SINK_PX,
+  LAKE_LORD_SURFACE_GAP_MS, LAKE_LORD_SUB_GAP_MS, LAKE_LORD_AFTER_SKILL_STAND_MS, LAKE_LORD_UPPER_STAND_MS, LAKE_LORD_MAEL_CD_MS,
+  LAKE_LORD_SURFACE_AFTER_SUB_MS, lakeLordNextSurfaceAt,
   type LakeLordFields,
 } from './lakeLordScript';
 import { LAKE_RADIUS_X } from './lakeRare';
-import { lakeContains, lakeEllipseK } from '../world/lakeArea';
+import { lakeContains, lakeEllipseK, LAKE_AREA_ASPECT } from '../world/lakeArea';
 import { PLAYER_BASE_SPEED } from '../store/gameStore';
 
 const LAKE = { cx: 0, cy: 0, r: LAKE_RADIUS_X };
@@ -22,8 +24,11 @@ describe('メイルシュトローム(§8-14)', () => {
   it('歩く速さの写しは store と同じ', () => {
     expect(LAKE_LORD_WALK_REF_PX_S).toBe(PLAYER_BASE_SPEED);
   });
-  it('溜め ≥ 中心から縁 ÷ 歩く速さ + 0.6秒', () => {
-    expect(LAKE_LORD_MAEL_WINDUP_MS).toBeGreaterThanOrEqual((LAKE_RADIUS_X / PLAYER_BASE_SPEED) * 1000 + 600);
+  it('溜めは6秒の固定値(社長「メイルシュトロームは6秒に」・湖の大きさから式で延ばさない)', () => {
+    expect(LAKE_LORD_MAEL_WINDUP_MS).toBe(6000);
+  });
+  it('受け入れ条件(社長裁定2026-12-01で6秒を優先): 中心から一番近い縁(縦の半径)÷ 実際の歩き(基礎×ゲーム速度1.2)≤ 溜め(反応時間の余白は無い=湖の中心に居る時はほぼ逃げ切れない、を受け入れた)', () => {
+    expect((LAKE_RADIUS_X * LAKE_AREA_ASPECT / (PLAYER_BASE_SPEED * 1.2)) * 1000).toBeLessThanOrEqual(LAKE_LORD_MAEL_WINDUP_MS);
   });
 });
 
@@ -201,8 +206,31 @@ describe('台本', () => {
       expect(pickLakeLordSubSkill(() => r, { last: 'shot', maelReady: true, playerInLake: false })).toBe('shot');
     }
   });
-  it('浮上の技: 同じ技を続けない', () => {
-    for (const r of [0, 0.5, 0.99]) expect(pickLakeLordSurfaceSkill(() => r, 'dash')).not.toBe('dash');
+  it('浮上の技: 突進と水鉄砲の2つだけ(立ち尽くしは選ばない)・同じ技を続けない=交互', () => {
+    for (const r of [0, 0.25, 0.5, 0.75, 0.99]) {
+      expect(['dash', 'jet']).toContain(pickLakeLordSurfaceSkill(() => r, null));
+      expect(pickLakeLordSurfaceSkill(() => r, 'dash')).toBe('jet');
+      expect(pickLakeLordSurfaceSkill(() => r, 'jet')).toBe('dash');
+    }
+    expect(new Set([0, 0.99].map(r => pickLakeLordSurfaceSkill(() => r, null)))).toEqual(new Set(['dash', 'jet']));
+  });
+  it('浮上の時計: 浮上の後だけ間を取り直す・潜行の技の途中で時刻が来ていたら戻ってすぐ浮上する(先送りしない)', () => {
+    // 浮上の後(rearm)=新しい間。
+    expect(lakeLordNextSurfaceAt(1000, 20000, true, 8000)).toBe(28000);
+    // 潜行の技の最中に時刻(15000)が過ぎていた=戻ってから LAKE_LORD_SURFACE_AFTER_SUB_MS 後(新しい間を取り直さない)。
+    expect(lakeLordNextSurfaceAt(15000, 20000, false, 8000)).toBe(20000 + LAKE_LORD_SURFACE_AFTER_SUB_MS);
+    // まだ先なら時計はそのまま。
+    expect(lakeLordNextSurfaceAt(30000, 20000, false, 8000)).toBe(30000);
+    // 戻ってからの浮上は次の潜行の技より先(浮上の予兆 0.8 秒も入る)。
+    expect(LAKE_LORD_SURFACE_AFTER_SUB_MS).toBeLessThan(LAKE_LORD_SUB_GAP_MS[0]);
+    expect(LAKE_LORD_SURFACE_AFTER_SUB_MS).toBeGreaterThan(800);
+  });
+  it('台本の間(叩き台・社長「突き上げとメイルシュトロームと散弾が多い」): 浮上 7〜10秒・潜行の技の間 6〜9秒・浮上の技の後の立ち尽くし2秒・メイルシュトロームの待ち30秒', () => {
+    expect(LAKE_LORD_SURFACE_GAP_MS).toEqual([7000, 10000]);
+    expect(LAKE_LORD_SUB_GAP_MS).toEqual([6000, 9000]);
+    expect(LAKE_LORD_AFTER_SKILL_STAND_MS).toBe(2000);
+    expect(LAKE_LORD_UPPER_STAND_MS).toBe(2000);
+    expect(LAKE_LORD_MAEL_CD_MS).toBe(30000);
   });
   it('突進: 終点は湖の中(縁から内側)・プレイヤーの方へ・走りは両端で止まる', () => {
     const to = lakeLordDashEnd(LAKE, { x: -200, y: 0 }, { x: 0, y: 0 });
@@ -219,7 +247,7 @@ describe('台本', () => {
 });
 
 describe('ズーム(§8-16)', () => {
-  it('交戦中は湖の横幅が画面の幅に入る引き・最大引きより引かない(2倍の湖は 0.40 でも横に入らない=0.40 で止まる)', () => {
+  it('交戦中は湖の横幅が画面の幅に入る引き・最大引きより引かない(今の湖は 0.40 でも横に入らない=0.40 で止まる)', () => {
     const z = lakeLordZoomTarget(true, 430, LAKE_RADIUS_X, 0.4)!;
     expect(z).toBe(0.4);
     expect(430 / z).toBeLessThan(LAKE_RADIUS_X * 2); // 入らないことを固定(ZOOM_MIN_ABS は変えない)
