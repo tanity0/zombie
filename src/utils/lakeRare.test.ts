@@ -26,21 +26,21 @@ describe('置く所', () => {
       expect(lakePlacement({ px: 0, py: 0, ...v, vx: 0, vy: 0, ctx: OPEN, rng: () => 0.9 }).r).toBe(LAKE_RADIUS_X);
     }
   });
-  it('横幅は縦持ちの画面の幅の1.5〜2倍・楕円(縦は横より短い)', () => {
+  it('横幅は縦持ちの画面の幅の約3.5倍(社長「湖2倍くらい大きくして」=前の1.75倍の2倍)・楕円(縦は横より短い)', () => {
     const p = lakePlacement({ px: 0, py: 0, ...VIEW, vx: 0, vy: 0, ctx: OPEN, rng: () => 0.9 });
     const { rx, ry } = lakeRadii(p.r);
-    expect((rx * 2) / VIEW.viewW).toBeGreaterThanOrEqual(1.5);
-    expect((rx * 2) / VIEW.viewW).toBeLessThanOrEqual(2);
-    expect(rx).toBeCloseTo((VIEW.viewW * LAKE_WIDTH_SCREEN_MUL) / 2, 0); // 縦持ち430幅の時の値(LAKE_RADIUS_X=376)
+    expect((rx * 2) / VIEW.viewW).toBeGreaterThanOrEqual(3);
+    expect((rx * 2) / VIEW.viewW).toBeLessThanOrEqual(4);
+    expect(Math.abs(rx - (VIEW.viewW * LAKE_WIDTH_SCREEN_MUL) / 2)).toBeLessThan(1); // 縦持ち430幅の時の値(LAKE_RADIUS_X=752)
     expect(rx).toBe(LAKE_RADIUS_X);
     expect(ry).toBeCloseTo(rx * LAKE_ASPECT, 5);
     expect(ry).toBeLessThan(rx);
   });
-  it('中心は画面の中・湖はプレイヤーに重ならない・いつも手前(画面の下側=地平線から遠い側)', () => {
+  it('中心は横に画面の幅1つ以内・湖はプレイヤーに重ならない・いつも手前(画面の下側=地平線から遠い側)', () => {
     for (const vy of [0, -200, 200]) {
       const p = lakePlacement({ px: 100, py: 50, ...VIEW, vx: 0, vy, ctx: OPEN, rng: () => 0.9 });
       const { rx, ry } = lakeRadii(p.r);
-      expect(Math.abs(p.cx - 100)).toBeLessThan(VIEW.viewW / 2);
+      expect(Math.abs(p.cx - 100)).toBeLessThan(VIEW.viewW);
       expect(Math.abs(p.cy - 50)).toBeLessThan(VIEW.viewH / 2);
       const k = ((100 - p.cx) / rx) ** 2 + ((50 - p.cy) / ry) ** 2; // >1=プレイヤーは楕円の外
       expect(k).toBeGreaterThan(1);
@@ -53,21 +53,26 @@ describe('置く所', () => {
     expect(lakePlacement({ px: 0, py: 0, ...VIEW, vx: 0, vy: 0, ctx: OPEN, rng: () => 0.1 }).cx).toBeLessThan(0);
     expect(lakePlacement({ px: 0, py: 0, ...VIEW, vx: 0, vy: 0, ctx: OPEN, rng: () => 0.9 }).cx).toBeGreaterThan(0);
   });
-  it('画面の左右どちらかに楕円の端の弧が入る(縦画面でも岸の曲がりが見える)', () => {
+  it('交戦の引き(0.40)で画面の左右どちらかに楕円の端の弧が入る・等倍でも手前の岸が画面の幅の中で曲がって見える', () => {
     for (const r of [0.1, 0.9]) {
       const p = lakePlacement({ px: 0, py: 0, ...VIEW, vx: 0, vy: 0, ctx: OPEN, rng: () => r });
-      const { rx } = lakeRadii(p.r);
-      const ends = [p.cx - rx, p.cx + rx].filter(x => Math.abs(x) < VIEW.viewW / 2);
+      const { rx, ry } = lakeRadii(p.r);
+      const half = VIEW.viewW / 2 / 0.4;
+      const ends = [p.cx - rx, p.cx + rx].filter(x => Math.abs(x) < half);
       expect(ends.length).toBe(1);
+      // 等倍の画面の左右の端で、手前(上側)の岸の高さが 100px 以上違う=弧に見える。
+      const topAt = (x: number) => p.cy - ry * Math.sqrt(Math.max(0, 1 - ((x - p.cx) / rx) ** 2));
+      expect(Math.abs(topAt(-VIEW.viewW / 2) - topAt(VIEW.viewW / 2))).toBeGreaterThan(100);
     }
   });
-  it('移動可能帯の外へはみ出さない(研究所の上下の帯で確かめる)', () => {
+  it('移動可能帯へ寄せる(研究所の上下の帯で確かめる・2倍の湖は帯より背が高いので中心が帯の中へ戻るところまで)', () => {
     const lab: PlayableAreaCtx = { ...OPEN, labTheme: true };
     const p = lakePlacement({ px: 0, py: 0, ...VIEW, vx: 0, vy: 0, ctx: lab, rng: () => 0.9 });
     const { rx, ry } = lakeRadii(p.r);
-    // 上下左右の端が全部帯の中(上へ置こうとした湖が帯の上の縁で押し戻される)。
-    expect(Math.abs(p.cy)).toBeLessThanOrEqual(LAB_CORRIDOR_Y_LIMIT_PX);
-    for (const [ux, uy] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) expect(isRectInPlayableArea(p.cx + ux * rx, p.cy + uy * ry, 0, 0, lab)).toBe(true);
+    // 湖が出るのはステージ4だけ(帯の無いステージ)。帯のあるステージでは、湖の縦(752)が帯(±LAB_CORRIDOR_Y_LIMIT_PX)より大きいので全部は収まらない。
+    expect(ry * 2).toBeGreaterThan(LAB_CORRIDOR_Y_LIMIT_PX * 2);
+    expect(Math.abs(p.cy)).toBeLessThanOrEqual(LAB_CORRIDOR_Y_LIMIT_PX + ry);
+    for (const [ux] of [[-1], [1]] as const) expect(isRectInPlayableArea(p.cx + ux * rx, p.cy, 0, 0, lab)).toBe(true);
   });
   it('スマホ(縦持ち)は画面の幅そのまま・横長は高さから縦持ちの幅を出す', () => {
     expect(lakePortraitViewW(430, 932)).toBe(430);

@@ -1,6 +1,6 @@
 // 湖の楕円の内外(world/lakeArea・research/LAKE_LORD.md §8-8)。
 import { describe, it, expect } from 'vitest';
-import { lakeContains, lakeEllipseK, clampIntoLake, lakeRayExit, LAKE_AREA_ASPECT } from './lakeArea';
+import { lakeContains, lakeEllipseK, clampIntoLake, lakeRayExit, LAKE_AREA_ASPECT, pushOutOfLake, lakeFearStep } from './lakeArea';
 import { LAKE_ASPECT } from '../utils/lakeRare';
 
 const LAKE = { cx: 100, cy: 50, r: 376 };
@@ -34,5 +34,40 @@ describe('湖の楕円', () => {
     const d = lakeRayExit(LAKE, 100, 50, 1, 1, 50);
     expect(lakeEllipseK(LAKE, d.x, d.y, -50)).toBeCloseTo(1, 6);
     expect(lakeRayExit(LAKE, 120, 60, 0, 0)).toEqual({ x: 120, y: 60 });
+  });
+});
+
+describe('湖の外へ(社長指示2026-12-01「拾える物や敵も湖の中には湧かないようにして。敵は湖を怖がる」)', () => {
+  it('pushOutOfLake: 中の点は縁(margin)の外へ・外の点はそのまま・中心ちょうどでも外へ', () => {
+    for (const [x, y] of [[100, 50], [150, 60], [100 + 300, 50 - 100], [100 - 10, 50 + 150]] as const) {
+      const q = pushOutOfLake(LAKE, x, y, 12);
+      expect(lakeContains(LAKE, q.x, q.y, 12)).toBe(false);
+      expect(lakeContains(LAKE, q.x, q.y, 20)).toBe(true); // 縁のすぐ外(遠くへ飛ばさない)
+    }
+    expect(pushOutOfLake(LAKE, 100 + 600, 50, 12)).toEqual({ x: 700, y: 50 });
+  });
+  it('lakeFearStep: 外→外はそのまま(飛び越える瞬間移動も通す)', () => {
+    expect(lakeFearStep(LAKE, 100 - 500, 50, 100 + 500, 50, 14)).toEqual({ x: 600, y: 50 });
+  });
+  it('lakeFearStep: 外→中は縁で止まる。中心へ真っ直ぐ向かう敵は縁で足踏み・斜めに向かう敵は縁に沿って回り込む', () => {
+    let x = 100 - 376 - 30, y = 50;
+    for (let i = 0; i < 60; i++) { const q = lakeFearStep(LAKE, x, y, x + 3, y, 14); x = q.x; y = q.y; }
+    expect(lakeContains(LAKE, x, y, 14)).toBe(false);
+    expect(x).toBeLessThan(100 - 376);
+    let x2 = 100 - 200, y2 = 50 - 188 - 20;
+    const startX = x2;
+    for (let i = 0; i < 80; i++) { const q = lakeFearStep(LAKE, x2, y2, x2 + 4, y2 + 2, 14); x2 = q.x; y2 = q.y; }
+    expect(lakeContains(LAKE, x2, y2, 14)).toBe(false);
+    expect(x2).toBeGreaterThan(startX + 150); // 縁に沿って進んだ
+  });
+  it('lakeFearStep: 湖が足元に湧いた(中に居た)敵は、深く入れず少しずつ岸へ出る', () => {
+    let x = 100 + 100, y = 50 + 20;
+    const k0 = lakeEllipseK(LAKE, x, y, 14);
+    for (let i = 0; i < 400; i++) {
+      const q = lakeFearStep(LAKE, x, y, x - 2, y, 14, 1.2);
+      expect(lakeEllipseK(LAKE, q.x, q.y, 14)).toBeGreaterThanOrEqual(k0 - 1e-9);
+      x = q.x; y = q.y;
+    }
+    expect(lakeContains(LAKE, x, y, 14)).toBe(false); // 岸へ上がった
   });
 });

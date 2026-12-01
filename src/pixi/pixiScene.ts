@@ -625,7 +625,7 @@ import { TREE_VISUAL_SCALE, TREE_BOX_W, TREE_BOX_H, LEAFY_TREE_SKINS, STAGE3_TRE
 import { cityPropsInRegion, cityPropDef, STAGE_PROPS, CITY_ZONE } from '../world/cityProps';
 import { forestFlowersInRegion, FLOWER_ZONE, FLOWER_DISPLAY_H } from '../world/forestDecor';
 import { WeatherWetLayer, type WetActor, type WetLake, type WetLandscape, type WetLight, type WetTree } from './weatherWet';
-import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ANCHOR_X, LAKE_LORD_TENT_HIT_H, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordViewZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
+import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordViewZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
 import { mimirLaserFill01 as lakeJetFill01 } from '../utils/mimirLaserTrack';
 import { lakeClearingNow, lakeSinkStartMs, lakeSinkK, LAKE_SINK_MS } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
 import { treesSunkByLake } from '../world/trees';
@@ -50783,13 +50783,14 @@ export class PixiScene {
     const lk = lakeLordTentLook(ll, gameTime, lakeLordSeed(e.id));
     const base = this.sheetSlices(LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES)?.[lk.frame] ?? null;
     if (!base || lk.alpha <= 0) { if (sp) sp.visible = false; return; }
-    if (!sp) { sp = new Sprite(base); sp.anchor.set(LAKE_LORD_TENT_ANCHOR_X, 1); this.lakeTentSp = sp; }
+    // 錨=触手の根元(社長指示2026-12-01「触手の下にくっついてないと」): 根元(ll.tentRoot)は泳ぐ姿の頭の上へ制御が付けている。左右を返しても根元は動かない。
+    if (!sp) { sp = new Sprite(base); this.lakeTentSp = sp; }
+    sp.anchor.set(LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V);
     if (sp.parent !== this.L.actorLayer) this.L.actorLayer.addChild(sp);
-    const t0 = ll.tentacles[0];
-    const footX = t0.x, footY = t0.y + LAKE_LORD_TENT_HIT_H / 2;
+    const root = ll.tentRoot ?? { x: ll.tentacles[0].x, y: ll.tentacles[0].y };
+    const footX = root.x, footY = root.y;
     const scale = LAKE_LORD_TENT_PX * this.depthScaleEnemy(footY) * this.stageEnemyVisualMul('lake-lord');
-    const pl = useGameStore.getState().player;
-    const face = pl.x + pl.width / 2 >= footX ? 1 : -1;
+    const face = ll.tentFace ?? 1;
     const sinkScr = lk.sinkPx * this.depthScaleEnemy(footY);
     sp.texture = this.lakeTrimBottom(base, sinkScr / Math.max(0.01, scale)) ?? base;
     sp.visible = true;
@@ -50982,14 +50983,17 @@ export class PixiScene {
         shadow.alpha = sw.alpha;
         this.lakeSwimLast = { at: Date.now(), alpha: sw.alpha };
         const sface = ll.swimFace ?? 1;
-        const fy = bodyNow.y + LAKE_LORD_HIT_H / 2;
+        // 錨=頭の上(触手の根元が付く所・社長指示2026-12-01)=奥行きの倍率が変わっても頭と触手の根元はずれない。左右を返しても錨は頭のまま。
+        shadow.anchor.set(LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V);
+        const head = lakeLordSwimHead(bodyNow, sface);
+        const hx = head.x, fy = head.y;
         if (pf) {
-          const q = projectInto(pf, bodyNow.x, fy, this.projScratch2);
+          const q = projectInto(pf, hx, fy, this.projScratch2);
           shadow.position.set(q.x, q.y);
           shadow.scale.set(LAKE_LORD_SWIM_PX * q.s * sface, LAKE_LORD_SWIM_PX * q.s);
         } else {
-          const d = this.depthScaleEnemy(fy);
-          shadow.position.set(bodyNow.x, fy);
+          const d = this.depthScaleEnemy(bodyNow.y + LAKE_LORD_HIT_H / 2); // 奥行きの倍率は絵の底(本体の足元)で測る
+          shadow.position.set(hx, fy);
           shadow.scale.set(LAKE_LORD_SWIM_PX * d * sface, LAKE_LORD_SWIM_PX * d);
         }
       }

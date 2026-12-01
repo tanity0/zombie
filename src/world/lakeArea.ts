@@ -48,3 +48,47 @@ export const lakeRayExit = (lake: LakeEllipse, x: number, y: number, ux: number,
   const t = Math.max(0, (-b + Math.sqrt(disc)) / (2 * a));
   return { x: p.x + dx * t, y: p.y + dy * t };
 };
+
+// ---- 湖の外へ(社長指示2026-12-01「拾える物や敵も湖の中には湧かないようにして。敵は湖を怖がる」「ボスも湖には入れないでOK」) ----
+/** 敵が足を止める所=見える水の縁からこれだけ外(足元の点で測る)。 */
+export const LAKE_FEAR_MARGIN_PX = 14;
+/** 湖が出た時に中に居た敵が、岸へ向かって押し出される速さの下限(px/s・その場に立っていても少しずつ岸へ)。 */
+export const LAKE_FEAR_ESCAPE_PX_S = 70;
+/** 拾える物を置く所=縁からこれだけ外。 */
+export const LAKE_PICKUP_MARGIN_PX = 12;
+
+/**
+ * 点が湖(margin で外へ広げた楕円)の中なら、中心から点への向きで縁の外へ出した点。外ならそのまま。
+ * 湧き・ドロップの置き場所(移動ではなく配置=寄せてよい)。中心ちょうどなら右の縁。
+ */
+export const pushOutOfLake = (lake: LakeEllipse, x: number, y: number, margin = 0): { x: number; y: number } => {
+  const k = lakeEllipseK(lake, x, y, margin);
+  if (k > 1) return { x, y };
+  if (k < 1e-12) return { x: lake.cx + lake.r + margin + 0.5, y: lake.cy };
+  const s = (1 / Math.sqrt(k)) * (1 + 1e-6) + 0.5 / Math.max(1, Math.hypot(x - lake.cx, y - lake.cy));
+  return { x: lake.cx + (x - lake.cx) * s, y: lake.cy + (y - lake.cy) * s };
+};
+
+/**
+ * 敵の足元の1フレームの動き(prev → next)を「湖を怖がる」動きに直す(純関数・壁のように押し返すのではなく縁で止まる)。
+ * - 外 → 外: そのまま(湖を飛び越える瞬間移動も通す)。
+ * - 外 → 中: 縁(margin の楕円)の上へ寄せる。進みたい向きの縁に沿う成分は残る=縁に沿って回り込む。湖の中心へ真っ直ぐ向かう敵は縁で足踏み。
+ * - 中 → どこでも(湖が足元に湧いた・湧いた瞬間に中だった): 湖の中へ深く入る動きは止め、岸へ escapePx だけ押し出す(少しずつ岸へ上がる)。
+ */
+export const lakeFearStep = (
+  lake: LakeEllipse, prevX: number, prevY: number, x: number, y: number, margin = LAKE_FEAR_MARGIN_PX, escapePx = 0,
+): { x: number; y: number } => {
+  const kn = lakeEllipseK(lake, x, y, margin);
+  if (kn > 1) return { x, y };
+  const kp = lakeEllipseK(lake, prevX, prevY, margin);
+  if (kp > 1) return pushOutOfLake(lake, x, y, margin);
+  // 中に居た: 深くは入らない(正規化距離は前より小さくしない)+岸へ escapePx。
+  const dx = x - lake.cx, dy = y - lake.cy;
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-9) return { x: x + escapePx, y };
+  const s = Math.sqrt(Math.max(kn, kp) / Math.max(1e-12, kn));
+  const ux = dx / d, uy = dy / d;
+  const nx = lake.cx + dx * s + ux * escapePx, ny = lake.cy + dy * s + uy * escapePx;
+  // 押し出しで縁を越えたら縁の上で止める(行き過ぎない)。
+  return lakeEllipseK(lake, nx, ny, margin) > 1 ? pushOutOfLake(lake, x, y, margin) : { x: nx, y: ny };
+};

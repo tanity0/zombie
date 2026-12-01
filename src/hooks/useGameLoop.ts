@@ -289,7 +289,8 @@ import { uniquePhantomSpec } from '../data/uniquePhantoms'; // research/BRAWLER_
 import {
   rollRunPatrolSlot, kenkiPatrolStep, kenkiPatrolSpawnTimeReached, phantomBrawlerSceneBlocked, phantomBrawlerSpawnOffset, PHANTOM_BRAWLER_ENCOUNTER_KEY, PHANTOM_BRAWLER_KIND,
 } from '../utils/phantomBrawlerSpawn'; // research/BRAWLER_PHANTOM.md §6: 拳鬼の本編の出現(徘徊の枠)
-import { setLakeClearing, lakeSinkStartMs } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
+import { setLakeClearing, setLakeClearingDry, lakeFearNow, lakeSinkStartMs } from '../world/lakeClearing';
+import { applyLakeFear } from '../utils/lakeFear'; // 敵は湖を怖がる(社長指示2026-12-01) // ステージ4の湖に沈む置き物
 import { treesSunkByLake } from '../world/trees';
 import { cityPropsSunkByLake } from '../world/cityProps';
 import { lakePlacement, LAKE_APPEAR_MS, LAKE_RARE_SPAWN_AT_MS, LAKE_APPEAR_SHAKE_MS, LAKE_APPEAR_SHAKE_MAG, LAKE_RARE_ENCOUNTER_KEY, lakeDryPose, lakeRadii, LAKE_DRY_MS, LAKE_DRY_STEAM_GAP_MS, LAKE_DRY_STEAM_PER, type LakeState } from '../utils/lakeRare';
@@ -2228,6 +2229,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
   const lakeSinkFxRef = useRef<{ x: number; y: number; at: number }[]>([]);
   /** 湖を干上がらせる時刻(Date.now の時計=死体の沈みと同じ時計)と、干上がる間の次の湯気(gameTime)。社長指示「湖の主倒したら湖も干上がり」。 */
   const lakeDryWallRef = useRef<number | null>(null);
+  const lakeFearPrevRef = useRef(new Map<string, { x: number; y: number }>()); // 敵は湖を怖がる: 前のフレームの足元
   const lakeDryNotedRef = useRef(0);
   const lakeSteamAtRef = useRef(0);
   // §6.38 B2a: 賞金首のラン内状態(照準速度/懲罰タイマ/コンボ進行/取り巻き召喚済みか)。
@@ -7511,7 +7513,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           const lkD = useGameStore.getState().lake;
           if (lakeDryWallRef.current !== null && Date.now() >= lakeDryWallRef.current) {
             lakeDryWallRef.current = null;
-            if (lkD && lkD.dryAt === undefined) { useGameStore.setState({ lake: { ...lkD, dryAt: newGameTime } }); lakeSteamAtRef.current = newGameTime; }
+            if (lkD && lkD.dryAt === undefined) { useGameStore.setState({ lake: { ...lkD, dryAt: newGameTime } }); lakeSteamAtRef.current = newGameTime; setLakeClearingDry(); } // 干上がり始め=敵・湧き・ドロップは湖を見なくなる
           } else if (lkD && lkD.dryAt !== undefined && newGameTime - lkD.dryAt < LAKE_DRY_MS && newGameTime >= lakeSteamAtRef.current) {
             lakeSteamAtRef.current = newGameTime + LAKE_DRY_STEAM_GAP_MS;
             const dp = lakeDryPose(newGameTime - lkD.dryAt);
@@ -14000,6 +14002,15 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         // Update enemies
         // 敵の移動のみ MOVE_SPEED_MULT 倍速(攻撃タイマー等はtimestamp基準で影響なし)。
         updateEnemies(deltaTime * MOVE_SPEED_MULT);
+        // 敵は湖を怖がる(社長指示2026-12-01・湖の主以外の全員=ボス級も): 動いた後の足元を湖の縁の外へ直す(world/lakeArea.lakeFearStep)。
+        // 湖が無い/干上がった後は lakeFearNow が null=前の足元を捨てるだけ。
+        {
+          const lf = lakeFearNow();
+          if (lf || lakeFearPrevRef.current.size) {
+            const moved = applyLakeFear(useGameStore.getState().enemies, lf, lakeFearPrevRef.current, deltaTime);
+            if (moved.size) useGameStore.setState(sF => ({ enemies: sF.enemies.map(en => { const m = moved.get(en.id); return m ? { ...en, x: m.x, y: m.y } : en; }) }));
+          }
+        }
         // ★鞭の絡め取り→振り回し→投げ(research/WHIP_FOLLOWUP.md §8)。敵の更新の後に回す位置・飛ぶ位置を決める(位置は振り回しの式だけ)。
         // 振り回しが無ければ即return。当たる音・着弾の絵と音は store が鳴らす。倒した音だけここで。
         if (useGameStore.getState().whipSwing) {

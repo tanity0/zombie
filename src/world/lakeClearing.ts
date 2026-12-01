@@ -34,12 +34,19 @@ export const lakeSinkK = (elapsedMs: number, startMs: number): number => {
 
 // ---- モジュール状態(その出撃の湖) ----
 let cleared: { lake: LakeEllipse; at: number } | null = null;
+let dried = false;
 
 /** 湖が湧いた(at=湧いた gameTime)。 */
-export const setLakeClearing = (lake: LakeEllipse, at: number): void => { cleared = { lake: { cx: lake.cx, cy: lake.cy, r: lake.r }, at }; };
+export const setLakeClearing = (lake: LakeEllipse, at: number): void => { cleared = { lake: { cx: lake.cx, cy: lake.cy, r: lake.r }, at }; dried = false; };
 /** 新しいランで消す。 */
-export const clearLakeClearing = (): void => { cleared = null; };
+export const clearLakeClearing = (): void => { cleared = null; dried = false; };
 /** 今の湖(無ければ null)。 */
 export const lakeClearingNow = (): { lake: LakeEllipse; at: number } | null => cleared;
 /** 足元 (x,y) の物が湖に沈んで欠番か。 */
 export const isLakeCleared = (x: number, y: number): boolean => cleared !== null && isInLake(cleared.lake, x, y);
+
+// ---- 湖を怖がる・湖の中に湧かない(社長指示2026-12-01)。干上がり始めたら通常へ戻す ----
+/** 干上がり始めた(湖の主が倒れて死体が沈み切った)。以後は敵の動き・湧き・ドロップが湖を見ない。 */
+export const setLakeClearingDry = (): void => { dried = true; };
+/** 敵が避ける・湧き/ドロップが除ける湖(出ていて、干上がる前)。無ければ null。 */
+export const lakeFearNow = (): LakeEllipse | null => (cleared && !dried ? cleared.lake : null);

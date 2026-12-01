@@ -460,7 +460,8 @@ import { attentionZoomFor, findAttentionSubject, type AttentionSubject } from '.
 import { findAttentionTarget, type AttentionTarget } from '../utils/attentionTarget'; // 遅れて出す寄りの「写す相手」(寄り先の追従・診断)
 import { clearDestroyedObstacles } from '../world/destructibles';
 import { clearGlenClearing } from '../world/glenClearing';
-import { clearLakeClearing, isLakeCleared } from '../world/lakeClearing';
+import { clearLakeClearing, isLakeCleared, lakeFearNow } from '../world/lakeClearing';
+import { pushOutOfLake, LAKE_FEAR_MARGIN_PX, LAKE_PICKUP_MARGIN_PX } from '../world/lakeArea';
 import { resolveCityPropCollision, setCityPropsDisabled, cityPropsInRegion, cityPropRect, cityPropDef } from '../world/cityProps';
 import { hospitalPos as hospitalSpot, resolveHospitalCollision, touchesHospital, isApproachingHospital, hospitalRect } from '../world/hospital';
 import { detourAngleOffset } from '../world/detourPoi';
@@ -21637,6 +21638,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     // B節(devbridge発注文): 型と時刻だけを記録(全スポーン経路の合流点=ここ1箇所で拾える)。
     // ゲートOFFはこの1行のbool判定だけで抜ける(オブジェクトは作らない)。
     if (TEST_BRIDGE_ACTIVE) recordTestEvent('enemySpawn', { type: enemy.type });
+    // ステージ4の湖(社長指示2026-12-01「敵も湖の中には湧かないようにして」): 湖の主以外は、足元が湖の中なら縁の外へ寄せて置く(全ての湧きの合流点)。
+    {
+      const lf = enemy.type !== 'lake-lord' ? lakeFearNow() : null;
+      if (lf) {
+        const q = pushOutOfLake(lf, enemy.x + enemy.width / 2, enemy.y + enemy.height, LAKE_FEAR_MARGIN_PX + 1);
+        if (q.x !== enemy.x + enemy.width / 2 || q.y !== enemy.y + enemy.height) enemy = { ...enemy, x: q.x - enemy.width / 2, y: q.y - enemy.height };
+      }
+    }
     set(state => ({
       enemies: [...state.enemies, enemy]
     }));
@@ -27717,6 +27726,15 @@ export const useGameStore = create<GameState>((set, get) => ({
             exStage: state.corridorMode && isExStageRun(),
           })
         : { x: scattered.x, y: scattered.y };
+      // ステージ4の湖(社長指示2026-12-01「拾える物も湖の中には湧かないようにして」): 着地点が湖の中なら、中心から見た向きで縁の外へ
+      // (湖の中で倒れた敵の落とし物も岸へ流れ着く)。壁・木の押し出しより前(岸の木に食い込んだら下の押し出しが外す)。
+      {
+        const lf = lakeFearNow();
+        if (lf) {
+          const q = pushOutOfLake(lf, placed.x + PICKUP_HIT_SIZE / 2, placed.y + PICKUP_HIT_SIZE / 2, LAKE_PICKUP_MARGIN_PX);
+          placed = { x: q.x - PICKUP_HIT_SIZE / 2, y: q.y - PICKUP_HIT_SIZE / 2 };
+        }
+      }
       // ★D-4(社長指示v0.25.2424)「壁・木・建物の"中"にアイテムが落ちる」の修正。
       // 上の clampRectToPlayableArea は「行ける帯」(左右/下限)のクランプであって、
       // **木や建物の中には落ちる**ままだった。プレイヤーの移動が使うのと**同じ関数**

@@ -61,10 +61,13 @@ describe('突き上げの赤い円', () => {
 });
 
 describe('打ち上げ(§8-12)', () => {
-  it('上がって減速→落ちて加速・端は0・頂点は真ん中', () => {
+  it('上がって減速→落ちて加速・端は0・頂点は上りの終わり(上りが速く滞空が短い・社長「突き上げもっと勢いよく」)', () => {
     expect(lakeLaunchHeightPx(0)).toBe(0);
     expect(lakeLaunchHeightPx(LAKE_LAUNCH_MS)).toBe(0);
-    expect(lakeLaunchHeightPx(LAKE_LAUNCH_MS / 2)).toBeCloseTo(LAKE_LAUNCH_PEAK_PX, 6);
+    expect(LAKE_LAUNCH_PEAK_PX).toBe(260);
+    expect(LAKE_LAUNCH_MS).toBe(900);
+    expect(lakeLaunchHeightPx(LAKE_LAUNCH_MS * 0.27)).toBeCloseTo(LAKE_LAUNCH_PEAK_PX, 6);
+    expect(lakeLaunchHeightPx(LAKE_LAUNCH_MS * 0.2)).toBeGreaterThan(LAKE_LAUNCH_PEAK_PX * 0.95); // 上りは速い
     const step = LAKE_LAUNCH_MS / 10;
     const up1 = lakeLaunchHeightPx(step) - lakeLaunchHeightPx(0);
     const up2 = lakeLaunchHeightPx(3 * step) - lakeLaunchHeightPx(2 * step);
@@ -123,14 +126,14 @@ describe('コマ', () => {
     const ob = lakeTween(0, 1, 0, 140, 'outBack');
     expect(lakeLordLook(base({ surf: ob }), 100).sinkPx).toBeLessThan(0); // 水面より少し上へ跳ねる
   });
-  it('突き上げの傾き: 150msで0.62まで行き過ぎ、200msで0.5へ戻って保つ', () => {
+  it('突き上げの傾き: 90msで一気に0.75まで振り、240msで0.5へ戻って保つ', () => {
     expect(lakeLordUpriseTilt(0)).toBe(0);
-    expect(lakeLordUpriseTilt(150)).toBeCloseTo(0.62, 6);
-    expect(lakeLordUpriseTilt(350)).toBeCloseTo(0.5, 6);
+    expect(lakeLordUpriseTilt(90)).toBeCloseTo(0.75, 6);
+    expect(lakeLordUpriseTilt(330)).toBeCloseTo(0.5, 6);
     expect(lakeLordUpriseTilt(600)).toBeCloseTo(0.5, 6);
   });
-  it('立っている間だけ浮き沈み(±4px)', () => {
-    for (const t of [0, 400, 900, 1700]) expect(Math.abs(lakeLordLook(base({ phase: 'stand' }), t).bobPx)).toBeLessThanOrEqual(4);
+  it('立っている間だけ浮き沈み(±8px・本体2倍)', () => {
+    for (const t of [0, 400, 900, 1700]) expect(Math.abs(lakeLordLook(base({ phase: 'stand' }), t).bobPx)).toBeLessThanOrEqual(8);
     expect(lakeLordLook(base({ phase: 'dash' }), 400).bobPx).toBe(0);
   });
 });
@@ -216,10 +219,12 @@ describe('台本', () => {
 });
 
 describe('ズーム(§8-16)', () => {
-  it('交戦中は湖の横幅が画面の幅に入る引き・最大引きより引かない', () => {
+  it('交戦中は湖の横幅が画面の幅に入る引き・最大引きより引かない(2倍の湖は 0.40 でも横に入らない=0.40 で止まる)', () => {
     const z = lakeLordZoomTarget(true, 430, LAKE_RADIUS_X, 0.4)!;
-    expect(430 / z).toBeGreaterThanOrEqual(LAKE_RADIUS_X * 2);
-    expect(z).toBeGreaterThanOrEqual(0.4);
+    expect(z).toBe(0.4);
+    expect(430 / z).toBeLessThan(LAKE_RADIUS_X * 2); // 入らないことを固定(ZOOM_MIN_ABS は変えない)
+    const zs = lakeLordZoomTarget(true, 430, 376, 0.4)!; // 前の大きさなら入る
+    expect(430 / zs).toBeGreaterThanOrEqual(376 * 2);
     expect(lakeLordZoomTarget(false, 430, LAKE_RADIUS_X, 0.4)).toBeNull();
   });
 });
@@ -239,5 +244,49 @@ describe('死体が沈み切るまで(湖の干上がりの起点)', () => {
     const m = await import('./lakeLordScript');
     expect(m.lakeLordCorpseSunkMs()).toBe(m.LAKE_LORD_CORPSE_RISE_MS + m.LAKE_LORD_CORPSE_SINK_MS);
     expect(m.lakeLordCorpseSunkMs(2510)).toBe(2510 + m.LAKE_LORD_CORPSE_SINK_MS);
+  });
+});
+
+describe('泳ぐ姿が主・触手は頭の上(社長指示2026-12-01「シルエットに触手がくっついてるイメージ」)', () => {
+  it('頭の上は泳ぐ向きの前寄り・左右を返すと付ける位置も返る', async () => {
+    const m = await import('./lakeLordScript');
+    const b = { x: 1000, y: 500 };
+    const r = m.lakeLordSwimHead(b, 1), l = m.lakeLordSwimHead(b, -1);
+    expect(r.x).toBeGreaterThan(b.x);
+    expect(l.x).toBeLessThan(b.x);
+    expect(r.x - b.x).toBeCloseTo(b.x - l.x, 9);
+    expect(r.y).toBeLessThan(b.y + m.LAKE_LORD_HIT_H / 2); // 絵の底より上
+  });
+  it('当たりの箱(疑似餌)は根元から触手の向きへ・立ち上げで触手の根元は泳ぐ姿の頭の上', async () => {
+    const m = await import('./lakeLordScript');
+    const root = { x: 0, y: 0 };
+    expect(m.lakeLordTentHitFromRoot(root, 1).x).toBeCloseTo(m.LAKE_LORD_TENT_LURE_DX, 9);
+    expect(m.lakeLordTentHitFromRoot(root, -1).x).toBeCloseTo(-m.LAKE_LORD_TENT_LURE_DX, 9);
+    const f = m.createLakeLordFields(LAKE, 0, seq([0.1, 0.9, 0.5]));
+    const head = m.lakeLordSwimHead(f.body!, f.swimFace ?? 1);
+    expect(f.tentRoot).toEqual(head);
+    expect(f.tentacles[0].x).toBeCloseTo(m.lakeLordTentHitFromRoot(head, f.tentFace ?? 1).x, 9);
+  });
+  it('コマ送りは泳ぐ速さに合わせる(止まりかけは遅く・速いと速く)', async () => {
+    const m = await import('./lakeLordScript');
+    expect(m.lakeLordSwimFrameRate(0)).toBe(m.LAKE_LORD_SWIM_FRAME_RATE_MIN);
+    expect(m.lakeLordSwimFrameRate(50)).toBeLessThan(m.lakeLordSwimFrameRate(120));
+    expect(m.lakeLordSwimFrameRate(10000)).toBe(m.LAKE_LORD_SWIM_FRAME_RATE_MAX);
+    const base = m.createLakeLordFields(LAKE, 0, () => 0.5);
+    expect(m.lakeLordSwimLook({ ...base, swimFrame: 3.7 }, 0).frame).toBe(3);
+    expect(m.lakeLordSwimLook({ ...base, swimFrame: 12.2 }, 0).frame).toBe(2);
+  });
+  it('本体の大きさに合わせた値(2倍): 口の位置・沈む深さ・体当たりの幅', async () => {
+    const m = await import('./lakeLordScript');
+    expect(m.LAKE_LORD_SINK_PX).toBe(520);
+    expect(m.LAKE_LORD_DASH_HALF_W).toBe(m.LAKE_LORD_HIT_W / 2 - 8);
+    expect(m.LAKE_LORD_MOUTH_DX).toBe(118);
+  });
+  it('突き上げの跳ね: 出だしは速く・頂点の後は戻る・端は0', async () => {
+    const m = await import('./lakeLordScript');
+    expect(m.lakeLordUpriseJumpPx(0)).toBe(0);
+    expect(m.lakeLordUpriseJumpPx(m.LAKE_LORD_UPPER_JUMP_MS)).toBe(0);
+    expect(m.lakeLordUpriseJumpPx(m.LAKE_LORD_UPPER_JUMP_MS * 0.35)).toBeCloseTo(m.LAKE_LORD_UPPER_JUMP_PX, 6);
+    expect(m.lakeLordUpriseJumpPx(m.LAKE_LORD_UPPER_JUMP_MS * 0.1)).toBeGreaterThan(m.LAKE_LORD_UPPER_JUMP_PX * 0.5);
   });
 });

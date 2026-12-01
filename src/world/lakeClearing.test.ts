@@ -12,8 +12,8 @@ afterEach(() => clearLakeClearing());
 describe('楕円の中の置き物を選ぶ', () => {
   it('足元が楕円の中の物だけ', () => {
     const items = [
-      { id: 'c', footX: 1200, footY: 900 }, { id: 'edge', footX: 1200 + 370, footY: 900 },
-      { id: 'out', footX: 1200, footY: 900 + 200 }, { id: 'far', footX: 0, footY: 0 },
+      { id: 'c', footX: 1200, footY: 900 }, { id: 'edge', footX: 1200 + LAKE_RADIUS_X - 6, footY: 900 },
+      { id: 'out', footX: 1200, footY: 900 + LAKE_RADIUS_X / 2 + 30 }, { id: 'far', footX: 0, footY: 0 },
     ];
     expect(pickLakeSunk(items, LAKE).map(p => p.id)).toEqual(['c', 'edge']);
   });
@@ -22,7 +22,7 @@ describe('楕円の中の置き物を選ぶ', () => {
 describe('沈む時刻', () => {
   it('中心に近い物ほど早く沈み始め、湖が広がり切るまでに沈み切る', () => {
     const c = lakeSinkStartMs(LAKE, 1200, 900, LAKE_APPEAR_MS);
-    const e = lakeSinkStartMs(LAKE, 1200 + 376, 900, LAKE_APPEAR_MS);
+    const e = lakeSinkStartMs(LAKE, 1200 + LAKE_RADIUS_X, 900, LAKE_APPEAR_MS);
     expect(c).toBe(0);
     expect(e).toBeGreaterThan(c);
     expect(e + LAKE_SINK_MS).toBeLessThanOrEqual(LAKE_APPEAR_MS);
@@ -38,7 +38,7 @@ describe('沈む時刻', () => {
 
 describe('湖が湧いた後(描画・当たり判定・湧き回避が同じ1点で消える)', () => {
   it('湖の中の木・置物は欠番になり、湖の外の物は残る。ランが終われば戻る', () => {
-    const bbox = [LAKE.cx - 500, LAKE.cy - 300, LAKE.cx + 500, LAKE.cy + 300] as const;
+    const bbox = [LAKE.cx - LAKE_RADIUS_X - 100, LAKE.cy - LAKE_RADIUS_X / 2 - 100, LAKE.cx + LAKE_RADIUS_X + 100, LAKE.cy + LAKE_RADIUS_X / 2 + 100] as const;
     const before = treesInRegion(...bbox);
     const sunk = treesSunkByLake(LAKE);
     setLakeClearing(LAKE, 0);

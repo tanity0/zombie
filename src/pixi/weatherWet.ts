@@ -1099,7 +1099,7 @@ export class WeatherWetLayer {
         sp.tilePosition.copyFrom(src.tilePosition); // 視差(横の流れ)もそのまま
       }
     }
-    if (!any || !this.bakeLandMask()) { this.landLayer.visible = false; return; }
+    if (!any || !this.bakeLandMask(h)) { this.landLayer.visible = false; return; }
     this.landLayer.visible = true;
     const rootY = Math.min(L.horizonY, L.rootY ?? L.horizonY);
     const band = landscapeBand(rootY, L.screenTop);
@@ -1184,7 +1184,7 @@ export class WeatherWetLayer {
   }
 
   /** 水面の形を焼いて型にする。焼く範囲=画面内の水たまりの水面を囲む矩形(world)。何も無ければ false。 */
-  private bakeLandMask(): boolean {
+  private bakeLandMask(h: WetHost): boolean {
     const gpu = this.gpu;
     if (!gpu) return false;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -1193,6 +1193,13 @@ export class WeatherWetLayer {
       const mr = this.maskRect(pv, this.mrTmp); // ?proj=1 は型のメッシュの箱(焼く絵も型のメッシュ)
       x0 = Math.min(x0, mr.x0); x1 = Math.max(x1, mr.x1);
       y0 = Math.min(y0, mr.y0); y1 = Math.max(y1, mr.y1);
+    }
+    // 湖(2026-12-01 に2倍=1504×752)は焼きの外枠を見えている範囲へ切る(映りは画面の中にしか出ない=焼きの解像度を画面の中に使う)。
+    // ?proj=1 は型のメッシュの箱(表示座標)なので切らない。水たまりは今までどおり(切らない)。
+    if (this.lakeNow && !h.projGrid) {
+      const v = h.rainView ?? h.view, pad = 64; // rainView=実際に映っている矩形(ズームの引き込み)
+      x0 = Math.max(x0, v.left - pad); x1 = Math.min(x1, v.right + pad);
+      y0 = Math.max(y0, v.top - pad); y1 = Math.min(y1, v.bottom + pad);
     }
     if (!(x1 > x0 && y1 > y0)) return false;
     x0 = Math.floor(x0) - 2; y0 = Math.floor(y0) - 2; x1 = Math.ceil(x1) + 2; y1 = Math.ceil(y1) + 2;
