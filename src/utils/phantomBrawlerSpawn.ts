@@ -7,6 +7,7 @@
 import type { PhantomUniqueKind } from '../types/game';
 import { HERO_PATROL_STAGES } from './heroScript';
 import { pickRunMutantBoss, type RunMutantBoss } from './wraithScript';
+import { lakeRareStageEligible } from './lakeRare';
 
 /** 出るステージ(変異体の HERO_PATROL_STAGES と同じ値だが別に持つ=片方を変えても巻き込まない)。 */
 export const PHANTOM_BRAWLER_STAGES: readonly string[] = ['stage-1', 'stage-3', 'stage-4', 'stage-5'];
@@ -43,7 +44,10 @@ export interface RunPatrolSlotInput {
  */
 export const rollRunPatrolSlot = (input: RunPatrolSlotInput, rng: () => number): RunMutantBoss => {
   if (!HERO_PATROL_STAGES.includes(input.stageId)) return 'none';
-  return pickRunMutantBoss(rng, { brawler: phantomBrawlerStageEligible(input.stageId, input.stage1CastleCleared) });
+  return pickRunMutantBoss(rng, {
+    brawler: phantomBrawlerStageEligible(input.stageId, input.stage1CastleCleared),
+    lake: lakeRareStageEligible(input.stageId), // 湖のレアボス(ステージ4だけ・utils/lakeRare)
+  });
 };
 
 /** 出られない/居られない場面(亡霊の「見失わせる場面」と同じ並び+他のボスとの交戦)。 */

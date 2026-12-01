@@ -1,4 +1,4 @@
-// 徘徊の枠(宇宙飛行群・亡霊・拳鬼)の抽選を「作戦室を開いた時」に引き、次の出撃まで持っておく
+// 徘徊の枠(宇宙飛行群・亡霊・拳鬼・湖のレアボス)の抽選を「作戦室を開いた時」に引き、次の出撃まで持っておく
 // (research/SORTIE_MAP_BOSS_ICONS.md §3・社長裁定2026-11-13「出撃前画面表示で抽選タイミングにして、出現が確定したときだけマップに表示」)。
 //
 // - 作戦室(screen.name==='home')が表示された時、保存が無ければ1回だけ引いて保存する(「なし」も保存する)。
@@ -9,6 +9,7 @@
 // - 練習ラン・ボス戦テスト・ボスメーカーは保存を使わず消さない(呼び出し側=useGameLoop のゲートで分ける)。
 import { HERO_PATROL_STAGES } from './heroScript';
 import { phantomBrawlerStageEligible } from './phantomBrawlerSpawn';
+import { lakeRareStageEligible } from './lakeRare';
 import { RUN_MUTANT_BOSS_CHANCE, type RunMutantBoss } from './wraithScript';
 
 export const SORTIE_PATROL_KEY = 'sortie.patrol.v1';
@@ -31,18 +32,26 @@ export interface SortiePatrolRollInput {
 const pickIndex = (r: number, n: number): number =>
   (Number.isFinite(r) ? Math.max(0, Math.min(n - 1, Math.floor(r * n))) : 0);
 
-/** その1人が出られるステージ(HERO_PATROL_STAGES の並び順)。 */
+/** その1人が出られるステージ(HERO_PATROL_STAGES の並び順)。湖のレアボスはステージ4だけ(utils/lakeRare)。 */
 export const patrolBossStages = (boss: Exclude<RunMutantBoss, 'none'>, input: Pick<SortiePatrolRollInput, 'sortieableStageIds' | 'stage1CastleCleared'>): string[] =>
   HERO_PATROL_STAGES.filter(s => input.sortieableStageIds.includes(s)
-    && (boss !== 'brawler' || phantomBrawlerStageEligible(s, input.stage1CastleCleared)));
+    && (boss !== 'brawler' || phantomBrawlerStageEligible(s, input.stage1CastleCleared))
+    && (boss !== 'lake' || lakeRareStageEligible(s)));
+
+/** 徘徊の枠の顔ぶれ(並びは固定=乱数の割り当てが変わらないように。湖のレアボスは末尾)。 */
+export const SORTIE_PATROL_ROSTER: readonly Exclude<RunMutantBoss, 'none'>[] = ['astro', 'wraith', 'brawler', 'lake'];
+
+/** 顔ぶれの絞り込み(純関数): 出られるステージが1つでもある人だけ(並びは SORTIE_PATROL_ROSTER のまま)。 */
+export const sortiePatrolCandidates = (input: Pick<SortiePatrolRollInput, 'sortieableStageIds' | 'stage1CastleCleared'>): Exclude<RunMutantBoss, 'none'>[] =>
+  SORTIE_PATROL_ROSTER.filter(b => patrolBossStages(b, input).length > 0);
 
 /**
  * 作戦室での抽選(純関数・乱数は注入)。①20%で枠が開く ②顔ぶれ(出られるステージが1つでもある人だけ・並びは
- * 宇宙飛行群→亡霊→拳鬼)から均等に1人 ③その人が出られるステージから均等に1つ。出られる人が居なければ「なし」。
+ * 宇宙飛行群→亡霊→拳鬼→湖のレアボス)から均等に1人 ③その人が出られるステージから均等に1つ。出られる人が居なければ「なし」。
  */
 export const rollSortiePatrolPlan = (input: SortiePatrolRollInput, rng: () => number): SortiePatrolPlan => {
   if (!input.forceOpen && rng() >= RUN_MUTANT_BOSS_CHANCE) return { boss: 'none' };
-  const who = (['astro', 'wraith', 'brawler'] as const).filter(b => patrolBossStages(b, input).length > 0);
+  const who = sortiePatrolCandidates(input);
   if (who.length === 0) return { boss: 'none' };
   const boss = who[pickIndex(rng(), who.length)];
   const stages = patrolBossStages(boss, input);
@@ -60,7 +69,7 @@ export const patrolBossForRun = (plan: SortiePatrolPlan, stageId: string): RunMu
 export const resolveRunPatrol = (plan: SortiePatrolPlan | null, stageId: string, fallbackRoll: () => RunMutantBoss): RunMutantBoss =>
   (plan ? patrolBossForRun(plan, stageId) : fallbackRoll());
 
-const VALID: readonly RunMutantBoss[] = ['astro', 'wraith', 'brawler', 'none'];
+const VALID: readonly RunMutantBoss[] = ['astro', 'wraith', 'brawler', 'lake', 'none'];
 
 /** 保存の読み取り(壊れていれば null=保存なし扱い)。純関数。 */
 export const parseSortiePatrolPlan = (raw: string | null): SortiePatrolPlan | null => {

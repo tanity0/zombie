@@ -289,6 +289,7 @@ import { uniquePhantomSpec } from '../data/uniquePhantoms'; // research/BRAWLER_
 import {
   rollRunPatrolSlot, kenkiPatrolStep, kenkiPatrolSpawnTimeReached, phantomBrawlerSceneBlocked, phantomBrawlerSpawnOffset, PHANTOM_BRAWLER_ENCOUNTER_KEY, PHANTOM_BRAWLER_KIND,
 } from '../utils/phantomBrawlerSpawn'; // research/BRAWLER_PHANTOM.md §6: 拳鬼の本編の出現(徘徊の枠)
+import { lakePlacement, LAKE_RARE_SPAWN_AT_MS, LAKE_APPEAR_SHAKE_MS, LAKE_APPEAR_SHAKE_MAG, type LakeState } from '../utils/lakeRare'; // ステージ4の湖のレアボス(徘徊の枠・今は湖だけ)
 import { phantomSlotFree } from '../utils/phantomExclusive'; // 汎用の幻影と孫悟空を同時に出さない(相手が居る間は待つ)
 import { kenkiLeaveStep, kenkiLeaveAfterMs, KENKI_LEAVE_CROUCH_MS, phantomLeaveStep, genericPhantomMeetNow } from '../utils/kenkiLeave'; // 本編の孫悟空の「2分で跳んで帰る」
 import { createFleeSources, fleeSourcesActive, fleeSourcesExceptKenki, kenkiFleeActive, type FleeSources } from '../utils/fleeSources'; // 「他の敵が逃げる」旗の合成(裏ボス/アイドル/孫悟空)
@@ -1561,12 +1562,15 @@ const FORCE_LIBERTY = evParam('libertynow') === '1';
 const FORCE_ASTRO = evParam('astronow') === '1';
 // research/WRAITH_MUTANT.md: 亡霊のデバッグ出現 `?wraithnow=1`(対策室の枠は practiceForces('wraithnow'))。
 const FORCE_WRAITH = evParam('wraithnow') === '1';
+// ステージ4の湖のレアボスの湖(utils/lakeRare)の撮影用 `?lakenow=1`: どのステージでも出撃3秒で湖を出す(本編の抽選は使わない・保存も消さない)。
+// 練習ラン・ボスメーカーでは出さない(呼び出し側のゲート)。
+const FORCE_LAKE = evParam('lakenow') === '1';
 /**
  * research/MUTANT_HERO.md §2-1(社長指示2026-10-04): 本編の英雄=ステージ1・3・4・5でデンジャーゾーンの真ん中の輪を周回。
  * ボス戦テスト・ボスメーカー・湧き止め(nospawn)の読込では出さない(テストの相手が増えないように)。
  */
 const HERO_PATROL_BLOCKED = NOSPAWN
-  || ['bossnow', 'idolnow', 'gateboss', 'castlenow', 'bountynow', 'phantomnow', 'brawlerphantomnow', 'phillnow', 'heronow', 'libertynow', 'astronow', 'wraithnow', 'bossmaker', 'vs'].some(k => evParam(k) !== null);
+  || ['bossnow', 'idolnow', 'gateboss', 'castlenow', 'bountynow', 'phantomnow', 'brawlerphantomnow', 'phillnow', 'heronow', 'libertynow', 'astronow', 'wraithnow', 'lakenow', 'bossmaker', 'vs'].some(k => evParam(k) !== null);
 // BOSS_MAKER.md §21(1対1の間合い): `?vs=<相手>` で、選んだ相手だけを1体出す開発用の枠。
 // 他の強制出現フラグと同じくモジュールロード時に1回だけ読む(切替は再読込)。
 const VS_ENTRY = vsEntryOfRun();
@@ -10599,6 +10603,45 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 ? { ...createWraithTickState(), activeId: wE.id, stuckAt: newGameTime, pois: poiStart.pois, prevPoi: poiStart.index }
                 : createWraithTickState();
               wraithCutinIdRef.current = null;
+            }
+          }
+          // ステージ4の湖のレアボス(utils/lakeRare・社長指示2026-12-01「ステージ4 ランダムで突如、湖を出現させたい」)。
+          // 徘徊の枠の4人目=抽選は上の3人と同じ(作戦室で引いた保存/作戦室を通らない出撃は rollRunPatrolSlot)。出る時刻とウェルカム中の待ちも
+          // 宇宙飛行群・亡霊と同じ(出撃3秒・patrolHeldByWelcome)。ボス本体はまだ無い=湖だけ出す。前兆の一言・出会いの記録も無い。
+          // ★湖は見た目だけ: store には出た/中心/半径/出た時刻だけを書く(判定・移動・湧き・弾には使わない)。描画は pixi/lakeLayer が読むだけ。
+          {
+            const patrolLakeStage = !HERO_PATROL_BLOCKED && !isPracticeRun() && !isBossMakerRun() && !dpsSimBlocks('mutant')
+              && (HERO_PATROL_STAGES.includes(getSelectedStageId() ?? '') && !firstLoop);
+            if (patrolLakeStage && runMutantBossRef.current === null) runMutantBossRef.current = rollPatrolSlot();
+            const patrolLake = patrolLakeStage && runMutantBossRef.current === 'lake' && !patrolHeldByWelcome;
+            const forceLake = FORCE_LAKE && !isPracticeRun() && !isBossMakerRun();
+            /**
+             * 湖のレアボスの呼び口(1か所)。湖が出た瞬間に1回だけ呼ばれる(本編の抽選でも ?lakenow=1 でも)。
+             * ★今はボス本体がまだ無いので何もしない。後で湖専用のボスを足す時は、ここでボスを出す
+             *   (このフックの中のクロージャ=spawnEnemyAt・addEnemy・newGameTime・bossRef などがそのまま使える。湖の中心・半径・出た時刻は lake)。
+             *   練習ラン・ボステスト・ボスメーカーは上のゲートで既に外れている(徘徊の枠と同じ)。
+             *   ボスを出した時は出会いの記録(markBossesEncountered(new Set([LAKE_RARE_ENCOUNTER_KEY])))もここで付ける=地図の「?」が顔に変わる。
+             */
+            const spawnLakeRareBoss = (lake: LakeState): void => {
+              void lake; // まだボスが無い
+            };
+            if ((forceLake || patrolLake) && !useGameStore.getState().lake && newGameTime >= LAKE_RARE_SPAWN_AT_MS) {
+              const lst = useGameStore.getState();
+              // 大きさの基準は画面の論理寸法(ズーム1の見える幅)。その時のズーム(ボスの引き・走りの引き)で湖の大きさが変わらない。
+              const at = lakePlacement({
+                px: player.x + player.width / 2, py: player.y + player.height / 2,
+                viewW: lst.gameBounds.width, viewH: lst.gameBounds.height,
+                vx: player.vx, vy: player.vy, rng: Math.random,
+                ctx: {
+                  farBackdrop: lst.farBackdrop, labTheme, corridorMode: lst.corridorMode,
+                  m0AdvanceLimitX: lst.m0AdvanceLimitX, m0LeftLimitX: lst.m0LeftLimitX, corridorRunInActive: lst.corridorRunInActive,
+                },
+              });
+              const lake: LakeState = { cx: at.cx, cy: at.cy, r: at.r, at: newGameTime };
+              useGameStore.setState({ lake });
+              // 出る瞬間の弱い揺れ(描画だけの画面の揺れ・400ms)。水の系統の SE は既存の素材に無いので鳴らさない。
+              useGameStore.getState().triggerShake(LAKE_APPEAR_SHAKE_MS, LAKE_APPEAR_SHAKE_MAG);
+              spawnLakeRareBoss(lake);
             }
           }
           // research/GHOST_BOSS.md / BRAWLER_PHANTOM.md §6: 幻影を1体出す(汎用の幻影の強制出現と、拳鬼の徘徊の枠・強制出現で共用)。

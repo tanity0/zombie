@@ -624,7 +624,8 @@ import { placementTreeSkin, artOverlapRatio } from '../world/propPlacement';
 import { TREE_VISUAL_SCALE, TREE_BOX_W, TREE_BOX_H, LEAFY_TREE_SKINS, STAGE3_TREE_SKIN, STAGE4_TREE_SKIN, leafyTreeDef, treeArtAnchor, treeArtSize, TREE_ART_MAX, TORCH_VISUAL_W, TORCH_VISUAL_H, CAMPFIRE_VISUAL_W, CAMPFIRE_VISUAL_H } from '../world/artRects';
 import { cityPropsInRegion, cityPropDef, STAGE_PROPS, CITY_ZONE } from '../world/cityProps';
 import { forestFlowersInRegion, FLOWER_ZONE, FLOWER_DISPLAY_H } from '../world/forestDecor';
-import { WeatherWetLayer, type WetActor, type WetLandscape, type WetLight, type WetTree } from './weatherWet';
+import { WeatherWetLayer, type WetActor, type WetLake, type WetLandscape, type WetLight, type WetTree } from './weatherWet';
+import { LAKE_RARE_STAGES, lakeAppearPose, lakeRadii, lakeSkySway, LAKE_SKY_ALPHA, LAKE_SKY_ZOOM_OUT, LAKE_SKY_ZOOM_OUT_ADD } from '../utils/lakeRare'; // ステージ4の湖(水たまりと同じ道)
 import { StageFrameLayer } from './stageFrameLayer'; // 横長画面の左右の枠(research/STAGE_FRAMES.md)
 import { weatherWetActive, stepWetLightMix, wetLightMult, lerpRgb, easeInOutSine, wetSoilTint, shaftLightAt, type ShaftPoly, wetCloudShadowMult, RAIN_INTENSITY_LOW_MAX, wetNightGradeAlpha, wetNightEnvTint, stage1TreeTint, stage3TreeTint, stage4TreeTint, WET_MOON_SHAFT_MULT, WET_MOON_SHAFT_COLOR, stage1NightActive, s1nCloudShadowAlpha, S1N_MOON_SHAFT_MULT, S1N_MOON_SHAFT_COLOR, S1N_NIGHT_GRADE_ALPHA_MUL, S1N_MOON_POOL_ALPHA, S1N_MOON_POOL_COLOR, moonPoolPieces, TORCH_STREAK_EASE } from '../utils/weatherWet';
 import { WeatherThunderLayer } from './weatherThunder'; // 雨の場面の雷(社長指示2026-11-26「雷も入れて」・演出だけ)
@@ -15412,7 +15413,7 @@ export class PixiScene {
     this.applyForestPreview();
     this.applyWraithDarkness(); // 亡霊と戦っている間の地面と遠景の暗さ(フレームの最後・§12)
     this.syncStage7Weather(s, now); // ステージ7の天気(雨→第二形態で晴れの夜・utils/stage7Weather.ts。他ステージ=数命令で終わる)
-    if (s.stageWeather === 'wet' || this.s7Look.wetLayer || this.weatherWet) this.syncWeatherWet(s, now); // 天候「雨上がり」(この出撃の天候=store の stageWeather が雨・ステージ7の雨の時だけ。一度作った層は消す側のためにも回す)
+    if (s.stageWeather === 'wet' || this.s7Look.wetLayer || this.weatherWet || s.lake || LAKE_RARE_STAGES.includes(getSelectedStageId() ?? '')) this.syncWeatherWet(s, now); // 天候「雨上がり」(この出撃の天候=store の stageWeather が雨・ステージ7の雨の時だけ。一度作った層は消す側のためにも回す)
     this.syncThunder(s, now); // 雨の場面の雷(雨の層が出ている間だけ・演出だけ)
     this.syncStage1Night(s, now); // 通常のステージ1の森の夜(雨上がりの後=雨上がりの間は効かない)
     this.syncStage5Battle(s, now); // ステージ5(戦場)の光・色・コントラスト(他ステージ=1命令で終わる)
@@ -18312,6 +18313,20 @@ export class PixiScene {
    * 松明の光だまり・木・拠点)を渡すだけ。光だまりは既存の映り込み(松明の reflection)の色と強さをそのまま読む。
    */
   private weatherWetOn = false;
+  /**
+   * ステージ4の湖(utils/lakeRare・社長指示2026-12-01「水たまりと同じ作り方」)。store の lake を、雨上がりの層(weatherWet)へ
+   * 「とても大きな水面だけの水たまり1つ」として渡す形に直す(広がる途中の倍率・空の映りの濃さもここで決める)。無ければ null。
+   */
+  private wetLakeOf(s: ReturnType<typeof useGameStore.getState>): WetLake | null {
+    const lk = s.lake;
+    if (!lk) return null;
+    const elapsedMs = s.gameTime - lk.at;
+    const pose = lakeAppearPose(elapsedMs);
+    const { rx, ry } = lakeRadii(lk.r);
+    const z = s.viewZoom;
+    const skyAlpha = LAKE_SKY_ALPHA + lakeSkySway(s.gameTime) + (z > 0 && z < LAKE_SKY_ZOOM_OUT ? LAKE_SKY_ZOOM_OUT_ADD : 0);
+    return { id: String(lk.at), x: lk.cx, y: lk.cy, rx, ry, sx: pose.scaleX, sy: pose.scaleY, a: pose.alpha, elapsedMs, skyAlpha };
+  }
   /** 雨の場面の雷(雨の層が初めて出た時に作る・utils/weatherThunder.ts)。 */
   private thunder: WeatherThunderLayer | null = null;
   /** 雷鳴を鳴らす口(PixiStage が audio へ繋ぐ=描画の層は音を直接 import しない)。 */
@@ -18391,8 +18406,15 @@ export class PixiScene {
       for (const strip of this.L.groundStrips) if (strip.tint !== tint) strip.tint = tint;
       this.wetSoilOn = this.wetLightMix > 0;
     }
+    // ステージ4の湖(晴れでも湖だけは出す=雨の層全体ではなく湖1つだけの入口・lakeOnly)。
+    const lake = this.wetLakeOf(s);
+    if (!lake && !active && LAKE_RARE_STAGES.includes(getSelectedStageId() ?? '')) {
+      // 湖が出る前に湖の絵を取りに行っておく(網・小さな2枚=出る瞬間に間に合わせる)。層はまだ作らない。
+      getTexture('weather/puddle-r5'); getTexture('weather/puddle-r5-water');
+      for (let i = 0; i < 3; i++) getTexture(`weather/ripple-water-${i}`);
+    }
     if (!this.weatherWet) {
-      if (!active) return;
+      if (!active && !lake) return;
       this.weatherWet = new WeatherWetLayer(this.L.groundLayer, this.L.danceUiLayer, { // 雨粒は被写界深度の外(細い線がボケて四角い靄にならない)
         bake: (w, h) => bakeRenderTexture('other', { width: w, height: h, resolution: 1 }), // 水たまりに映す風景の型
         release: rt => releaseBakedTexture('other', rt),
@@ -18404,10 +18426,11 @@ export class PixiScene {
     if (active !== this.weatherWetOn || gradeOff !== this.s7WetGradeOff) {
       this.weatherWetOn = active;
       this.s7WetGradeOff = gradeOff;
-      this.weatherWet.setVisible(active);
       this.syncWorldGroupFilters();
     }
-    if (!active) return;
+    this.weatherWet.setVisible(active || !!lake); // 湖だけの時も層は出す(色行列・霧の色は weatherWetOn=雨の時だけ)
+    if (!active && !lake) return;
+    const lakeOnly = !active; // 晴れの湖だけ: 雨粒・雫・照り・野の水たまり・霧/空の色は出さない
     let view = this.visibleWorldRect();
     if (this.projFrame) {
       // ?proj=1(段階4・K01): 水たまりを取る範囲は投影の見える範囲(帯の列の外接=北に広く・南に狭い)。1つずつの間引きは weatherWet が
@@ -18460,8 +18483,8 @@ export class PixiScene {
       left: -wg.position.x / wsc - wx, right: (this.screenW - wg.position.x) / wsc - wx,
       top: -wg.position.y / wsc - wy, bottom: (this.screenH - wg.position.y) / wsc - wy,
     };
-    // 霧・月の色/大きさを先に掛ける=水たまりに映す遠景の写しにも、大きく明るくした月の暈が映る。
-    this.weatherWet.applyAtmosphere({
+    // 霧・月の色/大きさを先に掛ける=水たまりに映す遠景の写しにも、大きく明るくした月の暈が映る。(晴れの湖だけの時は掛けない)
+    if (!lakeOnly) this.weatherWet.applyAtmosphere({
       fog: this.nearHorizonMist ? [...this.fogLayers.map(f => f.sp), this.nearHorizonMist] : this.fogLayers.map(f => f.sp), // 森と地面の境の霧も
       front: [this.L.frontForest, this.frontRidgeCopy, ...this.zoomClouds], // 引きの雲も同じ藍の夜へ(濃さはそのまま)
       moonGlow: [this.stage1MoonGlow],
@@ -18485,6 +18508,7 @@ export class PixiScene {
       projFade: this.projFrame ? this.projWetFade : undefined, // ?proj=1 の時だけ: 水たまりの濃さは投影後のY(§3-6f・監査 A-2)
       // ?proj=1 の時だけ(★#26=B): 雨粒・水たまりの雨の輪・地面の照りを見える world(台形の外接矩形)まで広げる(旧い矩形の上辺で水平に切れない)
       projAmbient: this.projFrame ? { ...this.projAmbientRect() } : undefined,
+      lake, lakeOnly, // ステージ4の湖(無ければ null=今のまま)
     });
   }
 

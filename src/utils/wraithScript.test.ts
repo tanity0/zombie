@@ -176,7 +176,7 @@ describe('宇宙飛行群と亡霊の出現(1ランにどちらか1体だけ・2
   it('2割のランでどちらか1体・残りは出ない。出る時は半々', () => {
     let seed = 1;
     const rng = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-    const n = { astro: 0, wraith: 0, brawler: 0, none: 0 };
+    const n = { astro: 0, wraith: 0, brawler: 0, lake: 0, none: 0 };
     for (let i = 0; i < 20000; i++) n[pickRunMutantBoss(rng)]++;
     expect((n.astro + n.wraith) / 20000).toBeCloseTo(RUN_MUTANT_BOSS_CHANCE, 1);
     expect(n.astro / (n.astro + n.wraith)).toBeGreaterThan(0.45);
@@ -200,7 +200,7 @@ describe('徘徊の枠の抽選(亡霊・宇宙飛行群・拳鬼の3人から1�
     expect(pickRunMutantBoss(seq(0, 0.999999999), { brawler: true })).toBe('brawler');
     let seed = 7;
     const rng = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-    const n = { astro: 0, wraith: 0, brawler: 0, none: 0 };
+    const n = { astro: 0, wraith: 0, brawler: 0, lake: 0, none: 0 };
     for (let i = 0; i < 30000; i++) n[pickRunMutantBoss(rng, { brawler: true })]++;
     const hit = n.astro + n.wraith + n.brawler;
     expect(hit / 30000).toBeCloseTo(RUN_MUTANT_BOSS_CHANCE, 1);

@@ -1,0 +1,172 @@
+// ステージ4の湖のレアボス(徘徊の枠の4人目)と、その舞台になる湖(社長指示2026-12-01)。
+// 社長の言葉「ステージ4 ランダムで突如、湖を出現させたい。素材はステージ1で使ってる水たまり(縁無し)を拡大して使って。
+//   あとでこの湖専用のボスを準備します。なので広めに出現させる。レアボス」
+// 裁定: ①湖は見た目だけ(判定・移動・湧き・弾は何も変えない) ②出す時期は徘徊と同じ抽選(作戦室で引く)。
+//
+// ここは判定と曲線だけの純関数(React/PixiJS 非依存)。
+// - 抽選の顔ぶれへの入り方: utils/sortiePatrolPlan(作戦室)・utils/phantomBrawlerSpawn.rollRunPatrolSlot(作戦室を通らない出撃)。
+// - 出す所: hooks/useGameLoop(宇宙飛行群・亡霊と同じ時刻・同じウェルカム中の待ち)。store には湖の状態(LakeState)だけを書く。
+// - 描く所: pixi/lakeLayer.ts(読むだけ・地面の層の一番下)。
+// ボス本体はまだ無い=出さない。前兆の一言も無い。出会いの記録も付けない(地図ではずっと「?」)。
+import { clampRectToPlayableArea, type PlayableAreaCtx } from '../world/playableArea';
+
+/** 出られるステージ(ステージ4だけ)。 */
+export const LAKE_RARE_STAGES: readonly string[] = ['stage-4'];
+/** 地図・台帳で照らすキー(encounterSlotKey の形)。出会いの記録はまだ付けない(ボス本体が無い)。 */
+export const LAKE_RARE_ENCOUNTER_KEY = 'lake-rare';
+/** 出る時刻(出撃からの ms)。宇宙飛行群・亡霊の徘徊の枠と同じ「出撃3秒」。 */
+export const LAKE_RARE_SPAWN_AT_MS = 3000;
+
+/** そのステージで湖のレアボスが抽選に入るか。 */
+export const lakeRareStageEligible = (stageId: string): boolean => LAKE_RARE_STAGES.includes(stageId);
+
+/** store が持つ湖の状態(出た/中心/半径/出た時刻)。null=出ていない。見た目だけ(判定には使わない)。 */
+export interface LakeState {
+  /** 中心(世界座標)。 */
+  cx: number;
+  cy: number;
+  /** 横の半径(世界 px)。縦の半径は LAKE_ASPECT を掛ける(楕円)。 */
+  r: number;
+  /** 出た時刻(gameTime・ms)。広がる途中の曲線の起点。 */
+  at: number;
+}
+
+/** 縦の半径 / 横の半径(楕円の潰れ・地面に寝た水面)。 */
+export const LAKE_ASPECT = 0.5;
+/** 横幅 = 縦持ちの画面の幅 × これ(社長指示「広めに」・設計の目安 1.5〜2 倍)。 */
+export const LAKE_WIDTH_SCREEN_MUL = 1.75;
+/** 縦持ちの画面の縦横比(幅/高さ)。横長(PC・タブレットの横持ち)の時は高さからこの比で「縦持ちの幅」を出す。 */
+export const LAKE_PORTRAIT_ASPECT = 430 / 932;
+/** プレイヤーの足元と湖の縁の間(画面の高さに対する割合)。 */
+export const LAKE_GAP_VIEW_H = 0.02;
+/**
+ * 中心を横へ寄せる量(画面の幅に対する割合)。進んでいる向きへ・止まっていれば左右をランダムに。
+ * 横の半径(画面の幅×0.875)より小さいので、反対側の楕円の端の弧が画面の中に入る=縦画面でも岸の曲がりが見える(クリエイティブ監査)。
+ */
+export const LAKE_SIDE_VIEW_W = 0.45;
+/** 広がり切るまで(ms)。 */
+export const LAKE_APPEAR_MS = 1400;
+/** 縦の広がりは横より遅れて始まる(経過の割合)。t' = max(0, t − これ) / (1 − これ)。 */
+export const LAKE_APPEAR_Y_LAG = 0.12;
+/** 出る瞬間の弱い画面の揺れ(描画だけ・store の triggerShake)。 */
+export const LAKE_APPEAR_SHAKE_MS = 400;
+export const LAKE_APPEAR_SHAKE_MAG = 3; // 既定の揺れ幅(SHAKE_MAG=16)よりずっと弱く
+/** 広がり始めの大きさ(最終に対する倍率)。地面からにじみ出る=点からではなく小さな水面から。 */
+export const LAKE_APPEAR_SCALE0 = 0.12;
+
+/** 縦横の半径。 */
+export const lakeRadii = (r: number): { rx: number; ry: number } => ({ rx: r, ry: r * LAKE_ASPECT });
+
+/** 縦持ちの画面の幅(世界 px)。縦持ち=そのままの幅・横長=高さから縦持ちの比で出す(スマホの寸法では幅そのまま)。 */
+export const lakePortraitViewW = (viewW: number, viewH: number): number =>
+  (viewW <= viewH ? viewW : viewH * LAKE_PORTRAIT_ASPECT);
+
+export interface LakePlacementInput {
+  /** プレイヤーの中心(世界座標)。 */
+  px: number;
+  py: number;
+  /** 画面の論理寸法(ズーム1で見える世界の幅・高さ)。その時のズームは掛けない=引き・寄せで湖の大きさが変わらない。 */
+  viewW: number;
+  viewH: number;
+  /** プレイヤーの速度(横の向きだけ使う)。 */
+  vx: number;
+  vy: number;
+  /** 移動可能帯(world/playableArea)。湖の上下左右の端がこの外へ出ないよう中心を寄せる。 */
+  ctx: PlayableAreaCtx;
+  /** 止まっている時に左右を選ぶ乱数(注入)。 */
+  rng: () => number;
+}
+
+/**
+ * 湖を置く所(純関数)。横の半径=縦持ちの画面の幅×LAKE_WIDTH_SCREEN_MUL の半分。
+ * 縦: プレイヤーの手前側(画面の下側)へ、縦の半径+間だけ離す(=湖がプレイヤーに重ならない・中心は画面の中)。
+ * ★上(奥)へは置かない: 湖が縦に大きいので、上に置くと奥の縁が地平線を越えて遠景の上に乗り、地平線のフェードで湖ごと透ける
+ *   (CLAUDE.md「Y方向に何かを動かす時の必須チェック」=地平線フェード)。
+ * 横: 進んでいる向きへ画面の幅×LAKE_SIDE_VIEW_W 寄せる(止まっていれば左右をランダムに)=反対側の端の弧が画面に入る。
+ * 最後に上下左右の端を移動可能帯の中へ寄せる(clampRectToPlayableArea)。
+ */
+export const lakePlacement = (i: LakePlacementInput): { cx: number; cy: number; r: number } => {
+  const r = (lakePortraitViewW(i.viewW, i.viewH) * LAKE_WIDTH_SCREEN_MUL) / 2;
+  const { rx, ry } = lakeRadii(r);
+  const side = Math.abs(i.vx) > 1 ? Math.sign(i.vx) : (i.rng() < 0.5 ? -1 : 1);
+  let cx = i.px + side * lakePortraitViewW(i.viewW, i.viewH) * LAKE_SIDE_VIEW_W;
+  let cy = i.py + ry + i.viewH * LAKE_GAP_VIEW_H;
+  // 楕円の上下左右の端(4点)を「行ける帯」へ寄せる(clampCircleToPlayableArea の楕円版)。
+  for (const [ux, uy] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
+    const ex = cx + ux * rx, ey = cy + uy * ry;
+    const c = clampRectToPlayableArea(ex, ey, 0, 0, i.ctx);
+    cx += c.x - ex;
+    cy += c.y - ey;
+  }
+  return { cx, cy, r };
+};
+
+const easeInOutCubic = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+/** 立ち上がりは easeInQuad、終わりは easeOutQuart に寄る曲線(両者を経過で混ぜる・単調増加)。 */
+export const lakeGrowCurve = (u: number): number => {
+  const t = Math.max(0, Math.min(1, u));
+  return (1 - t) * t * t + t * (1 - (1 - t) ** 4);
+};
+
+/**
+ * 出てからの経過(ms)→ 横・縦の大きさ(最終に対する倍率)と濃さ(0..1)。加速して減速する(慣性)。
+ * 縦は横より少し遅れて広がる(地面を横へ走って染み出す)。濃さは大きさより少し先に乗る。
+ */
+export const lakeAppearPose = (elapsedMs: number): { scaleX: number; scaleY: number; alpha: number; done: boolean } => {
+  const t = Math.max(0, Math.min(1, elapsedMs / LAKE_APPEAR_MS));
+  const ty = Math.max(0, t - LAKE_APPEAR_Y_LAG) / (1 - LAKE_APPEAR_Y_LAG);
+  const k = 1 - LAKE_APPEAR_SCALE0;
+  const ta = Math.min(1, t / 0.75);
+  return {
+    scaleX: LAKE_APPEAR_SCALE0 + k * lakeGrowCurve(t),
+    scaleY: LAKE_APPEAR_SCALE0 + k * lakeGrowCurve(ty),
+    alpha: easeInOutCubic(ta), done: t >= 1,
+  };
+};
+
+/** 出る瞬間の水しぶき(波紋)を置く所: 湖の中の決まった数か所(最終の半径に対する割合)と出る遅れ(ms)。 */
+export const LAKE_SPLASHES: readonly { u: number; v: number; delay: number; size: number }[] = [
+  { u: 0, v: 0, delay: 0, size: 1.6 },
+  { u: -0.32, v: 0.18, delay: 60, size: 1.15 },
+  { u: 0.36, v: -0.12, delay: 260, size: 1.3 },
+  { u: -0.12, v: -0.42, delay: 300, size: 0.95 },
+  { u: 0.2, v: 0.46, delay: 520, size: 1.05 },
+  { u: -0.58, v: -0.1, delay: 610, size: 0.85 },
+  { u: 0.62, v: 0.2, delay: 900, size: 0.9 },
+];
+/** 1つの水しぶきが広がって消えるまで(ms)。 */
+export const LAKE_SPLASH_MS = 900;
+
+/** 水しぶき1つの形(経過 ms → 広がり 0..1 と濃さ)。広がりは減速・濃さは立ち上がってから抜ける。出ていない/消えた=null。 */
+export const lakeSplashPose = (elapsedMs: number): { grow: number; alpha: number } | null => {
+  if (elapsedMs < 0 || elapsedMs >= LAKE_SPLASH_MS) return null;
+  const t = elapsedMs / LAKE_SPLASH_MS;
+  const grow = 1 - (1 - t) ** 3;
+  const alpha = t < 0.15 ? easeInOutCubic(t / 0.15) : 1 - easeInOutCubic((t - 0.15) / 0.85);
+  return { grow, alpha };
+};
+
+// ---- 出切った後の水面(クリエイティブ監査: 水だと分かる手がかり) ----
+/** 出切った後の波紋: 次の1個までの間(ms・不規則)。 */
+export const LAKE_IDLE_RIPPLE_GAP_MS: readonly [number, number] = [1600, 3200];
+/** 出切った後の波紋の大きさ(水しぶきの size と同じ単位)と濃さの上限。 */
+export const LAKE_IDLE_RIPPLE_SIZE: readonly [number, number] = [0.6, 0.9];
+export const LAKE_IDLE_RIPPLE_ALPHA = 0.35;
+
+/** 出切った後の波紋1個(乱数は注入)。u,v=湖の半径に対する位置(楕円の中)。 */
+export const lakeIdleRipple = (rng: () => number): { u: number; v: number; size: number; gap: number } => {
+  const a = rng() * Math.PI * 2, d = Math.sqrt(rng()) * 0.8;
+  const [s0, s1] = LAKE_IDLE_RIPPLE_SIZE, [g0, g1] = LAKE_IDLE_RIPPLE_GAP_MS;
+  return { u: Math.cos(a) * d, v: Math.sin(a) * d, size: s0 + (s1 - s0) * rng(), gap: g0 + (g1 - g0) * rng() };
+};
+
+/** 空の映りの揺れ(7秒と11秒の周期を重ねる・±LAKE_SKY_SWAY)。 */
+export const LAKE_SKY_SWAY = 0.06;
+export const lakeSkySway = (gameTimeMs: number): number =>
+  (LAKE_SKY_SWAY / 2) * (Math.sin((gameTimeMs / 7000) * Math.PI * 2) + Math.sin((gameTimeMs / 11000) * Math.PI * 2 + 1.3));
+
+/** 空の映りの濃さ(湖の水面に重ねる加算の空の色・揺れの中心)。描画は pixi/weatherWet の湖(LAKE_SKY_TINT)。 */
+export const LAKE_SKY_ALPHA = 0.38;
+/** 引いた時(ズームがこれ未満)は空の映りを足す(小さく見える湖でも水と読めるように)。 */
+export const LAKE_SKY_ZOOM_OUT = 0.6;
+export const LAKE_SKY_ZOOM_OUT_ADD = 0.1;

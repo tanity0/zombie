@@ -34,13 +34,13 @@ describe('載せる条件', () => {
     for (const t of ['hunter', 'reaper', 'hangedman', 'lab-crawler', 'mutant-hero', 'mutant-liberty']) expect(keys).not.toContain(t);
     for (const s of stageFixedMapBossCandidates()) expect(MAP_BOSS_EXCLUDED_TYPES).not.toContain(PRACTICE_SLOTS.find(p => p.encounterSlotKey === s.key)?.bossType);
   });
-  it('徘徊の枠: 確定した時だけ、確定したステージに出る(出会い・撃破は見ない)', () => {
+  it('徘徊の枠: 確定した時だけ、確定したステージに出る(撃破は見ない・出会っていなければ「?」)', () => {
     const base = { defeated: new Set<string>(), sortieableStageIds: ALL_STAGES };
     expect(mapBossFaces({ ...base, encountered: new Set(['mutant-wraith']), patrol: { boss: 'wraith', stageId: 'stage-4' } }))
       .toEqual([{ key: 'mutant-wraith', stageId: 'stage-4', sprite: 'mutant-wraith', patrol: true }]);
     expect(mapBossFaces({ ...base, encountered: new Set(['mutant-wraith']), patrol: { boss: 'none' } })).toEqual([]);
     expect(mapBossFaces({ ...base, encountered: new Set(), patrol: { boss: 'wraith', stageId: 'stage-4' } }))
-      .toEqual([{ key: 'mutant-wraith', stageId: 'stage-4', sprite: 'mutant-wraith', patrol: true }]);
+      .toEqual([{ key: 'mutant-wraith', stageId: 'stage-4', sprite: 'mutant-wraith', patrol: true, unknown: true }]);
     expect(mapBossFaces({ ...base, defeated: new Set(['mutant-astro']), encountered: new Set(['mutant-astro']), patrol: { boss: 'astro', stageId: 'stage-1' } }))
       .toEqual([{ key: 'mutant-astro', stageId: 'stage-1', sprite: 'mutant-astro', patrol: true }]);
   });
@@ -48,34 +48,51 @@ describe('載せる条件', () => {
 
 describe('孫悟空(徘徊の拳鬼)は抽選で選ばれたら必ず出る(社長指示2026-11-20)', () => {
   const base = { sortieableStageIds: ALL_STAGES, patrol: { boss: 'brawler' as const, stageId: 'stage-5' } };
-  it('出会っていなくても・倒していても出る(倒すと強くなって戻る)', () => {
+  it('出会っていなくても・倒していても出る(倒すと強くなって戻る)。出会っていなければ「?」', () => {
     for (const [enc, def] of [[[], []], [['phantom-brawler'], []], [['phantom-brawler'], ['phantom-brawler']], [[], ['phantom-brawler']]] as const) {
       const f = mapBossFaces({ ...base, encountered: new Set(enc), defeated: new Set(def) });
-      expect(f.map(x => [x.key, x.stageId, x.sprite, x.patrol])).toEqual([['phantom-brawler', 'stage-5', 'kenki-idle', true]]);
+      expect(f.map(x => [x.key, x.stageId, x.sprite, x.patrol, x.unknown === true])).toEqual([['phantom-brawler', 'stage-5', 'kenki-idle', true, enc.length === 0]]);
     }
   });
+  it('「?」の時は名前(札)もレベルの色も出さない', () => {
+    const f = mapBossFaces({ ...base, encountered: new Set(), defeated: new Set(), kenkiLevel: 3 })[0];
+    expect(f).toEqual({ key: 'phantom-brawler', stageId: 'stage-5', sprite: 'kenki-idle', patrol: true, unknown: true });
+  });
   it('レベルの名前(札)と色(弧): Lv1 は色なし=徘徊の赤のまま・顔の絵は kenki-idle のまま', () => {
-    const at = (lv: 1 | 2 | 3 | 4 | 5) => mapBossFaces({ ...base, encountered: new Set(), defeated: new Set(), kenkiLevel: lv })[0];
+    const at = (lv: 1 | 2 | 3 | 4 | 5) => mapBossFaces({ ...base, encountered: new Set(['phantom-brawler']), defeated: new Set(), kenkiLevel: lv })[0];
     expect(at(1)).toEqual({ key: 'phantom-brawler', stageId: 'stage-5', sprite: 'kenki-idle', patrol: true, label: '孫悟空' });
     expect([2, 3, 4, 5].map(lv => [at(lv as 2).label, at(lv as 2).rim, at(lv as 2).sprite])).toEqual([
       ['弼馬温', KENKI_MAP_RIM.blue, 'kenki-idle'], ['斉天大聖', KENKI_MAP_RIM.purple, 'kenki-idle'],
       ['孫行者', KENKI_MAP_RIM.red, 'kenki-idle'], ['斗戦勝仏', KENKI_MAP_RIM.gold, 'kenki-idle'],
     ]);
-    expect(mapBossFaces({ ...base, encountered: new Set(), defeated: new Set() })[0].label).toBe('孫悟空'); // 省略=Lv1
+    expect(mapBossFaces({ ...base, encountered: new Set(['phantom-brawler']), defeated: new Set() })[0].label).toBe('孫悟空'); // 省略=Lv1
   });
   it('抽選で選ばれていない・出撃できないステージ・地図に場所が無い時は出ない', () => {
     expect(mapBossFaces({ ...base, encountered: new Set(), defeated: new Set(), patrol: { boss: 'wraith', stageId: 'stage-5' } }).map(f => f.key)).not.toContain('phantom-brawler');
     expect(mapBossFaces({ ...base, encountered: new Set(), defeated: new Set(), patrol: null })).toEqual([]);
     expect(mapBossFaces({ ...base, encountered: new Set(), defeated: new Set(), sortieableStageIds: new Set(['stage-1']) })).toEqual([]);
   });
-  it('他の徘徊(宇宙飛行群・亡霊)も孫悟空と同じく出会い・撃破を見ずに出る(札/色なし)', () => {
+  it('他の徘徊(宇宙飛行群・亡霊)も孫悟空と同じく撃破を見ずに出る(札/色なし)。出会っていなければ「?」', () => {
     const w = { sortieableStageIds: ALL_STAGES, patrol: { boss: 'wraith' as const, stageId: 'stage-4' } };
     const face = [{ key: 'mutant-wraith', stageId: 'stage-4', sprite: 'mutant-wraith', patrol: true }];
-    expect(mapBossFaces({ ...w, encountered: new Set(), defeated: new Set() })).toEqual(face);
-    expect(mapBossFaces({ ...w, encountered: new Set(), defeated: new Set(['mutant-wraith']) })).toEqual(face);
+    const unknown = [{ ...face[0], unknown: true }];
+    expect(mapBossFaces({ ...w, encountered: new Set(), defeated: new Set() })).toEqual(unknown);
+    expect(mapBossFaces({ ...w, encountered: new Set(), defeated: new Set(['mutant-wraith']) })).toEqual(unknown);
     expect(mapBossFaces({ ...w, encountered: new Set(['mutant-wraith']), defeated: new Set(['mutant-wraith']) })).toEqual(face);
     expect(mapBossFaces({ ...w, encountered: new Set(['mutant-wraith']), defeated: new Set() })).toEqual(face);
     expect(mapBossFaces({ ...w, encountered: new Set(), defeated: new Set(), sortieableStageIds: new Set(['stage-1']) })).toEqual([]);
+  });
+});
+
+describe('湖のレアボス(徘徊の枠・社長指示2026-12-01「次に作るレアボスもこれ」)', () => {
+  const base = { sortieableStageIds: ALL_STAGES, defeated: new Set<string>(), patrol: { boss: 'lake' as const, stageId: 'stage-4' } };
+  it('確定した時はステージ4に「?」(絵も出会いの記録も無い=いつも「?」)', () => {
+    const want = [{ key: 'lake-rare', stageId: 'stage-4', sprite: '', patrol: true, unknown: true }];
+    expect(mapBossFaces({ ...base, encountered: new Set() })).toEqual(want);
+    expect(mapBossFaces({ ...base, encountered: new Set(['lake-rare']) })).toEqual(want);
+  });
+  it('ステージ4へ出撃できない時は出さない', () => {
+    expect(mapBossFaces({ ...base, encountered: new Set(), sortieableStageIds: new Set(['stage-1']) })).toEqual([]);
   });
 });
 

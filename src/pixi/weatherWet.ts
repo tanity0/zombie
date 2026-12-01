@@ -20,6 +20,12 @@
 //   5./6. 霧を少し薄く冷たく・空(遠景)を少し明るく … 毎フレームの最後に色を掛け、次のフレームの頭で戻す
 //      (pixiScene の applyForestPreview / applyWraithDarkness と同じ型=他の色の書き込みとぶつからない)。
 // 影を落とす光は1つも足さない(このプロジェクトで高いのは投影影を落とす光だけ=CLAUDE.md の実測)。
+//
+// ★ステージ4の湖(湖のレアボスの舞台・utils/lakeRare・社長指示2026-12-01「水たまりと同じ作り方」):
+//   host.lake で「とても大きな水面だけの水たまり(waterOnly)を1つ」として同じ道に載せる(投影のメッシュ・空の色・風景の映り・
+//   キャラの映り・光の線・踏んだ波紋・地平線のフェード・重なり順)。晴れでも湖だけ出せる入口は host.lakeOnly
+//   (野の水たまり・雨粒・雫・照り・松明の筋は出さない。色行列・霧の色は pixiScene が掛けない)。
+//   湖だけの値(大きさ・広がり方・色・霜の輪・波紋)は LAKE_* と syncLake/placeLake。湖が無い時は何も増えない=雨の見え方は不変。
 
 import { ColorMatrixFilter, Container, Matrix, Point, Rectangle, Sprite, Texture, TilingSprite, type Filter, type RenderTexture } from 'pixi.js';
 import { getTexture } from './pixiTextures';
@@ -50,9 +56,12 @@ import {
 } from '../utils/weatherWet';
 import { buildWetGradeMatrixMix, mixMatrixFromIdentity } from '../utils/stage7Weather';
 import { easeInOutSine } from '../utils/weatherWet';
+import { lakeIdleRipple, LAKE_SPLASHES, LAKE_SPLASH_MS, LAKE_APPEAR_MS } from '../utils/lakeRare';
+import { ImageSource } from 'pixi.js';
 
 const PFLAT = makeProjFlatOut(); // ?proj=1(段階3・G5.ripple・★#30): 寝かせる倍率の作り置き
 // ---- 叩き台の値(設計書 §0-1「数値は叩き台」) ----
+// (mulTint はステージ4の湖(pixi/lakeLayer.ts)も使う。湖の色・濃さは湖専用の LAKE_*=ここの値は湖に引きずられない)
 /** 水面(帯1)を縁つきの水たまり(帯2)の内側へ合わせる縮み(帯1は縁まで含む大きさで描かれているため)。 */
 const WATER_FIT_X = 0.8;
 const WATER_FIT_Y = 0.72;
@@ -111,7 +120,53 @@ const DRIP_GLOW_TINT = 0xa9c4ff;
 /** 松明の光の映り(縦の筋)を同時に描く松明の上限(使い回し)。 */
 const TORCH_STREAK_MAX = 6;
 
-const mulTint = (tint: number, k: { r: number; g: number; b: number }): number => {
+// ---- ステージ4の湖(host.lake・水たまりの値は変えない=湖だけの値) ----
+/** 湖に使う水面の絵(水たまりの中で一番大きく丸い「水面だけ」の絵)。 */
+const LAKE_VARIANT = 'puddle-r5' as const;
+/** 楕円の半径より少し大きく貼る(絵の縁の薄い所を楕円に合わせる)。 */
+const LAKE_ART_FIT = 1.08;
+/** 水面の乗算の色と濃さ(夜の冷たい水の藍・水たまりより濃い=水だと読める)。 */
+const LAKE_WATER_TINT = 0x3a4f78;
+const LAKE_WATER_ALPHA = 0.6;
+/** 空の映り(同じ絵の加算)。奥側へ寄せて小さめに置く(奥の水面ほど空を映す)。濃さは host.lake.skyAlpha(揺れ・引いた時の足し込み)。 */
+const LAKE_SKY_TINT = 0x5f78b8;
+const LAKE_SKY_SCALE = 0.7;
+const LAKE_SKY_BACK = 0.25;
+/** 霜の輪: 同じ絵を水面の下(縁の層)に少し大きく・白く薄く敷く(岸の縁取り)。 */
+const LAKE_FROST_SCALE = 1.06;
+const LAKE_FROST_TINT = 0xd8e2f0;
+const LAKE_FROST_ALPHA = 0.22;
+/** 波紋(水たまりの波紋の粒を使う)。大きさの掛け率・色・濃さの上限(粒の濃さ 0.6 に対する掛け率で渡す)。 */
+const LAKE_SPLASH_SIZE = 1.8;
+const LAKE_RIPPLE_TINT = 0xa9bde0;
+const LAKE_SPLASH_ALPHA = 0.8;
+const LAKE_IDLE_ALPHA = 0.35;
+const RIPPLE_WATER_ALPHA = 0.6; // syncRipples の水の波紋の濃さ(r.water ? 0.6)
+/**
+ * 同じ絵の「線形補間で拡大する」写し(元の絵の画素を共有する別の source・水たまりの方は nearest のまま)。
+ * 湖は小さな水面の絵を十数倍へ引き伸ばすので、nearest だと縁が大きな階段になって「小さな絵を拡大した」ことが見える。
+ */
+const linearCopies = new Map<Texture, Texture>();
+const linearOf = (t: Texture): Texture => {
+  let c = linearCopies.get(t);
+  if (!c) {
+    c = new Texture({ source: new ImageSource({ resource: t.source.resource, scaleMode: 'linear', resolution: t.source.resolution }), frame: t.frame.clone() });
+    linearCopies.set(t, c);
+  }
+  return c;
+};
+const NO_PUDDLES: Puddle[] = [];
+/**
+ * 湖が出ている間だけ使う、大きい焼き(風景の映り・型)。水たまり用の焼き(LAND_RT_* / LAND_MASK_RT_*)は湖では画面の大きさまで
+ * 引き伸ばされてブロック状の段差になるので、湖の画面上の大きさに見合う解像度で焼き、拡大は線形補間にする(水たまり用は変えない)。
+ * 焼きは pixiScene の焼きの入口(メモリの台帳)を通す。湖が消えたら返す。メモリ: 960×576×4=2.2MB + 1024×512×4=2.1MB。
+ */
+const LAKE_LAND_RT_W = 960;
+const LAKE_LAND_RT_H = 576;
+const LAKE_MASK_RT_W = 1024;
+const LAKE_MASK_RT_H = 512;
+
+export const mulTint = (tint: number, k: { r: number; g: number; b: number }): number => {
   const r = Math.round(((tint >> 16) & 255) * k.r);
   const g = Math.round(((tint >> 8) & 255) * k.g);
   const b = Math.round((tint & 255) * k.b);
@@ -296,6 +351,28 @@ export interface WetHost {
    * 濡れた地面の照りの上端も投影後の地平線から取る。null/省略=今のまま。
    */
   projAmbient?: { left: number; top: number; right: number; bottom: number } | null;
+  /** ステージ4の湖(省略/null=無し=今のまま)。とても大きな水面だけの水たまり1つとして同じ道で描く。 */
+  lake?: WetLake | null;
+  /** true=晴れの湖だけの入口: 野の水たまり・雨粒・雫・濡れた地面の照り・松明の筋を出さない(湖と、その波紋・映りだけ)。 */
+  lakeOnly?: boolean;
+}
+/** 湖1つ(store の lake から pixiScene が作る・広がる途中の値は utils/lakeRare)。 */
+export interface WetLake {
+  /** 湖ごとの名札(新しい湖=波紋の予定も最初から)。 */
+  id: string;
+  x: number;
+  y: number;
+  /** 出切った時の横・縦の半径(world px)。 */
+  rx: number;
+  ry: number;
+  /** 広がる途中の横・縦の倍率と濃さ(lakeAppearPose)。 */
+  sx: number;
+  sy: number;
+  a: number;
+  /** 出てからの経過(ms・ゲーム時計)。波紋の予定に使う。 */
+  elapsedMs: number;
+  /** 空の映りの濃さ(揺れ・引いた時の足し込み済み)。 */
+  skyAlpha: number;
 }
 export interface WetAtmosphere {
   fog: readonly (Sprite | TilingSprite)[];
@@ -330,6 +407,8 @@ interface PuddleView {
   lightA: number; // 平滑したにじみの強さ
   lightColor: number;
   lightX: number;
+  /** ステージ4の湖の見た目(湖の水たまりだけ)。 */
+  lake?: WetLake;
 }
 interface Slot {
   root: Container;
@@ -342,7 +421,7 @@ interface Slot {
   reflA: number[];
 }
 interface ActorBox { id: string; sp: Sprite; x: number; foot: number; w: number; h: number; flip: boolean }
-interface Ripple { sp: Sprite; at: number; x: number; y: number; water: boolean; s: number; on: boolean; /** 濃さの掛け率 */ a: number; /** 雨の波紋を立てた水たまり(混み具合を数える) */ pid: string | null }
+interface Ripple { sp: Sprite; at: number; x: number; y: number; water: boolean; s: number; on: boolean; /** 濃さの掛け率 */ a: number; /** 雨の波紋を立てた水たまり(混み具合を数える) */ pid: string | null; /** 色(湖の波紋だけ冷たい色・既定=白=従来どおり) */ tint: number }
 interface Drip { sp: Sprite; glow: Sprite; at: number; spec: LeafDripSpec; s: number; on: boolean }
 interface Glint { pid: string; at: number; dir: 1 | -1 }
 interface RainDrop { sp: Sprite; at: number; x: number; y: number; spec: RainDropSpec; on: boolean }
@@ -382,6 +461,11 @@ export class WeatherWetLayer {
   /** 遠景の写し(表示ツリーの外)と、それを上下反転して焼いた1枚。 */
   private landScene = new Container();
   private landRT: RenderTexture | null = null;
+  /** 湖が出ている間だけの大きい焼き(LAKE_*_RT・線形補間)。 */
+  private landRTLake: RenderTexture | null = null;
+  private landMaskRTLake: RenderTexture | null = null;
+  /** このフレームに湖が出ているか(焼きの大きさを選ぶ)。 */
+  private lakeNow = false;
   /** 水たまりごとの映りの箱(子の座標=画面の座標)と、その使い回し。 */
   private landWrap = new Container();
   private landRefls: LandRefl[] = [];
@@ -515,7 +599,7 @@ export class WeatherWetLayer {
     this.visible = on;
     this.root.visible = on;
     this.rainLayer.visible = on;
-    if (!on) this.detachSky();
+    if (!on) { this.detachSky(); this.releaseLakeRTs(); }
   }
 
   // ---- 水たまりの一覧(区画が変わった時だけ作り直す=毎フレーム木を走査しない) ----
@@ -559,7 +643,10 @@ export class WeatherWetLayer {
       this.projAmbNow = a;
       this.projAmbK = Math.min(PROJ_AMBIENT_CAP, Math.max(1, Number.isFinite(r) ? r : 1));
     }
-    const puddles = this.puddlesFor(h);
+    const lakeOnly = !!h.lakeOnly;
+    this.lakeNow = !!h.lake;
+    if (!this.lakeNow) this.releaseLakeRTs(); // 湖が消えたら大きい焼きを返す(水たまりの焼きは今のまま)
+    const puddles = lakeOnly ? NO_PUDDLES : this.puddlesFor(h);
     const seen = new Set<string>();
     const v = h.view;
     const pf = h.projGrid ?? null;
@@ -574,6 +661,7 @@ export class WeatherWetLayer {
       seen.add(p.id);
       this.placePuddle(pv, h, ha);
     }
+    if (h.lake) this.syncLake(h.lake, h, seen);
     for (const [id, pv] of this.views) {
       if (seen.has(id)) continue;
       pv.ground.destroy(); pv.water.destroy(); pv.sky.destroy(); pv.landMask.destroy();
@@ -590,19 +678,115 @@ export class WeatherWetLayer {
       if (bx.x < v.left - 100 || bx.x > v.right + 100 || bx.foot < v.top - 100 || bx.foot > v.bottom + 200) continue;
       boxes.push(bx);
     }
-    this.syncGloss(h);
+    if (!lakeOnly) this.syncGloss(h);
     this.syncLandscape(h);
     this.syncSlots(h, boxes);
-    this.syncTorchStreaks(h);
+    if (!lakeOnly) this.syncTorchStreaks(h);
     this.scaledPuddles.length = 0;
     for (const pv of this.views.values()) this.scaledPuddles.push({ x: pv.p.x, y: pv.p.y, rx: pv.p.rx * pv.d, ry: pv.p.ry * pv.d, waterOnly: pv.p.waterOnly });
     this.syncSteps(h, boxes);
-    if (h.rainRun !== undefined && h.rainRun !== this.rainRun) { this.rainRun = h.rainRun; this.rainSched = null; }
-    this.syncRainLevel(h.now, h.rainScale ?? 1, h.rainStart);
-    this.syncDrips(h);
-    this.syncRain(h);
-    this.syncPuddleRain(h);
+    if (!lakeOnly) {
+      if (h.rainRun !== undefined && h.rainRun !== this.rainRun) { this.rainRun = h.rainRun; this.rainSched = null; }
+      this.syncRainLevel(h.now, h.rainScale ?? 1, h.rainStart);
+      this.syncDrips(h);
+      this.syncRain(h);
+      this.syncPuddleRain(h);
+    }
     this.syncRipples(h);
+  }
+
+  /** 湖用の大きい焼き(拡大は線形補間=引き伸ばしても段差にならない)。 */
+  private bakeLinear(gpu: WetGpu, w: number, h: number): RenderTexture {
+    const rt = gpu.bake(w, h);
+    rt.source.scaleMode = 'linear';
+    return rt;
+  }
+  private releaseLakeRTs(): void {
+    if (this.landRTLake) { this.gpu?.release(this.landRTLake); this.landRTLake = null; }
+    if (this.landMaskRTLake) { this.gpu?.release(this.landMaskRTLake); this.landMaskRTLake = null; }
+  }
+
+  // ---- ステージ4の湖(host.lake): とても大きな水面だけの水たまり1つ ----
+  private lakePuddle: Puddle | null = null;
+  private lakeSplashDone = new Set<number>();
+  private lakeIdleNextAt = 0;
+  private syncLake(lk: WetLake, h: WetHost, seen: Set<string>): void {
+    const id = `lake-${lk.id}`;
+    if (!this.lakePuddle || this.lakePuddle.id !== id) { // 新しい湖=波紋の予定も最初から
+      this.lakePuddle = { id, variant: LAKE_VARIANT, x: lk.x, y: lk.y, scale: 1, flip: false, rx: lk.rx, ry: lk.ry, waterOnly: true, debris: [] };
+      this.lakeSplashDone.clear();
+      this.lakeIdleNextAt = LAKE_APPEAR_MS + 600;
+    }
+    const p = this.lakePuddle;
+    // 広がる途中の大きさ(映り・踏んだ波紋・光の線もこの大きさを読む)
+    p.x = lk.x; p.y = lk.y; p.rx = lk.rx * lk.sx; p.ry = lk.ry * lk.sy;
+    const pf = h.projGrid ?? null, v = h.view;
+    const out = pf ? projShapeOutside(pf, p.x, p.y, Math.max(p.rx, p.ry) + 40, 0)
+      : (p.x + p.rx < v.left - 40 || p.x - p.rx > v.right + 40 || p.y + p.ry < v.top - 40 || p.y - p.ry > v.bottom + 40);
+    const ha = (pf && h.projFade ? h.projFade(p.x, p.y) : h.horizonAlpha(p.y)) * lk.a;
+    if (!out && ha > 0.001) {
+      const pv = this.viewFor(p);
+      if (pv) {
+        seen.add(id);
+        pv.lake = lk;
+        this.placeLake(pv, h, ha);
+      }
+    }
+    // 出る瞬間の波紋(決まった数か所・遅れをずらす・広がっている途中の湖の中)。
+    for (let i = 0; i < LAKE_SPLASHES.length; i++) {
+      const d = LAKE_SPLASHES[i];
+      if (this.lakeSplashDone.has(i) || lk.elapsedMs < d.delay) continue;
+      this.lakeSplashDone.add(i);
+      if (lk.elapsedMs - d.delay > LAKE_SPLASH_MS) continue; // 後から画面に入った湖では古い波紋を立てない
+      this.spawnRipple(lk.x + d.u * lk.rx * lk.sx, lk.y + d.v * lk.ry * lk.sy, true, d.size * LAKE_SPLASH_SIZE, h.now,
+        LAKE_SPLASH_ALPHA / RIPPLE_WATER_ALPHA, null, false, LAKE_RIPPLE_TINT);
+    }
+    // 出切った後も、不規則な間で湖の中のランダムな所に1個ずつ(水だと分かる手がかり・見た目だけの乱数)。
+    if (lk.elapsedMs >= this.lakeIdleNextAt) {
+      const r = lakeIdleRipple(Math.random);
+      this.spawnRipple(lk.x + r.u * lk.rx, lk.y + r.v * lk.ry, true, r.size * LAKE_SPLASH_SIZE, h.now,
+        LAKE_IDLE_ALPHA / RIPPLE_WATER_ALPHA, null, false, LAKE_RIPPLE_TINT);
+      this.lakeIdleNextAt = lk.elapsedMs + r.gap;
+    }
+  }
+
+  /** 湖の水たまりを置く(placePuddle の湖版: 水面・空の映り・型・霜の輪=縁の Sprite を同じ水面の絵で)。 */
+  private placeLake(pv: PuddleView, h: WetHost, ha: number): void {
+    const p = pv.p, lk = pv.lake!;
+    const d = h.depthScale(p.y);
+    pv.d = d;
+    pv.alpha = ha;
+    const raw = getTexture(`weather/${LAKE_VARIANT}-water`);
+    if (!raw) return;
+    const tex = linearOf(raw);
+    for (const sp of [pv.ground, pv.water, pv.sky, pv.landMask]) if (sp.texture !== tex) sp.texture = tex;
+    const tw = tex.width || 1, th = tex.height || 1;
+    const W = 2 * p.rx * LAKE_ART_FIT * d, H = 2 * p.ry * LAKE_ART_FIT * d;
+    const env = { r: ((h.envTint >> 16) & 255) / 255, g: ((h.envTint >> 8) & 255) / 255, b: (h.envTint & 255) / 255 };
+    // 霜の輪(縁の層=水面の下)
+    pv.ground.visible = true;
+    pv.ground.position.set(p.x, p.y);
+    pv.ground.scale.set((W * LAKE_FROST_SCALE) / tw, (H * LAKE_FROST_SCALE) / th);
+    pv.ground.tint = mulTint(LAKE_FROST_TINT, env);
+    pv.ground.alpha = LAKE_FROST_ALPHA * ha;
+    for (const sp of [pv.water, pv.landMask]) {
+      sp.position.set(p.x, p.y);
+      sp.scale.set(W / tw, H / th);
+    }
+    pv.water.tint = mulTint(LAKE_WATER_TINT, env);
+    pv.water.alpha = LAKE_WATER_ALPHA * ha;
+    pv.landMask.alpha = ha; // 映りの濃さ=型の濃さ(地平線へ消える時は映りも一緒に)
+    // 空の映り: 奥側へ寄せて小さめ(奥の水面ほど空を映す)
+    pv.sky.position.set(p.x, p.y - p.ry * d * LAKE_SKY_BACK);
+    pv.sky.scale.set((W * LAKE_SKY_SCALE) / tw, (H * LAKE_SKY_SCALE) / th);
+    pv.sky.tint = LAKE_SKY_TINT;
+    pv.sky.alpha = Math.max(0, lk.skyAlpha) * ha;
+    pv.water.visible = true; pv.sky.visible = true; pv.landMask.visible = true;
+    if (h.projGrid) this.projPuddle(pv, h, h.projGrid, d);
+    else {
+      pv.projS = undefined;
+      if (pv.pm) { pv.pm.ground.visible = false; pv.pm.water.visible = false; pv.pm.sky.visible = false; pv.pm.landMask.visible = false; if (pv.pm.groundMoon) pv.pm.groundMoon.visible = false; }
+    }
   }
 
   private viewFor(p: Puddle): PuddleView | null {
@@ -882,8 +1066,8 @@ export class WeatherWetLayer {
     const band = landscapeBand(rootY, L.screenTop);
     const gx0 = L.screenLeft, gw = Math.max(1, L.screenRight - L.screenLeft);
     // 1. 帯(画面の上端〜木の根元)を上下反転して焼く: 焼きの上端=木の根元・下端=画面の上端。
-    if (!this.landRT) this.landRT = gpu.bake(LAND_RT_W, LAND_RT_H);
-    const rt = this.landRT;
+    const rt = this.lakeNow ? (this.landRTLake ??= this.bakeLinear(gpu, LAKE_LAND_RT_W, LAKE_LAND_RT_H))
+      : (this.landRT ??= gpu.bake(LAND_RT_W, LAND_RT_H));
     const sx = rt.width / gw, sy = rt.height / band.srcH;
     gpu.render(this.landScene, rt, this.mB.set(sx, 0, 0, -sy, -gx0 * sx, rootY * sy));
     // 2. 映りの箱の座標=画面の座標(landLayer の global の逆)。水たまりの水面の矩形(world)を画面へ写して置く。
@@ -948,7 +1132,7 @@ export class WeatherWetLayer {
 
   private landFrame = new Rectangle();
   private makeLandRefl(): LandRefl {
-    const src = this.landRT!.source;
+    const src = (this.lakeNow ? this.landRTLake : this.landRT)!.source;
     const bandTex = new Texture({ source: src, frame: new Rectangle(0, 0, 1, 1), dynamic: true });
     const skyTex = new Texture({ source: src, frame: new Rectangle(0, 0, 1, 1), dynamic: true });
     const band = new Sprite(bandTex);
@@ -973,8 +1157,8 @@ export class WeatherWetLayer {
     }
     if (!(x1 > x0 && y1 > y0)) return false;
     x0 = Math.floor(x0) - 2; y0 = Math.floor(y0) - 2; x1 = Math.ceil(x1) + 2; y1 = Math.ceil(y1) + 2;
-    if (!this.landMaskRT) this.landMaskRT = gpu.bake(LAND_MASK_RT_W, LAND_MASK_RT_H);
-    const rt = this.landMaskRT;
+    const rt = this.lakeNow ? (this.landMaskRTLake ??= this.bakeLinear(gpu, LAKE_MASK_RT_W, LAKE_MASK_RT_H))
+      : (this.landMaskRT ??= gpu.bake(LAND_MASK_RT_W, LAND_MASK_RT_H));
     // world の矩形 → 焼きの全面(縦横で倍率は別でよい=形がわずかに粗くなるだけ)。
     const sx = rt.width / (x1 - x0), sy = rt.height / (y1 - y0);
     this.mMask.set(sx, 0, 0, sy, -x0 * sx, -y0 * sy);
@@ -1240,7 +1424,7 @@ export class WeatherWetLayer {
   }
 
   // ---- 波紋 ----
-  private spawnRipple(x: number, y: number, water: boolean, s: number, now: number, a = 1, pid: string | null = null, dense = false): void {
+  private spawnRipple(x: number, y: number, water: boolean, s: number, now: number, a = 1, pid: string | null = null, dense = false, tint = 0xffffff): void {
     // ?proj=1(段階3・G5・CR-7): 雨の輪は、奥ほど細かく密に=投影で詰まって減って見える分を補う(奥の s が小さいほど、近くにもう1つ出す確率を上げる)。
     // ?proj=0 では何もしない(乱数も引かない)
     const pf = this.projFrameNow;
@@ -1248,7 +1432,7 @@ export class WeatherWetLayer {
       const ss = projectInto(pf, x, y, this.projPt).s;
       if (Math.random() < Math.min(1, Math.max(0, 1 / Math.max(0.2, ss) - 1))) {
         const j = 10 + Math.random() * 14, ang = Math.random() * Math.PI * 2;
-        this.spawnRipple(x + Math.cos(ang) * j, y + Math.sin(ang) * j * 0.5, water, s * 0.8, now - Math.random() * 120, a, pid, false);
+        this.spawnRipple(x + Math.cos(ang) * j, y + Math.sin(ang) * j * 0.5, water, s * 0.8, now - Math.random() * 120, a, pid, false, tint);
       }
     }
     let r = this.ripples.find(q => !q.on);
@@ -1259,11 +1443,11 @@ export class WeatherWetLayer {
         const sp = new Sprite(Texture.EMPTY);
         sp.anchor.set(0.5);
         this.rippleLayer.addChild(sp);
-        r = { sp, at: 0, x: 0, y: 0, water: true, s: 1, on: false, a: 1, pid: null };
+        r = { sp, at: 0, x: 0, y: 0, water: true, s: 1, on: false, a: 1, pid: null, tint: 0xffffff };
         this.ripples.push(r);
       }
     }
-    r.at = now; r.x = x; r.y = y; r.water = water; r.s = s; r.on = true; r.a = a; r.pid = pid;
+    r.at = now; r.x = x; r.y = y; r.water = water; r.s = s; r.on = true; r.a = a; r.pid = pid; r.tint = tint;
   }
 
   private syncRipples(h: WetHost): void {
@@ -1275,6 +1459,7 @@ export class WeatherWetLayer {
       if (!tex) { r.sp.visible = false; continue; }
       r.sp.texture = tex;
       r.sp.visible = true;
+      r.sp.tint = r.tint;
       r.sp.position.set(r.x, r.y);
       const sc = DEBRIS_ART_SCALE * h.depthScale(r.y) * r.s * pose.scale; // 波紋は雫の大きさ=水たまりを大きくしても据え置き
       r.sp.scale.set(sc, sc);
@@ -1655,6 +1840,7 @@ export class WeatherWetLayer {
     if (this.landMaskRT) { this.gpu?.release(this.landMaskRT); this.landMaskRT = null; }
     this.landScene.destroy({ children: true });
     if (this.landRT) { this.gpu?.release(this.landRT); this.landRT = null; }
+    this.releaseLakeRTs();
     if (!this.rainLayer.destroyed) this.rainLayer.destroy({ children: true });
     this.rain = [];
     this.views.clear();

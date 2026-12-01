@@ -1,4 +1,5 @@
 import { gunSlotTap } from '../utils/autoFireToggle'; // 装備中の銃の枠タップ=装備を外す
+import type { LakeState } from '../utils/lakeRare';
 import type { MiguelSwordRainLive } from '../utils/miguelScript'; // 剣雨十字の予約の形(型だけ=循環しない)
 import { bossLowHpCdMult, bossNeutralUntil } from '../utils/bossLowHpCd';
 import { MAGNET_PULL_RADIUS_BY_LEVEL } from '../utils/magnetPull'; // スキル マグネット=吸い寄せ半径(社長裁定2026-09-13)
@@ -12242,6 +12243,9 @@ interface GameState {
   stage1Loop: Stage1LoopState | null;
   // この出撃の天候(research/WEATHER_WET.md §4)。resetGame で pendingStageWeather から1回だけ入る=出撃の間は変わらない。描画はこれを読むだけ。
   stageWeather: StageWeather;
+  // ステージ4の湖(湖のレアボスの舞台・utils/lakeRare)。出た/中心/半径/出た時刻だけ。null=出ていない。resetGame で null。
+  // ★見た目だけ: 判定・移動・湧き・弾には使わない(社長裁定2026-12-01)。書くのは useGameLoop、描画(pixi/lakeLayer)は読むだけ。
+  lake: LakeState | null;
   // 「1周目会話中」(§7.7 A3): 到着/お礼の通信の間だけ立つ。到着=世界は止めない(v4の通信と同じ)/お礼=納品ロック(v4の納品と同じ)。
   stage1LoopTalk: Loop1Talk | null;
   // 二人組クエストのrun内状態(EVENT_QUEST_DESIGN.md)。受領中のクエスト種別と討伐進捗。
@@ -13898,6 +13902,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   eventQuestNpc: createEventQuestNpc(),
   stage1Loop: null,
   stageWeather: 'clear',
+  lake: null,
   stage1LoopTalk: null,
   eventQuestActive: null,
   eventQuestKills: 0,
@@ -31906,6 +31911,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           : createBaseSites(),
         stage1Loop: firstLoop ? createStage1LoopState(sortieSol ? (sortieEsc?.soldierIndex ?? -1) : -1) : null,
         stageWeather: state.pendingStageWeather, // 出撃の天候(App が出撃の開始に1回だけ決めた値・research/WEATHER_WET.md §4)
+        lake: null, // ステージ4の湖(湖のレアボス)はランごとに出直す
         stage1LoopTalk: null,
         // 研究所: アイドルの手前に遠隔ショップ(武器庫)。アイドルを置かない出撃(1対1)では置かない(社長指示2026-10-11「やはり研究所の遠隔ショップ復活で」)。
         labArmory: labIdol && !vsEntryOfRun() ? labIdolShopSpot(labIdol) : null,

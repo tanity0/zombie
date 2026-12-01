@@ -265,14 +265,20 @@ export const inWraithTerritory = (territory: { x: number; y: number } | null, px
  * 徘徊の枠(本編のステージ1・3・4・5で1ランに1体だけ出るボス級)の中身。'brawler'=固有の幻影「拳鬼」
  * (research/BRAWLER_PHANTOM.md §6・社長指示2026-11-10「出現は徘徊の枠で、亡霊か宇宙飛行が出てる時は出ない。この3人の中で抽選」)。
  */
-export type RunMutantBoss = 'astro' | 'wraith' | 'brawler' | 'none';
+// 'lake'=湖のレアボス(utils/lakeRare・ステージ4だけ・社長指示2026-12-01)。今はボス本体が無く、湖だけが出る。
+export type RunMutantBoss = 'astro' | 'wraith' | 'brawler' | 'lake' | 'none';
 export interface RunPatrolPool {
   /** 拳鬼を抽選に入れるか(拳鬼の出るステージで、ステージ1なら城のボスを一度倒した後=phantomBrawlerStageEligible)。 */
   brawler?: boolean;
+  /** 湖のレアボスを抽選に入れるか(ステージ4だけ=lakeRareStageEligible)。 */
+  lake?: boolean;
 }
 /** 抽選に入る顔ぶれ(並び順は固定=乱数の割り当てが変わらないように。拳鬼は末尾)。 */
-export const runPatrolPool = (pool: RunPatrolPool = {}): Exclude<RunMutantBoss, 'none'>[] =>
-  pool.brawler ? ['astro', 'wraith', 'brawler'] : ['astro', 'wraith'];
+export const runPatrolPool = (pool: RunPatrolPool = {}): Exclude<RunMutantBoss, 'none'>[] => [
+  'astro', 'wraith',
+  ...(pool.brawler ? ['brawler' as const] : []),
+  ...(pool.lake ? ['lake' as const] : []), // 湖のレアボスは末尾(既存3人の並びを変えない)
+];
 /**
  * 1ランに1回だけ引く。RUN_MUTANT_BOSS_CHANCE で枠が開き、開いたら顔ぶれから均等に1人(必ず1人だけ)。
  * 乱数は2回引く(①枠が開くか ②誰か)。拳鬼が抜けている時は従来どおり宇宙飛行群と亡霊の半々。

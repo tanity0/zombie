@@ -37,6 +37,12 @@ describe('拳鬼の出現: 徘徊の枠の抽選(亡霊・宇宙飛行群・拳�
     }
     expect(PICK.map(r => rollRunPatrolSlot({ stageId: 'stage-1', stage1CastleCleared: true }, seq(0, r)))).toEqual(['astro', 'wraith', 'brawler']);
   });
+  it('湖のレアボス(utils/lakeRare)はステージ4だけ顔ぶれの末尾に入る(4人から均等)', () => {
+    expect([0, 0.3, 0.6, 0.9].map(r => rollRunPatrolSlot({ stageId: 'stage-4', stage1CastleCleared: true }, seq(0, r)))).toEqual(['astro', 'wraith', 'brawler', 'lake']);
+    for (const stageId of ['stage-1', 'stage-3', 'stage-5']) {
+      for (let r = 0; r < 1; r += 0.01) expect(rollRunPatrolSlot({ stageId, stage1CastleCleared: true }, seq(0, r))).not.toBe('lake');
+    }
+  });
   it('ステージ1で城のボスを倒していない時は拳鬼を抜く(2人から)', () => {
     for (let r = 0; r < 1; r += 0.01) expect(rollRunPatrolSlot({ stageId: 'stage-1', stage1CastleCleared: false }, seq(0, r))).not.toBe('brawler');
     expect(rollRunPatrolSlot({ stageId: 'stage-1', stage1CastleCleared: false }, seq(0, 0.7))).toBe('wraith');

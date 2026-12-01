@@ -108,7 +108,7 @@ const DsStoryMap: React.FC<{
       { diameter: FACE_D, gap: FACE_GAP, offset: 6 * U, mapW: OPS_MAP_W, mapH: OPS_MAP_H, moreW: 11 * U, markHalf: 3.4 * U, avoid });
   }, [bossFaces, trail, lockedAt, openAt]);
   const svgRef = useRef<SVGSVGElement>(null);
-  const faceHits = useMemo(() => faceSpots.flatMap(s => s.faces.filter(f => BOSS_HEAD_CROPS[f.face.sprite])
+  const faceHits = useMemo(() => faceSpots.flatMap(s => s.faces.filter(f => f.face.unknown || BOSS_HEAD_CROPS[f.face.sprite])
     .map(f => ({ key: f.face.key, stageId: f.face.stageId, x: f.x, y: f.y }))), [faceSpots]);
   // 押せる物=ボスの顔+場所の印(出撃先の印・未解放の四角・行った場所の四角)。同じ場所に複数のステージがある時(ステージ6と EX)は出撃先を先に。
   const stageHits = useMemo<MapStageHit[]>(() => {
@@ -359,7 +359,15 @@ const DsStoryMap: React.FC<{
         )}
         {/* ボスの顔(出会った・倒していない)。頭だけ丸く切り抜く=表(data/bossHeadCrops.ts)の頭の中心・半径で絵を置いて丸で切る。
             明るさは軽く持ち上げて揃える(暗い絵が地図に沈まない)。縁の内側にわずかな光。 */}
-        {faceSpots.length > 0 && <BossFaceDefs idBase={clipBase} />}
+        {faceSpots.length > 0 && (
+          <BossFaceDefs idBase={clipBase}>
+            {/* まだ出会っていない徘徊の「?」の地(中心の冷たい藍 → 外の黒)。 */}
+            <radialGradient id={`${clipBase}-unk`}>
+              <stop offset="0" stopColor="#1c2433" />
+              <stop offset="1" stopColor="#0c0c12" />
+            </radialGradient>
+          </BossFaceDefs>
+        )}
         {(() => {
           // 出る時刻: 地点ごとに間を空け(等間隔にしない)、徘徊はステージ固定の全員が出た後に少し遅らせる。
           let lastFixed = 0;
@@ -383,10 +391,10 @@ const DsStoryMap: React.FC<{
                   strokeOpacity={spotSel ? 0.95 : anySel ? 0.22 : patrolFirst ? 0.9 : 0.5}
                   strokeWidth={spotSel ? 1.3 : patrolFirst ? 1.2 : 0.9} vectorEffect="non-scaling-stroke" />
                 {spot.faces.map(({ face, x, y }, fi) => {
-                  const crop = BOSS_HEAD_CROPS[face.sprite];
-                  if (!crop) return null;
+                  const crop = face.unknown ? null : BOSS_HEAD_CROPS[face.sprite];
+                  if (!crop && !face.unknown) return null;
                   const id = `${clipBase}-f${si}-${fi}`;
-                  const rim = face.rim ?? (face.patrol ? FACE_RIM_PATROL : FACE_RIM); // 孫悟空=レベルの色
+                  const rim = face.unknown ? FACE_RIM_PATROL : face.rim ?? (face.patrol ? FACE_RIM_PATROL : FACE_RIM); // 孫悟空=レベルの色(「?」は色を出さない)
                   const sel = !!pickId && face.stageId === pickId;
                   const w = sel ? 1.5 : face.patrol ? 1.3 : 1;
                   return (
@@ -394,8 +402,22 @@ const DsStoryMap: React.FC<{
                      {/* 選んだステージの顔は減速しながら少し浮いて大きく・明るく・影、ほかの顔は沈む(index.css .ds-map-face-pop)。 */}
                      <g className={`ds-map-face-pop${sel ? ' is-sel' : anySel ? ' is-sink' : ''}`}
                        style={{ transformOrigin: `${x}px ${y}px`, ['--lift' as string]: `${spot.below ? FACE_LIFT : -FACE_LIFT}px` }}>
-                      <BossHeadFace idBase={clipBase} clipId={id} x={x} y={y} r={FACE_R} sprite={face.sprite} crop={crop} />
-                      {/* 外の印: 一部欠けた細い弧+上の小さな刻み。徘徊は暗い血の赤でゆっくり明滅(NEXT の菱形と同じ加減速)。 */}
+                      {crop ? <BossHeadFace idBase={clipBase} clipId={id} x={x} y={y} r={FACE_R} sprite={face.sprite} crop={crop} />
+                        : (
+                          // まだ出会っていない徘徊の1人(社長指示2026-12-01): 顔と同じ大きさの丸に、冷たい藍の放射の地・水面のような同心の楕円2本・
+                          // 縁の内側の光・暗い縁、中に少し傾けた「?」(書体と縁取りは場所の名と同じ textProps・色は生成りに寄せる)。
+                          <>
+                            <circle cx={x} cy={y} r={FACE_R} fill={`url(#${clipBase}-unk)`} />
+                            <ellipse cx={x} cy={y} rx={FACE_R * 0.8} ry={FACE_R * 0.36} fill="none" stroke="#c9d6ea" strokeOpacity={0.18} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+                            <ellipse cx={x} cy={y} rx={FACE_R * 0.55} ry={FACE_R * 0.25} fill="none" stroke="#c9d6ea" strokeOpacity={0.18} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+                            <circle cx={x} cy={y} r={FACE_R} fill={`url(#${clipBase}-glow)`} />
+                            <circle cx={x} cy={y} r={FACE_R} fill="none" stroke="rgba(7,6,13,0.9)" strokeWidth={2.2} vectorEffect="non-scaling-stroke" />
+                            <text x={x} y={y + 6 * U} fontSize={17 * U} textAnchor="middle" fill="rgba(220,214,196,0.9)"
+                              transform={`rotate(-6 ${x} ${y})`} {...textProps}>?</text>
+                          </>
+                        )}
+                      {/* 外の印: 一部欠けた細い弧+上の小さな刻み。徘徊は暗い血の赤でゆっくり明滅(NEXT の菱形と同じ加減速)。
+                          「?」(まだ出会っていない徘徊)も同じ血の赤の明滅のまま(孫悟空のレベルの色は出さない)。 */}
                       {/* 選んだ顔は弧を太く・白寄りに。PC でカーソルを乗せた顔は弧を少し濃く(徘徊は明滅が勝つので変えない)。 */}
                       <g stroke={sel ? FACE_RIM_SEL : rim} fill="none"
                         style={face.patrol && !sel ? { strokeOpacity: 1 } : { strokeOpacity: sel ? 1 : hoverKey === face.key ? 0.9 : 0.72, transition: 'stroke-opacity 120ms cubic-bezier(0.2, 0.7, 0.3, 1)' }}>

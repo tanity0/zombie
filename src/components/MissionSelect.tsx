@@ -189,7 +189,7 @@ import { archiveRecordGroups } from '../utils/archiveRecordGroups'; // 資料室
 import { buildBossStoryGroups, BOSS_STORY_ARCHIVE_ALL, loadReadBossStories, markBossStoryRead } from '../utils/bossStoryArchive'; // 資料室「特殊変異体」(社長指示2026-11-16「ボス全種にバックストーリー」)
 import { BossStoryShelf, BossStoryBody } from './BossStoryShelf';
 import { loadKenkiArchive } from '../utils/kenkiArchive'; // 資料室の孫悟空の欄=倒した時の名前と討伐の記録(社長指示2026-11-27)
-import { ensureSortiePatrolPlan, type SortiePatrolPlan } from '../utils/sortiePatrolPlan';
+import { ensureSortiePatrolPlan, patrolBossStages, type SortiePatrolPlan } from '../utils/sortiePatrolPlan';
 import { mapBossFaces, PATROL_MAP_BOSS, stageFixedMapBossCandidates } from '../utils/sortieMapBosses';
 import { OPS_MAP_PLACES } from '../data/opsMapPlaces';
 // ユニーク武器システム(UNIQUE_WEAPONS.md §11-6): 装備設定画面の「銃スロット」欄+開発施設の棚。
@@ -592,7 +592,16 @@ const sortieableStages = (cleared: Set<string>): { mains: typeof STAGES; exs: ty
 
 // 確認用(research/SORTIE_MAP_BOSS_ICONS.md・撮影用): `?mapbossdemo=1` で、地図に出し得る全ボスを「出会った・倒していない」扱いにし、
 // 全ステージを出撃できる扱いにし、徘徊の枠の抽選を毎回「枠が開く」で引き直す。製品挙動は不変(パラメータ無しなら何もしない)。
-const MAP_BOSS_DEMO = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mapbossdemo') === '1';
+// `?mapbossdemo=2` は同じ扱いで、徘徊の枠だけ「まだ出会っていない」=顔の代わりの「?」を見る(社長指示2026-12-01)。
+// `?mapbosspatrol=astro|wraith|brawler|lake` を足すと、枠の1人をその人に決める(出られる最初のステージ)。
+const MAP_BOSS_DEMO_PARAM = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('mapbossdemo') : null;
+const MAP_BOSS_DEMO = MAP_BOSS_DEMO_PARAM === '1' || MAP_BOSS_DEMO_PARAM === '2';
+const MAP_BOSS_DEMO_UNMET = MAP_BOSS_DEMO_PARAM === '2';
+const MAP_BOSS_DEMO_PATROL = (() => {
+  if (!MAP_BOSS_DEMO || typeof window === 'undefined') return null;
+  const v = new URLSearchParams(window.location.search).get('mapbosspatrol');
+  return v === 'astro' || v === 'wraith' || v === 'brawler' || v === 'lake' ? v : null;
+})();
 
 const MissionSelect: React.FC<MissionSelectProps> = ({ onStartGame, onStartBenchmark, initialScreen, onStartPractice, onReplayOpening }) => {
   // 小窓のポータル先: PC の拡大の包みの中(包みの外=body)。fixed の基準も包み=ゲームの枠になる(段3-2 品質監査 A-2)。
@@ -650,17 +659,23 @@ const MissionSelect: React.FC<MissionSelectProps> = ({ onStartGame, onStartBench
   }, [cleared]);
   useEffect(() => {
     if (!homeShown) return;
-    setPatrolPlan(ensureSortiePatrolPlan({
+    const rollIn = {
       sortieableStageIds: [...sortieableIds],
       stage1CastleCleared: MAP_BOSS_DEMO || getCastleBossCleared('stage-1'),
       forceOpen: MAP_BOSS_DEMO,
-    }, Math.random, MAP_BOSS_DEMO));
+    };
+    if (MAP_BOSS_DEMO_PATROL) { // 確認用: 枠の1人を決め打ち(保存はしない)
+      const st = patrolBossStages(MAP_BOSS_DEMO_PATROL, rollIn)[0];
+      setPatrolPlan(st ? { boss: MAP_BOSS_DEMO_PATROL, stageId: st } : { boss: 'none' });
+      return;
+    }
+    setPatrolPlan(ensureSortiePatrolPlan(rollIn, Math.random, MAP_BOSS_DEMO));
   }, [homeShown, sortieableIds]);
   // 地図に出す顔(§2)。作戦室を開いた時だけ計算する(毎フレームの購読はしない)。
   const mapFaces = useMemo(() => {
     if (!homeShown) return [];
     const demoKeys = MAP_BOSS_DEMO
-      ? new Set([...stageFixedMapBossCandidates().map(f => f.key), ...Object.values(PATROL_MAP_BOSS).map(p => p.key)])
+      ? new Set([...stageFixedMapBossCandidates().map(f => f.key), ...(MAP_BOSS_DEMO_UNMET ? [] : Object.values(PATROL_MAP_BOSS).map(p => p.key))])
       : null;
     return mapBossFaces({
       encountered: demoKeys ?? loadEncounteredBosses(),

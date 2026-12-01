@@ -2,9 +2,11 @@
 //
 // 載せる条件:
 //   A. ステージ固定のボス(PRACTICE_SLOTS の reachable:true の枠)→ 「出会った記録あり・倒した記録なし」の時、その枠のステージの場所
-//   B. 徘徊の枠(宇宙飛行群・亡霊・拳鬼)→ 作戦室の抽選で確定した時だけ、確定したステージの場所(出撃できて地図に場所がある限り)。
-//      ★出会った/倒したは見ない(孫悟空=社長指示2026-11-20「倒すと強くなって戻ってくる=選ばれたら必ず出す」、
+//   B. 徘徊の枠(宇宙飛行群・亡霊・拳鬼・湖のレアボス)→ 作戦室の抽選で確定した時だけ、確定したステージの場所(出撃できて地図に場所がある限り)。
+//      ★倒したは見ない(孫悟空=社長指示2026-11-20「倒すと強くなって戻ってくる=選ばれたら必ず出す」、
 //        宇宙飛行群・亡霊も同じ扱い=社長裁定2026-11-27)。
+//      ★まだ出会っていない人は顔の代わりに「?」(unknown・社長指示2026-12-01「まだ出会ってない徘徊や孫悟空が出現決定した際には、
+//        『?』でアイコン表示。次に作るレアボスもこれ」)。湖のレアボスは絵も出会いの記録もまだ無い=いつも「?」。
 //      孫悟空はその時のレベルの色(弧の色)と名前(札)で出す(顔の絵は kenki-idle のまま・色と名前は utils/kenkiLevel の1か所)。
 // 照らすキーは encounterSlotKey(城ボス=giantbat@stage-N 等)。PRACTICE_SLOTS の slotKey(…@practice)では照らさない。
 // ハンター・死神(使者を含む)・変異塊・英雄・解放軍群は、どんな状態でも載せない(型の除外一覧で明示)。
@@ -13,17 +15,23 @@ import { PRACTICE_SLOTS } from './bossPractice';
 import { bossIconName } from './bossIcon';
 import { OPS_MAP_PLACES } from '../data/opsMapPlaces';
 import type { RunMutantBoss } from './wraithScript';
+import { LAKE_RARE_ENCOUNTER_KEY } from './lakeRare';
 import type { SortiePatrolPlan } from './sortiePatrolPlan';
 import { kenkiLevelLook, type KenkiLevel } from './kenkiLevel';
 
 /** 地図に載せない型(reachable を将来変えても漏れないように明示)。 */
 export const MAP_BOSS_EXCLUDED_TYPES: readonly EnemyType[] = ['hunter', 'reaper', 'hangedman', 'lab-crawler', 'mutant-hero', 'mutant-liberty'];
 
-/** 徘徊の枠の1人 → 記録のキー・型・絵の名前。 */
-export const PATROL_MAP_BOSS: Readonly<Record<Exclude<RunMutantBoss, 'none'>, { key: string; type: EnemyType; sprite: string }>> = {
+/** 徘徊の枠の1人 → 記録のキー・型・絵の名前(湖のレアボスは絵も型もまだ無い=PATROL_MAP_UNKNOWN_ONLY)。 */
+export const PATROL_MAP_BOSS: Readonly<Record<Exclude<RunMutantBoss, 'none' | 'lake'>, { key: string; type: EnemyType; sprite: string }>> = {
   astro: { key: 'mutant-astro', type: 'mutant-astro', sprite: 'mutant-astro' },
   wraith: { key: 'mutant-wraith', type: 'mutant-wraith', sprite: 'mutant-wraith' },
   brawler: { key: 'phantom-brawler', type: 'guardian-phantom', sprite: 'kenki-idle' },
+};
+
+/** 徘徊の枠のうち、絵が無く「?」だけで出る人 → 記録のキー。 */
+export const PATROL_MAP_UNKNOWN_ONLY: Readonly<Record<'lake', { key: string }>> = {
+  lake: { key: LAKE_RARE_ENCOUNTER_KEY },
 };
 
 export interface MapBossFace {
@@ -38,6 +46,8 @@ export interface MapBossFace {
   label?: string;
   /** 外の弧の色(省略=徘徊の血の赤)。孫悟空はレベルの色(Lv1 は省略)。 */
   rim?: string;
+  /** まだ出会っていない徘徊の1人: 顔の代わりに「?」を出す(名前・レベルの色は出さない)。sprite は空でもよい。 */
+  unknown?: boolean;
 }
 
 /** 孫悟空のレベルの色 → 地図の弧の色(体の色と同じ並び: 青/紫/赤/金)。 */
@@ -76,11 +86,18 @@ export const mapBossFaces = (input: MapBossInput): MapBossFace[] => {
   const out = stageFixedMapBossCandidates().filter(f => input.encountered.has(f.key) && !input.defeated.has(f.key) && placed(f.stageId));
   const p = input.patrol;
   if (p && p.boss !== 'none' && p.stageId) {
+    if (p.boss === 'lake') {
+      // 湖のレアボス: 絵も出会いの記録もまだ無い=いつも「?」。
+      if (placed(p.stageId)) out.push({ key: PATROL_MAP_UNKNOWN_ONLY.lake.key, stageId: p.stageId, sprite: '', patrol: true, unknown: true });
+      return out;
+    }
     const pb = PATROL_MAP_BOSS[p.boss];
     const isKenki = p.boss === 'brawler';
-    // 徘徊は出会い・撃破を見ない(選ばれたら、場所がある限り出す)。
+    // 徘徊は撃破を見ない(選ばれたら、場所がある限り出す)。まだ出会っていなければ「?」(名前・レベルの色は出さない)。
     if (!MAP_BOSS_EXCLUDED_TYPES.includes(pb.type) && placed(p.stageId)) {
-      if (isKenki) {
+      if (!input.encountered.has(pb.key)) {
+        out.push({ key: pb.key, stageId: p.stageId, sprite: pb.sprite, patrol: true, unknown: true });
+      } else if (isKenki) {
         const look = kenkiLevelLook(input.kenkiLevel ?? 1);
         out.push({ key: pb.key, stageId: p.stageId, sprite: pb.sprite, patrol: true, label: look.name, ...(look.tint ? { rim: KENKI_MAP_RIM[look.tint] } : {}) });
       } else out.push({ key: pb.key, stageId: p.stageId, sprite: pb.sprite, patrol: true });
