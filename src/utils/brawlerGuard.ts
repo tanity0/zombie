@@ -86,7 +86,7 @@ export const brawlerGuardKnockDir = (
  * 新しい光線を足したら: ①ここへ1行 ②その更新の満了の条件へ takeBrawlerBeamCut を足す(brawlerGuard.test.ts が漏れを止める)。
  * ※1回の命中で終わる光線(城ボスの三連射・天使の槍など pumpkinBlasts の beam 印)は撃ち続けない=中断するものが無いので載せない。
  */
-export const BRAWLER_CUT_BEAMS: readonly { field: 'bossState' | 'aiPhase'; state: string; moves: readonly string[]; who: string; rest: string }[] = [
+export const BRAWLER_CUT_BEAMS: readonly { field: 'bossState' | 'aiPhase' | 'lakeLord'; state: string; moves: readonly string[]; who: string; rest: string }[] = [
   { field: 'bossState', state: 'laser-fire', moves: ['mimir-laser', 'br-laser'], who: 'ミーミル/バス停のレーザー', rest: 'laser-recover(ミーミルの旧挙動は chase)' },
   { field: 'bossState', state: 'wheel-fire', moves: ['mimir-wheel'], who: 'ミーミルの回る光輪', rest: 'wheel-recover' },
   { field: 'bossState', state: 'ring-active', moves: ['suriel-ring'], who: 'スリエルの環の射出', rest: 'ring-recover' },
@@ -94,6 +94,8 @@ export const BRAWLER_CUT_BEAMS: readonly { field: 'bossState' | 'aiPhase'; state
   { field: 'bossState', state: 'idol-snipe', moves: ['idol-snipe'], who: 'アイドルの狙撃', rest: 'idol-snipe-recover' },
   { field: 'bossState', state: 'bm-snipe', moves: ['bm-snipe'], who: '賞金首(近接)の懲罰狙撃', rest: 'bm-snipe-recover' },
   { field: 'aiPhase', state: 'g-sweepbeam-active', moves: ['g-sweepbeam'], who: '城ボス(ステージ5)の掃射', rest: 'g-sweepbeam-recover' },
+  // 湖の主は州を Enemy.lakeLord.phase に持つ('jet' は溜めも含むが、溜めの間は判定が出ない=受けも中断の合図も起きない)。
+  { field: 'lakeLord', state: 'jet', moves: ['lake-jet'], who: '湖の主の水鉄砲', rest: 'stand(技の後の休み)' },
 ];
 const BEAM_MOVES = new Set(BRAWLER_CUT_BEAMS.flatMap(b => b.moves));
 
@@ -101,8 +103,8 @@ const BEAM_MOVES = new Set(BRAWLER_CUT_BEAMS.flatMap(b => b.moves));
 export const isBrawlerBeamMove = (moveKey: string | undefined): boolean => moveKey !== undefined && BEAM_MOVES.has(moveKey);
 
 /** その敵はいま光線を撃っている最中か(=中断してよい状態)。溜め・休み・気絶の間は false。 */
-export const isBrawlerBeamFiring = (e: Pick<Enemy, 'bossState' | 'aiPhase'>): boolean =>
-  BRAWLER_CUT_BEAMS.some(b => (b.field === 'bossState' ? e.bossState : e.aiPhase) === b.state);
+export const isBrawlerBeamFiring = (e: Pick<Enemy, 'bossState' | 'aiPhase' | 'lakeLord'>): boolean =>
+  BRAWLER_CUT_BEAMS.some(b => (b.field === 'bossState' ? e.bossState : b.field === 'lakeLord' ? e.lakeLord?.phase : e.aiPhase) === b.state);
 
 /**
  * 中断する相手の id。beam=光線の受け(盾としての受け kind 'beam' か、上の技キー)の時だけ。
@@ -110,7 +112,7 @@ export const isBrawlerBeamFiring = (e: Pick<Enemy, 'bossState' | 'aiPhase'>): bo
  */
 export const brawlerBeamCutTarget = (
   beam: boolean, sources: readonly BrawlerGuardSource[],
-  enemies: readonly (Pick<Enemy, 'id' | 'type' | 'bossState' | 'aiPhase'>)[],
+  enemies: readonly (Pick<Enemy, 'id' | 'type' | 'bossState' | 'aiPhase' | 'lakeLord'>)[],
 ): string | null => {
   if (!beam) return null;
   for (const s of sources) {

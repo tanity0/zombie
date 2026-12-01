@@ -10,7 +10,7 @@
 //  メイルシュトローム(紫)=溜めの始まり(at)に湖全体の紫が外から内へ、maelAt で消え切って渦が始まる。渦の5秒は縁に紫。
 //  水鉄砲(紫・カラオケ塗りの例外)=溜めの始まり(at)に線が出て、fireAt で塗り切って撃つ。
 import type { Enemy } from '../types/game';
-import { useGameStore, currentFriendlyShield, noteShieldBeam, type PumpkinBlast } from '../store/gameStore';
+import { useGameStore, currentFriendlyShield, noteShieldBeam, takeBrawlerBeamCut, type PumpkinBlast } from '../store/gameStore';
 import { splitBeamAtShield, beamStripsHit } from '../world/shieldBlock';
 import { playSfx } from '../audio/audioManager';
 import { bossLowHpCdMult } from './bossLowHpCd';
@@ -363,7 +363,8 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
         patch.heroFaceX = (ll.aim?.x ?? pcx) >= b.x ? 1 : -1;
         break;
       }
-      if (gt < fireAt + LAKE_LORD_JET_FIRE_MS) {
+      // 格闘の構えで受けられたら中断(research/BRAWLER.md §12-3d)=普通に撃ち終えた時と同じ休みへ。紫の予告・水色の帯は同じフレームで消える。
+      if (gt < fireAt + LAKE_LORD_JET_FIRE_MS && !takeBrawlerBeamCut(e.id, gt)) {
         const ax = (ll.aim?.x ?? pcx) - b.x, ay = (ll.aim?.y ?? pcy) - b.y;
         const al = Math.hypot(ax, ay) || 1;
         const ux = ax / al, uy = ay / al;

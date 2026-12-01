@@ -81,7 +81,7 @@ describe('構えの成立の効果(§12-3d)', () => {
 
 describe('光線の中断(社長指示2026-11-10「光線防いだら中断させたい」)', () => {
   it('どの受けが光線か: 被弾の技キーが撃ち続ける光線のもの', () => {
-    for (const k of ['mimir-laser', 'mimir-wheel', 'br-laser', 'bm-snipe', 'idol-snipe', 'suriel-ring', 'g-sweepbeam']) expect(isBrawlerBeamMove(k), k).toBe(true);
+    for (const k of ['mimir-laser', 'mimir-wheel', 'br-laser', 'bm-snipe', 'idol-snipe', 'suriel-ring', 'g-sweepbeam', 'lake-jet']) expect(isBrawlerBeamMove(k), k).toBe(true);
     for (const k of [undefined, 'g-trishot', 'mimir-bite', 'idol-punch']) expect(isBrawlerBeamMove(k), String(k)).toBe(false);
   });
   it('中断してよい状態: 撃っている最中だけ(溜め・休み・気絶の間は中断しない)', () => {
@@ -92,6 +92,9 @@ describe('光線の中断(社長指示2026-11-10「光線防いだら中断さ�
       expect(isBrawlerBeamFiring({ bossState: st } as unknown as Enemy), st).toBe(false);
     }
     expect(isBrawlerBeamFiring({ aiPhase: 'g-sweepbeam-windup' } as Enemy)).toBe(false);
+    // 湖の主は州を lakeLord.phase に持つ(水鉄砲=jet)。休み・潜行は中断しない。
+    expect(isBrawlerBeamFiring({ lakeLord: { phase: 'jet' } } as unknown as Enemy)).toBe(true);
+    for (const ph of ['stand', 'sub', 'dash', 'mael']) expect(isBrawlerBeamFiring({ lakeLord: { phase: ph } } as unknown as Enemy), ph).toBe(false);
   });
   it('中断する相手: 光線の受けで、持ち主が撃っている最中の時だけ。個体が分からなければ同じ型で撃っている1体', () => {
     const enemies = [
@@ -124,13 +127,13 @@ describe('光線の中断の配線の漏れ止め', () => {
   const entries = Object.entries(SOURCES);
   it('noteShieldBeam を呼ぶファイルは全て takeBrawlerBeamCut を読む', () => {
     const callers = entries.filter(([, src]) => /noteShieldBeam\(/.test(src));
-    // useGameLoop(ミーミルのレーザー・光輪)・gameStore(城ボスの掃射)・angelBossTick(スリエル)・bountyTick(バス停・懲罰狙撃)・idolTick(狙撃)
-    expect(callers.map(([k]) => k.split('/').pop()).sort()).toEqual(['angelBossTick.ts', 'bountyTick.ts', 'gameStore.ts', 'idolTick.ts', 'useGameLoop.ts']);
+    // useGameLoop(ミーミルのレーザー・光輪)・gameStore(城ボスの掃射)・angelBossTick(スリエル)・bountyTick(バス停・懲罰狙撃)・idolTick(狙撃)・lakeLordTick(湖の主の水鉄砲)
+    expect(callers.map(([k]) => k.split('/').pop()).sort()).toEqual(['angelBossTick.ts', 'bountyTick.ts', 'gameStore.ts', 'idolTick.ts', 'lakeLordTick.ts', 'useGameLoop.ts']);
     for (const [k, src] of callers) expect(/takeBrawlerBeamCut\(/.test(src), k).toBe(true);
   });
   it('noteShieldBeam の呼び出しの数=撃ち続ける光線の数(増えたら表と中断の配線を足す)', () => {
     const calls = entries.reduce((n, [, src]) => n + (src.match(/noteShieldBeam\(/g)?.length ?? 0), 0);
-    // 表は7行。'laser-fire' はミーミルとバス停の2つの更新が持つ(+1)。
+    // 表は8行。'laser-fire' はミーミルとバス停の2つの更新が持つ(+1)。
     // スリエルの2本目(社長指示2026-11-30「0.5秒ずらして」)は自分の行('ring2-tail')を持ち、2本目の判定は1つの関数
     // (fireRing2Beam=noteShieldBeam 1か所)が 'ring-active' と 'ring2-tail' の両方から呼ばれる。
     expect(calls).toBe(BRAWLER_CUT_BEAMS.length + 1);

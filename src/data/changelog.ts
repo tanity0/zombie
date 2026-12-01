@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6027', items: ['湖の主の水流も、ほかの光線と同じく格闘の構えで受け止めて断ち切れる']},
   { version: '0.25.6026', items: ['ボスに近づくと、カメラがぐっと寄ってボスの巨体が画面いっぱいに迫る。湖の主との戦いでも、主が画面の真ん中に大きく映る']},
   { version: '0.25.6025', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6024', items: [

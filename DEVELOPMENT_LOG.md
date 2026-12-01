@@ -1,5 +1,10 @@
 # Development Log
 
+## v0.25.6027 — 湖の主の水鉄砲を格闘の構えの光線中断の対象へ(配線漏れ)【2026-12-01 21:41 JST】
+- v0.25.6022 で水鉄砲が noteShieldBeam を呼びながら中断(takeBrawlerBeamCut)と表の行が無く、`brawlerGuard.test` の漏れ止め2件が落ちていた。区分の考え方(同じ動作=撃ち続ける光線には全部付ける)で配線。
+- `brawlerGuard.ts`: 表の field に 'lakeLord'(Enemy.lakeLord.phase)、行 `{state:'jet', moves:['lake-jet']}`。`lakeLordTick.ts`: 撃っている間に takeBrawlerBeamCut を読み、中断で aim/fireAt を消して休みへ(予告と帯は同じフレームで消える・CD は普通に終えた時と同じ)。'jet' は溜めも同じ州だが、受けも合図も撃つ間しか起きない=実際は撃っている最中だけ中断。
+- 検証: typecheck 0 / eslint 0 / brawlerGuard 24件・lakeLordScript 40件通過。src/utils+store 全体の既存の落ち5件(moveReaction/shieldMastery/thorNihil)は v0.25.6026 そのままでも同じ。
+
 ## v0.25.6026 — ボス戦のカメラを「見切れるか見切れないか」まで寄せる(湖の主を含む)【2026-12-01 21:31 JST】
 - 社長「ボス全体的にですが、見切れるか見切れないかくらい寄って欲しい。ボスの大きさが伝わらない。」「それ主が下にいるからでしょ」。
 - 測定: 近くのボスが小さかった原因は「足元=等倍」の上限(v0.25.2947の裁定)。中距離・遠距離はすでに絵の端が画面の端に当たっていた。湖の主は湖の横幅を入れる0.40に張り付き、主が手前の霧の下にいた。
