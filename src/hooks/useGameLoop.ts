@@ -607,6 +607,8 @@ import { setReliefProgramDebug } from '../utils/reliefProgramState';
 import { selectGateProgram, type GateProgram, type GateProgramId } from '../utils/gateProgram';
 import { setGateProgramDebug } from '../utils/gateProgramState';
 import { stageAggroFor, riseTauSForAggro, boredStartMsForAggro, gateMaxRungClampForAggro, STAGE_AGGRO_DEFAULT } from '../utils/stageAggro';
+import { castlePresent } from '../utils/castlePresence'; // 湖をボス城に重ねない
+import { CASTLE_FOOT_OFFSET_Y, CASTLE_ART_HALF_W } from '../world/artRects';
 import { getSelectedStageId, getWallMeta, setWallMeta, emptyGateMeta, recordChronicle, recordChronicleGlobalFirst, updateStoryFlags, getCastleBossCleared } from '../data/progress';
 import { exposeKomaLog, logKomaSummary } from '../utils/komaLog';
 // 二人組の確定会話(統合正本)と遭遇のみ設定。ストーリーボス(M7/EX)の終幕分岐はサブ3本完了を参照。
@@ -10690,6 +10692,10 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   farBackdrop: lst.farBackdrop, labTheme, corridorMode: lst.corridorMode,
                   m0AdvanceLimitX: lst.m0AdvanceLimitX, m0LeftLimitX: lst.m0LeftLimitX, corridorRunInActive: lst.corridorRunInActive,
                 },
+                // ステージのボス城は沈めない(ボス戦の場所・壁)=湖の方を城から外す(社長指示2026-12-01「湖にはオブジェクトを置かないでください」)。
+                avoid: castlePresent({ stageId: getSelectedStageId() ?? '', farBackdrop: lst.farBackdrop, stageTheme: lst.stageTheme, corridorMode: lst.corridorMode })
+                  && lst.castleEvent.collapsedAt === undefined
+                  ? [{ x: lst.castleEvent.x, y: lst.castleEvent.y + CASTLE_FOOT_OFFSET_Y, halfW: CASTLE_ART_HALF_W }] : [],
               });
               const lake: LakeState = { cx: at.cx, cy: at.cy, r: at.r, at: newGameTime };
               useGameStore.setState({ lake });

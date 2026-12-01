@@ -625,7 +625,7 @@ import { TREE_VISUAL_SCALE, TREE_BOX_W, TREE_BOX_H, LEAFY_TREE_SKINS, STAGE3_TRE
 import { cityPropsInRegion, cityPropDef, STAGE_PROPS, CITY_ZONE } from '../world/cityProps';
 import { forestFlowersInRegion, FLOWER_ZONE, FLOWER_DISPLAY_H } from '../world/forestDecor';
 import { WeatherWetLayer, type WetActor, type WetLake, type WetLandscape, type WetLight, type WetTree } from './weatherWet';
-import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
+import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
 import { mimirLaserFill01 as lakeJetFill01 } from '../utils/mimirLaserTrack';
 import { lakeClearingNow, lakeSinkStartMs, lakeSinkK, LAKE_SINK_MS } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
 import { treesSunkByLake } from '../world/trees';
@@ -18442,7 +18442,30 @@ export class PixiScene {
     const { rx, ry } = lakeRadii(lk.r);
     const z = s.viewZoom;
     const skyAlpha = LAKE_SKY_ALPHA + lakeSkySway(s.gameTime) + (z > 0 && z < LAKE_SKY_ZOOM_OUT ? LAKE_SKY_ZOOM_OUT_ADD : 0);
-    return { id: String(lk.at), x: lk.cx, y: lk.cy, rx, ry, sx: pose.scaleX * ds, sy: pose.scaleY * ds, a: pose.alpha * da, elapsedMs, skyAlpha, dry: !!dry };
+    // メイルシュトロームの超常の見せ方の強さ(湖の絵の上下の振動・湖の上だけの雨)。画面px の振れは world px へ割り戻す(引きでも画面で同じ振れ)。
+    const fx = this.lakeMaelFxNow(s);
+    const zw = this.L.worldGroup.scale.x > 0 ? this.L.worldGroup.scale.x : 1;
+    const quake = fx > 0.001 ? { dy: lakeMaelQuakePx(Date.now(), fx) / zw, a: LAKE_MAEL_QUAKE_ALPHA * fx } : undefined;
+    return { id: String(lk.at), x: lk.cx, y: lk.cy, rx, ry, sx: pose.scaleX * ds, sy: pose.scaleY * ds, a: pose.alpha * da, elapsedMs, skyAlpha, dry: !!dry,
+      quake, rain: fx > 0.001 && !dry ? fx : 0 };
+  }
+  /** メイルシュトロームの見せ方の強さの記録(段を出た後に慣性で止めるため=止み始めの強さとゲーム時刻)。 */
+  private lakeMaelFx: { level: number; gt: number; out: boolean } | null = null;
+  /** このフレームのメイルシュトロームの見せ方の強さ(0..1・utils/lakeLordScript の lakeMaelFxLevel / lakeMaelFxFade)。 */
+  private lakeMaelFxNow(s: ReturnType<typeof useGameStore.getState>): number {
+    const e = s.enemies.find(q => q.type === 'lake-lord' && q.lakeLord && !isCorpse(q));
+    const ll = e?.lakeLord;
+    const gt = s.gameTime;
+    if (ll && ll.phase === 'mael' && ll.maelAt !== undefined) {
+      const lv = lakeMaelFxLevel(gt - ll.at, ll.maelAt - ll.at);
+      if (lv > 0) { this.lakeMaelFx = { level: lv, gt, out: false }; return lv; }
+    }
+    const m = this.lakeMaelFx;
+    if (!m) return 0;
+    if (!m.out) { m.out = true; m.gt = gt; } // 段を出た(渦が終わった・取りやめ・倒された)瞬間から止み始める
+    const v = lakeMaelFxFade(m.level, gt - m.gt);
+    if (v <= 0) this.lakeMaelFx = null;
+    return v;
   }
   /** 雨の場面の雷(雨の層が初めて出た時に作る・utils/weatherThunder.ts)。 */
   private thunder: WeatherThunderLayer | null = null;
@@ -31811,7 +31834,8 @@ export class PixiScene {
       // research/WRAITH_MUTANT.md §8 A3: 亡霊のワープ(薄れて消える→反対側に薄れて現れる)も同じ「そこに居ない」の濃さ(本体・影・光)。
       * (e.type === 'mutant-wraith' ? wraithWarpState(gameTime, e.wraithWarpOutAt).alpha : 1)
       // research/LAKE_LORD.md §8-17: 湖の主は水上に出ている量で濃さ(潜り切ったら0=本体・影・投影影・光を全部切る)。
-      * (e.type === 'lake-lord' && e.lakeLord && !isCorpse(e) ? lakeLordLook(e.lakeLord, gameTime).alpha : 1);
+      // 立ち絵と触手を同時に出さない: 潜行の段(潜行・メイルシュトローム・散弾・突き上げの追い)は浮上の量に関わらず0(lakeLordStandAlpha)。
+      * (e.type === 'lake-lord' && e.lakeLord && !isCorpse(e) ? lakeLordStandAlpha(e.lakeLord, gameTime) : 1);
     // PACING_PUZZLE.md §6.38 B1(賞金首): 滞在1分満了+帰巣完了後のフェード退場(hunterLeaveFadeと同型)。
     const bountyDepartFade = e.bountyDepartAt !== undefined
       ? Math.max(0, 1 - (gameTime - e.bountyDepartAt) / BOUNTY_DEPART_FADE_MS)
@@ -50794,7 +50818,8 @@ export class PixiScene {
     const ll = e.lakeLord;
     const lk = lakeLordTentLook(ll, gameTime, lakeLordSeed(e.id));
     const base = this.sheetSlices(LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES)?.[lk.frame] ?? null;
-    if (!base || lk.alpha <= 0) { if (sp) sp.visible = false; return; }
+    // 立ち絵が少しでも見えている間は出さない(同じ1体の別の姿=2体に見せない・lakeLordTentAlpha)。
+    if (!base || lakeLordTentAlpha(ll, gameTime, lakeLordSeed(e.id)) <= 0) { if (sp) sp.visible = false; return; }
     // 錨=触手の根元(社長指示2026-12-01「触手の下にくっついてないと」): 根元(ll.tentRoot)は泳ぐ姿の頭の上へ制御が付けている。左右を返しても根元は動かない。
     if (!sp) { sp = new Sprite(base); this.lakeTentSp = sp; }
     sp.anchor.set(LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V);
@@ -51054,9 +51079,14 @@ export class PixiScene {
           else { g.moveTo(pts[0], pts[1]); for (let k = 2; k < pts.length; k += 2) g.lineTo(pts[k], pts[k + 1]); g.stroke({ width: 4, color: 0xe9d5ff, alpha: 0.42 }); }
         }
         const cr = rx * 0.18;
-        if (pf) projEllipse(g, pf, lake.cx, lake.cy, cr, cr * (ry / rx), spin, { color: 0x120a24, alpha: 0.55 }); else g.ellipse(lake.cx, lake.cy, cr, cr * (ry / rx)).fill({ color: 0x120a24, alpha: 0.55 });
+        // 芯は地面に寝た湖と同じ縦横比の楕円(回さない=回すと縦長に立って見える)。回る向きは下の弧で見せる。
+        if (pf) projEllipse(g, pf, lake.cx, lake.cy, cr, cr * (ry / rx), 0, { color: 0x120a24, alpha: 0.55 }); else g.ellipse(lake.cx, lake.cy, cr, cr * (ry / rx)).fill({ color: 0x120a24, alpha: 0.55 });
         const ca = spin * 2.2;
-        if (pf) projArcLine(g, pf, lake.cx, lake.cy, cr * 0.8, ca, ca + 1.6, { width: 3, color: 0x6d28d9, alpha: 0.6 });
+        if (pf) { // 芯の縁を回る弧も芯と同じ縦横比(地面に寝た楕円の上を回る)
+          const arc: number[] = [];
+          for (let k = 0; k <= 12; k++) { const aa = ca + (1.6 * k) / 12; arc.push(lake.cx + Math.cos(aa) * cr * 0.8, lake.cy + Math.sin(aa) * cr * 0.8 * (ry / rx)); }
+          projLine(g, pf, arc, { width: 3, color: 0x6d28d9, alpha: 0.6 });
+        }
         else g.ellipse(lake.cx + Math.cos(ca) * cr * 0.55, lake.cy + Math.sin(ca) * cr * 0.55 * (ry / rx), cr * 0.25, cr * 0.12).fill({ color: 0x6d28d9, alpha: 0.6 });
       }
     }

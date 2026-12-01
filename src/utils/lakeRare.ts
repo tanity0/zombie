@@ -12,7 +12,7 @@
 // - 描く所: pixi/lakeLayer.ts(読むだけ・地面の層の一番下)。
 // ボス本体(湖の主)は utils/lakeLordScript・lakeLordTick。湖が出た瞬間に useGameLoop の spawnLakeRareBoss が出す。
 import { clampRectToPlayableArea, type PlayableAreaCtx } from '../world/playableArea';
-import { LAKE_AREA_ASPECT } from '../world/lakeArea';
+import { LAKE_AREA_ASPECT, lakeContains } from '../world/lakeArea';
 
 /** 出られるステージ(ステージ4だけ)。 */
 export const LAKE_RARE_STAGES: readonly string[] = ['stage-4'];
@@ -95,7 +95,14 @@ export interface LakePlacementInput {
   ctx: PlayableAreaCtx;
   /** 止まっている時に左右を選ぶ乱数(注入)。 */
   rng: () => number;
+  /**
+   * 湖の中に入れてはいけない物(足元の点と横の半幅)。ステージのボス城(沈めない=ボス戦の場所)など。
+   * 湖がこれを含む時は反対側へ置き直し、それでも含むなら横へずらして外へ出す(社長指示2026-12-01「湖にはオブジェクトを置かないでください」)。
+   */
+  avoid?: readonly { x: number; y: number; halfW: number }[];
 }
+/** 避ける物の周りに空ける余白(world px・縁のぼかしと絵の張り出しぶん)。 */
+export const LAKE_AVOID_PAD = 220;
 
 /**
  * 湖を置く所(純関数)。横の半径=LAKE_RADIUS_X(世界の固定値・LAKE_LORD §8-8)。
@@ -109,16 +116,32 @@ export const lakePlacement = (i: LakePlacementInput): { cx: number; cy: number; 
   const r = LAKE_RADIUS_X;
   const { rx, ry } = lakeRadii(r);
   const side = Math.abs(i.vx) > 1 ? Math.sign(i.vx) : (i.rng() < 0.5 ? -1 : 1);
-  let cx = i.px + side * lakePortraitViewW(i.viewW, i.viewH) * LAKE_SIDE_VIEW_W;
-  let cy = i.py + ry + i.viewH * LAKE_GAP_VIEW_H;
   // 楕円の上下左右の端(4点)を「行ける帯」へ寄せる(clampCircleToPlayableArea の楕円版)。
-  for (const [ux, uy] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
-    const ex = cx + ux * rx, ey = cy + uy * ry;
-    const c = clampRectToPlayableArea(ex, ey, 0, 0, i.ctx);
-    cx += c.x - ex;
-    cy += c.y - ey;
+  const clampIn = (x0: number, y0: number): { cx: number; cy: number } => {
+    let cx = x0, cy = y0;
+    for (const [ux, uy] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
+      const ex = cx + ux * rx, ey = cy + uy * ry;
+      const c = clampRectToPlayableArea(ex, ey, 0, 0, i.ctx);
+      cx += c.x - ex;
+      cy += c.y - ey;
+    }
+    return { cx, cy };
+  };
+  const cy0 = i.py + ry + i.viewH * LAKE_GAP_VIEW_H;
+  const at = (sd: number) => clampIn(i.px + sd * lakePortraitViewW(i.viewW, i.viewH) * LAKE_SIDE_VIEW_W, cy0);
+  const hit = (c: { cx: number; cy: number }) => (i.avoid ?? []).find(a => lakeContains({ cx: c.cx, cy: c.cy, r }, a.x, a.y, a.halfW + LAKE_AVOID_PAD));
+  let c = at(side);
+  if (hit(c)) {
+    const c2 = at(-side); // 反対側
+    if (!hit(c2)) c = c2;
+    else {
+      // 両側とも含む: 含んでいる物から横へ、楕円の横の半径+余白だけ離す(縦の位置に関わらず外へ出る)。
+      const a = hit(c)!;
+      const dir = c.cx >= a.x ? 1 : -1;
+      c = clampIn(a.x + dir * (rx + a.halfW + LAKE_AVOID_PAD + 1), c.cy);
+    }
   }
-  return { cx, cy, r };
+  return { cx: c.cx, cy: c.cy, r };
 };
 
 const easeInOutCubic = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);

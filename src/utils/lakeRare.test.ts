@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   LAKE_RARE_STAGES, lakeRareStageEligible, lakePlacement, lakeRadii, lakeAppearPose, lakeSplashPose, lakePortraitViewW,
   LAKE_APPEAR_MS, LAKE_WIDTH_SCREEN_MUL, LAKE_SPLASH_MS, LAKE_ASPECT,
-  LAKE_SIDE_VIEW_W, LAKE_APPEAR_Y_LAG, LAKE_RADIUS_X, lakeGrowCurve, lakeIdleRipple, lakeSkySway,
+  LAKE_SIDE_VIEW_W, LAKE_APPEAR_Y_LAG, LAKE_RADIUS_X, lakeGrowCurve, lakeIdleRipple, lakeSkySway, LAKE_AVOID_PAD,
 } from './lakeRare';
 import { isRectInPlayableArea, type PlayableAreaCtx } from '../world/playableArea';
 import { LAB_CORRIDOR_Y_LIMIT_PX } from '../world/labWalls';
@@ -197,5 +197,30 @@ describe('干上がり(社長指示「湖の主倒したら湖も干上がり」
   it('跡のひび割れは全部湖の楕円の中', async () => {
     const { LAKE_DRY_CRACKS } = await import('./lakeRare');
     for (const c of LAKE_DRY_CRACKS) expect(Math.hypot(c.u, c.v)).toBeLessThan(0.9);
+  });
+});
+
+// 社長指示2026-12-01「湖にはオブジェクトを置かないでください」: ステージのボス城は沈めない(ボス戦の場所)=湖の方を城から外す。
+describe('湖はボス城に重ならない', () => {
+  const contains = (p: { cx: number; cy: number; r: number }, x: number, y: number, m: number) => {
+    const { rx, ry } = lakeRadii(p.r);
+    const dx = (x - p.cx) / (rx + m), dy = (y - p.cy) / (ry + m);
+    return dx * dx + dy * dy <= 1;
+  };
+  it('避ける物が無ければ今までと同じ所', () => {
+    const a = lakePlacement({ px: 0, py: 0, ...VIEW, vx: 0, vy: 0, ctx: OPEN, rng: () => 0.9 });
+    const b = lakePlacement({ px: 0, py: 0, ...VIEW, vx: 0, vy: 0, ctx: OPEN, rng: () => 0.9, avoid: [] });
+    expect(b).toEqual(a);
+  });
+  it('城を含む所に置かない(城のどこに在っても・余白ぶん外)', () => {
+    const base = lakePlacement({ px: 0, py: 0, ...VIEW, vx: 0, vy: 0, ctx: OPEN, rng: () => 0.9 });
+    const { rx, ry } = lakeRadii(base.r);
+    for (const fx of [-0.8, -0.4, 0, 0.4, 0.8]) for (const fy of [-0.6, 0, 0.6]) {
+      const castle = { x: base.cx + fx * rx, y: base.cy + fy * ry, halfW: 105 };
+      for (const rng of [() => 0.1, () => 0.9]) {
+        const p = lakePlacement({ px: 0, py: 0, ...VIEW, vx: 0, vy: 0, ctx: OPEN, rng, avoid: [castle] });
+        expect(contains(p, castle.x, castle.y, castle.halfW + LAKE_AVOID_PAD), `${fx},${fy}`).toBe(false);
+      }
+    }
   });
 });

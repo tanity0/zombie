@@ -238,6 +238,48 @@ export const LAKE_LORD_MAEL_ACTIVE_MS = 5000;
 export const LAKE_LORD_MAEL_DAMAGE = 10;
 export const LAKE_LORD_MAEL_CD_MS = 30000;
 
+/*
+ * メイルシュトロームの超常の見せ方(社長指示2026-12-01「湖の絵を重ねて、低めに上下に高速振動させることで超常現象が起きていることを
+ * アピール 画面も揺らす あとできるなら湖の上に湖の範囲だけ大量の雨を降らせる」「予備中に雨が降り出し、発動時にピーク」)。
+ * 全部が判定を持たない派手さの絵。強さは1本の曲線(lakeMaelFxLevel)=溜めの始まりにぱらぱら → 後半ほど速く強まる → 発動の瞬間がピーク →
+ * 渦の5秒はピークのまま → 渦が終わったら慣性つきで弱めて止める(lakeMaelFxFade)。
+ */
+/** 溜めの始まりの強さ(ぱらぱら)。 */
+export const LAKE_MAEL_FX_START = 0.08;
+/** 溜めの強まり方の指数(>1=後半ほど速く強まる)。 */
+export const LAKE_MAEL_FX_POW = 2.4;
+/** 渦が終わってから止むまで(ms・加速→減速)。 */
+export const LAKE_MAEL_FX_OUT_MS = 1100;
+/** 重ねる湖の絵の上下の振れ(画面px・ピーク)と速さ(Hz)・乱れの2本目(Hz・振れの割合)。 */
+export const LAKE_MAEL_QUAKE_PX = 3;
+export const LAKE_MAEL_QUAKE_HZ = 30;
+export const LAKE_MAEL_QUAKE_HZ2 = 47;
+export const LAKE_MAEL_QUAKE_MIX2 = 0.3;
+/** 重ねる湖の絵の濃さ(ピーク・水面の濃さに掛ける)。 */
+export const LAKE_MAEL_QUAKE_ALPHA = 0.55;
+/** 画面の揺れ: 渦の間ずっと(この間隔で・この長さ・この強さ)。溜めは今の 2→6 のまま。 */
+export const LAKE_MAEL_SHAKE_EVERY_MS = 250;
+export const LAKE_MAEL_SHAKE_MS = 320;
+export const LAKE_MAEL_SHAKE_PX = 6;
+/** 段の始まりからの経過 t(ms)の強さ(0..1)。溜め=ぱらぱら→後半ほど速く強まる→発動でピーク・渦の間=1。渦の後は0(止む所は lakeMaelFxFade)。 */
+export const lakeMaelFxLevel = (t: number, windupMs = LAKE_LORD_MAEL_WINDUP_MS, activeMs = LAKE_LORD_MAEL_ACTIVE_MS): number => {
+  if (!(t >= 0)) return 0;
+  if (t < windupMs) return LAKE_MAEL_FX_START + (1 - LAKE_MAEL_FX_START) * Math.pow(t / windupMs, LAKE_MAEL_FX_POW);
+  return t < windupMs + activeMs ? 1 : 0;
+};
+/** 止む途中の強さ: 止み始めの強さ level0 から、経過 t(ms)で加速→減速して0へ。 */
+export const lakeMaelFxFade = (level0: number, t: number): number => {
+  const u = Math.max(0, Math.min(1, t / LAKE_MAEL_FX_OUT_MS));
+  const e = u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2;
+  return Math.max(0, level0 * (1 - e));
+};
+/** 重ねる湖の絵の上下のずれ(画面px・上=負)。速い本振動+少し乱れ(別の周波数)。level=強さ。 */
+export const lakeMaelQuakePx = (nowMs: number, level: number): number => {
+  const s = nowMs / 1000;
+  const w = (1 - LAKE_MAEL_QUAKE_MIX2) * Math.sin(2 * Math.PI * LAKE_MAEL_QUAKE_HZ * s) + LAKE_MAEL_QUAKE_MIX2 * Math.sin(2 * Math.PI * LAKE_MAEL_QUAKE_HZ2 * s + 1.3);
+  return LAKE_MAEL_QUAKE_PX * Math.max(0, Math.min(1, level)) * w;
+};
+
 // ---- 3: 水鉄砲(§4-3・§8-10)。ミーミルのレーザーの作法(溜め3秒・照準の物理・ロック・カラオケ塗り)に倣う ----
 export const LAKE_LORD_JET_WINDUP_MS = 3000;
 export const LAKE_LORD_JET_FIRE_MS = 1500;
@@ -364,6 +406,8 @@ export interface LakeLordFields {
   aim?: LakeLordMover; fireAt?: number;
   /** メイルシュトローム: 渦の始まり(=溜め明け)。 */
   maelAt?: number;
+  /** 浮上の待ち(潜行の間だけ): 触手を引っ込め切ってから浮上する時刻(立ち絵と触手を同時に出さない)。 */
+  riseAt?: number;
   /** 突き上げ: 赤い円(足元の中心)と、突き上げる時刻。 */
   ring?: LakeLordMover; hitAt?: number;
   /** 触手の散弾: 5回ぶんの時刻と向き。 */
@@ -516,6 +560,17 @@ export const lakeLordSwimLook = (ll: LakeLordFields, gt: number, seed = 0.5): { 
 };
 /** 触手を出す段か(潜行・メイルシュトローム・散弾)。 */
 export const lakeLordTentOut = (phase: LakeLordPhase): boolean => phase === 'sub' || phase === 'mael' || phase === 'shot';
+/** 触手を水面に出したいか(潜行の段でも、浮上の待ち=riseAt の間は引っ込める)。 */
+export const lakeLordTentWanted = (ll: Pick<LakeLordFields, 'phase' | 'riseAt'>): boolean => lakeLordTentOut(ll.phase) && ll.riseAt === undefined;
+
+// ---- 立ち絵と触手の出し分け(社長報告2026-12-01「ボスが2体になっちゃった。おそらく触手と分離してる」) ----
+// 立ち絵(浮上の姿)と触手(潜行の姿)は同じ1体の別の姿=同時に見せない。描画はこの2つだけを読む。
+/** 立ち絵の濃さ(0..1)。水上に出る段(lakeLordBodyExposed)の外では、浮上の量に関わらず必ず0(潜行の技の間に立ち絵が残らない)。 */
+export const lakeLordStandAlpha = (ll: LakeLordFields, gt: number): number =>
+  lakeLordBodyExposed(ll.phase) ? lakeLordLook(ll, gt).alpha : 0;
+/** 触手の濃さ(0 or 1)。立ち絵が少しでも見えている間は必ず0。 */
+export const lakeLordTentAlpha = (ll: LakeLordFields, gt: number, seed = 0.5): number =>
+  lakeLordStandAlpha(ll, gt) > 0 ? 0 : lakeLordTentLook(ll, gt, seed).alpha;
 
 // ---- 判定(制御が読む) ----
 /** 交戦の範囲か(§8-7)。 */

@@ -11,7 +11,7 @@ import {
   LAKE_LORD_SURFACE_GAP_MS, LAKE_LORD_SUB_GAP_MS, LAKE_LORD_AFTER_SKILL_STAND_MS, LAKE_LORD_UPPER_STAND_MS, LAKE_LORD_MAEL_CD_MS,
   LAKE_LORD_SURFACE_AFTER_SUB_MS, lakeLordNextSurfaceAt,
   lakeLordCameraSubject, lakeLordCameraFrame, lakeLordWideZoom, LAKE_LORD_SWIM_FRAME_W, LAKE_LORD_SWIM_FRAME_H, LAKE_LORD_SWIM_PX,
-  LAKE_LORD_STAND_ART_W, LAKE_LORD_STAND_ART_H,
+  LAKE_LORD_STAND_ART_W, LAKE_LORD_STAND_ART_H, lakeLordStandAlpha, lakeLordTentAlpha, lakeLordTentWanted, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_FX_OUT_MS, LAKE_LORD_MAEL_ACTIVE_MS,
   type LakeLordFields,
 } from './lakeLordScript';
 import { LAKE_RADIUS_X } from './lakeRare';
@@ -356,5 +356,76 @@ describe('★湖の主のカメラ(ほかのボスと同じ寄せ・2026-12-01)'
       expect(lakeLordWideZoom(ph, 430, LAKE_RADIUS_X, 0.4)).toBeNull();
     }
     expect(lakeLordWideZoom(undefined, 430, LAKE_RADIUS_X, 0.4)).toBeNull();
+  });
+});
+
+// 社長報告2026-12-01(v0.25.6028・iPhone)「ボスが2体になっちゃった。おそらく触手と分離してる」:
+// 立ち絵(浮上の姿)と触手(潜行の姿)は同じ1体の別の姿。どの段・どの浮上の量・どの触手の出方でも、2つが同時に見える瞬間は無い。
+describe('立ち絵と触手を同時に出さない', () => {
+  const PHASES: LakeLordFields['phase'][] = ['sub', 'rise', 'stand', 'sink', 'stun', 'dash', 'jet', 'mael', 'shot', 'upper', 'uprise'];
+  const SURF = [0, 0.05, 0.12, 0.13, 0.2, 0.26, 0.5, 1];
+  const TENT = [0, 0.04, 0.05, 0.5, 1];
+  it('全ての段×浮上の量×触手の出方で、立ち絵の濃さ>0 と 触手の濃さ>0 が同時に成り立たない', () => {
+    for (const phase of PHASES) for (const sv of SURF) for (const tv of TENT) {
+      const ll = base({ phase, at: 0, surf: lakeTween(sv, sv, 0, 0), tent: lakeTween(tv, tv, 0, 0) });
+      for (const gt of [0, 500, 3000]) {
+        const st = lakeLordStandAlpha(ll, gt), te = lakeLordTentAlpha(ll, gt);
+        expect(st > 0 && te > 0, `${phase} surf=${sv} tent=${tv} gt=${gt}`).toBe(false);
+      }
+    }
+  });
+  it('潜行の技(メイルシュトローム・散弾・突き上げの追い)と潜行の間は、浮上の量が残っていても立ち絵は出ない', () => {
+    for (const phase of ['sub', 'mael', 'shot', 'upper'] as const) {
+      const ll = base({ phase, at: 0, surf: lakeTween(1, 1, 0, 0) });
+      expect(lakeLordStandAlpha(ll, 100)).toBe(0);
+    }
+  });
+  it('浮上の待ち(riseAt)の間は触手を引っ込める=触手が引っ込み切ってから浮上する', () => {
+    expect(lakeLordTentWanted(base({ phase: 'sub' }))).toBe(true);
+    expect(lakeLordTentWanted(base({ phase: 'sub', riseAt: 1000 }))).toBe(false);
+    expect(lakeLordTentWanted(base({ phase: 'mael' }))).toBe(true);
+    expect(lakeLordTentWanted(base({ phase: 'rise' }))).toBe(false);
+  });
+  it('水上の段で立ち絵が出切っていれば立ち絵だけ(触手は0)', () => {
+    const ll = base({ phase: 'stand', at: 0, surf: lakeTween(1, 1, 0, 0), tent: lakeTween(1, 1, 0, 0) });
+    expect(lakeLordStandAlpha(ll, 10)).toBe(1);
+    expect(lakeLordTentAlpha(ll, 10)).toBe(0);
+  });
+});
+
+// 社長指示2026-12-01「予備中に雨が降り出し、発動時にピーク」: メイルシュトロームの見せ方(湖の絵の振動・湖の上の雨)の強さの曲線。
+describe('メイルシュトロームの見せ方の強さ', () => {
+  const W = LAKE_LORD_MAEL_WINDUP_MS, A = LAKE_LORD_MAEL_ACTIVE_MS;
+  it('溜めの始まりで降り出す(ぱらぱら=0より大きく小さい)', () => {
+    expect(lakeMaelFxLevel(0)).toBeGreaterThan(0);
+    expect(lakeMaelFxLevel(0)).toBeLessThan(0.15);
+    expect(lakeMaelFxLevel(-1)).toBe(0);
+  });
+  it('溜めの間は強まり続け、後半ほど速く強まる', () => {
+    let prev = -1;
+    for (let t = 0; t < W; t += 250) { const v = lakeMaelFxLevel(t); expect(v).toBeGreaterThan(prev); prev = v; }
+    const firstHalf = lakeMaelFxLevel(W / 2) - lakeMaelFxLevel(0);
+    const secondHalf = lakeMaelFxLevel(W - 1) - lakeMaelFxLevel(W / 2);
+    expect(secondHalf).toBeGreaterThan(firstHalf * 2);
+  });
+  it('発動の瞬間がピーク(1)で、渦の5秒はピークのまま・終わったら0', () => {
+    expect(lakeMaelFxLevel(W - 1)).toBeCloseTo(1, 2);
+    expect(lakeMaelFxLevel(W)).toBe(1);
+    expect(lakeMaelFxLevel(W + A - 1)).toBe(1);
+    expect(lakeMaelFxLevel(W + A)).toBe(0);
+  });
+  it('止む時は慣性つき(加速→減速)で0へ', () => {
+    expect(lakeMaelFxFade(1, 0)).toBe(1);
+    expect(lakeMaelFxFade(1, LAKE_MAEL_FX_OUT_MS)).toBe(0);
+    const a = 1 - lakeMaelFxFade(1, LAKE_MAEL_FX_OUT_MS * 0.1), b = lakeMaelFxFade(1, LAKE_MAEL_FX_OUT_MS * 0.9);
+    expect(a).toBeLessThan(0.05); // 動き始めはゆっくり
+    expect(b).toBeLessThan(0.05); // 止まる前もゆっくり
+  });
+  it('湖の絵の振れは強さに比例し、ピークで叩き台の範囲(2〜4px)に収まる', () => {
+    let max = 0;
+    for (let t = 0; t < 1000; t += 1) max = Math.max(max, Math.abs(lakeMaelQuakePx(t, 1)));
+    expect(max).toBeGreaterThanOrEqual(2);
+    expect(max).toBeLessThanOrEqual(4);
+    expect(Math.abs(lakeMaelQuakePx(123, 0))).toBe(0);
   });
 });
