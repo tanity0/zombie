@@ -56,7 +56,7 @@ import {
 } from '../utils/weatherWet';
 import { buildWetGradeMatrixMix, mixMatrixFromIdentity } from '../utils/stage7Weather';
 import { easeInOutSine } from '../utils/weatherWet';
-import { lakeIdleRipple, lakeEdgeAlpha, LAKE_SPLASHES, LAKE_SPLASH_MS, LAKE_APPEAR_MS } from '../utils/lakeRare';
+import { lakeIdleRipple, lakeWaterTexAlpha, lakeWaterBox, LAKE_SPLASHES, LAKE_SPLASH_MS, LAKE_APPEAR_MS } from '../utils/lakeRare';
 import { ImageSource } from 'pixi.js';
 
 const PFLAT = makeProjFlatOut(); // ?proj=1(段階3・G5.ripple・★#30): 寝かせる倍率の作り置き
@@ -150,11 +150,10 @@ const lakeWaterTexOf = (raw: Texture): Texture => {
     for (let i = 0; i < px.length; i += 4) { const a = px[i + 3]; sr += px[i] * a; sg += px[i + 1] * a; sb += px[i + 2] * a; sa += a; }
     const mr = sa > 0 ? sr / sa : 128, mg = sa > 0 ? sg / sa : 128, mb = sa > 0 ? sb / sa : 128;
     for (let y = 0; y < H; y++) {
-      const ny = (y + 0.5 - H / 2) / (H / 2);
       for (let x = 0; x < W; x++) {
-        const i = (y * W + x) * 4, a = px[i + 3] / 255, nx = (x + 0.5 - W / 2) / (W / 2);
+        const i = (y * W + x) * 4, a = px[i + 3] / 255;
         px[i] = px[i] * a + mr * (1 - a); px[i + 1] = px[i + 1] * a + mg * (1 - a); px[i + 2] = px[i + 2] * a + mb * (1 - a); // 絵の外は平均の色で埋める
-        px[i + 3] = Math.round(255 * lakeEdgeAlpha(Math.hypot(nx, ny)));
+        px[i + 3] = Math.round(255 * lakeWaterTexAlpha(x, y, W, H)); // 内接する楕円の上で0(utils/lakeRare・lakeWaterBox で置くと判定の楕円の上)
       }
     }
     ctx.putImageData(img, 0, 0);
@@ -800,14 +799,15 @@ export class WeatherWetLayer {
     const tex = lakeWaterTexOf(raw);
     for (const sp of [pv.water, pv.sky, pv.landMask]) if (sp.texture !== tex) sp.texture = tex;
     const tw = tex.width || 1, th = tex.height || 1;
-    const W = 2 * p.rx, H = 2 * p.ry;
+    const box = lakeWaterBox(p.x, p.y, p.rx, p.ry); // 判定の楕円の外接矩形(p.rx/p.ry は広がる途中の倍率込み)
+    const W = box.w, H = box.h;
     const env = { r: ((h.envTint >> 16) & 255) / 255, g: ((h.envTint >> 8) & 255) / 255, b: (h.envTint & 255) / 255 };
     // ★縁の層(水たまりの縁の絵・霜の輪)は湖では出さない(社長指示2026-12-01「縁のある絵ではなく、縁が無い方の素材使ってください。」)。
     pv.ground.visible = false;
     pv.ground.alpha = 0;
     if (pv.groundMoon) pv.groundMoon.visible = false;
     for (const sp of [pv.water, pv.landMask]) {
-      sp.position.set(p.x, p.y);
+      sp.position.set(box.x, box.y);
       sp.scale.set(W / tw, H / th);
     }
     pv.water.tint = mulTint(LAKE_WATER_TINT, env);

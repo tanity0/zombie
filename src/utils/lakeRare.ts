@@ -204,6 +204,19 @@ export const lakeEdgeAlpha = (k: number): number => {
   const t = (k - LAKE_EDGE_SOFT_FROM) / (1 - LAKE_EDGE_SOFT_FROM);
   return 1 - t * t * (3 - 2 * t);
 };
+/**
+ * 見える水面の絵の置き方(world px・アンカーは絵の中心)。絵の四角=判定の楕円(world/lakeArea)の外接矩形そのもの
+ * (中心=湖の中心・幅=横の半径×2・高さ=縦の半径×2)。sx/sy=広がる途中・干上がりの倍率。描画は pixi/weatherWet の placeLake。
+ * ★縦の潰れ(LAKE_ASPECT)は ry に1回だけ入っている=ここで掛け直さない(二重にしない)。奥行きの倍率も掛けない(地面に寝た楕円そのもの)。
+ */
+export const lakeWaterBox = (cx: number, cy: number, rx: number, ry: number, sx = 1, sy = 1): { x: number; y: number; w: number; h: number } =>
+  ({ x: cx, y: cy, w: 2 * rx * sx, h: 2 * ry * sy });
+/**
+ * 焼いた水面の絵(W×H)の画素 (px,py) の濃さ。絵の中の正規化距離(中心0・四角に内接する楕円の上で1)を lakeEdgeAlpha に通す
+ * =lakeWaterBox で置くと、判定の楕円の上でちょうど0になる。
+ */
+export const lakeWaterTexAlpha = (px: number, py: number, W: number, H: number): number =>
+  lakeEdgeAlpha(Math.hypot((px + 0.5 - W / 2) / (W / 2), (py + 0.5 - H / 2) / (H / 2)));
 /** 水の下を泳ぐ姿を切る楕円(縁のぼかしの真ん中=見える水の縁が半分の濃さの所・品質監査 A-2)。 */
 export const LAKE_SWIM_CLIP_K = (1 + LAKE_EDGE_SOFT_FROM) / 2;
 

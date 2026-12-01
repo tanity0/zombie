@@ -139,6 +139,41 @@ describe('見える水面の縁(品質監査 A-1・A-2: 見える水と判定を
     // 泳ぐ姿を切る楕円は、見える縁(半分の濃さ)の所
     expect(lakeEdgeAlpha(LAKE_SWIM_CLIP_K)).toBeCloseTo(0.5, 6);
   });
+
+  it('水面の絵の置き方: 絵の四角=判定の楕円の外接矩形・焼いた絵の濃さは判定の楕円の上で0(縦の潰れの二重/欠落・位置のずれを止める)', async () => {
+    const { lakeWaterBox, lakeWaterTexAlpha, lakeRadii, LAKE_RADIUS_X, LAKE_SWIM_CLIP_K } = await import('./lakeRare');
+    const { lakeEllipseK, LAKE_AREA_ASPECT } = await import('../world/lakeArea');
+    const lake = { cx: -715, cy: 595.5, r: LAKE_RADIUS_X };
+    const { rx, ry } = lakeRadii(lake.r);
+    expect(ry / rx).toBeCloseTo(LAKE_AREA_ASPECT, 12); // 縦の潰れは1回だけ
+    const box = lakeWaterBox(lake.cx, lake.cy, rx, ry);
+    // 外接矩形: 上下左右の端=判定の楕円の上下左右の頂点
+    expect(box.x - box.w / 2).toBeCloseTo(lake.cx - lake.r, 9);
+    expect(box.x + box.w / 2).toBeCloseTo(lake.cx + lake.r, 9);
+    expect(box.y - box.h / 2).toBeCloseTo(lake.cy - lake.r * LAKE_AREA_ASPECT, 9);
+    expect(box.y + box.h / 2).toBeCloseTo(lake.cy + lake.r * LAKE_AREA_ASPECT, 9);
+    // 焼いた絵(512×256 と、縦横比の違う焼き)を box へ中心のアンカーで貼った時、world の点の濃さ=判定の楕円の正規化距離で決まる
+    for (const [W, H] of [[512, 256], [300, 300]] as const) {
+      const alphaAt = (x: number, y: number) => {
+        const px = ((x - box.x) / box.w + 0.5) * W - 0.5, py = ((y - box.y) / box.h + 0.5) * H - 0.5; // 画素の中心が x,y に来る画素座標
+        return lakeWaterTexAlpha(px, py, W, H);
+      };
+      for (let i = 0; i < 64; i++) {
+        const a = (i / 64) * Math.PI * 2;
+        const on = { x: lake.cx + Math.cos(a) * rx, y: lake.cy + Math.sin(a) * ry };
+        expect(lakeEllipseK(lake, on.x, on.y)).toBeCloseTo(1, 9);
+        expect(alphaAt(on.x, on.y)).toBeCloseTo(0, 9); // 判定の楕円の上(上の縁も下の縁も左右も)で0
+        const half = { x: lake.cx + Math.cos(a) * rx * LAKE_SWIM_CLIP_K, y: lake.cy + Math.sin(a) * ry * LAKE_SWIM_CLIP_K };
+        expect(alphaAt(half.x, half.y)).toBeCloseTo(0.5, 6); // 半分の濃さの所も全周で同じ正規化距離
+        const out = { x: lake.cx + Math.cos(a) * rx * 1.02, y: lake.cy + Math.sin(a) * ry * 1.02 };
+        expect(alphaAt(out.x, out.y)).toBe(0); // 判定の外に水は出ない
+      }
+      expect(alphaAt(lake.cx, lake.cy)).toBe(1);
+    }
+    // 広がる途中の倍率は縦横それぞれに1回だけ
+    const g = lakeWaterBox(10, 20, rx, ry, 0.5, 0.25);
+    expect(g).toEqual({ x: 10, y: 20, w: rx, h: ry * 0.5 });
+  });
 });
 
 describe('干上がり(社長指示「湖の主倒したら湖も干上がり」)', () => {

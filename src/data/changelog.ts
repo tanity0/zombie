@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6025', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6024', items: [
     '湖の主がちゃんと水面へ姿を現すようになり、体当たりと水流をよく使ってくる。技の後は少しの間、無防備に立ち尽くす',
     'ステージ4の湖がさらに広く。湖を沸き立たせる渦は、溜めが短くなった',
