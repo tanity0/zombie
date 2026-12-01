@@ -10,6 +10,8 @@ import {
   LAKE_LORD_TENTACLE_SWITCH_PX, LAKE_LORD_TENTACLES, LAKE_LORD_DASH_INSET, LAKE_LORD_FRAMES, LAKE_LORD_SINK_PX,
   LAKE_LORD_SURFACE_GAP_MS, LAKE_LORD_SUB_GAP_MS, LAKE_LORD_AFTER_SKILL_STAND_MS, LAKE_LORD_UPPER_STAND_MS, LAKE_LORD_MAEL_CD_MS,
   LAKE_LORD_SURFACE_AFTER_SUB_MS, lakeLordNextSurfaceAt,
+  lakeLordCameraSubject, lakeLordCameraFrame, lakeLordWideZoom, LAKE_LORD_SWIM_FRAME_W, LAKE_LORD_SWIM_FRAME_H, LAKE_LORD_SWIM_PX,
+  LAKE_LORD_STAND_ART_W, LAKE_LORD_STAND_ART_H,
   type LakeLordFields,
 } from './lakeLordScript';
 import { LAKE_RADIUS_X } from './lakeRare';
@@ -316,5 +318,43 @@ describe('泳ぐ姿が主・触手は頭の上(社長指示2026-12-01「シル�
     expect(m.lakeLordUpriseJumpPx(m.LAKE_LORD_UPPER_JUMP_MS)).toBe(0);
     expect(m.lakeLordUpriseJumpPx(m.LAKE_LORD_UPPER_JUMP_MS * 0.35)).toBeCloseTo(m.LAKE_LORD_UPPER_JUMP_PX, 6);
     expect(m.lakeLordUpriseJumpPx(m.LAKE_LORD_UPPER_JUMP_MS * 0.1)).toBeGreaterThan(m.LAKE_LORD_UPPER_JUMP_PX * 0.5);
+  });
+});
+
+// 2026-12-01(社長指示「見切れるか見切れないかくらい寄って」「それ主が下にいるからでしょ」): 湖の主もボス戦のカメラで写す。
+describe('★湖の主のカメラ(ほかのボスと同じ寄せ・2026-12-01)', () => {
+  const mk = (ll: LakeLordFields, extra: Partial<{ libAlerted: boolean; health: number; corpseUntil: number }> = {}) => ({
+    type: 'lake-lord', x: 0, y: 0, width: 64, height: 36, health: 100, libAlerted: true, lakeLord: ll, ...extra,
+  });
+  it('気づいている・生きている・死体でない時だけ被写体', () => {
+    const ll = base({ phase: 'sub' });
+    expect(lakeLordCameraSubject(mk(ll))).toBe(true);
+    expect(lakeLordCameraSubject(mk(ll, { libAlerted: false }))).toBe(false);
+    expect(lakeLordCameraSubject(mk(ll, { health: 0 }))).toBe(false);
+    expect(lakeLordCameraSubject(mk(ll, { corpseUntil: 5 }))).toBe(false);
+    expect(lakeLordCameraSubject({ ...mk(ll), type: 'thor' })).toBe(false);
+  });
+  it('潜っている間は泳ぐ姿(本体の位置=絵の底の真ん中)を写す=当たり(触手)の位置ではない', () => {
+    const ll = base({ phase: 'sub', body: { x: 300, y: 200 } });
+    const f = lakeLordCameraFrame({ ...mk(ll), x: -500, y: -500 }); // 触手(当たり)は遠くに居る
+    expect(f.box.x + f.box.width / 2).toBe(300);
+    expect(f.box.y + f.box.height).toBe(200);                       // 箱の底=絵の底
+    expect(f.artHalfW).toBeCloseTo(LAKE_LORD_SWIM_FRAME_W * LAKE_LORD_SWIM_PX / 2, 9);
+    expect(f.box.y + f.box.height / 2 - f.artTopUp).toBeCloseTo(200 - LAKE_LORD_SWIM_FRAME_H * LAKE_LORD_SWIM_PX, 9); // 絵の上端
+  });
+  it('水上は本体の箱(本体の位置が箱の中心)・絵は立ち絵の寸法', () => {
+    const ll = base({ phase: 'stand', body: { x: 300, y: 200 } });
+    const f = lakeLordCameraFrame(mk(ll));
+    expect(f.box.x + f.box.width / 2).toBe(300);
+    expect(f.box.y + f.box.height / 2).toBe(200);
+    expect(f.artHalfW).toBeCloseTo(LAKE_LORD_STAND_ART_W / 2, 9);
+    expect(f.artTopUp).toBeCloseTo(LAKE_LORD_STAND_ART_H - f.box.height / 2, 9);
+  });
+  it('湖全体へ引くのはメイルシュトロームの間だけ(値は湖の横幅を入れる式)', () => {
+    expect(lakeLordWideZoom('mael', 430, LAKE_RADIUS_X, 0.4)).toBe(lakeLordZoomTarget(true, 430, LAKE_RADIUS_X, 0.4));
+    for (const ph of ['sub', 'rise', 'stand', 'sink', 'stun', 'dash', 'jet', 'shot', 'upper', 'uprise'] as const) {
+      expect(lakeLordWideZoom(ph, 430, LAKE_RADIUS_X, 0.4)).toBeNull();
+    }
+    expect(lakeLordWideZoom(undefined, 430, LAKE_RADIUS_X, 0.4)).toBeNull();
   });
 });

@@ -295,7 +295,7 @@ import { treesSunkByLake } from '../world/trees';
 import { cityPropsSunkByLake } from '../world/cityProps';
 import { lakePlacement, LAKE_APPEAR_MS, LAKE_RARE_SPAWN_AT_MS, LAKE_APPEAR_SHAKE_MS, LAKE_APPEAR_SHAKE_MAG, LAKE_RARE_ENCOUNTER_KEY, lakeDryPose, lakeRadii, LAKE_DRY_MS, LAKE_DRY_STEAM_GAP_MS, LAKE_DRY_STEAM_PER, type LakeState } from '../utils/lakeRare';
 import { runLakeLordTick, createLakeLordTickState, pickActiveLakeLord, releaseLakeLord, runLakeLaunchLanding } from '../utils/lakeLordTick'; // 湖の主(research/LAKE_LORD.md)
-import { createLakeLordFields, lakeLordViewZoom, lakeLordCorpseSunkMs, LAKE_LORD_BASE_HP, LAKE_LORD_TYPE } from '../utils/lakeLordScript'; // ステージ4の湖のレアボス(徘徊の枠・今は湖だけ)
+import { createLakeLordFields, lakeLordCameraSubject, lakeLordWideZoom, lakeLordZoomTarget, lakeLordCorpseSunkMs, LAKE_LORD_BASE_HP, LAKE_LORD_TYPE } from '../utils/lakeLordScript'; // ステージ4の湖のレアボス(徘徊の枠・今は湖だけ)
 import { phantomSlotFree } from '../utils/phantomExclusive'; // 汎用の幻影と孫悟空を同時に出さない(相手が居る間は待つ)
 import { kenkiLeaveStep, kenkiLeaveAfterMs, KENKI_LEAVE_CROUCH_MS, phantomLeaveStep, genericPhantomMeetNow } from '../utils/kenkiLeave'; // 本編の孫悟空の「2分で跳んで帰る」
 import { createFleeSources, fleeSourcesActive, fleeSourcesExceptKenki, kenkiFleeActive, type FleeSources } from '../utils/fleeSources'; // 「他の敵が逃げる」旗の合成(裏ボス/アイドル/孫悟空)
@@ -647,7 +647,7 @@ import {
   bossCameraLeadX, // v0.25.3063: 横のボス先読み(社長裁定「2をまず揃える」)
   isPointInZoomedViewport, zoomedViewportBounds, // research/LIBERTY_HORDE.md: 旗手が画面に入った最初のフレーム(カットイン)
 } from '../utils/cameraZoom';
-import { bossFramingFor } from '../utils/bossFraming';
+import { bossFramingFor, bossCameraBox } from '../utils/bossFraming';
 import {
   advanceBossDisengageGrace, bossEngagementDistancePx, isEngageableBoss, isBossCameraSubject, bossRetreatKeepRadiusPx,
   facilitiesLocked, // v0.25.3054: ボス戦中の施設ロック(発火ゲート)
@@ -11823,11 +11823,16 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           let bossNearHalfW = 0; // ★2026-10-01: 最近接ボスの絵の半幅(横の先読みが絵の端まで収める)
           if (!indoor && !labTheme && !useGameStore.getState().corridorMode) {
             for (const e of enemies) {
-              if (!(isBossCameraSubject(e) || heroZoomEligible(e)) || e.dormant === true || e.bossState === 'return') continue; // 英雄はプレイヤーを狙う間だけ(MUTANT_HERO)・まだ出会っていない拳鬼は外す(描画と同じ)
-              const limit = bossEngagementDistancePx(e.type, est.engaged, e.isStoryBoss === true);
-              const dx = e.x + e.width / 2 - pcCamX, dy = e.y + e.height / 2 - pcCamY;
+              // 湖の主(2026-12-01): 気づいている間はほかのボスと同じカメラ(描画 pixiScene と同じ条件・同じ箱)。
+              const lakeSubject = lakeLordCameraSubject(e);
+              if (!(isBossCameraSubject(e) || heroZoomEligible(e) || lakeSubject) || e.dormant === true || e.bossState === 'return') continue; // 英雄はプレイヤーを狙う間だけ(MUTANT_HERO)・まだ出会っていない拳鬼は外す(描画と同じ)
+              const cb = bossCameraBox(e); // 湖の主=本体(泳ぐ姿/水上の本体)の箱・ほかは当たりの箱
+              const dx = cb.x + cb.width / 2 - pcCamX, dy = cb.y + cb.height / 2 - pcCamY;
               const d2 = dx * dx + dy * dy;
-              if (d2 > limit * limit) continue;
+              if (!lakeSubject) {
+                const limit = bossEngagementDistancePx(e.type, est.engaged, e.isStoryBoss === true);
+                if (d2 > limit * limit) continue;
+              }
               // ★横は**絵の中心と半幅**(2026-10-01「ボスが見切れてる」)。縦は従来どおり判定の帯の中心。
               const fr = bossFramingFor(e, pcCamX, pcCamY, gameBounds);
               if (d2 < bossNearD2) { bossNearD2 = d2; bossNearDy = dy; bossNearDx = fr.dxCenter; bossNearHalfW = bossFramedHalfW(fr); } // 2026-11-26: 収める幅=引きの要求と同じ1本
@@ -11835,12 +11840,18 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               // 描画(pixiScene)と同じく**フレーミング項込み**で目標ズームを出す。ボスが画面端の外に
               // 遠い時は距離カーブでなくフレーミング項が実ズームを決めるため、ここに無いと推定だけ
               // 浅くなり、カメラ下げ(均衡)も北先読みも実画角に対して大幅に不足していた。
-              const tDist = bossDistanceZoomTarget(e.type, aabbGapDistance(player, e), e.isStoryBoss === true, fr);
+              const tDist = bossDistanceZoomTarget(e.type, aabbGapDistance(player, cb), e.isStoryBoss === true, fr);
               // v0.25.3081: 描画側(pixiScene)と**同じ式**で技ドリブンの引きを掛ける(推定と実画角を割らない)。
-              const tWide = bossWideShotZoom(e.type, e.bossState, e.type === 'uri' && uriRingFlamesBurning(useGameStore.getState().uriFlames, e.id, useGameStore.getState().gameTime));
+              const lakeNow = useGameStore.getState().lake;
+              const tWide = lakeSubject
+                ? (lakeNow ? lakeLordWideZoom(e.lakeLord?.phase, gameBounds.width, lakeNow.r, ZOOM_MIN_ABS) : null)
+                : bossWideShotZoom(e.type, e.bossState, e.type === 'uri' && uriRingFlamesBurning(useGameStore.getState().uriFlames, e.id, useGameStore.getState().gameTime));
               const t = tWide != null ? Math.min(tDist, tWide) : tDist;
               bossTargetNow = bossTargetNow == null ? t : Math.min(bossTargetNow, t);
-              const tDistLegacy = bossDistanceZoomTarget(e.type, aabbGapDistance(player, e), e.isStoryBoss === true, fr, BOSS_LEGACY_FRAMING_TUNING);
+              // 湖の主: 銃の射程は今までどおり「湖の横幅を入れる引き」の画角で決める(カメラだけ寄せる=射程を動かさない)。
+              const tDistLegacy = lakeSubject
+                ? (lakeNow ? lakeLordZoomTarget(true, gameBounds.width, lakeNow.r, ZOOM_MIN_ABS) ?? 1 : 1)
+                : bossDistanceZoomTarget(e.type, aabbGapDistance(player, cb), e.isStoryBoss === true, fr, BOSS_LEGACY_FRAMING_TUNING);
               const tLegacy = tWide != null ? Math.min(tDistLegacy, tWide) : tDistLegacy;
               bossLegacyTargetNow = bossLegacyTargetNow == null ? tLegacy : Math.min(bossLegacyTargetNow, tLegacy);
             }
@@ -11851,10 +11862,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // 宇宙飛行群の隕石の間も一番引く(research/ASTRONAUT_HORDE.md §12-8・描画 pixiScene と同じ式)。
           const meteorView = astroMeteorView(useGameStore.getState().astroThrows, useGameStore.getState().gameTime);
           const baitZoomRaw = labBaitZoomTarget(useGameStore.getState().labBaitScene);
-          // 湖の主と交戦中は湖全体が入る引き(research/LAKE_LORD.md §8-16・描画 pixiScene と同じ式)。
-          const lakeZoomL = lakeLordViewZoom(useGameStore.getState().enemies, useGameStore.getState().lake, useGameStore.getState().gameBounds.width, ZOOM_MIN_ABS);
-          const baitZoom0 = meteorView ? Math.min(baitZoomRaw ?? 1, meteorView.zoom) : baitZoomRaw;
-          const baitZoom = lakeZoomL != null ? Math.min(baitZoom0 ?? 1, lakeZoomL) : baitZoom0;
+          // 湖の主(2026-12-01〜): 湖の横幅を常に入れる引き(旧 §8-16)はやめ、上のボス戦のカメラで写す(描画 pixiScene と同じ)。
+          const baitZoom = meteorView ? Math.min(baitZoomRaw ?? 1, meteorView.zoom) : baitZoomRaw;
           const camZoomTarget = contextZoomTarget(0, false, baitZoom != null ? Math.min(bossTargetNow ?? 1, baitZoom) : bossTargetNow);
           // v0.25.3019(社長裁定「案2で少し慣性を入れたら?」): 交戦中は描画側と同じ臨界減衰バネで
           // 距離に直結+慣性。解除後の戻りは従来の1次(RETURN_TAU)のまま。速度は解除時に捨てる。
@@ -11870,8 +11879,11 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // ★v0.25.3170: いまの画角を store へ写す(銃の射程ゲートがワールド距離へ戻すのに使う)。
           // **毎フレーム書かない**——変化が 0.005 未満なら書かない(store の per-frame churn を作らない
           // ためのゲート。CLAUDE.md「React re-render discipline」)。
-          if (Math.abs(useGameStore.getState().viewZoom - est.z) >= 0.005) {
-            useGameStore.setState({ viewZoom: est.z });
+          // ★2026-12-01: ボス戦の寄り(est.z>1・cameraZoom.BOSS_ZOOM_IN_MAX)は**カメラだけ**の寄り。ゲームの判定が読む viewZoom は
+          // 1 で止める(=画面内の判定・湧き・射程は寄りを入れる前と同じ。寄った分だけ実際の画面は狭いが、判定は等倍の画面で見る)。
+          const viewZoomNow = Math.min(1, est.z);
+          if (Math.abs(useGameStore.getState().viewZoom - viewZoomNow) >= 0.005) {
+            useGameStore.setState({ viewZoom: viewZoomNow });
           }
           // ★2026-11-26(社長「はい」=カメラは詰めたまま、銃の射程だけ詰める前の画角で決める): 詰める前の式の目標を
           // 同じバネで追う。交戦外はカメラの推定へ揃えて(=次の交戦の始まりが同じ値から出る)、store には null
@@ -11884,7 +11896,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             const cur = useGameStore.getState().gunRangeZoom;
             if (cur == null || Math.abs(cur - gr.z) >= 0.005) useGameStore.setState({ gunRangeZoom: gr.z });
           } else {
-            gr.z = est.z; gr.v = 0;
+            gr.z = Math.min(1, est.z); gr.v = 0; // 射程の画角は寄り(>1)を持たない(詰める前の式=上限1)
             if (useGameStore.getState().gunRangeZoom != null) useGameStore.setState({ gunRangeZoom: null });
           }
           // §6.37 v7(社長指示「左右みたいに上下もカメラを寄せて」): 縦のボス先読み。横(描画側の

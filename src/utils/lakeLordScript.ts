@@ -644,6 +644,46 @@ export const lakeLordViewZoom = (
   return lakeLordZoomTarget(e?.libAlerted === true, viewW, lake.r, minZoom);
 };
 
+// ---- ボス戦のカメラの被写体(2026-12-01・社長指示「見切れるか見切れないかくらい寄って」「それ主が下にいるからでしょ」) ----
+// 交戦中(気づいている間)は、ほかのボスと同じカメラ(cameraZoom.bossDistanceZoomTarget・縦横の先読み)で主とプレイヤーを収める。
+// 「湖の横幅を画面に入れる」常時の引き(上の lakeLordViewZoom)はカメラから外した。メイルシュトローム(湖全体の紫)の間だけ湖全体へ引く。
+/** 湖の主をボス戦のカメラの被写体にするか(気づいている・生きている・死体でない)。 */
+export const lakeLordCameraSubject = (e: { type: string; libAlerted?: boolean; health: number; corpseUntil?: number; lakeLord?: unknown }): boolean =>
+  e.type === LAKE_LORD_TYPE && e.libAlerted === true && e.health > 0 && e.corpseUntil === undefined && !!e.lakeLord;
+/** 水上の立ち絵の寸法(world px・描画と同じ: 本体の箱 200×56 を ENEMY_VISUAL_SCALE 6.0×ENEMY_SIZE_MULT 1.5 の枠へ、コマ 162×152 を内接)。 */
+export const LAKE_LORD_STAND_ART_H = LAKE_LORD_HIT_H * 6.0 * 1.5;
+export const LAKE_LORD_STAND_ART_W = LAKE_LORD_STAND_ART_H * (162 / 152);
+/**
+ * カメラが写す湖の主(本体の位置=潜っている間は泳ぐ姿・水上は本体)。box=判定の帯に当たる箱(底=絵の足元)、
+ * artHalfW=絵の半幅、artTopUp=箱の中心から絵の上端まで(world px・上=正)。触手(潜っている間の当たり)は写す基準にしない。
+ * 泳ぐ姿は描画(pixiScene の泳ぐ姿)と同じく、本体の位置が絵の底の真ん中。
+ */
+export const lakeLordCameraFrame = (
+  e: { x: number; y: number; width: number; height: number; lakeLord?: LakeLordFields },
+  playerY?: number,
+): { box: { x: number; y: number; width: number; height: number }; artHalfW: number; artTopUp: number } => {
+  const ll = e.lakeLord;
+  const body = ll?.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
+  const up = ll ? lakeLordBodyExposed(ll.phase) : false;
+  const box = up
+    ? { x: body.x - LAKE_LORD_HIT_W / 2, y: body.y - LAKE_LORD_HIT_H / 2, width: LAKE_LORD_HIT_W, height: LAKE_LORD_HIT_H }
+    : { x: body.x - LAKE_LORD_HIT_W / 2, y: body.y - LAKE_LORD_HIT_H, width: LAKE_LORD_HIT_W, height: LAKE_LORD_HIT_H };
+  // 奥行きの倍率(手前=南ほど大きく描かれる・実測: プレイヤーの 362px 南で立ち絵が 1.38 倍)。描画の遠近の近似。
+  const foot = box.y + box.height;
+  const d = playerY === undefined ? 1
+    : Math.max(LAKE_LORD_CAMERA_DEPTH_MIN, Math.min(LAKE_LORD_CAMERA_DEPTH_MAX, 1 + (foot - playerY) * LAKE_LORD_CAMERA_DEPTH_K));
+  const w = up ? LAKE_LORD_STAND_ART_W : LAKE_LORD_SWIM_FRAME_W * LAKE_LORD_SWIM_PX;
+  const h = up ? LAKE_LORD_STAND_ART_H : LAKE_LORD_SWIM_FRAME_H * LAKE_LORD_SWIM_PX;
+  return { box, artHalfW: (w * d) / 2, artTopUp: h * d - box.height / 2 };
+};
+/** 上の奥行きの倍率の近似(1px 南へ行くごとの増え方・上下限=描画の ENEMY_DEPTH_MIN/MAX と同じ値)。 */
+export const LAKE_LORD_CAMERA_DEPTH_K = 0.00105;
+export const LAKE_LORD_CAMERA_DEPTH_MIN = 0.55;
+export const LAKE_LORD_CAMERA_DEPTH_MAX = 1.85;
+/** 技で決まる引き: メイルシュトローム(溜め〜渦)の間だけ、湖の横幅を画面に入れる(湖全体の紫と、逃げる先の縁が見える)。null=引かない。 */
+export const lakeLordWideZoom = (phase: LakeLordPhase | undefined, viewW: number, lakeR: number, minZoom: number): number | null =>
+  phase === 'mael' ? lakeLordZoomTarget(true, viewW, lakeR, minZoom) : null;
+
 // ---- 触手へのダメージの倍率(制御が毎フレーム書く・damageEnemy/bossPosture の入口が読む) ----
 let tentacleHitId: string | null = null;
 /** 潜っている(当たり=触手)の湖の主の id。null=居ない/水上。 */

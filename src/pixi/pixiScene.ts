@@ -29,7 +29,7 @@ import {
 import { labFlickerLevel, smoothFlicker, easeToward } from '../utils/labFlicker'; // ステージ2の切れかけの蛍光灯
 import { LAB_LAMP_SPACING_PX, labLampLevel, labLampScale } from '../world/labLamps'; // 非常灯の並び(塊の置き場所と同じ1本)
 import { labPitchLights, labEaseReveals, stepLabFlash, labFlashLevel, LAB_ALWAYS_REVEAL_TYPES, type LabLight, type LabFlashState } from '../utils/labDarkness'; // ステージ2の闇と懐中電灯(research/LAB_DARKNESS.md)
-import { bossFramingFor } from '../utils/bossFraming';
+import { bossFramingFor, bossCameraBox } from '../utils/bossFraming';
 import { BlurFilter, ColorMatrixFilter, Container, Graphics, MeshSimple, PerspectiveMesh, Sprite, Text, BitmapText, BitmapFont, Texture, Rectangle, Filter, GlProgram, UniformGroup, TilingSprite, RenderTexture, MeshRope, Point, Matrix } from 'pixi.js';
 import type { ColorMatrix, StrokeStyle, FillInput } from 'pixi.js';
 import { heliRotorFrame, HELI_ROTOR_FRAMES } from '../utils/heliRotor';
@@ -625,7 +625,7 @@ import { TREE_VISUAL_SCALE, TREE_BOX_W, TREE_BOX_H, LEAFY_TREE_SKINS, STAGE3_TRE
 import { cityPropsInRegion, cityPropDef, STAGE_PROPS, CITY_ZONE } from '../world/cityProps';
 import { forestFlowersInRegion, FLOWER_ZONE, FLOWER_DISPLAY_H } from '../world/forestDecor';
 import { WeatherWetLayer, type WetActor, type WetLake, type WetLandscape, type WetLight, type WetTree } from './weatherWet';
-import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordViewZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
+import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
 import { mimirLaserFill01 as lakeJetFill01 } from '../utils/mimirLaserTrack';
 import { lakeClearingNow, lakeSinkStartMs, lakeSinkK, LAKE_SINK_MS } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
 import { treesSunkByLake } from '../world/trees';
@@ -13909,19 +13909,27 @@ export class PixiScene {
       // 指摘12: 帰巣中(bossState==='return')のボスは交戦していないので除外する。dormantしか見ていないと
       // 「離脱してるっぽいのにズームが戻らない」(帰巣中も交戦画角を保持し続ける)。視点バイアス
       // (bossBiasD2/最近ボス選定)も同じループなので一緒に外れる。
-      if (bossZoomExcluded || !(isBossCameraSubject(e) || heroZoomEligible(e)) || e.dormant === true || e.bossState === 'return') continue; // 英雄はプレイヤーを狙う間だけ(MUTANT_HERO)・まだ出会っていない拳鬼は外す
-      const bossEngageLimit = bossEngagementDistancePx(e.type, this.bossCameraEngaged, e.isStoryBoss === true);
-      const dx = e.x + e.width / 2 - zpx, dy = e.y + e.height / 2 - zpy;
-      if (dx * dx + dy * dy > bossEngageLimit * bossEngageLimit) continue;
+      // 湖の主(2026-12-01): 気づいている間はほかのボスと同じカメラ(交戦の距離は湖の主の制御=libAlerted が決める)。
+      const lakeSubject = lakeLordCameraSubject(e);
+      if (bossZoomExcluded || !(isBossCameraSubject(e) || heroZoomEligible(e) || lakeSubject) || e.dormant === true || e.bossState === 'return') continue; // 英雄はプレイヤーを狙う間だけ(MUTANT_HERO)・まだ出会っていない拳鬼は外す
+      const cb = bossCameraBox(e); // 湖の主=本体(泳ぐ姿/水上の本体)の箱・ほかは当たりの箱
+      const dx = cb.x + cb.width / 2 - zpx, dy = cb.y + cb.height / 2 - zpy;
+      if (!lakeSubject) {
+        const bossEngageLimit = bossEngagementDistancePx(e.type, this.bossCameraEngaged, e.isStoryBoss === true);
+        if (dx * dx + dy * dy > bossEngageLimit * bossEngageLimit) continue;
+      }
       const d2 = dx * dx + dy * dy;
       if (d2 < bossBiasD2) { bossBiasD2 = d2; bossBiasDx = dx; bossBiasDy = dy; }
-      const bodyDistance = aabbGapDistance(s.player, e);
+      const bodyDistance = aabbGapDistance(s.player, cb);
       // v0.25.2954: フレーミング項(被写体が画面端に迫ったら早めに引く)。dx/dyは上の交戦判定と同じ中心差。
       // ★横は絵の端で測る(2026-10-01「ボスが見切れてる」)。store側の推定・先読みと同じ1本(bossFramingFor)。
       const distTarget = bossDistanceZoomTarget(e.type, bodyDistance, e.isStoryBoss === true,
         bossFramingFor(e, zpx, zpy, s.gameBounds));
       // v0.25.3081(社長指示): 刃を撒く技の間は**距離に関わらず引く**(飛んでくる刃を画面内に収める)。
-      const wide = bossWideShotZoom(e.type, e.bossState, e.type === 'uri' && uriRingFlamesBurning(s.uriFlames, e.id, s.gameTime));
+      // 湖の主: メイルシュトローム(湖全体の紫)の間だけ湖の横幅へ引く(useGameLoop の推定と同じ式)。
+      const wide = lakeSubject
+        ? (s.lake ? lakeLordWideZoom(e.lakeLord?.phase, s.gameBounds.width, s.lake.r, ZOOM_MIN_ABS) : null)
+        : bossWideShotZoom(e.type, e.bossState, e.type === 'uri' && uriRingFlamesBurning(s.uriFlames, e.id, s.gameTime));
       const target = wide != null ? Math.min(distTarget, wide) : distTarget;
       bossDistanceTarget = bossDistanceTarget == null ? target : Math.min(bossDistanceTarget, target);
     }
@@ -14018,10 +14026,8 @@ export class PixiScene {
     // 宇宙飛行群の隕石の間も一番引く(ASTRONAUT_HORDE.md §12-8・useGameLoop のカメラ推定と同じ式)。
     const meteorView = astroMeteorView(s.astroThrows, s.gameTime);
     const baitZoomRaw = labBaitZoomTarget(s.labBaitScene);
-    // 湖の主と交戦中は湖全体が入る引き(research/LAKE_LORD.md §8-16・useGameLoop のカメラ推定と同じ式)。
-    const lakeZoomL = lakeLordViewZoom(s.enemies, s.lake, s.gameBounds.width, ZOOM_MIN_ABS);
-    const baitZoom0 = meteorView ? Math.min(baitZoomRaw ?? 1, meteorView.zoom) : baitZoomRaw;
-    const baitZoom = lakeZoomL != null ? Math.min(baitZoom0 ?? 1, lakeZoomL) : baitZoom0;
+    // 湖の主(2026-12-01〜): 湖の横幅を常に入れる引き(旧 §8-16 lakeLordViewZoom)はやめ、上のボス戦のカメラで写す(メイルシュトロームの間だけ湖全体)。
+    const baitZoom = meteorView ? Math.min(baitZoomRaw ?? 1, meteorView.zoom) : baitZoomRaw;
     let czTarget = contextZoomTarget(nearCount, hasLargeForZoom, baitZoom != null ? Math.min(bossDistanceTarget ?? 1, baitZoom) : bossDistanceTarget);
     // ★B9 走りのズーム引き(社長裁定2026-10-16「3秒かけてじわじわ広がる で」): 同じ向きに1秒以上走り続け(=速度ランプの
     //   sustain・utils/speedRamp)、近くに敵が居ない時だけ、3秒かけて RUN_ZOOM_MIN(0.85)まで引く。敵が近づく/止まる/切り返すと

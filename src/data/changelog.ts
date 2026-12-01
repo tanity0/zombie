@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6026', items: ['ボスに近づくと、カメラがぐっと寄ってボスの巨体が画面いっぱいに迫る。湖の主との戦いでも、主が画面の真ん中に大きく映る']},
   { version: '0.25.6025', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6024', items: [
     '湖の主がちゃんと水面へ姿を現すようになり、体当たりと水流をよく使ってくる。技の後は少しの間、無防備に立ち尽くす',

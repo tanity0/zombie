@@ -93,7 +93,11 @@ const COMPACT_BOSS_TYPES = new Set<EnemyType>([
 // PACING_PUZZLE.md §10-14#12(フィル・監査是正): phillbossはGIANT_BOSS_TYPES(far=0.40)に登録する
 // (COMPACT_BOSS_TYPES=0.48ではない=旧監査の誤記を訂正した値)。isStoryBoss経由にせず型で直接判定する
 // (§10-15#8「交戦距離はphillboss型でgiant級の距離を返す分岐を1行足す。isStoryBoss経由にしない」)。
-const GIANT_BOSS_TYPES = new Set<EnemyType>(['mimir', 'jormungand', 'skadi', 'phillboss']);
+// 湖の主(2026-12-01): 立ち絵が約 540×500(手前ではさらに大きい)=巨大ボスの床(0.40)。
+const GIANT_BOSS_TYPES = new Set<EnemyType>(['mimir', 'jormungand', 'skadi', 'phillboss', 'lake-lord']);
+// ★収まる所そのもので決める型(2026-12-01): 従来の式(足元=等倍・距離の曲線)を持たない被写体。湖の主は湖の中=プレイヤーの手前に
+// 大きく描かれるので、従来の式の「足元は等倍」だと絵が画面からはみ出す(実測: 立ち上がった主が画面幅の1.5倍)。
+const FIT_ONLY_BOSS_TYPES = new Set<EnemyType>(['lake-lord']);
 
 export const bossZoomClassFor = (type: EnemyType, isStoryBoss = false): BossZoomClass => {
   if (type === 'giantbat' && isStoryBoss) return 'giant';
@@ -156,6 +160,10 @@ export interface BossFramingTuning {
   farHalfFrac: number;  // 横: 絵の中心からプレイヤーと反対側へ、半幅×この割合まで収める
   fullHalfPx: number;   // 横: ただし半幅がこれ以下なら全部収める(=max(半幅×割合, これ)・半幅は超えない)
   useArtHalfW: boolean; // 横: 絵の表(BOSS_SPRITE_FIT)に無い型も描画の枠(enemyFootBox)の半幅で測る(false=当たり判定の半幅)
+  /** 収まる所まで寄る(bossFitZoom)を使うか。false=従来の式だけ(足元=等倍が上限)。 */
+  fitIn: boolean;
+  /** 寄りの上限(fitIn の時だけ効く)。 */
+  maxIn: number;
 }
 export const BOSS_FRAMING_TUNING: BossFramingTuning = {
   farPx: BOSS_DISTANCE_ZOOM_FAR_PX,
@@ -167,11 +175,25 @@ export const BOSS_FRAMING_TUNING: BossFramingTuning = {
   // 2026-11-26: 城ボス等(絵の表に無い型)は当たり判定の半幅(30)で測っていたため、絵(描画の枠は判定の2.3倍)が
   // 横の端で切れていた(スマホで真横300pxの城ボスが右端の装備欄の下に半分隠れていた)。
   useArtHalfW: true,
+  // ★2026-12-01(社長指示「ボス全体的にですが、見切れるか見切れないかくらい寄って欲しい。ボスの大きさが伝わらない」):
+  // 絵とプレイヤーが画面に収まる所まで寄る(bossFitZoom)。足元で等倍に止めていたのが「小さい」の一番の出どころだった
+  // (スマホで足元のラフィの絵が画面幅の35%・幻影は20%)。上限は BOSS_ZOOM_IN_MAX。
+  fitIn: true,
+  maxIn: 1.5, // = BOSS_ZOOM_IN_MAX(下で定義・同値をテストで固定)
 };
 // 詰める前(2026-11-26 以前)の画角の式。カメラの見え方には使わない=ゲームの判定(帰巣・銃の射程)だけが読む。
 export const BOSS_LEGACY_FRAMING_TUNING: BossFramingTuning = {
   farPx: 1200, edgeFrac: 0.28, marginXPx: 40, bandFrac: 0.45, farHalfFrac: 1, fullHalfPx: 0, useArtHalfW: false,
+  fitIn: false, maxIn: 1,
 };
+
+// ★2026-12-01(社長指示「見切れるか見切れないかくらい寄って」): ボス戦の寄りの上限。等倍(1.0)を超えて寄る。
+// 1.5 で、スマホ(論理 405×878)の足元のラフィは「プレイヤー+絵」が画面幅の約8割になる。絵は拡大されるので、
+// これ以上はドットが粗く見え始める(実機で決める値)。
+export const BOSS_ZOOM_IN_MAX = 1.5;
+// 縦: プレイヤーの中心から絵の上端までに使ってよい高さ(画面高の比)。寄った時(プレイヤーは画面の高さ6割前後)に、
+// 絵の上端が画面の上の端の少し内側に来る値。引いている時の縦の構図(帯・先読み)には触らない。
+export const BOSS_FRAME_TOP_AVAIL_FRAC = 0.5;
 
 /** 横で画面に収める「絵の中心からプレイヤーと反対側への幅」(world px)。引きの要求と横の先読みが同じ値を使う。 */
 export const bossFramedHalfW = (
@@ -223,7 +245,33 @@ export const bossVisibilityZoomX = (
 // 半分以上が外へ出ていた。`halfW`=絵の半幅(world px)・`dxCenter`=**絵の中心**の横差で渡すと、
 // 横の可視条件と横の寄せが「絵の遠い方の端」で効く。省略(halfW=0)=従来どおり。縦は従来どおり(社長が調整した構図)。
 // artHalfW(2026-11-26)= 描画の枠の半幅。絵の表(BOSS_SPRITE_FIT)に在る型は halfW と同じ、無い型(城ボス等)は enemyFootBox の半幅。
-export interface BossFramingInput { dxCenter: number; dyCenter: number; viewport: { width: number; height: number }; halfW?: number; artHalfW?: number }
+// artTopUp(2026-12-01)= 判定の帯の中心(dyCenter の基準)から絵の上端までの高さ(world px・上=正)。寄り(bossFitZoom)の縦の条件だけが読む。
+export interface BossFramingInput { dxCenter: number; dyCenter: number; viewport: { width: number; height: number }; halfW?: number; artHalfW?: number; artTopUp?: number }
+
+/**
+ * ★収まる所までの寄り(2026-12-01・社長指示「ボス全体的にですが、見切れるか見切れないかくらい寄って欲しい。ボスの大きさが伝わらない」)。
+ * 「これより寄ると何かが画面から出る」ズーム=硬い可視条件の最小。距離の曲線(アンカー)も縦の構図の薄め(w)も入れない。
+ *  ・横1: プレイヤーを端から edgeFrac に置き、絵の遠い側の端(半幅×farHalfFrac)が余白の内側(bossVisibilityZoomX と同じ)。
+ *  ・横2: 絵の幅(近い側は全部・遠い側は割合)が左右の余白の内側に入る。
+ *  ・横3: 絵がプレイヤーの背中側へはみ出す分が、画面の半分の内側に入る(寄せが要らない時の左右)。
+ *  ・縦1: 判定の帯の中心が見える帯の内側(bossFramingZoom の needY と同じ式・ただし薄めない)。
+ *  ・縦2: 絵の上端が、プレイヤーの中心から画面高×BOSS_FRAME_TOP_AVAIL_FRAC の内側。
+ * bossDistanceZoomTarget は「従来の式」とこれの**寄る方**を採る=従来より引くことは無い(見切れる方向には動かない)。
+ */
+export const bossFitZoom = (framing: BossFramingInput, tuning: BossFramingTuning = BOSS_FRAMING_TUNING): number => {
+  const W = framing.viewport.width, H = framing.viewport.height;
+  const adx = Math.abs(framing.dxCenter);
+  const hFar = bossFramedHalfW(framing, tuning);
+  const hNear = Math.max(0, (tuning.useArtHalfW ? (framing.artHalfW ?? framing.halfW) : framing.halfW) ?? 0);
+  const m = tuning.marginXPx;
+  const x1 = bossVisibilityZoomX(adx + hFar, W, tuning);
+  const x2 = Math.max(0.01, W - 2 * m) / Math.max(1, hNear + hFar);
+  const x3 = hNear > adx ? Math.max(0.01, 0.5 * W - m) / (hNear - adx) : Infinity;
+  const y1 = Math.max(0.01, (H * tuning.bandFrac) / 2 - BOSS_FRAME_EDGE_MARGIN_PX) / Math.max(1, Math.abs(framing.dyCenter));
+  const topUp = -framing.dyCenter + Math.max(0, framing.artTopUp ?? 0); // プレイヤーの中心から絵の上端まで(上=正)
+  const y2 = topUp > 1 ? (H * BOSS_FRAME_TOP_AVAIL_FRAC) / topUp : Infinity;
+  return Math.min(x1, x2, x3, y1, y2);
+};
 
 // 入力の組み立て(絵の寸法を引く)は `bossFraming.ts` の `bossFramingFor`(renderSpec→cameraZoom の循環を避けて別ファイル)。
 
@@ -234,6 +282,9 @@ export const bossDistanceZoomTarget = (
 ): number => {
   if (BOSS_ZOOM_OVERRIDE != null) return BOSS_ZOOM_OVERRIDE;
   const profile = BOSS_ZOOM_PROFILES[bossZoomClassFor(type, isStoryBoss)];
+  if (framing && tuning.fitIn && FIT_ONLY_BOSS_TYPES.has(type)) {
+    return Math.max(profile.far, Math.min(tuning.maxIn, bossFitZoom(framing, tuning)));
+  }
   // v0.25.3013(社長指示「一定の距離を越えると一気にグイッとカーブがかかる。そうではなく常に一定に
   // 離れていくように」): 旧「2段スムーズステップ(足元→中1.7倍引き→遠)」は、足元の平坦帯を抜けた
   // 直後の区間(NEAR→MID)だけ勾配が急=「グイッ」の正体だった。**足元(NEAR以内)=等倍(v2947不変)、
@@ -255,12 +306,16 @@ export const bossDistanceZoomTarget = (
   // アンカー曲線とフレーミング要求の**引きが強い方**を採る(=見えなくなるより早めに引く)。床はfar。
   // v0.25.2964: 縦のフレーミング項はNEAR→MIDの間で滑らかに効かせる(旧: NEAR境界の外側で即フル適用=
   // 境界をまたぐたびに目標が段差で飛び、ぎこちなさの一因だった)。
-  if (bodyDistancePx <= BOSS_DISTANCE_ZOOM_NEAR_PX) return Math.max(profile.far, Math.min(anchor, hardX));
+  // ★2026-12-01: 従来の式(base)と「収まる所までの寄り」(bossFitZoom・上限 maxIn)の**寄る方**。
+  // 寄り方向にしか動かない=従来より引くことは無い。足元の等倍の上限(v0.25.2947)と、距離の曲線が収まる位置でも引いていた分を外す。
+  const fitIn = (base: number): number => (tuning.fitIn
+    ? Math.max(base, Math.min(tuning.maxIn, bossFitZoom(framing, tuning))) : base);
+  if (bodyDistancePx <= BOSS_DISTANCE_ZOOM_NEAR_PX) return fitIn(Math.max(profile.far, Math.min(anchor, hardX)));
   const frame = bossFramingZoom(farDx, framing.dyCenter, framing.viewport, tuning);
   const w = smooth01((bodyDistancePx - BOSS_DISTANCE_ZOOM_NEAR_PX)
     / (BOSS_DISTANCE_ZOOM_MID_PX - BOSS_DISTANCE_ZOOM_NEAR_PX));
   const blended = anchor + (Math.min(anchor, frame) - anchor) * w; // frameが強い分だけwで効かせる
-  return Math.max(profile.far, Math.min(blended, hardX));
+  return fitIn(Math.max(profile.far, Math.min(blended, hardX)));
 };
 
 // v0.25.3081(社長指示「この飛んでくる刃は画面内に収めたいので、この技の時は距離に関わらず引きにして」):
@@ -395,7 +450,10 @@ export const contextZoomTarget = (
   const crowdTarget = enemyCount <= CONTEXT_ZOOM_COUNT_FLOOR
     ? 1
     : 1 + (CONTEXT_ZOOM_MIN - 1) * t;
-  return Math.min(crowdTarget, hasLarge ? BOSS_ZOOM_MIN : 1, engagedBossTarget ?? 1);
+  const others = Math.min(crowdTarget, hasLarge ? BOSS_ZOOM_MIN : 1);
+  // ★2026-12-01: ボス戦の寄り(>1・BOSS_ZOOM_IN_MAX まで)は、群衆/大型の引きが無い時だけそのまま通す(引きがあれば引きが勝つ)。
+  if (engagedBossTarget != null && engagedBossTarget > 1 && others >= 1) return Math.min(BOSS_ZOOM_IN_MAX, engagedBossTarget);
+  return Math.min(others, engagedBossTarget ?? 1);
 };
 
 // §6.37 v6(社長指示2026-08-07「ズームが引になったら上下の幅を揃える方向に調整」):
@@ -451,7 +509,8 @@ export const BOSS_LEAD_X_TARGET_SCREEN_FRAC = 0.76; // ボス側の目標ライ�
 // その分ボス側へ寄せて寄れるようにする(横の引きの要求 bossVisibilityZoomX もこの値を読む)。
 export const BOSS_LEAD_X_PLAYER_EDGE_FRAC = 0.20;   // プレイヤーを画面端からこの幅比より外に出さない
 export const bossCameraLeadX = (dxCenter: number, viewW: number, zoom: number, halfW = 0): number => {
-  const z = Math.max(ZOOM_MIN_ABS, Math.min(1, zoom));
+  // 横の支点は引きでも寄りでも画面中央(pixiScene)=式は1を超えても同じ。2026-12-01: ボス戦の寄り(>1)を通す。
+  const z = Math.max(ZOOM_MIN_ABS, Math.min(BOSS_ZOOM_IN_MAX, zoom));
   const bossBasePx = 0.5 * viewW + dxCenter * z;      // 先読み無しのボス画面X(プレイヤー=中央)
   // ★絵の遠い方の端(2026-10-01): 中心を目標ラインへ寄せても、幅の広い絵は端が画面外に残る。
   // 端が「画面端からマージン内側」へ入るまでのシフトも求め、**大きい方**を採る(上限は従来どおり)。
