@@ -51,7 +51,7 @@ describe('boss posture', () => {
         expect(result.triggered).toBe(i === 4);
       }
       expect(e.bossPosture).toBe(0);
-      expect(e.bossBreakRewardRemaining).toBe(250);
+      expect(e.bossBreakRewardRemaining).toBe(200);
     }
   });
 

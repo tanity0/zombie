@@ -81,7 +81,7 @@ export const BOSS_POSTURE_BREAK_MS = 5000; // v0.25.3036(社長指示「紫は5�
 export const BOSS_POSTURE_RECOVERY_DELAY_MS = 8000;
 export const BOSS_POSTURE_RECOVERY_PER_SEC = 0.03;
 export const BOSS_POSTURE_REBREAK_LOCK_MS = 6000;
-export const BOSS_BREAK_REWARD_HP_RATIO = 0.25;
+export const BOSS_BREAK_REWARD_HP_RATIO = 0.20; // 致命の一撃の上乗せ=最大HPの20%(社長指示2026-12-01・旧25%)
 
 // PACING_PUZZLE.md §7-11c-1: 体勢チップの実機テスト用ツマミ。`?posturechip=<倍率>`で全発生源
 // (カウンター/強攻撃/銃クリ/打返し/近接)へ一括で乗算する。適用点はここ(bossPosture適用点)1箇所
