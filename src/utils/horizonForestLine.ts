@@ -109,9 +109,9 @@ export const horizonFadeAlphaAt = (localY: number, footLocal: number, zoom: numb
 };
 
 // ---------------------------------------------------------------------------------------------
-// ステージ1(森の遠景)の「地面の絵の上端の延長」(社長裁定2026-12-01)。
+// 森の遠景(ステージ1・ステージ7)の「地面の絵の上端の延長」(社長裁定2026-12-01・ステージ7へ広げたのも同日の社長指示)。
 // 横長(PC)では論理の高さが小さく、森1(高さの下限120×1.5で固定)の下端と地面の上端(farH)の間を森2が覆い切れず、
-// 奥の城と山の絵の青い霧が湖のように見えていた。隙間が開く画面の時だけ、地面の絵の上端を森1の不透明な下端の少し上
+// 奥の城と山の絵の青い霧が湖のように見えていた(ステージ7は同じ森1・森2・地面の配置で、奥の星雲の明るい帯が見えていた)。隙間が開く画面の時だけ、地面の絵の上端を森1の不透明な下端の少し上
 // (森1の下に潜る位置)まで伸ばす。森1の不透明な下端は「絵の不透明な下端」と「森1の下端のフェード(マスク)の始まり」の上の方
 // (フェードの中は絵が不透明でも透ける=実測でそこに青い線が残った)。森1・森2・城・月の位置と大きさ、farH(歩ける範囲・湧き・カメラ・判定の基準)は変えない=絵だけ。
 // 重なっている画面(スマホ)は null=延長しない。
@@ -121,7 +121,14 @@ export const HORIZON_FOREST_OPAQUE_BOTTOM_FRAC = 877 / 941;
 /** 森2の絵(stage1-near-forest.png・高さ512)の不透明な地面の上端の割合(実測: 381行目から95%以上が不透明)。絵を差し替えたら測り直す。 */
 export const STAGE1_NEAR_FOREST_OPAQUE_TOP_FRAC = 381 / 512;
 /** 伸ばした地面の上端を、森1の不透明な下端よりこれだけ上(森1の下)に潜らせる(px・論理)。 */
-export const STAGE1_GROUND_CAP_TUCK_PX = 3;
+export const FOREST_GROUND_CAP_TUCK_PX = 3;
+/**
+ * 地面の延長を掛けるステージ(森1・森2・地面の絵と配置がステージ1と同じ森の遠景のもの)。
+ * ステージ7は遠景(星雲)だけが違い、森1(horizon-forest-band)・森2(nearHorizon 'forest')・地面(森の地面)・上移動(60)はステージ1と同じ。
+ */
+export const FOREST_GROUND_CAP_STAGES: readonly string[] = ['stage-1', 'stage-7'];
+export const forestGroundCapStage = (stageId: string | null | undefined): boolean =>
+  !!stageId && FOREST_GROUND_CAP_STAGES.includes(stageId);
 
 /** 森1が見た目の上で不透明な下端(絵の不透明な下端と、下端のフェードの始まりの上の方)。 */
 export const horizonForestVisibleOpaqueBottom = (farTop: number, farHeight: number, opaqueBottomFrac: number, bottomFadePx: number): number =>

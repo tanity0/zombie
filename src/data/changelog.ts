@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6021', items: ['PCで遊ぶと、ステージ7の遠くの森の足元に星雲の明るい帯がのぞいていたのが直った']},
   { version: '0.25.6020', items: ['ラフィが左から叩きつける時、骨の刃が裏返っていたのが直った。投げる骨は尖った先を前にして飛んでくる']},
   { version: '0.25.6019', items: ['PCで遊ぶと、ステージ1の遠くの森の足元に湖のような青い帯が見えていたのが直った']},
   { version: '0.25.6018', items: ['幻影戦の致命の一撃も、ボス戦と同じく少し軽くなった']},

@@ -20,7 +20,7 @@ import { setViewTransform, setViewProjection, getLastCursorScreen, projAimStats 
 import { getHudAvoidRects, slideOutOfRects } from '../utils/hudAvoidRects';
 import { projFrameBase, projGroundPersp, projAimAllowed, projCamDownFracFor, projAttentionAnchorReleased, LAB_FAR_BOUNDARY_YR, type ProjScene, getProjGameView, projGameViewContains, projPropRegionRect, projFadeInBrightness, type ProjFrameBaseParams } from '../utils/projGameView';
 import { projEnemyFadeAlpha, projGhostAlpha, projBulletGhostAlpha, projGhostOverflow, projGhostDrift, projRecycledNear, PROJ_GHOST_DRIFT_TAU_MS, PROJ_BULLET_GHOST_DRIFT_TAU_MS, type ProjRecycleGhost, type ProjBulletGhost } from '../utils/projSpawnFade'; // ?proj=1 段階6(★#36・★#37) // 投影の組み立て(§3-9d=ゲーム側と1本)
-import { HORIZON_FOREST_UP_BY_STAGE, HORIZON_ACTOR_HIDE_OFFSET_PX, horizonForestHeightFor, horizonForestYFor, type HorizonForestInput, HORIZON_FOREST_OPAQUE_BOTTOM_FRAC, STAGE1_NEAR_FOREST_OPAQUE_TOP_FRAC, STAGE1_GROUND_CAP_TUCK_PX, groundCapTopFor } from '../utils/horizonForestLine'; // 森1の配置(§3-9d=ゲーム側と1本)
+import { HORIZON_FOREST_UP_BY_STAGE, HORIZON_ACTOR_HIDE_OFFSET_PX, horizonForestHeightFor, horizonForestYFor, type HorizonForestInput, HORIZON_FOREST_OPAQUE_BOTTOM_FRAC, STAGE1_NEAR_FOREST_OPAQUE_TOP_FRAC, FOREST_GROUND_CAP_TUCK_PX, forestGroundCapStage, groundCapTopFor } from '../utils/horizonForestLine'; // 森1の配置(§3-9d=ゲーム側と1本)
 import {
   PROJ_ON, PROJ_NEAR, PROJ_ZREF, PROJ_FAR_END, PROJ_FAR_START, OBJ_DEPTH_MODE, PROJ_GAME_SPAWN, PROJ_GAME_RECYCLE,
   GROUND_TILE_SCALE_X, GROUND_TILE_SCALE_Y_NEAR, GROUND_TILE_SCALE_Y_FAR, GROUND_PERSPECTIVE_CURVE,
@@ -6397,7 +6397,7 @@ export class PixiScene {
   // 原則どおり同一スケール)。静的サイズ(resize/farH変更時のみ再計算)+マスクのY位置だけ毎フレーム
   // post-zoom追従(worldFadeMaskと同じ確立済みパターン)。
   private worldGapBand: Sprite | null = null;
-  private stage1GroundCap: TilingSprite | null = null; // ステージ1の地面の絵の上端の延長(syncStage1GroundCap・隙間が開く画面だけ可視)
+  private forestGroundCap: TilingSprite | null = null; // 森の遠景(ステージ1・7)の地面の絵の上端の延長(syncForestGroundCap・隙間が開く画面だけ可視)
   private worldGapColorKey = ''; // どの遠景キーの色でグラデを焼いたか(差し替え検知・v0.25.2990ずれ修正)
   private worldGapMask: Sprite | null = null;
   private worldGapTex: Texture | null = null;
@@ -13604,19 +13604,20 @@ export class PixiScene {
   }
 
   /**
-   * ステージ1(森の遠景)の地面の絵の上端の延長(社長裁定2026-12-01・utils/horizonForestLine.groundCapTopFor)。
-   * 横長(PC)では森1の不透明な下端と地面の上端(farH)の間を森2が覆い切れず、奥の城と山の絵の霧が湖のように見えていた。
+   * 森の遠景(ステージ1・ステージ7=utils/horizonForestLine.FOREST_GROUND_CAP_STAGES)の地面の絵の上端の延長
+   * (社長裁定2026-12-01・utils/horizonForestLine.groundCapTopFor)。
+   * 横長(PC)では森1の不透明な下端と地面の上端(farH)の間を森2が覆い切れず、奥の遠景(ステージ1=城と山の絵の霧・ステージ7=星雲の明るい帯)が見えていた。
    * 隙間が開く画面の時だけ、最遠の地面ストリップ(strips[0])の模様をそのまま上へ継いだ帯を、森1の不透明な下端の少し上まで敷く
    * (森1の半透明の裾がその上に乗って馴染む)。farH・groundBase の位置・ストリップは触らない=歩ける範囲・湧き・カメラ・判定・
    * 地平線フェード・投影は不変(絵だけ)。重なっている画面(スマホ)では非表示=1pxも変わらない。
    * 置き場所は strips[0] と同じブラーの束の一番奥(strips[0] の下に潜る=同じボケ・同じ tint)。負荷: TilingSprite 1枚の代入のみ=1/10。
    */
-  private syncStage1GroundCap(outdoor: boolean) {
+  private syncForestGroundCap(outdoor: boolean) {
     const strip0 = this.L.groundStrips[0];
     const hf = this.L.horizonForest, nh = this.L.nearHorizon, gb = this.L.groundBase;
     let capTop: number | null = null;
     if (outdoor && strip0 && strip0.visible && gb.visible && hf.visible && nh.visible && !this.isLabStage
-      && this.nearHorizonKeyNow === 'forest' && getSelectedStageId() === 'stage-1') {
+      && this.nearHorizonKeyNow === 'forest' && forestGroundCapStage(getSelectedStageId())) {
       const hzY = this.hzFixed.position.y; // 森1/森2は hzFixed の子(scale=1)=worldGroup のローカルへ足すだけ
       capTop = groundCapTopFor({
         farTop: hzY + hf.position.y,
@@ -13628,15 +13629,15 @@ export class PixiScene {
         nearHeight: nh.height,
         nearOpaqueTopFrac: STAGE1_NEAR_FOREST_OPAQUE_TOP_FRAC,
         groundTop: gb.position.y,
-        tuckPx: STAGE1_GROUND_CAP_TUCK_PX,
+        tuckPx: FOREST_GROUND_CAP_TUCK_PX,
       });
     }
-    let cap = this.stage1GroundCap;
+    let cap = this.forestGroundCap;
     if (capTop === null || !strip0) { if (cap) cap.visible = false; return; }
     if (!cap) {
       cap = new TilingSprite({ texture: strip0.texture, width: 1, height: 1 });
       cap.eventMode = 'none';
-      this.stage1GroundCap = cap;
+      this.forestGroundCap = cap;
     }
     const host = strip0.parent ?? gb;
     if (cap.parent !== host) host.addChildAt(cap, 0); // strips[0] より奥(下に潜る)
@@ -13651,6 +13652,18 @@ export class PixiScene {
     // 模様の連続: 同じ行の模様が strips[0] と一致するよう、上へずらした分だけ tilePosition を下げる。
     cap.tilePosition.set(strip0.tilePosition.x, strip0.tilePosition.y + ext);
     cap.visible = !HIDE_LAYERS.has('strips');
+  }
+
+  /**
+   * 地面の延長(forestGroundCap)の色を最遠の地面ストリップへ合わせ直す。syncForestGroundCap の後に地面の帯の tint を書く処理
+   * (applyWraithDarkness=亡霊戦の暗さ・syncWeatherWet=雨の濡れた土)があるので、フレームの最後にもう一度写す
+   * (これが無いと、延長だけが暗くならない/濡れた色に1フレーム遅れる)。負荷: 代入2つ=1/10。
+   */
+  private followForestGroundCapTint() {
+    const cap = this.forestGroundCap, strip0 = this.L.groundStrips[0];
+    if (!cap || !cap.visible || !strip0) return;
+    if (cap.tint !== strip0.tint) cap.tint = strip0.tint;
+    if (cap.alpha !== strip0.alpha) cap.alpha = strip0.alpha;
   }
 
   // 背景プレビューが所有する変更だけを次フレームの最初に戻す。
@@ -14733,7 +14746,7 @@ export class PixiScene {
         epoch: `${getSelectedStageId()}|${s.stageTheme}|${s.indoorMode ? 1 : 0}|${s.corridorMode ? 1 : 0}|${this.groundScrollRunEpoch}`,
       },
     );
-    this.syncStage1GroundCap(!corridorOut && !s.indoorMode);
+    this.syncForestGroundCap(!corridorOut && !s.indoorMode);
     if (!corridorOut) {
       const frontH = this.frontForestHeight();
       this.L.frontForest.position.set(sx * 0.75, this.screenH - frontH + this.frontForestYOffset(frontH));
@@ -15467,6 +15480,7 @@ export class PixiScene {
     this.syncStage7Weather(s, now); // ステージ7の天気(雨→第二形態で晴れの夜・utils/stage7Weather.ts。他ステージ=数命令で終わる)
     if (s.stageWeather === 'wet' || this.s7Look.wetLayer || this.weatherWet || s.lake || LAKE_RARE_STAGES.includes(getSelectedStageId() ?? '')) this.syncWeatherWet(s, now); // 天候「雨上がり」(この出撃の天候=store の stageWeather が雨・ステージ7の雨の時だけ。一度作った層は消す側のためにも回す)
     this.syncThunder(s, now); // 雨の場面の雷(雨の層が出ている間だけ・演出だけ)
+    this.followForestGroundCapTint(); // 地面の延長の色を、上で地面の帯へ掛けた色(亡霊戦の暗さ・濡れた土)に合わせ直す
     this.syncStage1Night(s, now); // 通常のステージ1の森の夜(雨上がりの後=雨上がりの間は効かない)
     this.syncStage5Battle(s, now); // ステージ5(戦場)の光・色・コントラスト(他ステージ=1命令で終わる)
     this.syncStage3Daylight(s, now); // ステージ3(昼の廃都)の光と影(他ステージ=1命令で終わる)
