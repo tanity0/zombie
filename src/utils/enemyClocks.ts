@@ -184,6 +184,7 @@ export const ENEMY_ACTION_CLOCKS: readonly EnemyClockEntry[] = [
   { field: 'jormCoilReadyAt', kind: 'deadline', base: 'game' },
   { field: 'skadiCageReadyAt', kind: 'deadline', base: 'game' },
   { field: 'skadiVolleyReadyAt', kind: 'deadline', base: 'game' },
+  { field: 'newMoveSinceAt', kind: 'start', base: 'game' }, // 新技の先振りの数え始め(硬直の間は数えない)
   { field: 'thorDashReadyAt', kind: 'deadline', base: 'game' },
   // ウリの炎輪のCDと、炎を置いている技(周回/大薙ぎ)の始まり(固まりの間は置く時刻も据え置く=本体の動きと炎の並びがずれない)。
   { field: 'uriFireRingReadyAt', kind: 'deadline', base: 'game' },

@@ -176,8 +176,8 @@ describe('抽選(炎輪)', () => {
     expect(seen).toBe(true);
     for (let i = 0; i < 50; i++) expect(pickUriMove(60, () => i / 50, { fireRingReady: true })).not.toBe('firering');
   });
-  it('CD16秒・炎輪の炎が残っている間は選べない(大薙ぎの炎は止めない)', () => {
-    expect(URI_FIRE.cdMs).toBe(16000);
+  it('CD12秒・炎輪の炎が残っている間は選べない(大薙ぎの炎は止めない)', () => {
+    expect(URI_FIRE.cdMs).toBe(12000);
     expect(uriFireRingReady(undefined, undefined, 0)).toBe(true); // 体力100%から
     expect(uriFireRingReady(16000, [], 15999)).toBe(false);
     expect(uriFireRingReady(16000, [], 16000)).toBe(true);

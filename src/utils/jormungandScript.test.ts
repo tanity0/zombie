@@ -213,9 +213,9 @@ describe('台本「潜行」— 潜る→地中→裏に出る→叩きつけ3�
     expect(jormungandMoveWeight('burrow', 450)).toBeGreaterThan(jormungandMoveWeight('burrow', 60));
     expect(jormungandMoveWeight('burrow', 900)).toBeGreaterThan(jormungandMoveWeight('burrow', 200));
   });
-  it('CD は14秒・州の長さは 潜る0.75秒/地中0.8秒/出現0.3秒', async () => {
+  it('CD は10秒・州の長さは 潜る0.75秒/地中0.8秒/出現0.3秒', async () => {
     const B = await import('./jormBurrow');
-    expect(B.JORM_BURROW_CD_MS).toBe(14000);
+    expect(B.JORM_BURROW_CD_MS).toBe(10000);
     expect([B.JORM_BURROW_SINK_MS, B.JORM_BURROW_UNDER_MS, B.JORM_BURROW_RISE_MS]).toEqual([750, 800, 300]);
     // 台本全体(潜る+地中+出現)=1.85秒。この後に叩きつけ3連の溜めが続く。
     expect(B.JORM_BURROW_SINK_MS + B.JORM_BURROW_UNDER_MS + B.JORM_BURROW_RISE_MS).toBe(1850);

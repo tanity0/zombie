@@ -5,6 +5,7 @@
 // 「近接拒否」(②)「環が離れている間だけ使う」(③)という備考だけが根拠なので、それぞれを既存語彙
 // (密着帯=140px・§6.26-6のGIANT_RANGE.MELEE_MAXと同値)で具体化した(★未決事項に記録)。
 import { bossZoneForDistance, pickWeightedMove, type BossMoveWeights } from './bossScript';
+import { newMovePreRoll, NEW_MOVE_HISTORY_NONE, type NewMoveHistory } from './newMovePreRoll';
 
 export type SurielMove = 'ringshot' | 'ringspin' | 'sweep' | 'gaze' | 'quadring';
 
@@ -37,28 +38,38 @@ export const SURIEL_MOVE_WEIGHTS: BossMoveWeights<SurielMove> = {
   quadring: { melee: 25, near: 25, mid: 25, far: 25 },
 };
 
-/** 四重の金環の専用CD(技の開始から次に選べるまで・社長指示「CDは15秒」)。 */
-export const SURIEL_QUADRING_CD_MS = 15000;
+/** 四重の金環の専用CD(技の開始から次に選べるまで・社長指示「CDは15秒」→2026-11-30「ちゃんとバラして」で11秒)。 */
+export const SURIEL_QUADRING_CD_MS = 11000; // 15→11秒(社長指示2026-11-30「ちゃんとバラして」)
 
 const ALL_MOVES: SurielMove[] = ['ringshot', 'ringspin', 'sweep', 'gaze', 'quadring'];
 
+/**
+ * ★四重の金環は重みの山に混ぜず、出せる時は先に振る(newMovePreRoll・社長指示2026-11-30「ちゃんとバラして」)。
+ * 外れたら金環を抜いた4技で今までどおり引く。
+ */
 export const pickSurielMove = (
   distance: number,
   ringDeployed: boolean,
   rand: () => number = Math.random,
   quadReady = false,
-): SurielMove | null => pickWeightedMove(
-  ALL_MOVES,
-  m => SURIEL_MOVE_WEIGHTS[m][bossZoneForDistance(distance)],
-  {
-    ringshot: true,
-    ringspin: surielMoveEligible('ringspin', distance, ringDeployed),
-    sweep: surielMoveEligible('sweep', distance, ringDeployed),
-    gaze: true,
-    quadring: surielMoveEligible('quadring', distance, ringDeployed, quadReady),
-  },
-  rand,
-);
+  history: NewMoveHistory = NEW_MOVE_HISTORY_NONE,
+): SurielMove | null => {
+  const quadOk = surielMoveEligible('quadring', distance, ringDeployed, quadReady)
+    && SURIEL_MOVE_WEIGHTS.quadring[bossZoneForDistance(distance)] > 0;
+  if (newMovePreRoll({ ready: quadOk, ...history, rand })) return 'quadring';
+  return pickWeightedMove(
+    ALL_MOVES,
+    m => SURIEL_MOVE_WEIGHTS[m][bossZoneForDistance(distance)],
+    {
+      ringshot: true,
+      ringspin: surielMoveEligible('ringspin', distance, ringDeployed),
+      sweep: surielMoveEligible('sweep', distance, ringDeployed),
+      gaze: true,
+      quadring: false,
+    },
+    rand,
+  ) ?? (quadOk ? 'quadring' : null);
+};
 
 // §6.28-18 連携: ①環の射出→③本体の薙ぎ(70%)。射出直後は環が必ず離れているため、通常の
 // surielMoveEligible('sweep', ..., ringDeployed=true) がそのまま満たされる(rafi/uriと違い

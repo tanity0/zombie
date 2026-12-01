@@ -1050,6 +1050,23 @@ describe('飛び込み: 出す帯・割り込みの後始末・着地点が無�
     expect(g.st.leapKind).toBe('orb');
   });
 
+  it('★連発止め: 飛び込みの台本→休符→次の抽選では、CDが明けていても先に振らない(続きの段で印が消えない)', () => {
+    const g = lowHp(500);
+    g.step();
+    expect(g.state()).toBe('idol-leap-crouch');
+    expect(g.st.pounceWasLast).toBe(true);
+    // 台本を最後(狙撃線)まで流して休符へ。続きの段(拳…)を始めても印は立ったまま。
+    run(g, () => g.state() === 'idol-rest', 15000);
+    expect(g.state()).toBe('idol-rest');
+    expect(g.st.pounceWasLast).toBe(true);
+    // 連発止めだけを見るため、CD(と大ジャンプの相互ロック)は明けたことにする。乱数0=先振りなら必ず当たる値。
+    g.st.pounceReadyAt = 0;
+    run(g, () => g.state() !== 'idol-rest' && g.state() !== 'chase', 8000);
+    expect(g.state()).not.toBe('idol-leap-crouch');
+    expect(g.state().endsWith('-windup')).toBe(true);
+    expect(g.st.pounceWasLast).toBe(false); // 通常の台本を始めた=次は先に振れる
+  });
+
   it('★降りられる目の前が無ければ跳ばずに通常の台本を引き直す(B2・抽選の時)', () => {
     IDOL_TUNING.pounce.standOffPx = 200; // 拳の帯(90)より遠い所にしか降りられない=条件を満たす点が無い
     const g = lowHp(500);

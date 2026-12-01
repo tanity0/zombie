@@ -10,6 +10,7 @@
 // ⇒ 「7秒に1回薙ぐだけ、あとは歩いてぶつかってくる」ボスになっていた。
 // 対策: 城ボス裁定(BOSS_RANGE_REWORK.md v0.25.2455)の「ゾーン×重み表」を適用。
 import { pickComboFollowup, phaseForHealth, pickWeightedMove, bossZoneForDistance, type BossMoveWeights } from './bossScript';
+import { newMovePreRoll, NEW_MOVE_HISTORY_NONE, type NewMoveHistory } from './newMovePreRoll';
 
 // ★slam2/slam3/wave/rain = 弾幕技(research/JORM_DANMAKU.md)。slam2→wave / slam3→rain の2手台本(bossChoreography)。
 // wave/rain は**台本の2手目としてだけ出る**(重み0=単独では抽選されない)。
@@ -56,15 +57,27 @@ export const jormungandMoveEligible = (move: JormungandMove, distance: number, _
 
 const POOL: JormungandMove[] = ['dash', 'burst', 'radial', 'coil', 'slam2', 'slam3', 'slam1', 'burrow'];
 
-/** CD明けかつ現在ゾーンの重み>0の技から重み比例で1つ。該当無しはnull。 */
+/** 新技(潜行)をいま出せるか: ready(HP50%未満+CD明け=呼び出し側)かつ現在ゾーンの重み>0。 */
+export const jormBurrowPickable = (distance: number, ready: Record<JormungandMove, boolean>): boolean =>
+  ready.burrow && jormungandMoveWeight('burrow', distance) > 0;
+
+/**
+ * CD明けかつ現在ゾーンの重み>0の技から重み比例で1つ。該当無しはnull。
+ * ★潜行は重みの山に混ぜず、出せる時は先に振る(newMovePreRoll・社長指示2026-11-30「ちゃんとバラして」)。
+ * 外れたら潜行を抜いた山で今までどおり引く。
+ */
 export const pickJormungandMove = (
   distance: number,
   phase: 1 | 2,
   ready: Record<JormungandMove, boolean>,
   rand: () => number = Math.random,
+  history: NewMoveHistory = NEW_MOVE_HISTORY_NONE,
 ): JormungandMove | null => {
   void phase; // 帯・重みはフェーズ非依存(§6.28-7 #4の設計裁定)。差が出るのは連携だけ。
-  return pickWeightedMove(POOL, m => jormungandMoveWeight(m, distance), ready, rand);
+  const ok = jormBurrowPickable(distance, ready);
+  if (newMovePreRoll({ ready: ok, ...history, rand })) return 'burrow';
+  // 外れて残りの山が空(ほかの技が全部閉じている)なら潜行を出す。
+  return pickWeightedMove(POOL, m => jormungandMoveWeight(m, distance), { ...ready, burrow: false }, rand) ?? (ok ? 'burrow' : null);
 };
 
 // Phase2限定の2連携(§6.28-7): 突進→うねり(終点で密着した相手を薙ぐ) / 扇→螺旋(逃げた先へ弾幕)。

@@ -3,10 +3,11 @@ import {
   jibrilVolleyMode, jibrilConsecrateEligible, pickJibrilMove, pickJibrilCombo,
   JIBRIL_HANDGUN_DIST, JIBRIL_CONSECRATE_RANGE, JIBRIL_LANTERN_CHANCE, JIBRIL_COMBO_CHANCE,
   trinityVertices, planTrinityTriangle, pickTrinityRotation, pickTrinityBodyIndex, trinityLanceEnd,
-  planTrinityTimes, trinityFlightMs, trinityLanternPos, trinityBodyPose, trinityClonePose, jibrilTrinityChance,
-  JIBRIL_TRINITY_CHANCE_NEAR, JIBRIL_TRINITY_CHANCE_FAR, TRINITY_SHRINK_STEPS, TRINITY_PRE_SHRINK, trinityPhasedWindow,
+  planTrinityTimes, trinityFlightMs, trinityLanternPos, trinityBodyPose, trinityClonePose,
+  TRINITY_SHRINK_STEPS, TRINITY_PRE_SHRINK, trinityPhasedWindow,
 } from './jibrilScript';
 import { ANGEL_JIBRIL_TUNING_DEFAULTS as JBD } from './angelScript';
+import { NEW_MOVE_PRE_ROLL_CHANCE, NEW_MOVE_FORCE_AFTER_MS } from './newMovePreRoll';
 
 describe('jibrilVolleyMode', () => {
   it('close within handgun distance, snipe beyond', () => {
@@ -175,25 +176,27 @@ describe('三位の槍: 3本の向きと時刻', () => {
   });
 });
 
-describe('三位の槍: 抽選(体力100%から・中/遠でやや高め・CD明けだけ)', () => {
+describe('三位の槍: 抽選(体力100%から・CD明けだけ・先振りは新技共通の確率)', () => {
   it('CD中は出ない(既存の配分のまま)', () => {
     expect(pickJibrilMove(1, 400, false, () => 0, false)).toBe('lantern');
   });
   it('CD明けなら Phase1(体力100%)からでも出る', () => {
     expect(pickJibrilMove(1, 400, false, () => 0, true)).toBe('trinity');
   });
-  it('近=聖別の密着帯まで・中/遠=その外。中/遠の方が高い', () => {
-    expect(jibrilTrinityChance(JIBRIL_CONSECRATE_RANGE)).toBe(JIBRIL_TRINITY_CHANCE_NEAR);
-    expect(jibrilTrinityChance(JIBRIL_CONSECRATE_RANGE + 1)).toBe(JIBRIL_TRINITY_CHANCE_FAR);
-    expect(JIBRIL_TRINITY_CHANCE_FAR).toBeGreaterThan(JIBRIL_TRINITY_CHANCE_NEAR);
-    const r = (JIBRIL_TRINITY_CHANCE_NEAR + JIBRIL_TRINITY_CHANCE_FAR) / 2;
+  it('近くても遠くても同じ確率(新技共通の先振り)で出る', () => {
+    const r = NEW_MOVE_PRE_ROLL_CHANCE - 0.01;
     expect(pickJibrilMove(1, 400, false, () => r, true)).toBe('trinity');
-    expect(pickJibrilMove(1, 100, false, () => r, true)).not.toBe('trinity');
+    expect(pickJibrilMove(1, 100, false, () => r, true)).toBe('trinity');
+    expect(pickJibrilMove(1, 100, false, () => NEW_MOVE_PRE_ROLL_CHANCE, true)).not.toBe('trinity');
   });
-  it('聖別が撃てる時は聖別が先(密着帯の専用技を奪わない)', () => {
+  it('直前が三位の槍なら先に振らない', () => {
+    expect(pickJibrilMove(1, 400, false, () => 0, true, { lastWasSame: true, sinceLastUseMs: 1000 })).toBe('lantern');
+  });
+  it('聖別が撃てる時は聖別が先(密着帯の専用技を奪わない)。ただし18秒出ていない三位の槍は必ず出る', () => {
     expect(pickJibrilMove(2, 100, true, () => 0, true)).toBe('consecrate');
+    expect(pickJibrilMove(2, 100, true, () => 0.99, true, { lastWasSame: false, sinceLastUseMs: NEW_MOVE_FORCE_AFTER_MS })).toBe('trinity');
   });
-  it('CDは14秒', () => {
-    expect(JBD.trinity.cdMs).toBe(14000);
+  it('CDは10秒', () => {
+    expect(JBD.trinity.cdMs).toBe(10000);
   });
 });

@@ -2,6 +2,7 @@
 // レンダラ非依存・store非依存(angelBossTick.ts からのみ import される。giantScript.tsと同じ流儀)。
 // 数値の根拠は PACING_PUZZLE.md §6.28-6 を参照。
 import { pickComboFollowup } from './bossScript';
+import { newMovePreRoll, newMoveForced, NEW_MOVE_HISTORY_NONE, type NewMoveHistory } from './newMovePreRoll';
 
 export type JibrilMove = 'volley' | 'lantern' | 'consecrate' | 'lance' | 'trinity';
 export type JibrilVolleyMode = 'close' | 'snipe';
@@ -16,12 +17,8 @@ export const JIBRIL_COMBO_CHANCE = 0.4;      // ランタン→狙撃 / 聖別�
 export const JIBRIL_EDGE_STICK_MS = 3000;
 
 // ---- 三位の槍(trinity・2026-11-30 社長指示「三体に分身…対角線へ同時にランスを1本ずつ」) ----------
-// 抽選: 体力100%から(フェーズを問わない)・中/遠の帯でやや高め・CD14秒(CDはテーブル ANGEL_JIBRIL_TUNING.trinity.cdMs)。
-// 帯の境目は聖別の密着帯(JIBRIL_CONSECRATE_RANGE=200)と同じ線=近=〜200 / 中・遠=200超。
-export const JIBRIL_TRINITY_CHANCE_NEAR = 0.12;
-export const JIBRIL_TRINITY_CHANCE_FAR = 0.22;
-export const jibrilTrinityChance = (distance: number): number =>
-  distance > JIBRIL_CONSECRATE_RANGE ? JIBRIL_TRINITY_CHANCE_FAR : JIBRIL_TRINITY_CHANCE_NEAR;
+// 抽選: 体力100%から(フェーズを問わない)・全帯・CD10秒(CDはテーブル ANGEL_JIBRIL_TUNING.trinity.cdMs)。
+// 出せる時は先に振る(newMovePreRoll=全新技共通の確率・社長指示2026-11-30「ちゃんとバラして」。旧: 近12%/中遠22%)。
 
 export interface TrinityPoint { x: number; y: number }
 /** 正三角形の3頂点(中心からの距離 radius・1つ目の頂点の角 rotation)。 */
@@ -183,10 +180,13 @@ export const pickJibrilMove = (
   consecrateReady: boolean,
   rand: () => number = Math.random,
   trinityReady = false,
+  history: NewMoveHistory = NEW_MOVE_HISTORY_NONE,
 ): JibrilMove => {
+  // 三位の槍が18秒出ていなければ、聖別の優先より先に必ず出す(newMoveForced)。
+  if (newMoveForced(trinityReady, history.sinceLastUseMs)) return 'trinity';
   if (jibrilConsecrateEligible(phase, distance, consecrateReady)) return 'consecrate';
   // 三位の槍: CD明けなら先に1回だけ振る(外れたら既存の配分そのまま=既存技どうしの比は変えない)。
-  if (trinityReady && rand() < jibrilTrinityChance(distance)) return 'trinity';
+  if (newMovePreRoll({ ready: trinityReady, ...history, rand })) return 'trinity';
   const r = rand();
   if (r < JIBRIL_LANTERN_CHANCE) return 'lantern';
   if (r < JIBRIL_LANTERN_CHANCE + JIBRIL_LANCE_CHANCE) return 'lance';

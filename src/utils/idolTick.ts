@@ -7,6 +7,7 @@
 // 状態文法(監査レポート§3-1): NEUTRAL(主戦帯を維持) → STRING(連段) → REST(休符) → NEUTRAL。
 // 懲罰(PUNISH)は中立中いつでも割り込む。**休符は必ず入る**(プレイヤーのターンを消さない)。
 import { bossLowHpCdMult } from './bossLowHpCd';
+import { newMoveHistory } from './newMovePreRoll';
 import { brawlerStopOnlyNow } from './brawlerCombo'; // 格闘の食らいの固まり(ボス級も・research/BRAWLER.md §11-1)
 import { COUNTER_CUT_GAP_MS } from './counterCut';
 import type { Enemy, EnemyClockStash } from '../types/game';
@@ -106,6 +107,8 @@ export interface IdolTickState {
    * (`orb`=超遠からの大ジャンプ→追尾弾 / `pounce`=目の前へ降りて台本の続き=拳…)。
    */
   pounceReadyAt: number; leapKind: 'orb' | 'pounce';
+  /** 新技の先振り(utils/newMovePreRoll.ts): 飛び込みの数え始め(gameTime・未設定=まだ数えていない)と、直前の技が飛び込みだったか。 */
+  pounceSinceAt?: number; pounceWasLast: boolean;
   /**
    * ★PACING_PUZZLE.md §16-H(硬直中は全ての時計が止まる)。**Enemy に無い時計**
    * (ここの `shotNextAt`)を硬直の間だけ預かる袋。書き手は `tickModuleClockFreeze` だけ。
@@ -126,6 +129,7 @@ export const createIdolTickState = (): IdolTickState => ({
   lastPx: 0, lastPy: 0, playerVx: 0, playerVy: 0,
   leapFarMs: 0, leapReadyAt: 0,
   pounceReadyAt: 0, leapKind: 'orb',
+  pounceSinceAt: undefined, pounceWasLast: false,
 });
 
 // ============================================================================================
@@ -317,6 +321,7 @@ export const runIdolTick = (
       { key: 'shotNextAt', kind: 'deadline', base: 'game', get: () => s.shotNextAt, set: v => { s.shotNextAt = v; } },
       { key: 'leapReadyAt', kind: 'deadline', base: 'game', get: () => s.leapReadyAt, set: v => { s.leapReadyAt = v; } },
       { key: 'pounceReadyAt', kind: 'deadline', base: 'game', get: () => s.pounceReadyAt, set: v => { s.pounceReadyAt = v; } },
+      { key: 'pounceSinceAt', kind: 'start', base: 'game', get: () => s.pounceSinceAt, set: v => { s.pounceSinceAt = v; } },
     ],
     isEnemyFrozenForClocks(idol, newGameTime, Date.now()), newGameTime, Date.now(),
   );
@@ -624,6 +629,7 @@ export const runIdolTick = (
   const beginLeap = (kind: 'orb' | 'pounce' = 'orb'): void => {
     s.leapFarMs = 0;
     s.leapKind = kind;
+    if (kind === 'pounce') s.pounceSinceAt = newGameTime;
     const P = IDOL_TUNING.pounce;
     if (kind === 'orb') {
       s.leapReadyAt = newGameTime + IDOL_TUNING.leap.cooldownMs * bossLowHpCdMult(fresh()); // 体力半分未満は×0.7(2026-11-30)
@@ -888,6 +894,7 @@ export const runIdolTick = (
       if (pun.move) {
         s.farSince = 0; s.meleeSince = 0;
         s.seq = []; s.step = 0;
+        s.pounceWasLast = false; // 新技の先振り: 台本の1段目を始める所だけで書く(懲罰は飛び込みではない)
         beginMove(pun.move);
       } else {
         // CDの概念はまだ無い(全技いつでも使える)。**技の一覧から機械的に組む**ので
@@ -896,14 +903,22 @@ export const runIdolTick = (
         // 体力半分からは飛び込み→拳の台本も同じ山で引く(社長指示2026-11-30)。アテンション中は跳ばない(大ジャンプと同じ)。
         const pounceOk = idolPounceEligible(hpFrac, newGameTime, s.pounceReadyAt)
           && !useGameStore.getState().attention && idol.health > 0;
-        let seq = idolPickString(zone, phase, ready, pounceOk);
+        // ★新技(飛び込み)の先振り(utils/newMovePreRoll.ts): 体力半分までは数えない。18秒出ていなければ必ず。
+        const nm = newMoveHistory(s.pounceSinceAt, s.pounceWasLast, hpFrac < IDOL_TUNING.pounce.hpBelow, newGameTime);
+        s.pounceSinceAt = nm.sinceAt;
+        let seq = idolPickString(zone, phase, ready, pounceOk, Math.random, nm.history);
         // 降りられる目の前が無い(帯の端・壁に挟まれた等)なら、飛び込みはやめて通常の台本を引き直す(B2)。
         if (seq && seq[0] === 'leap' && !pounceLandingFor(hateAim())) seq = idolPickString(zone, phase, ready, false);
+        // 新技の先振り: 「直前の台本が飛び込みだったか」は台本を引いて1段目を始めるここ(と懲罰)だけで書く。
+        // 続きの段(拳…)・ボスメーカーの再生では書き換えない(書き換えると着地の拳で毎回 false に戻り連発止めが効かない)。
         if (seq && seq[0] === 'leap') {
           s.seq = seq.slice(1).filter((m): m is IdolMove => m !== 'leap'); s.step = 0;
+          s.pounceWasLast = true;
           beginLeap('pounce');
         } else if (seq) {
-          s.seq = seq.filter((m): m is IdolMove => m !== 'leap'); s.step = 0; beginMove(s.seq[s.step++]);
+          s.seq = seq.filter((m): m is IdolMove => m !== 'leap'); s.step = 0;
+          s.pounceWasLast = false;
+          beginMove(s.seq[s.step++]);
         }
       }
     }

@@ -61,7 +61,7 @@ import { hitThirdParties, hitHeroShape, type ThirdPartyShape } from './heroBlast
 import { hitEscortShape } from './escortHit'; // research/MUTANT_HERO.md §4-2: 守護霊と英雄にも同じ形で当てる
 import {
   pickMiguelMoveWithRain, miguelSwordRainReady, planMiguelSwordRain, stepMiguelSwordRain,
-  MIGUEL_SWORDRAIN_CD_MS, type MiguelSwordRainLive,
+  MIGUEL_SWORDRAIN_CD_MS, MIGUEL_SWORDRAIN_HP_FRAC, type MiguelSwordRainLive,
 } from './miguelScript';
 import {
   pickJibrilMove, jibrilVolleyMode, JIBRIL_PHASE_HP_THRESHOLD, JIBRIL_EDGE_STICK_MS,
@@ -134,6 +134,7 @@ import { exPhillNorthCenterLimitY } from '../world/exHall'; // §10-20-FB1-1: �
 import { BOSS_SPRITE_FIT } from '../pixi/renderSpec'; // ★検収監査#4: fit値はロジック層(ここ)が持つ
 // 剣ボスの踏み込み(社長指示v0.25.3524)。慣性つきの位置だけを返す純関数(判定には一切触らない)。
 import { planSwordLunge, isSwordLungeLive, swordLungeCenterAt } from './swordLunge';
+import { newMoveHistory, type NewMoveHistory } from './newMovePreRoll';
 
 // --- 音の注入(ヘッドレスはNOOP) -------------------------------------------
 export interface AngelSfx {
@@ -524,6 +525,21 @@ const chooseScriptMove = <T extends string>(
   return { move, remaining: move ? planBossChoreography(bossId, move, phase).slice(1) : [] };
 };
 
+/**
+ * ★今日の新技の先振り(utils/newMovePreRoll.ts・社長指示2026-11-30「ちゃんとバラして」)の履歴。
+ * `unlocked`=体力などの条件で出せる段にいるか(出せない間は数えない)。数え始めを patch へ書き戻す。
+ */
+const newMoveHistoryFor = (boss: Enemy, patch: Partial<Enemy>, unlocked: boolean, now: number): NewMoveHistory => {
+  const nm = newMoveHistory(boss.newMoveSinceAt, boss.newMoveWasLast, unlocked, now);
+  if (nm.sinceAt !== boss.newMoveSinceAt) patch.newMoveSinceAt = nm.sinceAt;
+  return nm.history;
+};
+/** 技を始めた時: 新技なら数え直し、直前の技が新技だったかを残す(次の抽選で連発しないため)。 */
+const markNewMove = (patch: Partial<Enemy>, isNew: boolean, now: number): void => {
+  patch.newMoveWasLast = isNew;
+  if (isNew) patch.newMoveSinceAt = now;
+};
+
 const scriptOrNeutralAt = (t: number, boss: Enemy): number =>
   (boss.bossScriptQueue?.length ?? 0) > 0 ? t : nextActionDelay(t, boss);
 
@@ -834,6 +850,7 @@ export const runMiguelTick = (
   /** 選ばれた技を始める(予告SEは全技共通=旧実装のとおり分岐の手前で1回)。 */
   const startMiguelMove = (k: AngelMoveKey): void => {
     sfx.alert();
+    markNewMove(patch, k === 'mg-swordrain', newGameTime);
     if (k !== 'mg-swordrain') patch.mCrossCombo = false;
     if (k === 'mg-dash') beginMiguelDash();
     else if (k === 'mg-harai') beginMiguelHarai();
@@ -858,7 +875,8 @@ export const runMiguelTick = (
       const dist = Math.hypot(pcx - mcx, pcy - mcy);
       const dashReady = newGameTime >= (miguel.mDashReadyAt ?? 0);
       const rainReady = miguelSwordRainReady(miguel.health, miguel.maxHealth, newGameTime, miguel.mSwordRainReadyAt);
-      const scripted = chooseScriptMove(miguel, 'miguel', 2, () => pickMiguelMoveWithRain(dist, dashReady, rainReady));
+      const scripted = chooseScriptMove(miguel, 'miguel', 2, () => pickMiguelMoveWithRain(dist, dashReady, rainReady, Math.random,
+        newMoveHistoryFor(miguel, patch, miguel.maxHealth > 0 && miguel.health <= miguel.maxHealth * MIGUEL_SWORDRAIN_HP_FRAC, newGameTime)));
       const move = scripted.move;
       patch.bossScriptQueue = scripted.remaining;
       if (!move) { applyPatch(miguel.id, patch); return; }
@@ -1458,6 +1476,7 @@ export const runJibrilTick = (
   /** 選ばれた技を始める(予告SEは全技共通=旧実装のとおり分岐の手前で1回)。 */
   const startJibrilMove = (k: AngelMoveKey): void => {
     sfx.alert();
+    markNewMove(patch, k === 'jb-trinity', newGameTime);
     if (k === 'jb-consecrate') beginJibrilConsecrate();
     else if (k === 'jb-lantern') beginJibrilLantern();
     else if (k === 'jb-lance') beginJibrilLance();
@@ -1541,7 +1560,8 @@ export const runJibrilTick = (
       const consecrateReady = phase === 2 && newGameTime >= (jibril.jConsecrateReadyAt ?? 0);
       const previousMove = (jibril.bossScriptQueue?.length ?? 0) > 0 ? jr.lastScriptMove : undefined;
       const trinityReady = newGameTime >= (jibril.jTrinityReadyAt ?? 0);
-      const scripted = chooseScriptMove(jibril, 'jibril', phase, () => pickJibrilMove(phase, dist, consecrateReady, Math.random, trinityReady));
+      const scripted = chooseScriptMove(jibril, 'jibril', phase, () => pickJibrilMove(phase, dist, consecrateReady, Math.random, trinityReady,
+        newMoveHistoryFor(jibril, patch, true, newGameTime)));
       const move = scripted.move;
       patch.bossScriptQueue = scripted.remaining;
       if (!move) { applyPatch(jibril.id, patch); return; }
@@ -2653,6 +2673,7 @@ export const runUriTick = (
   /** 選ばれた技を始める(予告SEは全技共通=旧実装のとおり分岐の手前で1回)。 */
   const startUriMove = (k: AngelMoveKey): void => {
     sfx.alert();
+    markNewMove(patch, k === 'ur-firering', newGameTime);
     if (k === 'ur-sweep') beginUriSweep();
     else if (k === 'ur-downslash') beginUriDownslash();
     else if (k === 'ur-thrust') beginUriThrust();
@@ -2698,6 +2719,7 @@ export const runUriTick = (
       const dist = Math.hypot(pcx - ucx, pcy - ucy);
       const scripted = chooseScriptMove(uri, 'uri', phase, () => pickUriMove(dist, Math.random, {
         fireRingReady: uriFireRingReady(uri.uriFireRingReadyAt, store.uriFlames, newGameTime, uri.id),
+        history: newMoveHistoryFor(uri, patch, true, newGameTime),
       }));
       const move = scripted.move;
       patch.bossScriptQueue = scripted.remaining;
@@ -3116,6 +3138,7 @@ export const runSurielTick = (
   /** 選ばれた技を始める(予告SEは全技共通=旧実装のとおり分岐の手前で1回)。 */
   const startSurielMove = (k: AngelMoveKey): void => {
     sfx.alert();
+    markNewMove(patch, k === 'sr-quadring', newGameTime);
     const hp0 = surielHoverPoint(scx, scy);
     if (k === 'sr-ringshot') beginSurielRingshot(hp0.x, hp0.y);
     else if (k === 'sr-ringspin') beginSurielRingspin();
@@ -3227,7 +3250,8 @@ export const runSurielTick = (
     if (newGameTime >= (suriel.bossNextActionAt ?? 0)) {
       const dist = Math.hypot(pcx - scx, pcy - scy);
       const quadReady = newGameTime >= (suriel.surielQuadReadyAt ?? 0);
-      const scripted = chooseScriptMove(suriel, 'suriel', phase, () => pickSurielMove(dist, deployed, Math.random, quadReady));
+      const scripted = chooseScriptMove(suriel, 'suriel', phase, () => pickSurielMove(dist, deployed, Math.random, quadReady,
+        newMoveHistoryFor(suriel, patch, true, newGameTime)));
       const move = scripted.move;
       patch.bossScriptQueue = scripted.remaining;
       if (move) {

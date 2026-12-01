@@ -180,14 +180,15 @@ describe('四重の金環: 時刻(surielQuadTimes)=段ごとに別の予告', ()
 });
 
 describe('四重の金環: 抽選・台帳', () => {
-  it('CD は15秒・CD 中は選ばれない・明けたら全帯で選べる(HP100%から)', () => {
-    expect(SURIEL_QUADRING_CD_MS).toBe(15000);
+  it('CD は11秒・CD 中は選ばれない・明けたら全帯で選べる(HP100%から)', () => {
+    expect(SURIEL_QUADRING_CD_MS).toBe(11000);
     expect(surielMoveEligible('quadring', 500, false, false)).toBe(false);
     for (const d of [0, 140, 500, 2000]) expect(surielMoveEligible('quadring', d, false, true)).toBe(true);
     // CD中: 何度引いても出ない
     for (let i = 0; i < 50; i++) expect(pickSurielMove(100, true, () => i / 50, false)).not.toBe('quadring');
-    // CD明け: 引ける(重みの最後尾=乱数の上端)
-    expect(pickSurielMove(500, false, () => 0.9999, true)).toBe('quadring');
+    // CD明け: 引ける(先振り=乱数が新技共通の確率を下回れば)
+    for (const d of [0, 140, 500, 2000]) expect(pickSurielMove(d, false, () => 0, true)).toBe('quadring');
+    expect(pickSurielMove(500, false, () => 0.9999, true)).not.toBe('quadring');
   });
   it('重みは既存の技と同程度(各帯で0より大きく、既存の最大を超えない)', () => {
     for (const band of ['melee', 'near', 'mid', 'far'] as const) {

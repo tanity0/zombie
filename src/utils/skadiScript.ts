@@ -11,6 +11,7 @@
 // 対策: 城ボス裁定(BOSS_RANGE_REWORK.md v0.25.2455)の「ゾーン×重み表」を適用し、
 // 「cageの無条件優先」と「氷攻撃50%の専用ロール」を**重みへ畳み込む**(抽選の入口を1本にする)。
 import { pickComboFollowup, phaseForHealth, pickWeightedMove, bossZoneForDistance, type BossMoveWeights } from './bossScript';
+import { newMovePreRoll, NEW_MOVE_HISTORY_NONE, type NewMoveHistory } from './newMovePreRoll';
 
 export type SkadiMove = 'ice' | 'blade' | 'dash' | 'burst' | 'radial' | 'cage' | 'lattice' | 'volley';
 
@@ -62,13 +63,27 @@ export const skadiMoveEligible = (move: SkadiMove, distance: number, phase: 1 | 
 
 const ALL_MOVES: SkadiMove[] = ['ice', 'blade', 'dash', 'burst', 'radial', 'cage', 'lattice', 'volley'];
 
-/** CD明けかつ現在ゾーンの重み>0の技から重み比例で1つ。該当無しはnull。 */
+/** 新技(氷の連射)をいま出せるか: CD明け+Phase2以降(=重み>0)。 */
+export const skadiVolleyPickable = (distance: number, phase: 1 | 2 | 3, ready: Record<SkadiMove, boolean>): boolean =>
+  ready.volley && skadiMoveWeight('volley', distance, phase) > 0;
+
+/**
+ * CD明けかつ現在ゾーンの重み>0の技から重み比例で1つ。該当無しはnull。
+ * ★氷の連射は重みの山に混ぜず、出せる時は先に振る(newMovePreRoll・社長指示2026-11-30「ちゃんとバラして」)。
+ * 外れたら連射を抜いた山で今までどおり引く。
+ */
 export const pickSkadiMove = (
   distance: number,
   phase: 1 | 2 | 3,
   ready: Record<SkadiMove, boolean>,
   rand: () => number = Math.random,
-): SkadiMove | null => pickWeightedMove(ALL_MOVES, m => skadiMoveWeight(m, distance, phase), ready, rand);
+  history: NewMoveHistory = NEW_MOVE_HISTORY_NONE,
+): SkadiMove | null => {
+  const ok = skadiVolleyPickable(distance, phase, ready);
+  if (newMovePreRoll({ ready: ok, ...history, rand })) return 'volley';
+  // 外れて残りの山が空(ほかの技が全部閉じている)なら連射を出す。
+  return pickWeightedMove(ALL_MOVES, m => skadiMoveWeight(m, distance, phase), { ...ready, volley: false }, rand) ?? (ok ? 'volley' : null);
+};
 
 // Phase2以降の2連携(§6.28-9): 氷塊→氷刃(逃げた先へ刃) / 突進→氷塊(終点に置く)。
 export const SKADI_COMBO_FOLLOWUP: Partial<Record<SkadiMove, SkadiMove>> = {
@@ -94,7 +109,7 @@ export const pickSkadiCombo = (
 export const SKADI_VOLLEY_SHOTS = 10;
 export const SKADI_VOLLEY_BLADE_EVERY = 3;
 /** CD(溜めの頭から数える。潰されても残る=格子と同じ作法)。 */
-export const SKADI_VOLLEY_CD_MS = 10000;
+export const SKADI_VOLLEY_CD_MS = 8000; // 10→8秒(社長指示2026-11-30「ちゃんとバラして」)
 
 /** k 発目(1始まり)の発射時刻。 */
 /** 10発目の直前の間隔だけ長くする(溜めの一拍・クリエイティブ監査2026-11-30)。 */

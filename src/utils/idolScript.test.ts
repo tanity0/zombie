@@ -480,7 +480,9 @@ describe('体力半分からの飛び込み→拳の台本', () => {
     for (const z of ['mid', 'far'] as BossZone[]) {
       let full = 0, short = 0;
       sweep(2000, u => {
-        const seq = idolPickString(z, 2, allReady(), true, () => u);
+        // 1つ目の乱数=先振り(0=当たり)、2つ目=どちらの台本か(等間隔に掃く)。
+        const seqRand = [0, u]; let k = 0;
+        const seq = idolPickString(z, 2, allReady(), true, () => seqRand[Math.min(k++, 1)]);
         if (!seq || seq[0] !== 'leap') return;
         if (seq.length === IDOL_POUNCE_FULL.length) { full++; expect(seq).toEqual([...IDOL_POUNCE_FULL]); } else short++;
       });
@@ -501,12 +503,12 @@ describe('体力半分からの飛び込み→拳の台本', () => {
     }
   });
 
-  it('CD は12秒(大ジャンプ→追尾弾の7秒とは別)・跳んだ直後はもう一方も3秒出ない', () => {
-    expect(P.cooldownMs).toBe(12000);
+  it('CD は9秒(大ジャンプ→追尾弾の7秒とは別)・跳んだ直後はもう一方も3秒出ない', () => {
+    expect(P.cooldownMs).toBe(9000);
     expect(P.crossLockMs).toBe(3000);
     expect(IDOL_TUNING.leap.cooldownMs).toBe(7000);
-    expect(idolPounceEligible(0.3, 11999, 12000)).toBe(false);
-    expect(idolPounceEligible(0.3, 12000, 12000)).toBe(true);
+    expect(idolPounceEligible(0.3, 8999, 9000)).toBe(false);
+    expect(idolPounceEligible(0.3, 9000, 9000)).toBe(true);
   });
 
   it('飛び込みを出せない時は従来の抽選と1つも変わらない', () => {

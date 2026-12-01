@@ -62,11 +62,12 @@ const pounceFields = (): TuningField[] => {
     { path: 'pounce.crossLockMs', label: '跳んだ直後の間', group: 'move', section: sec, kind: 'ms', min: 0, max: 10000, step: 100, hint: 'どちらかの大ジャンプを跳んだ直後、もう一方もこの間は出ない(続けて2回跳ばない)' },
     { path: 'pounce.standOffPx', label: '着地の距離', group: 'move', section: sec, kind: 'px', min: 0, max: 200, step: 5, hint: '相手の中心からこの距離に降りる。拳の帯の長さより短く・体が重ならない長さ' },
     // 台本の行ごとの重み(帯×続く/拳で終わる)。行の並びは IDOL_TUNING.pounce.strings のまま。
+    // ★出す頻度は先振り(utils/newMovePreRoll.ts)が決める。この重みは「その帯で、続く台本と拳で終わる台本のどちらを引くか」の比だけ。
     ...IDOL_TUNING.pounce.strings.map((row, i): TuningField => ({
       path: `pounce.strings.${i}.weight`,
       label: `重み・${POUNCE_ZONE_LABEL[row.zone] ?? row.zone}・${row.moves.length > 2 ? '狙撃線まで続く' : '拳で終わる'}`,
       group: 'move', section: sec, kind: 'num', min: 0, max: 200, step: 1,
-      hint: row.moves.length > 2 ? '大ジャンプ→拳→手榴弾→ロール→狙撃線' : '大ジャンプ→拳',
+      hint: `${row.moves.length > 2 ? '大ジャンプ→拳→手榴弾→ロール→狙撃線' : '大ジャンプ→拳'}。同じ帯の「続く/拳で終わる」のどちらを引くかの比(出す頻度は変わらない。0でその帯では出ない)`,
     })),
   ];
 };

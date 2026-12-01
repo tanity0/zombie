@@ -12,8 +12,9 @@
 // thrust は「遠まで届く踏み込み技」=**追いつき技**として近ゾーンから重みを与える。
 import { pickWeightedMove, bossZoneForDistance, type BossMoveWeights } from './bossScript';
 import { URI_FIRERING_WEIGHTS } from './uriFireRing';
+import { newMovePreRoll, NEW_MOVE_HISTORY_NONE, type NewMoveHistory } from './newMovePreRoll';
 
-// firering=炎輪(社長指示2026-11-30)。体力100%から・CD16秒・炎輪の炎が残っている間は選ばない(ready は呼び出し側が渡す)。
+// firering=炎輪(社長指示2026-11-30)。体力100%から・CD12秒・炎輪の炎が残っている間は選ばない(ready は呼び出し側が渡す)。
 export type UriMove = 'sweep' | 'downslash' | 'thrust' | 'bolt' | 'firering';
 
 export const URI_PHASE_HP_THRESHOLD = 0.5; // §6.28-17: フェーズ2 = HP50%
@@ -51,21 +52,30 @@ export const uriMoveEligible = (move: UriMove, distance: number): boolean => uri
 
 const ALL_MOVES: UriMove[] = ['sweep', 'downslash', 'thrust', 'bolt', 'firering'];
 
+/** 新技(炎輪)をいま出せるか: 呼び出し側の fireRingReady(CD明け+炎輪の炎が残っていない)かつ現在ゾーンの重み>0(中・遠)。 */
+export const uriFireRingPickable = (distance: number, fireRingReady: boolean | undefined): boolean =>
+  fireRingReady === true && uriMoveWeight('firering', distance) > 0;
+
 /**
  * 現在ゾーンの重み>0の技から重み比例で1つ。該当無しはnull。
  * ウリは技ごとの個別CDを持たない(呼び出し側=angelBossTick.tsが単一の行動ゲートだけを見る)ので、
- * ready は4技が常にtrue。炎輪だけは個別CD(16秒)と「炎輪の炎が残っていない」を呼び出し側が
+ * ready は4技が常にtrue。炎輪だけは個別CD(12秒)と「炎輪の炎が残っていない」を呼び出し側が
  * `fireRingReady` で渡す(省略=選ばない=従来の4技の抽選のまま)。
+ * ★炎輪は重みの山に混ぜず、出せる時は先に振る(newMovePreRoll・社長指示2026-11-30「ちゃんとバラして」)。外れたら4技の抽選。
  */
 export const pickUriMove = (
   distance: number,
   rand: () => number = Math.random,
-  opts?: { fireRingReady?: boolean },
-): UriMove | null => pickWeightedMove(
-  ALL_MOVES, m => uriMoveWeight(m, distance),
-  { sweep: true, downslash: true, thrust: true, bolt: true, firering: opts?.fireRingReady === true },
-  rand,
-);
+  opts?: { fireRingReady?: boolean; history?: NewMoveHistory },
+): UriMove | null => {
+  const ok = uriFireRingPickable(distance, opts?.fireRingReady);
+  if (newMovePreRoll({ ready: ok, ...(opts?.history ?? NEW_MOVE_HISTORY_NONE), rand })) return 'firering';
+  return pickWeightedMove(
+    ALL_MOVES, m => uriMoveWeight(m, distance),
+    { sweep: true, downslash: true, thrust: true, bolt: true, firering: false },
+    rand,
+  ) ?? (ok ? 'firering' : null);
+};
 
 // §6.28-17 連携: ①大薙ぎ→②振り下ろし(60%)。「懐に入って避けた直後、同じ場所に内径なしが降る」ため、
 // 追撃の振り下ろしは通常の間合いゲート(中320〜620)を適用しない(★未決事項に記録・rafiScript.tsの

@@ -5,6 +5,7 @@
 // 数値の根拠は PACING_PUZZLE.md §6.28-4 を参照。
 
 import { ANGEL_MIGUEL_TUNING, ANGEL_MIGUEL_TUNING_DEFAULTS } from './angelScript';
+import { newMovePreRoll, NEW_MOVE_HISTORY_NONE, type NewMoveHistory } from './newMovePreRoll';
 
 export type MiguelMove = 'volley' | 'harai' | 'dash';
 
@@ -51,12 +52,7 @@ const SR = (): typeof ANGEL_MIGUEL_TUNING.swordrain => ANGEL_MIGUEL_TUNING.sword
 /** 出る条件: 体力が最大のこの割合以下の時だけ。 */
 export const MIGUEL_SWORDRAIN_HP_FRAC = 0.5;
 /** 専用CD(剣雨十字を出してから次に出せるまで)。 */
-export const MIGUEL_SWORDRAIN_CD_MS = 14000;
-/**
- * 出せる時にこの技を選ぶ確率。既存の配分(≤250px: 弾幕0.6/払い0.4、>250px: 踏み込み0.4)と
- * 同程度=3つ目の選択肢として1/3。外れたら既存の抽選(pickMiguelMove)をそのまま通す。
- */
-export const MIGUEL_SWORDRAIN_CHANCE = 1 / 3;
+export const MIGUEL_SWORDRAIN_CD_MS = 10000; // 14→10秒(社長指示2026-11-30「ちゃんとバラして」)
 /** 降る剣のうちプレイヤーの近くへ落とす本数・「近く」の半径。 */
 export const MIGUEL_SWORDRAIN_NEAR_COUNT = 2;
 export const MIGUEL_SWORDRAIN_NEAR_RADIUS = 100;
@@ -119,14 +115,18 @@ export const miguelSwordRainReady = (
   health: number, maxHealth: number, now: number, readyAt: number | undefined,
 ): boolean => maxHealth > 0 && health <= maxHealth * MIGUEL_SWORDRAIN_HP_FRAC && now >= (readyAt ?? 0);
 
-/** chase中の技選択(剣雨十字込み)。剣雨十字が出せない時は既存の pickMiguelMove と1バイトも変わらない。 */
+/**
+ * chase中の技選択(剣雨十字込み)。剣雨十字が出せない時は既存の pickMiguelMove と1バイトも変わらない。
+ * ★出せる時は先に振る(newMovePreRoll=全新技共通の確率・社長指示2026-11-30「ちゃんとバラして」)。外れたら既存の抽選をそのまま通す。
+ */
 export const pickMiguelMoveWithRain = (
   distance: number,
   dashReady: boolean,
   rainReady: boolean,
   rand: () => number = Math.random,
+  history: NewMoveHistory = NEW_MOVE_HISTORY_NONE,
 ): MiguelMove | 'swordrain' => {
-  if (rainReady && rand() < MIGUEL_SWORDRAIN_CHANCE) return 'swordrain';
+  if (newMovePreRoll({ ready: rainReady, ...history, rand })) return 'swordrain';
   return pickMiguelMove(distance, dashReady, rand);
 };
 

@@ -13,6 +13,7 @@
 //
 // 単位: 「壁時計系」(§6.28-1-0)。ここに書くmsは実効msそのもの。
 import { phaseForHealth } from './bossScript';
+import { newMovePreRoll, NEW_MOVE_HISTORY_NONE, type NewMoveHistory } from './newMovePreRoll';
 import {
   zoneForDistance, pickStringScript, type ZoneEdges, type NeutralBand, type StringScript, type StringLenConfig,
   type RestConfig, type PunishConfig, type MoveFairness, type BossZone,
@@ -367,9 +368,11 @@ export const IDOL_TUNING: IdolTuning = {
     heightPx: 240, standOffPx: 185, minGapPx: 120, orbWindupMs: 300,
   },
   // 体力半分からの飛び込み→拳(社長指示2026-11-30)。★叩き台。**中・遠の帯だけ**(拳がもう届く近・主戦から跳び直しても
-  // 「目の前に来る」にならない)。重みは中40・遠50。着地60px=拳の帯90の内側・体(40×20)と自機が重ならない長さ。
+  // 「目の前に来る」にならない)。出す頻度は先振り(newMovePreRoll)が決め、重み(中40・遠50の内訳)は**その帯で続く台本と拳で終わる台本の
+  // どちらを引くかの比**だけ(続く80%/拳で終わる20%)。重み0の帯では出ない。着地60px=拳の帯90の内側・体(40×20)と自機が重ならない長さ。
   pounce: {
-    hpBelow: 0.5, cooldownMs: 12000, crossLockMs: 3000, standOffPx: 60,
+    hpBelow: 0.5, cooldownMs: 9000, crossLockMs: 3000, // CD 12→9秒(社長指示2026-11-30「ちゃんとバラして」)
+    standOffPx: 60,
     strings: [...pounceRows('mid', 40), ...pounceRows('far', 50)],
   },
   // 射撃部品(v0.25.2638)。**既定は8枠すべて無効**=本編のアイドルの挙動は1ミリも変わらない。
@@ -464,30 +467,32 @@ export const idolPounceEligible = (hpFrac: number, nowMs: number, readyAt: numbe
   hpFrac < IDOL_TUNING.pounce.hpBelow && nowMs >= readyAt;
 
 /**
- * 台本の抽選(偶像)。通常の台本(`idolStrings()`)と、`pounceOk` の時だけ飛び込みの台本を**1つの重みの山**で引く。
- * 通常の台本は今までどおり `pickStringScript`(段数上限で切る)、飛び込みの台本は**切らずに丸ごと**返す。
+ * 台本の抽選(偶像)。`pounceOk`(体力・CD)かつ今の帯に飛び込みの台本がある時は、**普段の抽選より先に**飛び込みを振る
+ * (newMovePreRoll・社長指示2026-11-30「ちゃんとバラして」)。当たれば飛び込みの台本(続く80%/拳で終わる20%)を**切らずに丸ごと**返す。
+ * 外れたら通常の台本だけを今までどおり `pickStringScript`(段数上限で切る)で引く。
  * `pounceOk=false` なら通常の台本だけ=従来と同じ抽選。
  */
 export const idolPickString = (
   zone: BossZone, phase: number, ready: Record<IdolMove, boolean>, pounceOk: boolean,
   rand: () => number = Math.random,
+  history: NewMoveHistory = NEW_MOVE_HISTORY_NONE,
 ): IdolStep[] | null => {
   const base = idolStrings();
-  const normal = base.filter(s => s.zone === zone && s.weight > 0 && s.moves.length > 0 && ready[s.moves[0]]);
   const low = pounceOk
     ? IDOL_TUNING.pounce.strings.filter(s => !s.off && s.zone === zone && s.weight > 0 && s.moves.length > 0)
     : [];
-  const wn = normal.reduce((a, s) => a + s.weight, 0);
   const wl = low.reduce((a, s) => a + s.weight, 0);
-  if (wn + wl <= 0) return null;
-  const r = rand() * (wn + wl);
-  if (r < wl) {
-    let left = r;
+  const pickLow = (): IdolStep[] => {
+    let left = rand() * wl;
     for (const s of low) { left -= s.weight; if (left < 0) return [...s.moves]; }
     return [...low[low.length - 1].moves];
-  }
-  // 残りの区間を 0..1 に戻して通常の抽選へ渡す(乱数は1回だけ引く)。
-  const u = wn > 0 ? Math.min(0.999999, (r - wl) / wn) : 0;
+  };
+  if (newMovePreRoll({ ready: wl > 0, ...history, rand })) return pickLow();
+  const normal = base.filter(s => s.zone === zone && s.weight > 0 && s.moves.length > 0 && ready[s.moves[0]]);
+  const wn = normal.reduce((a, s) => a + s.weight, 0);
+  if (wn <= 0) return wl > 0 ? pickLow() : null; // 通常の台本が1本も無い帯=飛び込みしか無ければそれを出す
+  // 乱数は1回だけ引いて通常の抽選へ渡す(従来と同じ引き方)。
+  const u = Math.min(0.999999, rand());
   return pickStringScript(base, zone, phase, IDOL_TUNING.stringLen, ready, () => u);
 };
 

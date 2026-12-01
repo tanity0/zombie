@@ -22,7 +22,7 @@ export const JORM_BURROW_RISE_MS = 300;
 /** 潜る州の中で地面を割る瞬間(進み)。ドン・地割れはここ。 */
 export const JORM_BURROW_BREAK_AT = 0.65;
 /** CD(ms)。潜り始めた時刻から数える(途中で切られても連発しない)。 */
-export const JORM_BURROW_CD_MS = 14000;
+export const JORM_BURROW_CD_MS = 10000; // 14→10秒(社長指示2026-11-30「ちゃんとバラして」)
 /** 抽選に乗る体力の境(この割合**未満**の時だけ)。 */
 export const JORM_BURROW_HP_THRESHOLD = 0.5;
 

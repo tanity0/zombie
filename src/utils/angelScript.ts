@@ -162,7 +162,7 @@ export const ANGEL_JIBRIL_TUNING: AngelJibrilTuning = {
   // (設計チャットの指定値・クリエイティブ監査 #15「時間に差を付ける」)。
   // radius=三角形の中心(プレイヤー)から頂点まで。新しい数字を作らず**聖別の輪の半径(160)と同値**
   // (「自分の周りに置く輪」の既存の寸法。ランスはアリーナの縁(半径300)まで届くので射程に収まる)。
-  trinity: { vanishMs: 100, hiddenMs: 250, appearMs: 210, radius: 160, cdMs: 14000, cloneAlpha: 0.9, cloneFadeMs: 270 },
+  trinity: { vanishMs: 100, hiddenMs: 250, appearMs: 210, radius: 160, cdMs: 10000, cloneAlpha: 0.9, cloneFadeMs: 270 }, // CD 14→10秒(社長指示2026-11-30「ちゃんとバラして」)
 };
 
 // =================================================================================================

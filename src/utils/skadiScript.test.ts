@@ -152,8 +152,8 @@ describe('氷の連射(volley) — 抽選', () => {
     for (let i = 0; i < 400; i++) seen.add(pickSkadiMove(450, 2, allReady()));
     expect(seen.has('volley')).toBe(true);
   });
-  it('CDは10秒', () => {
-    expect(SKADI_VOLLEY_CD_MS).toBe(10000);
+  it('CDは8秒', () => {
+    expect(SKADI_VOLLEY_CD_MS).toBe(8000);
   });
   it('CD中(ready=false)は選ばれない', () => {
     const ready = allReady(); ready.volley = false;

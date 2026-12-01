@@ -420,7 +420,7 @@ import {
   mimirLaserPhase, stepLaserAim, mimirTrackEnabled, mimirLaserTrackCaps, usesMimirLaser,
 } from '../utils/mimirLaserTrack';
 import {
-  jormungandPhaseForHealth, pickJormungandMove, jormRadialSpinAngle, type JormungandMove,
+  jormungandPhaseForHealth, pickJormungandMove, jormBurrowPickable, jormRadialSpinAngle, type JormungandMove,
 } from '../utils/jormungandScript';
 import {
   jormFreezeState, jormFreezeSlot, jormFreezeAimPoint, jormFreezeLaunchOffsetMs,
@@ -431,7 +431,7 @@ import {
   jormBurrowUnlocked, jormBurrowForced, jormBurrowDisengageOutside, jormBurrowFacing, jormBurrowExitPos, jormBurrowTunnelEase, isJormBurrowState,
 } from '../utils/jormBurrow';
 import {
-  skadiPhaseForHealth, pickSkadiMove, type SkadiMove,
+  skadiPhaseForHealth, pickSkadiMove, skadiVolleyPickable, type SkadiMove,
   SKADI_VOLLEY_SHOTS, SKADI_VOLLEY_CD_MS, skadiVolleyPlan, skadiVolleyShotAt,
   skadiTwinIceBlade, skadiTwinQueue, skadiNeutralDelayMult,
   skadiVolleyRecoil, skadiKbShift, SKADI_TWIN_BLADE_FIRST_DELAY_MS, SKADI_VOLLEY_BLADE_EVERY,
@@ -454,6 +454,7 @@ import { choreographyRecoverMs, planBossChoreography } from '../utils/bossChoreo
 import { ANGEL_COMMON_TUNING as AN_C } from '../utils/angelScript';
 import { bossNeutralDelayMs, bossRebuildIdForEnemy } from '../utils/bossRebuild';
 import { bossLowHpCdMult, bossLowHpCrossing } from '../utils/bossLowHpCd';
+import { newMoveHistory, newMoveForced } from '../utils/newMovePreRoll';
 import { labZoneKey, LAB_START_SAFE_RADIUS } from '../world/labWalls';
 import { RESCUE_RADIUS, RESCUE_ATTACKERS } from '../world/rescue';
 import { bossLairPos, poiSectorIndex } from '../world/pois';
@@ -8311,12 +8312,14 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               const beginJormungandMove = (move: JormungandMove) => {
                 // 潜行は攻撃ではない州から始まる=予告SEは出現して叩きつけの溜めに入る瞬間に鳴らす(jburrow-rise の明け)。
                 if (move !== 'burrow') playSfx(BOSS_ALERT_SFX_KEY);
+                patch.newMoveWasLast = move === 'burrow'; // 新技の先振り: 直前が潜行なら次は先に振らない
                 if (move === 'burrow') {
                   // ★台本「潜行」(utils/jormBurrow.ts): 潜る→地中→裏に出る→叩きつけ3連。潜っている間は判定なし・無敵。
                   patch.bossState = 'jburrow-sink';
                   patch.bossStateUntil = newGameTime + JORM_BURROW_SINK_MS;
                   patch.jormBurrowReadyAt = newGameTime + JORM_BURROW_CD_MS * bossLowHpCdMult(freshBoss()); // 潜り始めから数える(切られても連発しない)
                   patch.jormBurrowFirstDone = true; // 半分を切った後の確定の1回は済んだ(以後は抽選)
+                  patch.newMoveSinceAt = newGameTime; // 新技の先振り: ここから数え直す
                   patch.jormBurrowCut = undefined;
                   // 始まりは弱い身震いだけ(ドンは地面を割る瞬間=進み JORM_BURROW_BREAK_AT)。
                   useGameStore.getState().triggerShake(Math.round(JORM_BURROW_SINK_MS * JORM_BURROW_BREAK_AT), 2.5);
@@ -8419,6 +8422,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 patch.skadiVolley = move === 'volley';
                 patch.skadiTwin = false;
                 patch.skadiLastMove = move; // 次の技までの待ちの倍率(skadiNeutralDelayMult)が読む
+                patch.newMoveWasLast = move === 'volley'; // 新技の先振り: 直前が連射なら次は先に振らない
+                if (move === 'volley') patch.newMoveSinceAt = newGameTime;
                 const skHpFrac = boss.maxHealth > 0 ? boss.health / boss.maxHealth : 1;
                 if (skadiTwinIceBlade(move, skHpFrac)) {
                   // ★体力が半分未満: 氷塊と氷の刃を同時に(社長指示2026-11-30)。溜めは両者共通の preWindup(=今の ice/blade と同じ長さ)。
@@ -8849,14 +8854,19 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                       // 弾幕C(§10): HP60%以下(フェーズ2)でだけ解禁。
                       slam1: phase === 2 && newGameTime >= (boss.jormDanmakuReadyAt ?? 0),
                       freeze: false,
-                      // 台本「潜行」(utils/jormBurrow.ts): HP50%未満だけ・CD14秒。
+                      // 台本「潜行」(utils/jormBurrow.ts): HP50%未満だけ・CD10秒。
                       burrow: jormBurrowUnlocked(boss.health / Math.max(1, boss.maxHealth)) && newGameTime >= (boss.jormBurrowReadyAt ?? 0),
                     };
                     // ★半分を切った後の最初の1回は確定(抽選もためらいも通さない)。以後は今どおりの抽選。
                     const burrowForced = jormBurrowForced(boss.health / Math.max(1, boss.maxHealth),
                       newGameTime >= (boss.jormBurrowReadyAt ?? 0), !!boss.jormBurrowFirstDone);
-                    const move: JormungandMove | null = burrowForced ? 'burrow' : pickJormungandMove(dist, phase, ready);
-                    const hes = move && !burrowForced ? hiddenHesRoll(dist) : null;
+                    // ★新技(潜行)の先振り(utils/newMovePreRoll.ts): 半分を切るまでは数えない。18秒出ていなければ必ず(ためらいも通さない)。
+                    const nm = newMoveHistory(boss.newMoveSinceAt, boss.newMoveWasLast,
+                      jormBurrowUnlocked(boss.health / Math.max(1, boss.maxHealth)), newGameTime);
+                    if (nm.sinceAt !== boss.newMoveSinceAt) patch.newMoveSinceAt = nm.sinceAt;
+                    const nmForced = newMoveForced(jormBurrowPickable(dist, ready), nm.history.sinceLastUseMs);
+                    const move: JormungandMove | null = burrowForced ? 'burrow' : pickJormungandMove(dist, phase, ready, Math.random, nm.history);
+                    const hes = move && !burrowForced && !nmForced ? hiddenHesRoll(dist) : null;
                     if (hes) {
                       writeHes(hes); // ためらう=この技は捨てる(次に選ぶ時は印で必ず技)
                     } else if (move) {
@@ -8872,8 +8882,12 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                       lattice: newGameTime >= (boss.skadiLatticeReadyAt ?? 0), // research/SKADI_LATTICE.md
                       volley: newGameTime >= (boss.skadiVolleyReadyAt ?? 0),
                     };
-                    const move = pickSkadiMove(dist, phase, ready);
-                    const hes = move ? hiddenHesRoll(dist) : null;
+                    // ★新技(氷の連射)の先振り(utils/newMovePreRoll.ts): Phase2までは数えない。18秒出ていなければ必ず(ためらいも通さない)。
+                    const nm = newMoveHistory(boss.newMoveSinceAt, boss.newMoveWasLast, phase >= 2, newGameTime);
+                    if (nm.sinceAt !== boss.newMoveSinceAt) patch.newMoveSinceAt = nm.sinceAt;
+                    const nmForced = newMoveForced(skadiVolleyPickable(dist, phase, ready), nm.history.sinceLastUseMs);
+                    const move = pickSkadiMove(dist, phase, ready, Math.random, nm.history);
+                    const hes = move && !nmForced ? hiddenHesRoll(dist) : null;
                     if (hes) {
                       writeHes(hes); // ためらう=この技は捨てる(次に選ぶ時は印で必ず技)
                     } else if (move) {

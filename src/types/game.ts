@@ -1960,6 +1960,10 @@ export interface Enemy {
   skadiVolleyReadyAt?: number;
   // スカジ: 直前に始めた技(skadiScript.skadiNeutralDelayMult が次の技までの待ちの倍率を引く)。'ice+blade'=体力半分未満の同時。
   skadiLastMove?: string;
+  // ★今日の新技の先振り(utils/newMovePreRoll.ts・社長指示2026-11-30「ちゃんとバラして」)。7体共通の欄:
+  // 新技の数え始め(最後に出した時刻/出せるようになった時刻・gameTime)と、直前に始めた技が新技だったか。
+  newMoveSinceAt?: number;
+  newMoveWasLast?: boolean;
   // スカジ: 体力半分未満の「氷塊+氷の刃の同時」(skadi-ice 州で氷塊と並べて刃も置く)。刃の残り本数と次に置く時刻。
   skadiTwin?: boolean;
   skadiTwinBladeLeft?: number;
