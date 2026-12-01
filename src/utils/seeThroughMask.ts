@@ -114,6 +114,8 @@ export interface SpriteFrameGeom {
   origW: number; origH: number;
   /** texture.trim の左上(trim が無ければ 0)。 */
   trimX: number; trimY: number;
+  /** 地図より小さい絵を描いている時の、見えているコマの幅・高さ(この外は不透明と見なさない)。省略=地図の全体。 */
+  visibleW?: number; visibleH?: number;
 }
 
 /**
@@ -139,7 +141,10 @@ export function anyPointOnOpaque(
   for (const p of points) {
     const lx = inv.a * p.x + inv.c * p.y + inv.tx;
     const ly = inv.b * p.x + inv.d * p.y + inv.ty;
-    if (maskOpaqueAt(m, lx + g.anchorX * g.origW - g.trimX, ly + g.anchorY * g.origH - g.trimY)) return true;
+    const fx = lx + g.anchorX * g.origW - g.trimX, fy = ly + g.anchorY * g.origH - g.trimY;
+    if (g.visibleW !== undefined && !(fx < g.visibleW)) continue;
+    if (g.visibleH !== undefined && !(fy < g.visibleH)) continue;
+    if (maskOpaqueAt(m, fx, fy)) return true;
   }
   return false;
 }

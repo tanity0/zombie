@@ -6931,6 +6931,7 @@ export class PixiScene {
   private hitstopFreezeNow = 0; // ヒットストップ中に固定するアニメ時計(0=非固定)
   private depthRefY = 0; // player foot world-Y this frame (the focal plane)
   private bossBehindAlpha = 1; // 裏ボスの「裏回り透け」alpha を滑らかに追従させる実値(スナップ回避)
+  private lakeLordBehindAlpha = 1; // 湖の主の「裏回り透け」の追従値(裏ボスの bossBehindAlpha と混ぜない)
   private enemyCount = 0;
   private horizonForestFootWorldY = -Infinity;
   // §6.37 v6: 遠景森1/森2と地平の付帯層(戦火グロー/雪霧/境界霧)をまとめるコンテナ。worldGroupの子で
@@ -13307,6 +13308,63 @@ export class PixiScene {
   /** ボスの裏回りのピクセルの確認用(§3-5j): 主人公の投影後の体の点を、ボスの後掛けの逆(旧い座標)へ写した作り置き。 */
   private projBehindPtsBuf: { x: number; y: number }[] = [];
   private projBehindBuf = { pex: 0, pey: 0, ke: 1, fx: 0, fy: 0, ppx: 0, ppy: 0, ps: 1 };
+  /**
+   * ボスの「裏回り透け」の目標の濃さ(1=不透明)。プレイヤーが絵の帯より奥=裏に回り、横で重なり、
+   * 絵の不透明な部分に体の点が乗っている時だけ下がる(全ボス共通のカーブ・v0.25.3736)。
+   * spx=絵の横の中心、spriteW=今の表示の幅、絵の高さは view.sprite の今の表示から読む。
+   * maskTex: ピクセル判定の地図をこの絵(コマ全体)から作る(湖の主=水面で下を切った絵が毎フレーム変わるため)。
+   * 滑らかな追従(慣性)と alpha への掛け方は呼び手が持つ。描画のみ・判定には無関係。
+   */
+  private bossBehindTarget(view: ActorView, footY: number, spx: number, spriteW: number, ply: { x: number; y: number; width: number; height: number }, maskTex?: Texture | null): number {
+    const behindDist = footY - (ply.y + ply.height);   // 正 = プレイヤーが帯より奥
+    // ?proj=1(段階2・§3-5j): 前後(behindDist の符号)は world、横の重なりと「絵のどの高さに居るか」は投影後
+    // (ボスの足元 P_e・絵の寸法×k_e、主人公の足元 P・s)で測る。?proj=0 では今の式のまま。
+    let pjB: typeof this.projBehindBuf | null = null;
+    if (this.projFrame && view.projFx !== undefined && view.projFy !== undefined) {
+      const b = this.projBehindBuf; // 作り置き(毎フレームの確保を増やさない)
+      const pe = projectInto(this.projFrame, view.projFx, view.projFy, this.projScratch2);
+      b.ke = view.projPhill ? projPhillK(pe.s, view.projD ?? 1) : projActorK(pe.s, view.projD ?? 1);
+      b.pex = pe.x; b.pey = pe.y; b.fx = view.projFx; b.fy = view.projFy;
+      const pp = projectInto(this.projFrame, ply.x + ply.width / 2, ply.y + ply.height, this.projScratch2);
+      b.ppx = pp.x; b.ppy = pp.y; b.ps = pp.s;
+      pjB = b;
+    }
+    const inHoriz = pjB
+      ? (pjB.ppx + pjB.ps * ply.width / 2) > (pjB.pex + pjB.ke * (spx - pjB.fx) - pjB.ke * spriteW / 2)
+        && (pjB.ppx - pjB.ps * ply.width / 2) < (pjB.pex + pjB.ke * (spx - pjB.fx) + pjB.ke * spriteW / 2)
+      : (ply.x + ply.width) > (spx - spriteW / 2) && ply.x < (spx + spriteW / 2);
+    // ★v0.25.3736(社長指示・全ボス共通の新カーブ): 濃さ=「プレイヤーがボスの絵のどの高さに居るか」。
+    // ①足元被り(自分の身長の半分ほど)まで=不透明 ②ボスの足元ゾーン=30%見える(一番薄い)
+    // ③頭らへん=50%見える。絵の表示高さ基準=ズームもボスのサイズ差も自動で吸収。
+    // 旧#1/#2(画面px2段)・#3(近接圏0.5下限)はこのカーブに置き換え(裁定の経緯は定数側コメント)。
+    const freePx = ply.height * BOSS_BEHIND_V2_FREE_FRAC;
+    let behindTarget: number;
+    // ?proj=1: rel は投影後の足元の差 ÷ 投影後の絵の高さ(①の境界も主人公の s 倍)。rel<=0 は①の手前=不透明。
+    const pjRel = pjB
+      ? (pjB.pey - pjB.ppy - freePx * pjB.ps) / Math.max(1, Math.abs(view.sprite.height) * pjB.ke)
+      : 0;
+    if (!inHoriz || behindDist <= (pjB ? 0 : freePx) || (pjB && pjRel <= 0)) {
+      behindTarget = 1;
+    } else {
+      const spriteH = Math.max(1, Math.abs(view.sprite.height));
+      const rel = pjB ? pjRel : (behindDist - freePx) / spriteH; // 0=①の境界、≈1=絵の頭頂
+      if (rel <= BOSS_BEHIND_V2_FOOT_REL) {
+        const t = rel / BOSS_BEHIND_V2_FOOT_REL;
+        const ease = t * t * (3 - 2 * t); // 慣性(smoothstep)
+        behindTarget = 1 + (BOSS_BEHIND_V2_FOOT_ALPHA - 1) * ease;
+      } else {
+        const t = Math.min(1, (rel - BOSS_BEHIND_V2_FOOT_REL) / (BOSS_BEHIND_V2_HEAD_REL - BOSS_BEHIND_V2_FOOT_REL));
+        const ease = t * t * (3 - 2 * t);
+        behindTarget = BOSS_BEHIND_V2_FOOT_ALPHA + (BOSS_BEHIND_V2_HEAD_ALPHA - BOSS_BEHIND_V2_FOOT_ALPHA) * ease;
+      }
+      // ピクセル判定(社長指示2026-11-22): 上の帯の判定は一次ふるい。主人公の体の点が巨体の絵の不透明な部分に
+      // 乗っていない(=絵の隙間・脇に居て隠れていない)なら透かさない。濃さのカーブは上のまま。絵が読めない時は従来どおり。
+      // ?proj=1: ボスの絵はまだ後掛けの前(旧い座標)なので、主人公の投影後の点を後掛けの逆で写してから渡す(相似の逆=厳密)。
+      const stPts = pjB ? this.projBehindPts(pjB.fx, pjB.fy, pjB.pex, pjB.pey, pjB.ke) : this.seeThroughPoints;
+      if (behindTarget < 1 && this.seeThroughPx.covers(view.sprite, this.L.actorLayer, stPts, maskTex) === false) behindTarget = 1;
+    }
+    return behindTarget;
+  }
   private projBehindPts(fx: number, fy: number, px: number, py: number, k: number): { x: number; y: number }[] {
     const src = this.seeThroughPoints, out = this.projBehindPtsBuf;
     out.length = src.length;
@@ -32170,53 +32228,7 @@ export class PixiScene {
         view.sprite.alpha = bossPositionAlpha(artFade) * phillIntroAlpha;
         view.sprite.visible = true;
       } else {
-      const behindDist = fb.footY - (ply.y + ply.height);   // 正 = プレイヤーが帯より奥
-      // ?proj=1(段階2・§3-5j): 前後(behindDist の符号)は world、横の重なりと「絵のどの高さに居るか」は投影後
-      // (ボスの足元 P_e・絵の寸法×k_e、主人公の足元 P・s)で測る。?proj=0 では今の式のまま。
-      let pjB: typeof this.projBehindBuf | null = null;
-      if (this.projFrame && view.projFx !== undefined && view.projFy !== undefined) {
-        const b = this.projBehindBuf; // 作り置き(毎フレームの確保を増やさない)
-        const pe = projectInto(this.projFrame, view.projFx, view.projFy, this.projScratch2);
-        b.ke = view.projPhill ? projPhillK(pe.s, view.projD ?? 1) : projActorK(pe.s, view.projD ?? 1);
-        b.pex = pe.x; b.pey = pe.y; b.fx = view.projFx; b.fy = view.projFy;
-        const pp = projectInto(this.projFrame, ply.x + ply.width / 2, ply.y + ply.height, this.projScratch2);
-        b.ppx = pp.x; b.ppy = pp.y; b.ps = pp.s;
-        pjB = b;
-      }
-      const inHoriz = pjB
-        ? (pjB.ppx + pjB.ps * ply.width / 2) > (pjB.pex + pjB.ke * (spx - pjB.fx) - pjB.ke * spriteW / 2)
-          && (pjB.ppx - pjB.ps * ply.width / 2) < (pjB.pex + pjB.ke * (spx - pjB.fx) + pjB.ke * spriteW / 2)
-        : (ply.x + ply.width) > (spx - spriteW / 2) && ply.x < (spx + spriteW / 2);
-      // ★v0.25.3736(社長指示・全ボス共通の新カーブ): 濃さ=「プレイヤーがボスの絵のどの高さに居るか」。
-      // ①足元被り(自分の身長の半分ほど)まで=不透明 ②ボスの足元ゾーン=30%見える(一番薄い)
-      // ③頭らへん=50%見える。絵の表示高さ基準=ズームもボスのサイズ差も自動で吸収。
-      // 旧#1/#2(画面px2段)・#3(近接圏0.5下限)はこのカーブに置き換え(裁定の経緯は定数側コメント)。
-      const freePx = ply.height * BOSS_BEHIND_V2_FREE_FRAC;
-      let behindTarget: number;
-      // ?proj=1: rel は投影後の足元の差 ÷ 投影後の絵の高さ(①の境界も主人公の s 倍)。rel<=0 は①の手前=不透明。
-      const pjRel = pjB
-        ? (pjB.pey - pjB.ppy - freePx * pjB.ps) / Math.max(1, Math.abs(view.sprite.height) * pjB.ke)
-        : 0;
-      if (!inHoriz || behindDist <= (pjB ? 0 : freePx) || (pjB && pjRel <= 0)) {
-        behindTarget = 1;
-      } else {
-        const spriteH = Math.max(1, Math.abs(view.sprite.height));
-        const rel = pjB ? pjRel : (behindDist - freePx) / spriteH; // 0=①の境界、≈1=絵の頭頂
-        if (rel <= BOSS_BEHIND_V2_FOOT_REL) {
-          const t = rel / BOSS_BEHIND_V2_FOOT_REL;
-          const ease = t * t * (3 - 2 * t); // 慣性(smoothstep)
-          behindTarget = 1 + (BOSS_BEHIND_V2_FOOT_ALPHA - 1) * ease;
-        } else {
-          const t = Math.min(1, (rel - BOSS_BEHIND_V2_FOOT_REL) / (BOSS_BEHIND_V2_HEAD_REL - BOSS_BEHIND_V2_FOOT_REL));
-          const ease = t * t * (3 - 2 * t);
-          behindTarget = BOSS_BEHIND_V2_FOOT_ALPHA + (BOSS_BEHIND_V2_HEAD_ALPHA - BOSS_BEHIND_V2_FOOT_ALPHA) * ease;
-        }
-        // ピクセル判定(社長指示2026-11-22): 上の帯の判定は一次ふるい。主人公の体の点が巨体の絵の不透明な部分に
-        // 乗っていない(=絵の隙間・脇に居て隠れていない)なら透かさない。濃さのカーブは上のまま。絵が読めない時は従来どおり。
-        // ?proj=1: ボスの絵はまだ後掛けの前(旧い座標)なので、主人公の投影後の点を後掛けの逆で写してから渡す(相似の逆=厳密)。
-        const stPts = pjB ? this.projBehindPts(pjB.fx, pjB.fy, pjB.pex, pjB.pey, pjB.ke) : this.seeThroughPoints;
-        if (behindTarget < 1 && this.seeThroughPx.covers(view.sprite, this.L.actorLayer, stPts) === false) behindTarget = 1;
-      }
+      const behindTarget = this.bossBehindTarget(view, fb.footY, spx, spriteW, ply);
       // 透ける/戻るを滑らかにフェード。速度は障害物の透けの2倍(社長指示)= 1-(1-lerp)^2。
       const fastLerp = 1 - (1 - this.seeThroughLerp) ** 2;
       this.bossBehindAlpha += (behindTarget - this.bossBehindAlpha) * fastLerp;
@@ -32967,6 +32979,22 @@ export class PixiScene {
     // research/LIBERTY_HORDE.md §5(クリエイティブ監査 #4): 補充されたコウモリは**旗手の足元から這い上がる**
     // (下から持ち上がる ease-out+フェードイン=慣性MUST「パッと出ない」)。描くだけ・判定は store のまま。
     // §16: 亡霊の指差しで浮いて飛ぶ間は、霊に掴まれて半ば透ける(木や建物を抜ける理由を絵で見せる・クリエイティブ監査#2)。浮きに合わせて慣性つきで薄く→戻る。
+    // ★湖の主の裏回り透け(社長報告2026-12-01「裏に行っても透けない」): 湖の主は裏ボスの枝(isHiddenBoss)を通らないので、
+    //   ほかのボスと同じ判定(bossBehindTarget)・同じ追従(障害物の透けの2倍の速さ=慣性)をここで掛ける。値は1つも新しく作らない。
+    //   濃さ=今の濃さ(浮上の量・潜行の0=lakeLordStandAlpha は container 側)× 透けの係数の掛け算=潜り切った0は0のまま。
+    //   絵の範囲は今の表示(水面で下を切った・2倍の絵)の幅と高さ。ピクセル判定の地図はコマ全体から作る(切り口が毎フレーム変わり地図を作り直さない)。
+    //   共有の this.bossBehindAlpha は裏ボスの専用(混ざらないよう別に持つ)。触手・水中の姿は別の絵=掛けない。
+    if (e.type === 'lake-lord' && e.lakeLord && !isCorpse(e) && tex) {
+      const ply = useGameStore.getState().player;
+      const lw = Math.abs(view.sprite.width);
+      let target = 1;
+      if (bossBehindFadeApplies(lw, ply.width)) {
+        target = this.bossBehindTarget(view, fb.footY, view.sprite.x, lw, ply,
+          this.sheetSlices(LAKE_LORD_SHEET, LAKE_LORD_FRAMES)?.[lakeLordLook(e.lakeLord, gameTime, lakeLordSeed(e.id)).frame] ?? null);
+      }
+      this.lakeLordBehindAlpha += (target - this.lakeLordBehindAlpha) * (1 - (1 - this.seeThroughLerp) ** 2);
+      view.sprite.alpha *= this.lakeLordBehindAlpha;
+    }
     if (e.escortToss?.free) view.sprite.alpha *= 1 - 0.35 * (wraithFlingLiftPx(gameTime, e.escortToss.startAt, e.escortToss.endAt) / WRAITH_FLING_LIFT_PX);
     // ★ボスの叩きつけ(見え方の監査 A2): 頭上を越える弧の間は少し透かす(プレイヤーや周りを隠さない・掴んだ時と叩きつけは不透明)。
     if (ohV && ohV.alpha < 1) view.sprite.alpha *= ohV.alpha;

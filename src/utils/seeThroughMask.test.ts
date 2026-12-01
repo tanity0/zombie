@@ -111,6 +111,20 @@ describe('anyPointOnOpaque(木を足元 0.5,1・3倍で x=300,y=400 に置いた
   });
 });
 
+describe('anyPointOnOpaque(下を切った絵を、切る前のコマ全体の地図で調べる=湖の主の水面)', () => {
+  // 木のコマ(40×40)の下 10 行を切った絵(frame 40×30・orig 40×40・trim 0,0)を足元 0.5,1・3倍で置く。地図は切る前の全体。
+  const m = localAffine({ x: 300, y: 400, scaleX: 3, scaleY: 3 });
+  const g: SpriteFrameGeom = { ...geom(0.5, 1), visibleW: 40, visibleH: 30 };
+  const w = (fx: number, fy: number) => ({ x: 300 + (fx - 20) * 3, y: 400 + (fy - 40) * 3 });
+  it('見えている幹(切り口より上)の裏は透ける', () => {
+    expect(anyPointOnOpaque([w(19.5, 25)], m, g, treeMask)).toBe(true);
+  });
+  it('切り落とした幹(水の下)の裏は透けない', () => {
+    expect(anyPointOnOpaque([w(19.5, 35)], m, g, treeMask)).toBe(false);
+    expect(anyPointOnOpaque([w(19.5, 35)], m, geom(0.5, 1), treeMask)).toBe(true); // 省略時=地図の全体(今までどおり)
+  });
+});
+
 describe('seeThroughBodyPoints', () => {
   it('主人公の絵の範囲(足元基準)の中に6点・out を使い回す', () => {
     const out: { x: number; y: number }[] = [];

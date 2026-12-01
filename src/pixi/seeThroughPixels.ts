@@ -32,11 +32,15 @@ export class SeeThroughPixelProbe {
    * sprite の絵の不透明な部分に points(stopAt の座標系=世界)のどれかが乗っているか。
    * true/false = ピクセルで判定できた。null = 判定できない(素材が読めない・親が想定外)=呼び手は四角の判定を使う。
    * 地図の作成待ちの間は false(=透けない。数フレームで作れる)。
+   * maskTex: 地図をこの絵から作る(sprite.texture と同じ左上から始まる、下を切る前のコマ全体)。sprite.texture の
+   * コマの外(切り落とした下側)は不透明と見なさない。下を切る量が毎フレーム変わる絵(湖の主の水面)で地図を作り直さないため。
    */
-  covers(sprite: Sprite, stopAt: Container, points: ReadonlyArray<{ x: number; y: number }>): boolean | null {
+  covers(sprite: Sprite, stopAt: Container, points: ReadonlyArray<{ x: number; y: number }>, maskTex?: Texture | null): boolean | null {
     const tex = sprite.texture;
     if (!tex || tex.width <= 1 || tex.rotate) return null;
-    const m = this.maskFor(tex);
+    const mt = maskTex && !maskTex.rotate && maskTex.source === tex.source
+      && maskTex.frame.x === tex.frame.x && maskTex.frame.y === tex.frame.y ? maskTex : tex;
+    const m = this.maskFor(mt);
     if (m === 'pending') return false;
     if (!m) return null;
     const toWorld = this.toAncestor(sprite, stopAt);
@@ -46,6 +50,7 @@ export class SeeThroughPixelProbe {
       anchorX: sprite.anchor.x, anchorY: sprite.anchor.y,
       origW: tex.orig.width, origH: tex.orig.height,
       trimX: trim ? trim.x : 0, trimY: trim ? trim.y : 0,
+      ...(mt !== tex ? { visibleW: tex.frame.width, visibleH: tex.frame.height } : {}),
     }, m);
   }
 
