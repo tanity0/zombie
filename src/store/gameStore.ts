@@ -244,7 +244,7 @@ import type { WraithGrowth } from '../utils/wraithScript'; // research/WRAITH_MU
 import { isWraithForced } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md §17
 import { clearWraithGraves, resolveWraithGraveCollision } from '../world/wraithGraves';
 import { isBossType, isTrueBossType, isHiddenBoss, usesBossCrit, resistsChipKnockback, enemyRangeRect, getsDramaticDeath, getsDeathAttention, getEnemyColor, resolveEnemyTarget, spawnEnemyAt, areaIndexForPos, OFFSCREEN_RECYCLE_MARGIN, getEnemyBaseSpeed, setCorridorSpawn, setAreaDistanceScale, createEnemyProjectile, isFinalBossKill, isCorpse, isUntouchable, corpseEligible, isBountyType, isGuardianPhantom, isMutantHero, isLibertyBearer, isMutantAstro, isMutantWraith, isLakeLord, isBodyWallBoss, isHordeFollower, isArenaSweepProtected, setStageDifficultyMults, isPumpkinTier, isBiteExemptType, isReaperFamily, isTerminalReaper, isGate2AngelBoss, isHangedman, AREA_THRESHOLDS, pickNearestTarget, isEscortAggroMob, isLabCrawlerProxyType, blastAnchorOf } from '../utils/enemyUtils';
-import { lakeLordDamageMult, lakeLordHidden, LAKE_LAUNCH_FALL_MOVE } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md): 触手は0.5倍・潜っている間は当たらない・打ち上げの落下
+import { lakeLordDamageMult, lakeLordHidden, LAKE_LAUNCH_FALL_MOVE, lakeLordCorpseBox } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md): 触手は0.5倍・潜っている間は当たらない・打ち上げの落下
 import { isJormBurrowState } from '../utils/jormBurrow'; // ★ヨルムンガルドの潜行中は何も通らない(damageEnemy の入口)
 // 二人組クエストv2(EVENT_QUEST_DESIGN.md §2-3・B2): 出現位置のジオメトリ(純関数)+賞金首の索敵圏既定値。
 import { BOUNTY_AGGRO_RANGE_DEFAULT } from '../utils/bountyDims'; // ★葉から取る(bountyTick から直接取ると循環import=起動全損・v0.25.4097)
@@ -9540,7 +9540,8 @@ const triggerDramaticDeath = (get: () => GameState, enemy: Enemy, x: number, y: 
   const corpseHoldMs = deathAttention ? camHoldMs + ATTENTION_IN_MS + ATTENTION_HOLD_MS : 0;
   useGameStore.setState({
     // glenBoss2(v0.25.3029): 形態2の死体は変身後の絵で崩す(syncBossCorpseが読む)。
-    bossCorpse: { type: enemy.type, x, y, w: enemy.width, h: enemy.height, diedAt: Date.now(), holdMs: corpseHoldMs, glenBoss2: enemy.type === 'giantbat' && enemy.glenForm === 2,
+    // 湖の主は本体の位置(泳ぐ姿の居る所)の本体の箱=潜っている間に倒しても触手の所から浮上しない(lakeLordCorpseBox)。
+    bossCorpse: { type: enemy.type, ...(enemy.type === 'lake-lord' ? lakeLordCorpseBox(enemy) : { x, y, w: enemy.width, h: enemy.height }), diedAt: Date.now(), holdMs: corpseHoldMs, glenBoss2: enemy.type === 'giantbat' && enemy.glenForm === 2,
       phantomUnique: enemy.phantomUnique, // 拳鬼は自分の絵で崩す(research/BRAWLER_PHANTOM.md)
       bySubWeapon: bossKillBySubWeapon(currentMasterySource()) }, // 倒した一撃がサブウェポンか(描画の放射状の流れを出さない印・research/BLUR.md §2-5)
     ...(bossDefeat ? {

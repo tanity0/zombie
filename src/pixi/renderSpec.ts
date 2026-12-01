@@ -9,6 +9,7 @@
 import type { Enemy, Player, Summon } from '../types/game';
 import { ZOOM_MIN_ABS } from '../utils/cameraZoom';
 import { GROUND_STRIP_REF_COUNT } from '../utils/groundBandLayout';
+import { LAKE_LORD_VISUAL_SCALE } from '../utils/lakeLordScript'; // 湖の主の立ち絵の倍率(カメラの被写体と同じ値)
 
 // The sprites read as chunky pixel art by drawing larger than their gameplay
 // hitboxes. Feet stay anchored to the hitbox bottom; the extra height rises
@@ -57,9 +58,9 @@ const ENEMY_VISUAL_SCALE: Partial<Record<Enemy['type'], number>> = {
   'mutant-astro': 2.16,
   // research/WRAITH_MUTANT.md: 亡霊。絵(96×152)を約1.1倍で出す(枠の高さ 50×2.2×1.5=165)。実寸で撮って詰める。
   'mutant-wraith': 2.2,
-  // research/LAKE_LORD.md: 湖の主。絵(162×152)を枠の高さ 56×6.0×1.5=504px に収める(社長指示2026-12-01「本体も2倍くらい大きく」で 3.0 → 6.0)。
-  //   触手(lake-lord-tentacle)は別の倍率(LAKE_LORD_TENT_PX)=今の大きさのまま。泳ぐ姿は LAKE_LORD_SWIM_PX(1.5 → 3.0)。
-  'lake-lord': 6.0,
+  // research/LAKE_LORD.md: 湖の主。絵(162×152)を枠の高さ 56×4.8×1.5=約403px に収める(3.0 → 6.0「本体も2倍くらい大きく」→ 4.8「浮上した本体 8割くらいに」)。
+  //   値は utils/lakeLordScript の LAKE_LORD_VISUAL_SCALE(カメラの被写体の寸法と同じ値を読む)。触手は LAKE_LORD_TENT_PX・泳ぐ姿は LAKE_LORD_SWIM_PX。
+  'lake-lord': LAKE_LORD_VISUAL_SCALE,
 };
 
 // A foot-anchored draw box in WORLD space. `footX/footY` is the bottom-centre

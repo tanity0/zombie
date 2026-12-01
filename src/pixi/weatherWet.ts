@@ -27,9 +27,9 @@
 //   (野の水たまり・雨粒・雫・照り・松明の筋は出さない。色行列・霧の色は pixiScene が掛けない)。
 //   湖だけの値(大きさ・広がり方・色・波紋)は LAKE_* と syncLake/placeLake。縁の層(水たまりの縁の絵・霜の輪)は湖では出さない(社長指示2026-12-01)。湖が無い時は何も増えない=雨の見え方は不変。
 
-import { ColorMatrixFilter, Container, Matrix, Point, Rectangle, Sprite, Texture, TilingSprite, type Filter, type RenderTexture } from 'pixi.js';
+import { ColorMatrixFilter, Container, Graphics, Matrix, Point, Rectangle, Sprite, Texture, TilingSprite, type Filter, type RenderTexture } from 'pixi.js';
 import { getTexture } from './pixiTextures';
-import { makeProjGridMesh, projMeshFromSprite, PROJ_GRID_SOFT } from './projDraw'; // 投影の段階4(?proj=1 の時だけ・K01)
+import { makeProjGridMesh, projMeshFromSprite, PROJ_GRID_SOFT, projEllipse } from './projDraw'; // 投影の段階4(?proj=1 の時だけ・K01)
 import { projectInto, makeProjPoint, type ProjFrame } from '../utils/perspectiveProjection';
 import { projShapeOutside } from '../utils/projShape';
 import { projFxScale, projFlatInto, makeProjFlatOut, PROJ_AMBIENT_CAP } from '../utils/projFx'; // 投影の段階3(?proj=1 の時だけ・G5)
@@ -57,6 +57,7 @@ import {
 import { buildWetGradeMatrixMix, mixMatrixFromIdentity } from '../utils/stage7Weather';
 import { easeInOutSine } from '../utils/weatherWet';
 import { lakeIdleRipple, lakeWaterTexAlpha, lakeWaterBox, LAKE_SPLASHES, LAKE_SPLASH_MS, LAKE_APPEAR_MS } from '../utils/lakeRare';
+import { mirrorBelowFoot } from '../utils/mirrorPlace'; // 水面の映りの置き方(下を切った絵も切り口に合わせる)
 import { ImageSource } from 'pixi.js';
 
 const PFLAT = makeProjFlatOut(); // ?proj=1(段階3・G5.ripple・★#30): 寝かせる倍率の作り置き
@@ -94,6 +95,7 @@ const LIGHT_GAIN = 0.75;
 const REFL_TINT = 0xc0d0e6; // 社長指示2026-11-21「水たまりに映る姿、もう少しハッキリ」で明るく(旧 0xa4bad6=沈んで輪郭が読みにくい)
 const REFL_ALPHA = 0.9; // 同上(0.68→0.9・WATER_FADE は据え置き=実効 約0.48→約0.63)。その前 0.55→0.68「ほんの少しだけ上げて」
 const REFL_PER_SLOT = 3;
+const REFL_SQUASH = 0.85; // 映りの縦の潰し(足元で返した絵を縦にこの倍率で・従来の値)
 /** 小物の色(地面の色に寄せて沈める)。 */
 const DEBRIS_DIM = { r: 0.62, g: 0.64, b: 0.7 };
 /** 切り抜き(映り・光の筋・光の線)を同時に描く水たまりの上限。 */
@@ -216,11 +218,18 @@ const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 /** 雨粒の線の絵(1回だけ焼く・素材ファイルではない): 尾(上)は透明→先(下)ほど濃い。左右の縁は薄く(細い線がギザつかない)。 */
 let rainTex: Texture | null = null;
 /** 湖の上だけの雨(メイルシュトローム): ピークの1秒あたりの粒数・粒の上限・着地点の縁の内側・水面の輪を立てる割合と色。 */
-const LAKE_RAIN_PER_S_PEAK = 400;
-const LAKE_RAIN_MAX = 220;
+// 社長指摘2026-12-01「メイルシュトロームの雨小さすぎて見えない」: 粒の数をピークで約1.75倍(400→700/s・上限 220→400)、
+// 筋は長さ3倍・太さ2倍・濃さ 0.95・明るい薄紫(雪の白と色と形=斜めの長い筋で見分ける)。落ち始めの高さは通常の雨のまま
+// (旧: 0.3 倍に削って尾を短くしていた)にして、尾が湖の奥の陸へ伸びる分は湖の楕円で切る(lakeRainMask)。着水の輪も大きく・多く。
+const LAKE_RAIN_PER_S_PEAK = 700;
+const LAKE_RAIN_MAX = 400;
 const LAKE_RAIN_INSET = 0.94;
-const LAKE_RAIN_FALL_K = 0.3; // 落ち始めの高さの割合(湖の上だけに見える高さ)
-const LAKE_RAIN_RIPPLE_P = 0.5;
+const LAKE_RAIN_LEN_MULT = 3;
+const LAKE_RAIN_W_MULT = 2;
+const LAKE_RAIN_ALPHA = 0.95;
+const LAKE_RAIN_TINT = 0xe8dcff; // 湖の紫に寄せた明るい白〜薄紫(雪の白と見分ける)
+const LAKE_RAIN_RIPPLE_P = 0.8;
+const LAKE_RAIN_RIPPLE_SCALE = 1.8;
 const LAKE_RAIN_RIPPLE_TINT = 0xd8c8ff; // 紫の湖に落ちる輪(白より少し紫へ)
 const getRainStreakTexture = (): Texture => {
   if (rainTex) return rainTex;
@@ -1370,14 +1379,15 @@ export class WeatherWetLayer {
       if (!a) { r.visible = sl.reflA[i] > 0.01; r.alpha = sl.reflA[i]; continue; }
       const tex = a.sp.texture;
       r.texture = tex;
-      const tw = tex.width || 1, th = tex.height || 1;
-      r.position.set(a.x, a.foot);
-      r.scale.set((a.w / tw) * (a.flip ? -1 : 1), -(a.h / th) * 0.85);
+      // 下を切った絵(湖の主の水面)でも、見えている所の大きさで返し、切り口(水面)を足元に合わせる(utils/mirrorPlace)。
+      const mp = mirrorBelowFoot({ x: a.x, foot: a.foot, w: a.w, h: a.h, flip: a.flip, origW: tex.orig?.width ?? tex.width, origH: tex.orig?.height ?? tex.height, trim: tex.trim }, REFL_SQUASH);
+      r.position.set(mp.x, mp.y);
+      r.scale.set(mp.sx, mp.sy);
       if (pj) { // ?proj=1: 足元の投影に置く(体は段階2で投影された所に描かれる)。大きさは s/d
         const q = projectInto(this.projFrameNow!, a.x, a.foot, this.projPt);
         const da = this.depthNow ? this.depthNow(a.foot) : 1;
         const kk = da > 0 ? q.s / da : 1;
-        r.position.set(q.x, q.y);
+        r.position.set(q.x + (mp.x - a.x) * kk, q.y + (mp.y - a.foot) * kk); // 切り口へのずらしも同じ s/d で
         r.scale.set(r.scale.x * kk, r.scale.y * kk);
       }
       r.visible = true;
@@ -1797,7 +1807,7 @@ export class WeatherWetLayer {
       if (!pose) {
         d.on = false; d.sp.visible = false;
         if (lakeRain) { // 湖の上の雨: 2粒に1粒だけ水面に輪(多すぎる輪は白く潰れる・輪の数の上限も守る)
-          if (Math.random() < LAKE_RAIN_RIPPLE_P) this.spawnRipple(d.x, d.y, true, (0.4 + Math.random() * 0.2) * (d.spec.near ? 1.3 : 1), now, 1, null, true, LAKE_RAIN_RIPPLE_TINT);
+          if (Math.random() < LAKE_RAIN_RIPPLE_P) this.spawnRipple(d.x, d.y, true, LAKE_RAIN_RIPPLE_SCALE * (0.4 + Math.random() * 0.2) * (d.spec.near ? 1.3 : 1), now, 1, null, true, LAKE_RAIN_RIPPLE_TINT);
           return;
         }
         const pv = puddleAt(this.scaledPuddles, d.x, d.y);
@@ -1822,12 +1832,20 @@ export class WeatherWetLayer {
         d.sp.height = pose.len * kf;
         d.sp.alpha = d.spec.alpha * pose.alpha * (h.projFade ? h.projFade(d.x, d.y) : q.alpha);
       }
+      if (lakeRain) { // 湖の上の雨: 長く・太く・濃く(上端は湖の楕円の型で切る=lakeRainMask)
+        d.sp.width *= LAKE_RAIN_W_MULT;
+        d.sp.height *= LAKE_RAIN_LEN_MULT;
+        d.sp.alpha = Math.min(1, d.sp.alpha / Math.max(0.05, d.spec.alpha) * LAKE_RAIN_ALPHA);
+      }
     }
   }
 
   // ---- 湖の上だけの雨(メイルシュトローム・社長指示2026-12-01「湖の上に湖の範囲だけ大量の雨を降らせる」「予備中に雨が降り出し、発動時にピーク」) ----
   // 既存の雨粒(形・落ち方・投影)をそのまま使い、着地点を湖の楕円の中だけから選ぶ=湖の外には降らない。強さ h.lake.rain(0..1)で粒の数が変わる。
   private lakeRainDrops: RainDrop[] = [];
+  /** 湖の上の雨の入れ物と、その型(湖の楕円=筋の尾が湖の奥の陸へ伸びない)。 */
+  private lakeRainLayer = new Container();
+  private lakeRainMask = new Graphics();
   private lakeRainAcc = 0;
   private lakeRainLast = 0;
   private syncLakeRain(h: WetHost): void {
@@ -1836,6 +1854,14 @@ export class WeatherWetLayer {
     const level = lk && !lk.dry ? Math.max(0, Math.min(1, lk.rain ?? 0)) : 0;
     const dt = this.lakeRainLast > 0 ? Math.min(100, Math.max(0, now - this.lakeRainLast)) : 0;
     this.lakeRainLast = now;
+    const anyOn = this.lakeRainDrops.some(q => q.on);
+    if (lk && (level > 0 || anyOn)) {
+      if (this.lakeRainLayer.parent !== this.rainLayer) { this.rainLayer.addChild(this.lakeRainLayer); this.rainLayer.addChild(this.lakeRainMask); this.lakeRainLayer.mask = this.lakeRainMask; }
+      const m = this.lakeRainMask, pfm = this.projFrameNow;
+      m.clear();
+      if (pfm) projEllipse(m, pfm, lk.x, lk.y, lk.rx * lk.sx, lk.ry * lk.sy, 0, { color: 0xffffff, alpha: 1 });
+      else m.ellipse(lk.x, lk.y, lk.rx * lk.sx, lk.ry * lk.sy).fill({ color: 0xffffff, alpha: 1 });
+    }
     if (lk && level > 0) {
       this.lakeRainAcc += (LAKE_RAIN_PER_S_PEAK * level * dt) / 1000;
       const rx = lk.rx * lk.sx, ry = lk.ry * lk.sy;
@@ -1847,9 +1873,9 @@ export class WeatherWetLayer {
           if (this.lakeRainDrops.length >= LAKE_RAIN_MAX) { this.lakeRainAcc = 0; break; }
           const sp = new Sprite(getRainStreakTexture());
           sp.anchor.set(0.5, 1);
-          sp.tint = RAIN_TINT;
+          sp.tint = LAKE_RAIN_TINT;
           sp.visible = false;
-          this.rainLayer.addChild(sp);
+          this.lakeRainLayer.addChild(sp);
           d = { sp, at: 0, x: 0, y: 0, spec: rainDropSpec(Math.random), on: false };
           this.lakeRainDrops.push(d);
         }
@@ -1857,9 +1883,8 @@ export class WeatherWetLayer {
         const a = Math.random() * Math.PI * 2, u = Math.sqrt(Math.random()) * LAKE_RAIN_INSET;
         const x = lk.x + Math.cos(a) * u * rx, y = lk.y + Math.sin(a) * u * ry;
         if (pf ? projShapeOutside(pf, x, y, 0, 40) : h.horizonAlpha(y) <= 0.02) continue; // 映らない所には降らせない
-        // 落ち始めの高さを低く(湖の奥の縁に落ちる粒の尾が、湖の奥の陸の上へ伸びて「湖の外にも降っている」に見えない)。速さは保つ(尺も同じ割合で縮める)。
-        const sp0 = rainDropSpec(Math.random, 1);
-        d.at = now; d.x = x; d.y = y; d.spec = { ...sp0, height: sp0.height * LAKE_RAIN_FALL_K, fallMs: sp0.fallMs * Math.sqrt(LAKE_RAIN_FALL_K) }; d.on = true;
+        // 落ち始めの高さは通常の雨のまま(尾が湖の奥の陸へ伸びる分は湖の楕円の型で切る)。
+        d.at = now; d.x = x; d.y = y; d.spec = rainDropSpec(Math.random, 1); d.on = true;
       }
     } else this.lakeRainAcc = 0;
     for (const d of this.lakeRainDrops) this.stepRainDrop(d, h, now, true);

@@ -109,17 +109,17 @@ describe('コマ', () => {
     expect(lakeLordLook(base({ surf: lakeTween(0.06, 0.06, 0, 0) }), 10).alpha).toBe(0); // 泳ぐ絵のまま
     expect(lakeLordLook(base({ surf: lakeTween(0.3, 0.3, 0, 0) }), 10).alpha).toBe(1); // 立ち絵に入れ替わった
   });
-  it('水の下の姿: 潜っている間は薄く(0.3)・浮上の予兆と突き上げの前は0.7へ・浮上の量で立ち絵と入れ替わる・潜った後は0.7→0.3', () => {
+  it('水の下の姿: 潜っている間は薄く(0.4)・浮上の予兆と突き上げの前は0.7へ・浮上の量で立ち絵と入れ替わる・潜った後は0.7→0.4', () => {
     const sub = base({ phase: 'sub', at: 0, surf: lakeTween(0, 0, 0, 0) });
-    expect(lakeLordSwimLook(sub, 10).alpha).toBeCloseTo(0.3, 6);
+    expect(lakeLordSwimLook(sub, 10).alpha).toBeCloseTo(0.4, 6);
     expect(lakeLordSwimLook({ ...sub, swimDarkAt: 0 }, 800).alpha).toBeCloseTo(0.7, 6);
-    expect(lakeLordSwimLook({ ...sub, swimDarkAt: 0 }, 200).alpha).toBeLessThan(0.5);
+    expect(lakeLordSwimLook({ ...sub, swimDarkAt: 0 }, 200).alpha).toBeLessThan(0.55);
     expect(lakeLordSwimLook(base({ phase: 'rise', surf: lakeTween(0.3, 0.3, 0, 0) }), 10).alpha).toBe(0);
     expect(lakeLordSwimLook(base({ phase: 'rise', surf: lakeTween(0.05, 0.05, 0, 0) }), 10).alpha).toBeCloseTo(0.7, 6);
-    expect(lakeLordSwimLook(base({ phase: 'upper', at: 0, hitAt: 3000, surf: lakeTween(0, 0, 0, 0) }), 1000).alpha).toBeCloseTo(0.45, 6);
+    expect(lakeLordSwimLook(base({ phase: 'upper', at: 0, hitAt: 3000, surf: lakeTween(0, 0, 0, 0) }), 1000).alpha).toBeCloseTo(0.5, 6);
     expect(lakeLordSwimLook(base({ phase: 'upper', at: 0, hitAt: 3000, surf: lakeTween(0, 0, 0, 0) }), 3000).alpha).toBeCloseTo(0.7, 6);
     expect(lakeLordSwimLook({ ...sub, swimFadeFrom: 0.7 }, 10).alpha).toBeGreaterThan(0.65);
-    expect(lakeLordSwimLook({ ...sub, swimFadeFrom: 0.7 }, 800).alpha).toBeCloseTo(0.3, 6);
+    expect(lakeLordSwimLook({ ...sub, swimFadeFrom: 0.7 }, 800).alpha).toBeCloseTo(0.4, 6);
     const up = lakeLordLook(base({ surf: lakeTween(0, 1, 0, 600) }), 600);
     expect(up.alpha).toBe(1);
     expect(up.sinkPx).toBe(0);
@@ -260,7 +260,7 @@ describe('ズーム(§8-16)', () => {
 });
 
 describe('泳ぐ姿の濃さ: 予兆を解いた後(品質監査 C-2)', () => {
-  it('swimFadeAt から 0.8 秒で 0.3 へ戻る(段の始まりではなく解いた時刻から)', async () => {
+  it('swimFadeAt から 0.8 秒で 0.4 へ戻る(段の始まりではなく解いた時刻から)', async () => {
     const m = await import('./lakeLordScript');
     const base = m.createLakeLordFields({ cx: 0, cy: 0, r: 376 }, 0, () => 0.5);
     const ll = { ...base, phase: 'sub' as const, at: 0, swimFadeFrom: 0.6, swimFadeAt: 5000 };
@@ -306,11 +306,22 @@ describe('泳ぐ姿が主・触手は頭の上(社長指示2026-12-01「シル�
     expect(m.lakeLordSwimLook({ ...base, swimFrame: 3.7 }, 0).frame).toBe(3);
     expect(m.lakeLordSwimLook({ ...base, swimFrame: 12.2 }, 0).frame).toBe(2);
   });
-  it('本体の大きさに合わせた値(2倍): 口の位置・沈む深さ・体当たりの幅', async () => {
+  it('本体の大きさに合わせた値(2倍の後に8割=社長指示2026-12-01「浮上した本体 8割くらいに」): 口の位置・沈む深さ・体当たりの幅・浮き沈み', async () => {
     const m = await import('./lakeLordScript');
-    expect(m.LAKE_LORD_SINK_PX).toBe(520);
+    expect(m.LAKE_LORD_VISUAL_SCALE).toBeCloseTo(6.0 * 0.8, 6);
+    expect(m.LAKE_LORD_SINK_PX).toBeCloseTo(520 * 0.8, 6);
+    expect(m.LAKE_LORD_BOB_PX).toBeCloseTo(8 * 0.8, 6);
+    expect(m.LAKE_LORD_HIT_W).toBeCloseTo(200 * 0.8, 6);
     expect(m.LAKE_LORD_DASH_HALF_W).toBe(m.LAKE_LORD_HIT_W / 2 - 8);
-    expect(m.LAKE_LORD_MOUTH_DX).toBe(118);
+    expect(m.LAKE_LORD_MOUTH_DX).toBe(95);
+    expect(m.LAKE_LORD_MOUTH_DY).toBe(-190);
+    // カメラの被写体の立ち絵の寸法は表示の倍率から出す(固定値を持たない)。
+    expect(m.LAKE_LORD_STAND_ART_H).toBeCloseTo(m.LAKE_LORD_HIT_H * m.LAKE_LORD_VISUAL_SCALE * 1.5, 6);
+    // 触手は8割(1.15 → 0.92)・当たりの箱も8割(64×36 → 51×29)。泳ぐ姿は変えない(3.0)。
+    expect(m.LAKE_LORD_TENT_PX).toBeCloseTo(1.15 * 0.8, 6);
+    expect(m.LAKE_LORD_TENT_HIT_W).toBe(Math.round(64 * 0.8));
+    expect(m.LAKE_LORD_TENT_HIT_H).toBe(Math.round(36 * 0.8));
+    expect(m.LAKE_LORD_SWIM_PX).toBe(3.0);
   });
   it('突き上げの跳ね: 出だしは速く・頂点の後は戻る・端は0', async () => {
     const m = await import('./lakeLordScript');

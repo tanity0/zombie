@@ -58,7 +58,7 @@ const LAYER_ADD_LEDGER: Record<string, number> = {
   drawStrongGlowSprite: 1, drawWhipSnareSprite: 1, drawWhipRope: 1, drawWhipSprite: 1, makeWhipRope: 1 /* 鞭の絡め取りの線・光の縁・芯・軌跡の MeshRope(点ごとに projLiftPointInto で投影済み・research/WHIP_FOLLOWUP.md §8) */, drawFireJetSprite: 1, drawBloodSprite: 1,
   drawSlashSprite: 1, drawSurielSweepStreak: 1, drawThorTsukiCharge: 1, drawThorIaiCharge: 1, drawJibrilLantern: 1, drawHoloVolleyCircle: 1,
   drawHoloMiniAt: 1, syncSheetTipGlow: 1, tickHeroLeftFog: 1, drawLibertyRaise: 1, drawScreamBuffMark: 1, drawHeroAscend: 2,
-  syncWraithTelegraph: 1, syncLakeLordTelegraph: 4, syncLakeLordTentacle: 1, shatterAlchemyRocks: 1, drawGuardianPhantom: 4, drawBountySummonCircle: 1, drawSkelClawSprite: 1, drawCoffinSlam: 1,
+  syncWraithTelegraph: 1, syncLakeLordTelegraph: 4, syncLakeLordTentacle: 1, placeLakeSplash: 1, shatterAlchemyRocks: 1, drawGuardianPhantom: 4, drawBountySummonCircle: 1, drawSkelClawSprite: 1, drawCoffinSlam: 1,
   drawBatSlam: 1, drawBountyWeapon: 1, drawBountyWhipRope: 1, drawBountyScissors: 1, drawBountyWhipSmear: 2, drawBountyWhip360Arc: 1,
   triggerBountyScissorFlashOnce: 1, triggerBountySlashArcOnce: 1, ensurePetalPool: 1, triggerMaikoBallDrop: 1, spawnMaikoTrailPuff: 1, drawAngelEyeReady: 1,
   drawDogFetchSprite: 1, drawDamageNumber: 1, drawCalloutWithBg: 1, drawDamageNumberBitmap: 1, drawDamageNumberOutlined: 1, drawMultiHitBanner: 1,

@@ -1,6 +1,6 @@
 {
  "note": "原盤台帳(scripts/asset-masters.mjs が読み書きする)。手で編集しない。",
- "generatedFor": "1151 files / 復号後 約727MB",
+ "generatedFor": "1155 files / 復号後 約729MB",
  "files": {
   "app-icon.jpg": {
    "w": 214,
@@ -2029,6 +2029,30 @@
    "h": 151,
    "bytes": 186489,
    "sha": "cf2149072334ff2b"
+  },
+  "sprites/fx/lake-splash-dive.png": {
+   "w": 1200,
+   "h": 66,
+   "bytes": 41259,
+   "sha": "467cf36f78beba80"
+  },
+  "sprites/fx/lake-splash-ripple.png": {
+   "w": 1755,
+   "h": 66,
+   "bytes": 61417,
+   "sha": "e2b9565295b1524a"
+  },
+  "sprites/fx/lake-splash-rise.png": {
+   "w": 1120,
+   "h": 66,
+   "bytes": 36379,
+   "sha": "747eab95fbdb0de3"
+  },
+  "sprites/fx/lake-splash-swim.png": {
+   "w": 2512,
+   "h": 66,
+   "bytes": 66889,
+   "sha": "a82938b5f729285e"
   },
   "sprites/fx/melee-arc-0.png": {
    "w": 155,

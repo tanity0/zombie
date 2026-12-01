@@ -625,7 +625,7 @@ import { TREE_VISUAL_SCALE, TREE_BOX_W, TREE_BOX_H, LEAFY_TREE_SKINS, STAGE3_TRE
 import { cityPropsInRegion, cityPropDef, STAGE_PROPS, CITY_ZONE } from '../world/cityProps';
 import { forestFlowersInRegion, FLOWER_ZONE, FLOWER_DISPLAY_H } from '../world/forestDecor';
 import { WeatherWetLayer, type WetActor, type WetLake, type WetLandscape, type WetLight, type WetTree } from './weatherWet';
-import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
+import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields, type LakeLordPhase, LAKE_SPLASH_RISE, LAKE_SPLASH_SWIM, LAKE_SPLASH_DIVE, LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES, LAKE_SPLASH_FRAME_MS, LAKE_SPLASH_W, LAKE_SPLASH_UPPER_MULT, LAKE_SPLASH_DASH_MULT, lakeLordSplashOnPhase, lakeSplashSwimLook, lakeLordStillOnSurface, type LakeSplashOneShot, LAKE_LORD_SWIM_ALPHA } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
 import { mimirLaserFill01 as lakeJetFill01 } from '../utils/mimirLaserTrack';
 import { lakeClearingNow, lakeSinkStartMs, lakeSinkK, LAKE_SINK_MS } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
 import { treesSunkByLake } from '../world/trees';
@@ -32994,6 +32994,10 @@ export class PixiScene {
       }
       this.lakeLordBehindAlpha += (target - this.lakeLordBehindAlpha) * (1 - (1 - this.seeThroughLerp) ** 2);
       view.sprite.alpha *= this.lakeLordBehindAlpha;
+      // ★本体に重ねる白(被弾の光・赤・延焼・氷)も同じ割合で透かす(社長報告2026-12-01「またボスの絵が分離してる」)。
+      //   被弾の光の濃さは上で artFade から決まり、この透けを知らない=裏で撃つと、薄くなった本体の上に
+      //   満の白い影絵だけが残り「白い塊」として本体から分かれて見えていた。縁(drawRim)は本体の alpha を写すので既に揃う。
+      if (view.hitFlash.visible) view.hitFlash.alpha *= this.lakeLordBehindAlpha;
     }
     if (e.escortToss?.free) view.sprite.alpha *= 1 - 0.35 * (wraithFlingLiftPx(gameTime, e.escortToss.startAt, e.escortToss.endAt) / WRAITH_FLING_LIFT_PX);
     // ★ボスの叩きつけ(見え方の監査 A2): 頭上を越える弧の間は少し透かす(プレイヤーや周りを隠さない・掴んだ時と叩きつけは不透明)。
@@ -50986,6 +50990,116 @@ export class PixiScene {
   private lakeTeleGfx = new Graphics();
   private lakeBeamGfx = new Graphics();
   private lakeShadowSp: Sprite | null = null;
+  // ---- 湖の主の水しぶきの絵(社長支給2026-12-01・4種)。地面の層・作り置きの Sprite を使い回す(1回物は最大 LAKE_SPLASH_POOL 枚)。 ----
+  private lakeSplashOnce: { sp: Sprite; kind: LakeSplashOneShot | null; at: number; x: number; y: number; w: number }[] = [];
+  private lakeSplashWave: Sprite | null = null;
+  private lakeSplashRipple: Sprite | null = null;
+  private lakeSplashWaveF = 0;
+  private lakeSplashLastNow = 0;
+  private lakeSplashPrev: { id: string; phase: LakeLordPhase } | null = null;
+  private lakeSplashCorpseDived: number | null = null;
+  /** 1枚の水しぶきを足元(world の x・y=水面)に置く。?proj=1 は足元を投影して s 倍、?proj=0 は奥行きの倍率。絵の下端=水面(anchor 0.5,1)。 */
+  private placeLakeSplash(sp: Sprite, tex: Texture, wx: number, wy: number, widthW: number, flip: number, alpha: number): void {
+    if (sp.parent !== this.L.groundLayer) this.L.groundLayer.addChild(sp);
+    sp.texture = tex;
+    sp.anchor.set(0.5, 0.78); // 水面の線(絵の下から約2割の所=波の根元)を足元に合わせる
+    const k = widthW / Math.max(1, tex.width);
+    const pf = this.projFrame;
+    if (pf) {
+      const q = projectInto(pf, wx, wy, this.projScratch2);
+      sp.position.set(q.x, q.y);
+      sp.scale.set(k * q.s * flip, k * q.s);
+    } else {
+      const d = this.depthScaleEnemy(wy);
+      sp.position.set(wx, wy);
+      sp.scale.set(k * d * flip, k * d);
+    }
+    sp.alpha = alpha;
+    sp.visible = alpha > 0.01;
+  }
+  private fireLakeSplash(kind: LakeSplashOneShot, x: number, y: number, now: number): void {
+    let slot = this.lakeSplashOnce.find(o => o.kind === null);
+    if (!slot) {
+      if (this.lakeSplashOnce.length < 4) {
+        const sp = new Sprite(); sp.visible = false;
+        slot = { sp, kind: null, at: 0, x: 0, y: 0, w: 0 };
+        this.lakeSplashOnce.push(slot);
+      } else slot = this.lakeSplashOnce.reduce((a, b) => (a.at <= b.at ? a : b)); // 一番古いものを使い回す
+    }
+    slot.kind = kind; slot.at = now; slot.x = x; slot.y = y;
+    slot.w = kind === 'dive' ? LAKE_SPLASH_W.dive : LAKE_SPLASH_W.rise * (kind === 'rise-big' ? LAKE_SPLASH_UPPER_MULT : 1);
+  }
+  /**
+   * 湖の主の水しぶき(描画だけ・判定なし=派手さの絵)。既存のしぶき(輪・粒・水柱)は残して重ねる。
+   *  1回物: 浮上/突き上げ(大きめ)/崩しの強制浮上=浮上のしぶき、水上から潜る・死体が沈み始める=潜るしぶき。
+   *  繰り返し: 泳ぐ姿が動いている間・突進の走りの間=足元の波(進む向きで左右を返す・速さで濃さとコマ送り)、水上で止まっている間=足元の波紋。
+   */
+  private syncLakeSplashes(enemies: readonly Enemy[], gameTime: number, now: number): void {
+    const dtMs = this.lakeSplashLastNow > 0 ? Math.min(100, Math.max(0, now - this.lakeSplashLastNow)) : 16;
+    this.lakeSplashLastNow = now;
+    const e = enemies.find(q => q.type === 'lake-lord' && q.lakeLord && !isCorpse(q));
+    const ll = e?.lakeLord;
+    // 段の変わり目の1回物(足元=本体の位置の足元)。
+    if (e && ll) {
+      const prev = this.lakeSplashPrev && this.lakeSplashPrev.id === e.id ? this.lakeSplashPrev.phase : null;
+      const one = lakeLordSplashOnPhase(prev, ll.phase);
+      const b = ll.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
+      if (one) this.fireLakeSplash(one, b.x, b.y + LAKE_LORD_HIT_H / 2, now);
+      this.lakeSplashPrev = { id: e.id, phase: ll.phase };
+    } else this.lakeSplashPrev = null;
+    // 死体が沈み始めた瞬間(浮上の後)に潜るしぶきを1回。
+    const corpse = useGameStore.getState().bossCorpse;
+    if (corpse?.type === 'lake-lord' && this.lakeSplashCorpseDived !== corpse.diedAt
+      && Date.now() - corpse.diedAt >= Math.max(LAKE_LORD_CORPSE_RISE_MS, corpse.holdMs ?? 0)) {
+      this.lakeSplashCorpseDived = corpse.diedAt;
+      this.fireLakeSplash('dive', corpse.x + corpse.w / 2, corpse.y + corpse.h, now);
+    }
+    // 1回物を描く(コマを送り切ったら空きへ戻す)。
+    for (const o of this.lakeSplashOnce) {
+      if (o.kind === null) { o.sp.visible = false; continue; }
+      const kind = o.kind === 'dive' ? 'dive' : 'rise';
+      const frames = this.sheetSlices(kind === 'dive' ? LAKE_SPLASH_DIVE : LAKE_SPLASH_RISE, LAKE_SPLASH_FRAMES[kind]);
+      const f = Math.floor((now - o.at) / LAKE_SPLASH_FRAME_MS[kind]);
+      if (f >= LAKE_SPLASH_FRAMES[kind]) { o.kind = null; o.sp.visible = false; continue; }
+      if (!frames) { o.sp.visible = false; continue; } // 素材がまだ届いていない(遅延組)=その間は出さない(時計は進む)
+      this.placeLakeSplash(o.sp, frames[Math.max(0, f)], o.x, o.y, o.w, 1, 1);
+    }
+    // 繰り返し: 泳ぐ・突進の波と、止まっている間の波紋。
+    if (!this.lakeSplashWave) { this.lakeSplashWave = new Sprite(); this.lakeSplashWave.visible = false; }
+    if (!this.lakeSplashRipple) { this.lakeSplashRipple = new Sprite(); this.lakeSplashRipple.visible = false; }
+    const wave = this.lakeSplashWave, rip = this.lakeSplashRipple;
+    wave.visible = false; rip.visible = false;
+    if (!e || !ll) return;
+    const exposed = lakeLordBodyExposed(ll.phase);
+    const dashRunning = ll.phase === 'dash' && ll.segRunAt !== undefined;
+    if (!exposed || dashRunning) {
+      const frames = this.sheetSlices(LAKE_SPLASH_SWIM, LAKE_SPLASH_FRAMES.swim);
+      if (frames) {
+        let alpha: number, rate: number, face: number, wx: number, wy: number, w = LAKE_SPLASH_W.swim;
+        if (dashRunning) {
+          alpha = 0.95; rate = 1.8; face = (e.heroFaceX ?? 1) >= 0 ? 1 : -1; w *= LAKE_SPLASH_DASH_MULT;
+          wx = e.x + e.width / 2; wy = e.y + e.height;
+        } else {
+          const v = ll.swimV ?? { vx: 0, vy: 0 };
+          const look = lakeSplashSwimLook(Math.hypot(v.vx, v.vy));
+          // 泳ぐ姿の濃さに付いていく(浮上と入れ替わる所・潜り切る前は姿と一緒に薄れる)。
+          alpha = look.alpha * Math.min(1, lakeLordSwimLook(ll, gameTime).alpha / LAKE_LORD_SWIM_ALPHA); rate = look.rate;
+          face = ll.swimFace ?? 1;
+          const b = ll.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
+          wx = b.x; wy = b.y + LAKE_LORD_HIT_H / 2;
+        }
+        this.lakeSplashWaveF = (this.lakeSplashWaveF + (dtMs / LAKE_SPLASH_FRAME_MS.swim) * rate) % LAKE_SPLASH_FRAMES.swim;
+        // 絵は左向き=右へ進む時は左右を返す。
+        this.placeLakeSplash(wave, frames[Math.floor(this.lakeSplashWaveF)], wx, wy, w, face > 0 ? -1 : 1, alpha);
+      }
+    } else if (lakeLordStillOnSurface(ll.phase, dashRunning)) {
+      const frames = this.sheetSlices(LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES.ripple);
+      if (frames) {
+        const f = Math.floor(gameTime / LAKE_SPLASH_FRAME_MS.ripple) % LAKE_SPLASH_FRAMES.ripple;
+        this.placeLakeSplash(rip, frames[f], e.x + e.width / 2, e.y + e.height, LAKE_SPLASH_W.ripple, 1, 0.9 * lakeLordStandAlpha(ll, gameTime));
+      }
+    }
+  }
   /** 泳ぐ姿を見える水の楕円で切る型(品質監査 A-2・?proj=1 は投影した楕円)。 */
   private lakeSwimMask = new Graphics();
   /** 生きている泳ぐ姿の最後の濃さ(撃破の後に同じ時計で薄れる・品質監査 A-4)。 */
@@ -51012,6 +51126,7 @@ export class PixiScene {
       else smask.ellipse(lake.cx, lake.cy, lrx * LAKE_SWIM_CLIP_K, lry * LAKE_SWIM_CLIP_K).fill({ color: 0xffffff, alpha: 1 });
       if (shadow.mask !== smask) shadow.mask = smask;
     }
+    this.syncLakeSplashes(enemies, gameTime, now); // 湖の主の水しぶき(4種・社長支給2026-12-01)
     const swimLast = this.lakeSwimLast;
     if (shadow.visible && swimLast) {
       // 撃破の瞬間に出ていた泳ぐ姿は、死体と同じ時計(diedAt)で薄れて消える(死体の浮上と入れ替わる・品質監査 A-4)。
@@ -51026,7 +51141,7 @@ export class PixiScene {
       }
     }
     shadow.visible = false;
-    if (lake) { getTexture(LAKE_LORD_SHEET); getTexture(LAKE_LORD_UNDERWATER_TEX); } // 網: 湖が出た時点で(浮上より先に)シートを取りに行く=浮上の1コマ目が欠けない
+    if (lake) { getTexture(LAKE_LORD_SHEET); getTexture(LAKE_LORD_UNDERWATER_TEX); getTexture(LAKE_SPLASH_RISE); getTexture(LAKE_SPLASH_SWIM); getTexture(LAKE_SPLASH_DIVE); getTexture(LAKE_SPLASH_RIPPLE); } // 網: 湖が出た時点で(浮上より先に)シートを取りに行く=浮上の1コマ目が欠けない
     const e = enemies.find(q => q.type === 'lake-lord' && q.lakeLord && !isCorpse(q));
     if (!e || !e.lakeLord) { this.lakeSwimLast = null; return; }
     const ll = e.lakeLord;

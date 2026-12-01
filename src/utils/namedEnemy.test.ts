@@ -78,6 +78,14 @@ describe('isPromotionExcluded', () => {
     expect(isPromotionExcluded('zombie', true)).toBe(true); // 紅き月中は対象外
   });
 
+  it('湖の主(徘徊の枠のボス・専用の制御だけが動かす)は宿敵にならない=保存済みでも浄化され、湧きの候補にならない(社長報告2026-12-01「ボスの絵が分離」)', () => {
+    expect(isPromotionExcluded('lake-lord', false)).toBe(true);
+    expect(decidePromotionOnDeath('lake-lord', false, false)).toEqual({ kind: 'none' });
+    expect(sanitizeNamedFoe({ type: 'lake-lord', name: 'STYMPHALOS', grudge: 0 })).toBeNull();
+    // ほかの徘徊の枠(英雄・旗手・宇宙飛行群・亡霊)と同じ扱い
+    for (const t of ['mutant-hero', 'mutant-liberty', 'mutant-astro', 'mutant-wraith'] as const) expect(isPromotionExcluded(t, false)).toBe(true);
+  });
+
   it('allows ordinary chaff/nuisance types outside red night', () => {
     expect(isPromotionExcluded('zombie', false)).toBe(false);
     expect(isPromotionExcluded('skeleton', false)).toBe(false);

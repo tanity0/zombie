@@ -199,6 +199,12 @@ const DEFERRED_SPRITE_GROUPS: Record<string, { name: string; scaleMode?: 'linear
     { name: 'lake-lord-tentacle', scaleMode: 'nearest' },
     // 水の下を泳ぐ本体(社長支給2026-12-01・1530x130=0.80MB・10コマ×153)。潜っている間ずっと薄く描く。
     { name: 'lake-lord-swim', scaleMode: 'nearest' },
+    // 湖の主の水しぶき(社長支給2026-12-01・高さ66・横1列。合わせて約1.7MB): 浮上・突き上げ(16コマ×70)/泳ぐ・突進の波(16コマ×157・左向き)/
+    // 潜る(16コマ×75)/水上で止まっている間の足元の波紋(15コマ×117)。拡大はドットのまま(nearest)。
+    { name: 'fx/lake-splash-rise', scaleMode: 'nearest' },
+    { name: 'fx/lake-splash-swim', scaleMode: 'nearest' },
+    { name: 'fx/lake-splash-dive', scaleMode: 'nearest' },
+    { name: 'fx/lake-splash-ripple', scaleMode: 'nearest' },
   ],
   wraith: [
     { name: 'mutant-wraith-float', scaleMode: 'nearest' },

@@ -4,7 +4,7 @@
 // pixiScene.ts 側が本ファイルの定数・純関数を消費する。
 
 import type { EnemyType } from '../types/game';
-import { isBodyWallBoss, isBountyType, isHangedman, isHiddenBoss, isReaperFamily, isLabCrawlerProxyType } from './enemyUtils';
+import { isBodyWallBoss, isBountyType, isHangedman, isHiddenBoss, isReaperFamily, isLabCrawlerProxyType, isLakeLord } from './enemyUtils';
 
 // 社長決定v0.25.1481→v0.25.1482(候補は多いほど良い=32名に増量): 裏ボス=北欧の神々を
 // 予約するため、ネームドはギリシャ神話の怪物から取る(名前空間を神話ごとに分離)。
@@ -146,7 +146,11 @@ export const isPromotionExcluded = (
   || isHangedman(killerType) || killerType === 'hunter'
   // ステージ2の変異塊の代理(攻撃を受ける窓口だけの型・research/LAB_CRAWLER.md §4)も対象外: 本体は敵配列の外にあり、
   // この型だけを湧かせると描かれない・動かない壁になる。叩きつけの持ち主=代理なので、ここで止めないと塊に倒された死が昇格する。
-  || isLabCrawlerProxyType(killerType);
+  || isLabCrawlerProxyType(killerType)
+  // ステージ4の湖の主(lake-lord)も対象外(社長報告2026-12-01「またボスの絵が分離してる」の正体): 専用の制御(lakeLordTick)だけが動かす
+  // 徘徊の枠のボスで、英雄・旗手・宇宙飛行群・亡霊(isBodyWallBoss)と同じ扱い。湖の主に倒された次のランで宿敵としてふつうの湧きに出ると、
+  // 制御も湖も無い湖の主が金色で湧き、動かない・当たる「2体目」になっていた。保存済みの宿敵も読込時の浄化で不在に戻る。
+  || isLakeLord(killerType);
 
 /** 宿敵(ネームド)メタの保存キー(読み書きは gameStore・進行リセットは progress が消す)。 */
 export const NAMED_FOE_KEY = 'zombie:namedFoe';

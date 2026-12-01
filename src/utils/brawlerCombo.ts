@@ -59,9 +59,14 @@ export const brawlerEnemyClass = (e: { type: EnemyType; colorTier?: string; isNa
   const c = brawlerComboClass(e.type);
   return c === 'mob' && hasStrongIndividualMark(e) ? 'strong' : c;
 };
-/** ★浮きの区分。null=浮かない(終端の死神=深奥チェイサーは、格闘・爆発・スラッシャーのどれでも浮かない)。 */
+/**
+ * ★浮きの区分。null=浮かない(終端の死神=深奥チェイサーは、格闘・爆発・スラッシャーのどれでも浮かない)。
+ * 湖の主(lake-lord)も浮かない(社長報告2026-12-01「浮上してくるやつをカウンターすると2体目が出現する」): 体は水面で下を切った絵で、
+ * 赤カウンターの浮き(counterLiftPatch)が絵だけを宙へ持ち上げ、当たりと気絶の輪は水面に残って「黄色く動かない主」と分かれて見えた。
+ * カウンターの結果は湖の主の台本(§8-13: 弾く→浮上して気絶)が持つ=浮きは重ねない。
+ */
 export const brawlerLiftClass = (e: { type: EnemyType; colorTier?: string; isNamed?: boolean; reaperChaser?: boolean }): 'mob' | 'strong' | 'boss' | null =>
-  isTerminalReaper(e) ? null : e.type === 'guardian-phantom' ? 'mob' : brawlerEnemyClass(e);
+  isTerminalReaper(e) || e.type === 'lake-lord' ? null : e.type === 'guardian-phantom' ? 'mob' : brawlerEnemyClass(e);
 /**
  * ★浮きの重さの区分(research/BRAWLER.md §36-0・社長指示2026-11-20「浮かせる攻撃は幻影・プレイヤー・守護霊・孫悟空も雑魚同様に浮く」)。
  * 幻影(guardian-phantom・孫悟空を含む)は雑魚の値で浮く(高さ・時間・拾える予算・技の最中も取り消して浮く)。それ以外は渡された区分のまま。

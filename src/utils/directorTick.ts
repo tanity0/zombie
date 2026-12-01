@@ -113,7 +113,7 @@ import { setPuzzleDebug, getPuzzleDebug } from './puzzleState';
 import { playSfx } from '../audio/audioManager';
 import { dpsSimFixedRank } from './dpsSimFlag'; // DPSシミュレーションのランク固定(依存ゼロの葉)
 import {
-  NAMED_HP_MULT, NAMED_DMG_MULT, NAMED_SIZE_MULT, NAMED_SPAWN_CD_MS, NAMED_POST_HIT_GUARD_MS, normalizeNamedName,
+  NAMED_HP_MULT, NAMED_DMG_MULT, NAMED_SIZE_MULT, NAMED_SPAWN_CD_MS, NAMED_POST_HIT_GUARD_MS, normalizeNamedName, isPromotionExcluded,
 } from './namedEnemy';
 
 // useRef() が返す MutableRefObject<T> と構造的に同じ({ current: T })。React をimportしないための
@@ -809,7 +809,7 @@ export function runKomaBoardMaintenance(refs: KomaMaintenanceRefs, ctx: KomaMain
     const nfState = useGameStore.getState();
     const nf = nfState.namedFoe;
     if (
-      inScriptKoma && nf && nfState.namedFoeRunEligible && !nfState.namedFoeSpawnedThisRun &&
+      inScriptKoma && nf && !isPromotionExcluded(nf.type, false) && nfState.namedFoeRunEligible && !nfState.namedFoeSpawnedThisRun &&
       msSinceLastHit >= NAMED_POST_HIT_GUARD_MS &&
       !puzzleEnemiesNow.some(e => e.isNamed) &&
       gameTime - namedFoeRef.current.lastAttemptAt >= NAMED_SPAWN_CD_MS

@@ -39,6 +39,7 @@ import {
   LAKE_LORD_SWIM_CRUISE, LAKE_LORD_SWIM_RETARGET_PX, lakeLordSwimWanderPoint, lakeLordSwimKeep, LAKE_LORD_SWIM_FRAME_MS, lakeLordSwimFrameRate, lakeLordSwimHead,
   lakeLordTentHitFromRoot, LAKE_LORD_TENT_FOLLOW_TAU_S, LAKE_LORD_UPPER_COLUMN_H, LAKE_LORD_UPPER_COLUMN_W,
   LAKE_LORD_UPPER_COLUMN_MS, LAKE_LORD_UPPER_HITSTOP_MS,
+  lakeLordSurfaceFits, lakeLordUpperApproach, LAKE_LORD_SURFACE_SEEK_SPEED, LAKE_LORD_SURFACE_SEEK_ACCEL,
 } from './lakeLordScript';
 
 /** 制御の持ち物(store に置かない・ランを跨がない)。 */
@@ -67,17 +68,19 @@ export interface LakeLordTickState {
   jetFxAt: number;
   /** 前のフレームの gameTime(交戦の外で待っている間は時計を止める=戻ったら続きから)。 */
   lastGt: number | null;
+  /** 浮上の前に、泳ぐ姿を浮上に向いた所へ泳がせている最中か(着いてから予兆→浮上)。 */
+  surfSeek: boolean;
 }
 export const createLakeLordTickState = (): LakeLordTickState => ({
   activeId: null, nextSurfaceAt: 0, nextSkillAt: 0, surfaceRearm: false, lastSub: null, lastSurf: null, maelReadyAt: 0, pendingSurf: null,
   swimTarget: null, swimCruise: LAKE_LORD_SWIM_CRUISE[0], segRunReal: 0, segDone: false, prevDir: null, prevBody: null,
-  upperBlast: null, upperReal: 0, surfacedOnce: false, cutinPending: false, lastGt: null,
+  upperBlast: null, upperReal: 0, surfacedOnce: false, cutinPending: false, lastGt: null, surfSeek: false,
   nextRippleAt: 0, tentRippleAt: 0, dashFxAt: 0, dashWakeAt: 0, upperFxAt: 0, maelFxAcc: 0, maelShakeAt: 0, maelBubbleAt: 0, columns: [], jetFxAt: 0,
 });
 
 const rand = (lo: number, hi: number): number => lo + Math.random() * (hi - lo);
-/** 体の足元を置いてよい範囲: 地平線から下へ(絵の背丈ぶん=地平線の薄れにかからない・本体を2倍にした時に 280 → 540)・画面の下端から上へ(画面 px・手前の薄れ110px+余白)。 */
-const LAKE_LORD_VIEW_TOP_PX = 540;
+/** 体の足元を置いてよい範囲: 地平線から下へ(絵の背丈ぶん=地平線の薄れにかからない・本体を2倍にした時に 280 → 540、8割にした時に 540 → 432)・画面の下端から上へ(画面 px・手前の薄れ110px+余白)。 */
+const LAKE_LORD_VIEW_TOP_PX = 432;
 const LAKE_LORD_VIEW_BOTTOM_PX = 150;
 /** 確認用: `?lakeskill=dash|jet|stand|mael|shot|upper` で、その技だけを決め打ちする(潜行の技なら浮上はしない・浮上の技なら潜行の技は出さない)。 */
 const FORCE_SKILL: LakeLordSkill | null = (() => {
@@ -99,7 +102,7 @@ const placeBody = (lake: LakeEllipse, p: LakeLordPt, w: number, h: number): Lake
   // 実際に映っている矩形(引きは地平線が支点)。足元が手前の薄れ(画面の下 LAKE_LORD_VIEW_BOTTOM_PX)と地平線の薄れにかからない所(§8-15・CLAUDE.md「Y方向」)。
   const z = Math.min(1, st.viewZoom > 0 ? st.viewZoom : 1);
   const rv = renderedViewRect(st.camera.x, st.camera.y, st.gameBounds.width, st.gameBounds.height, st.viewZoom);
-  const mx = 180 / z; // 横の余白(画面 px)=絵の半分の幅(約270px)の2/3=体の大半が画面に入る(本体を2倍にした時に 90 → 180)
+  const mx = 144 / z; // 横の余白(画面 px)=絵の半分の幅(約215px)の2/3=体の大半が画面に入る(本体を2倍にした時に 90 → 180、8割にした時に 180 → 144)
   const footMin = rv.horizonY + LAKE_LORD_VIEW_TOP_PX, footMax = rv.bottom - LAKE_LORD_VIEW_BOTTOM_PX / z;
   const foot = Math.max(footMin, Math.min(footMax, q.y + h / 2));
   q = { x: Math.max(rv.left + mx, Math.min(rv.right - mx, q.x)), y: foot - h / 2 };
@@ -138,11 +141,14 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
   // ---- 潜っている間の主=泳ぐ姿(社長指示2026-12-01「シルエットが泳いでないような?触手の下にくっついてないと」) ----
   // 姿は止まらず湖の中をうろつく(行き先ごとに巡航の速さ・小さな加速度=大きな弧で向きを変える・行き先の手前で次へ=減速し切らない)。
   // 突き上げの間は赤い円(プレイヤーの足元)へ速く寄る。コマ送りは泳ぐ速さに合わせる。向きは進む向き。
+  // 浮上の前(向いた所へ泳ぐ・予兆・触手の引っ込め待ち)は、行き先=浮上に向いた所(着いたら減速して留まる・速さの上限と慣性はうろつきと同じ型)。
+  const seekSurf = ll.phase === 'sub' && (s.surfSeek || ll.swimDarkAt !== undefined || ll.riseAt !== undefined);
   if (!lakeLordBodyExposed(ll.phase)) {
     const cur = ll.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
     const up = ll.phase === 'upper' && ll.ring;
     let tgt: LakeLordPt;
     if (up && ll.ring) tgt = { x: ll.ring.x, y: ll.ring.y - LAKE_LORD_HIT_H / 2 };
+    else if (seekSurf) tgt = placeBody(lake, cur, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H);
     else {
       if (!s.swimTarget || Math.hypot(s.swimTarget.x - cur.x, s.swimTarget.y - cur.y) < LAKE_LORD_SWIM_RETARGET_PX) {
         s.swimTarget = lakeLordSwimWanderPoint(lake, Math.random);
@@ -150,9 +156,18 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       }
       tgt = s.swimTarget;
     }
-    const m = stepMover({ x: cur.x, y: cur.y, vx: ll.swimV?.vx ?? 0, vy: ll.swimV?.vy ?? 0 }, tgt.x, tgt.y, dt,
-      up ? LAKE_LORD_SWIM_SPEED_UPPER : s.swimCruise, up ? LAKE_LORD_SWIM_ACCEL_UPPER : LAKE_LORD_SWIM_ACCEL);
-    const c = up ? clampIntoLake(lake, m.x, m.y, 40) : lakeLordSwimKeep(lake, m); // 奥の縁へ寄せない(絵が水の縁で切れて見えなくなる)
+    let m = stepMover({ x: cur.x, y: cur.y, vx: ll.swimV?.vx ?? 0, vy: ll.swimV?.vy ?? 0 }, tgt.x, tgt.y, dt,
+      up ? LAKE_LORD_SWIM_SPEED_UPPER : seekSurf ? LAKE_LORD_SURFACE_SEEK_SPEED : s.swimCruise,
+      up ? LAKE_LORD_SWIM_ACCEL_UPPER : seekSurf ? LAKE_LORD_SURFACE_SEEK_ACCEL : LAKE_LORD_SWIM_ACCEL);
+    // 突き上げの円が止まった後は、当たる時刻ちょうどに円の真下へ着く(突き上げの浮上で位置が飛ばない)。
+    const upLock = !!up && gt >= ll.at + LAKE_LORD_UPPER_FOLLOW_MS && ll.hitAt !== undefined;
+    if (upLock) {
+      const a = lakeLordUpperApproach(cur, tgt, dt * 1000, (ll.hitAt as number) - (gt - dt * 1000));
+      m = { x: a.x, y: a.y, vx: m.vx, vy: m.vy };
+    }
+    // 奥の縁へ寄せない(絵が水の縁で切れて見えなくなる)。突き上げ・浮上に向いた所へ泳ぐ間は湖の中だけ(行き先が奥寄りでも着ける)。
+    // 円が止まった後は寄せない(円の真下=突き上げで出る所そのものへ着く)。
+    const c = upLock ? { x: m.x, y: m.y } : up || seekSurf ? clampIntoLake(lake, m.x, m.y, 40) : lakeLordSwimKeep(lake, m);
     const sp = Math.hypot(m.vx, m.vy);
     set({ body: c, swimV: { vx: m.vx, vy: m.vy }, swimFace: m.vx > 12 ? 1 : m.vx < -12 ? -1 : (ll.swimFace ?? 1),
       swimFrame: (ll.swimFrame ?? 0) + ((dt * 1000) / LAKE_LORD_SWIM_FRAME_MS) * lakeLordSwimFrameRate(sp) });
@@ -174,7 +189,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
 
   const body = (): LakeLordPt => ll.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
   const toSub = (): void => {
-    // 今の濃さから 0.3 へ薄れる(潜り切った直後=0.7・突き上げの取りやめ=その時の濃さ・品質監査 A-5)。
+    // 今の濃さから普段の濃さ(LAKE_LORD_SWIM_ALPHA)へ薄れる(潜り切った直後=0.7・突き上げの取りやめ=その時の濃さ・品質監査 A-5)。
     const a0 = lakeLordSwimLook(ll, gt).alpha;
     set({ swimDarkAt: undefined, swimFadeFrom: Math.abs(a0 - LAKE_LORD_SWIM_ALPHA) > 0.01 ? a0 : undefined, swimFadeAt: undefined });
     set({ phase: 'sub', at: gt, until: undefined, surf: lakeTween(0, 0, gt, 0), tilt: lakeTween(0, 0, gt, 0), poseOutAt: undefined,
@@ -197,14 +212,14 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
     set({ phase: 'stand', at: gt, until: gt + ms, poseOutAt: poseOut ? gt : undefined });
   };
   const splash = (x: number, y: number, big: boolean, mult = 1): void => {
-    // 本体を2倍にした時(2026-12-01)に大きい輪・柱を体に合わせて大きく(230→340・柱 30px×6段 → 45px×6段)。
-    st.spawnRing(x, y, 20, big ? 340 : 160, 'rgba(190,225,240,0.7)', big ? 8 : 5, big ? 900 : 640);
-    st.spawnRing(x, y, 10, big ? 220 : 110, 'rgba(240,250,255,0.6)', 3, big ? 620 : 460);
+    // 本体を2倍にした時(2026-12-01)に大きい輪・柱を体に合わせて大きく(230→340・柱 30px×6段 → 45px×6段)、8割にした時に 340→272・220→176・柱 36px(幅 32)。
+    st.spawnRing(x, y, 20, big ? 272 : 160, 'rgba(190,225,240,0.7)', big ? 8 : 5, big ? 900 : 640);
+    st.spawnRing(x, y, 10, big ? 176 : 110, 'rgba(240,250,255,0.6)', 3, big ? 620 : 460);
     // 粒は水の2色。大きい時は縦の柱(220msで立ち上げる)と、上へ跳ねて落ちる滴。mult=しぶきの量の倍率。
     st.spawnBurst(x, y - 10, '#9fcfe0', Math.round((big ? 16 : 9) * mult), 0, -1);
     st.spawnBurst(x, y - 10, '#eaf7ff', Math.round((big ? 12 : 7) * mult), 0, -1);
     if (big) {
-      s.columns.push({ x, y, at: gt, k: 0, step: 45, w: 40, ms: 220, n: 3 });
+      s.columns.push({ x, y, at: gt, k: 0, step: 36, w: 32, ms: 220, n: 3 });
       st.spawnBurst(x, y - 20, '#eaf7ff', Math.round(12 * mult), 0, -1);
     }
   };
@@ -230,8 +245,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
 
   // ---- 崩し・カウンターの気絶(§8-3・§8-13): 技は取りやめ、強制で浮上。紫(気絶)の間は本体に当たる ----
   if (collapse && ll.phase !== 'stun') {
-    const exposed = lakeLordBodyExposed(ll.phase);
-    const b = exposed ? body() : placeBody(lake, body(), e.width, e.height); // 泳いでいた所で強制の浮上
+    const b = body(); // 泳いでいた所(水上ならその場)で強制の浮上=位置を寄せない(画面の外ならカメラが被写体として追う)
     const surfNow = lakeTweenAt(ll.surf, gt);
     if (surfNow < 0.5) splash(b.x, b.y + e.height / 2, true);
     set({ phase: 'stun', at: gt, until: stunEnd, body: b, poseOutAt: undefined, segRunAt: undefined, volleys: undefined, riseAt: undefined,
@@ -240,24 +254,37 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       tilt: lakeTween(lakeTweenAt(ll.tilt, gt), 0, gt, LAKE_LORD_UPPER_TILT_OUT_MS) });
     s.upperBlast = null;
     s.surfaceRearm = true;
+    s.surfSeek = false;
   }
 
   // ---- 段ごと ----
   switch (ll.phase) {
     case 'sub': {
       if (!engaged) {
-        // 交戦の外で待つ間は浮上の予兆を解いて 0.3 へ戻す。戻ったら予兆(0.8秒)からやり直す(浮上の時計は止まっている・品質監査 C-2)。
+        // 交戦の外で待つ間は浮上の予兆を解いて普段の濃さへ戻す。戻ったら予兆(0.8秒)からやり直す(浮上の時計は止まっている・品質監査 C-2)。
         if (ll.swimDarkAt !== undefined) {
           set({ swimFadeFrom: lakeLordSwimLook(ll, gt).alpha, swimFadeAt: gt, swimDarkAt: undefined });
           s.nextSurfaceAt = Math.max(s.nextSurfaceAt, gt + LAKE_LORD_SWIM_OMEN_MS);
         }
         if (ll.riseAt !== undefined) set({ riseAt: undefined }); // 浮上の待ちも取りやめ(触手は出し直す)
+        s.surfSeek = false;
         break;
       }
-      const surfAt = FORCE_SKILL ? (FORCE_SURF ? s.nextSkillAt : Infinity) : s.nextSurfaceAt;
+      let surfAt = FORCE_SKILL ? (FORCE_SURF ? s.nextSkillAt : Infinity) : s.nextSurfaceAt;
+      // 浮上に向いた所に居ないうちは予兆に入らない: 予兆の手前で泳ぐ姿を向いた所へ泳がせ(上の泳ぎ・速さの上限と慣性つき)、
+      // 着くまで浮上の時刻を後ろへずらす(その分の待ちは浮上の間隔に含まれる)。着いたら予兆(0.8秒)→浮上。
+      if (ll.swimDarkAt === undefined && ll.riseAt === undefined && gt >= surfAt - LAKE_LORD_SWIM_OMEN_MS) {
+        const cur = body();
+        if (!lakeLordSurfaceFits(cur, placeBody(lake, cur, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H))) {
+          s.surfSeek = true;
+          const delayed = gt + LAKE_LORD_SWIM_OMEN_MS;
+          if (FORCE_SURF) s.nextSkillAt = Math.max(s.nextSkillAt, delayed); else s.nextSurfaceAt = Math.max(s.nextSurfaceAt, delayed);
+          surfAt = Math.max(surfAt, delayed);
+        } else s.surfSeek = false;
+      }
       const surfReady = gt >= surfAt;
       // 浮上の予兆: 約0.8秒前から水の下の姿を濃くする(描画が swimDarkAt から引く)。
-      if (!surfReady && ll.swimDarkAt === undefined && gt >= surfAt - LAKE_LORD_SWIM_OMEN_MS) set({ swimDarkAt: gt, swimFadeFrom: undefined, swimFadeAt: undefined });
+      if (!surfReady && !s.surfSeek && ll.swimDarkAt === undefined && gt >= surfAt - LAKE_LORD_SWIM_OMEN_MS) set({ swimDarkAt: gt, swimFadeFrom: undefined, swimFadeAt: undefined });
       if (surfReady) {
         // 浮上は触手を引っ込め切ってから(立ち絵と触手を同時に出さない・社長報告2026-12-01「ボスが2体になっちゃった」)。
         // 待ちの長さ=今の触手の出ている量ぶんの引っ込め(TENT_IN_MS×出ている量)。待つ間も泳ぐ姿は動き続け、浮上はその時の所から。
@@ -266,14 +293,15 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
           set({ riseAt: gt + LAKE_LORD_TENT_IN_MS * tNow });
         }
         if (gt < (ll.riseAt ?? gt)) break;
-        const b = placeBody(lake, body(), e.width, e.height); // 泳いでいた所から浮上する
+        const b = body(); // 泳ぐ姿の居る所から浮上する(位置を寄せない=立ち絵の足元=泳ぐ姿の足元)
+        s.surfSeek = false;
         s.pendingSurf = FORCE_SURF ? FORCE_SKILL : pickLakeLordSurfaceSkill(Math.random, s.lastSurf);
         s.surfaceRearm = true;
         set({ phase: 'rise', at: gt, until: gt + LAKE_LORD_RISE_MS, body: b, surf: lakeTween(0, 1, gt, LAKE_LORD_RISE_MS, 'outCubic'), tilt: lakeTween(0, 0, gt, 0), riseAt: undefined });
         splash(b.x, b.y + e.height / 2, true);
         break;
       }
-      if (!FORCE_SURF && gt >= s.nextSkillAt && ll.swimDarkAt === undefined) { // 浮上の予兆の間は潜行の技を始めない
+      if (!FORCE_SURF && gt >= s.nextSkillAt && ll.swimDarkAt === undefined && !s.surfSeek) { // 浮上の予兆・向いた所へ泳ぐ間は潜行の技を始めない
         const sk = FORCE_SKILL ?? pickLakeLordSubSkill(Math.random, { last: s.lastSub, maelReady: gt >= s.maelReadyAt, playerInLake });
         if ((sk === 'upper' || sk === 'mael') && !playerInLake) { s.nextSkillAt = gt + 500; break; }
         s.lastSub = sk;

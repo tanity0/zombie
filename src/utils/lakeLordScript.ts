@@ -24,11 +24,16 @@ export const LAKE_LORD_BASE_HP = 6666;
 /** 体勢値(亡霊・宇宙飛行群と同じ90)。触手への削りは0.5倍なので、崩すまでの手数は自然に増える。 */
 export const LAKE_LORD_POSTURE = 90;
 /**
- * 当たりの箱(水上の本体。潜っている間は触手の箱=LAKE_LORD_TENT_HIT_*)。
- * 社長指示2026-12-01「本体も2倍くらい大きく」: 絵の背丈は renderSpec(3.0→6.0)で約504pxへ。箱の縦(56)は絵の背丈の基準なので変えず、
- * 横を 100 → 200(絵の幅 約538px の胴の幅に合わせた・絵の大きさは縦で決まるので横を広げても絵は変わらない)。
+ * 立ち絵(浮上した本体・技の絵)の表示の倍率(renderSpec の ENEMY_VISUAL_SCALE['lake-lord'] はこれを読む=描画とカメラの被写体が同じ値)。
+ * 社長指示2026-12-01「本体も2倍くらい大きく」で 3.0 → 6.0、同日「浮上した本体 8割くらいに」で 6.0 → 4.8(背丈 約504 → 約403px)。
  */
-export const LAKE_LORD_HIT_W = 200;
+export const LAKE_LORD_VISUAL_SCALE = 4.8;
+/**
+ * 当たりの箱(水上の本体。潜っている間は触手の箱=LAKE_LORD_TENT_HIT_*)。
+ * 箱の縦(56)は絵の背丈の基準なので変えない。横は絵の胴の幅に合わせる(2倍の時に 100 → 200、8割にした時に 200 → 160)。
+ * 絵の大きさは縦で決まるので横を変えても絵は変わらない。
+ */
+export const LAKE_LORD_HIT_W = 160;
 export const LAKE_LORD_HIT_H = 56;
 
 // ---- 触手(§8-1・社長「本体が水面下にいる時用の触手部分です。これ一体だけ。」) ----
@@ -42,8 +47,8 @@ export const LAKE_LORD_TENT_IDLE: readonly number[] = [3, 4, 5, 6, 7, 8, 9];
 export const LAKE_LORD_TENT_FRAME_MS = 110;
 /** 散弾の溜め(コマ3→2→1=腕を差し伸べる)。 */
 export const LAKE_LORD_TENT_REACH: readonly number[] = [2, 1, 0];
-/** 表示の大きさ(素材1px あたりの世界 px)=絵の高さ約150px(社長指示2026-12-01「触手は今ぐらい」=本体を2倍にしても変えない)。 */
-export const LAKE_LORD_TENT_PX = 1.15;
+/** 表示の大きさ(素材1px あたりの世界 px)=絵の高さ約120px(社長指示2026-12-01「潜ってる時の触覚部分 8割くらいに」で 1.15 → 0.92)。 */
+export const LAKE_LORD_TENT_PX = 0.92;
 /** 絵の疑似餌の下の横の位置(0..1)=当たりの箱の中心。 */
 export const LAKE_LORD_TENT_ANCHOR_X = 0.7;
 /**
@@ -59,9 +64,9 @@ export const LAKE_LORD_TENT_LURE_DX = (LAKE_LORD_TENT_ANCHOR_X - LAKE_LORD_TENT_
 export const LAKE_LORD_TENT_LURE_DY = (1 - LAKE_LORD_TENT_ROOT_V) * LAKE_LORD_TENT_FRAME_H * LAKE_LORD_TENT_PX;
 /** 根元が頭へ追いつく時定数(s)=ばねのような少しの遅れ(泳ぐ速さ×これ ≒ 4〜10px)。 */
 export const LAKE_LORD_TENT_FOLLOW_TAU_S = 0.07;
-/** 当たりの箱(触手の絵=疑似餌の足元の大きさ)。潜っている間は Enemy の箱をこの大きさにする。 */
-export const LAKE_LORD_TENT_HIT_W = 64;
-export const LAKE_LORD_TENT_HIT_H = 36;
+/** 当たりの箱(触手の絵=疑似餌の足元の大きさ)。潜っている間は Enemy の箱をこの大きさにする(絵を8割にした時に 64×36 → 51×29)。 */
+export const LAKE_LORD_TENT_HIT_W = 51;
+export const LAKE_LORD_TENT_HIT_H = 29;
 /** 出る・引っ込む長さ(慣性つき)と、沈む深さ(絵の px)。 */
 export const LAKE_LORD_TENT_OUT_MS = 520;
 export const LAKE_LORD_TENT_IN_MS = 360;
@@ -116,10 +121,10 @@ export const LAKE_LORD_STAND_MS = 5000;
 export const LAKE_LORD_UPPER_STAND_MS = 2000;
 /** 潜行中の技と技の間(ms)。社長指示2026-12-01「突き上げとメイルシュトロームと散弾が多い」で 4000〜6000 → 6000〜9000。 */
 export const LAKE_LORD_SUB_GAP_MS: readonly [number, number] = [6000, 9000];
-/** 浮上・潜行の長さ(ms)と、沈む深さ(絵の px・本体を2倍にした時に 260 → 520)。 */
+/** 浮上・潜行の長さ(ms)と、沈む深さ(絵の px・本体を2倍にした時に 260 → 520、8割にした時に 520 → 416)。 */
 export const LAKE_LORD_RISE_MS = 700;
 export const LAKE_LORD_SINK_MS = 600;
-export const LAKE_LORD_SINK_PX = 520;
+export const LAKE_LORD_SINK_PX = 416;
 /** 崩された時の強制の浮上(速く)。 */
 export const LAKE_LORD_FORCE_RISE_MS = 300;
 /**
@@ -147,11 +152,14 @@ export const LAKE_LORD_SWIM_HEAD_V = 0.74;
 /** 本体の中心(body)から頭の上までの横(×向き)・縦(上が負)。body の足元 = body.y + LAKE_LORD_HIT_H/2 = 泳ぐ姿の絵の底。 */
 export const LAKE_LORD_SWIM_HEAD_DX = (LAKE_LORD_SWIM_HEAD_U - 0.5) * LAKE_LORD_SWIM_FRAME_W * LAKE_LORD_SWIM_PX;
 export const LAKE_LORD_SWIM_HEAD_DY = -(1 - LAKE_LORD_SWIM_HEAD_V) * LAKE_LORD_SWIM_FRAME_H * LAKE_LORD_SWIM_PX;
-/** 濃さ(社長「薄めて使ってください」=水の底にうっすら)と、突き上げで追う間の濃さ(気付けるように・慣性つきで上げる)。 */
-export const LAKE_LORD_SWIM_ALPHA = 0.3;
-export const LAKE_LORD_SWIM_ALPHA_UPPER = 0.45;
+/**
+ * 濃さ(社長「薄めて使ってください」=水の底にうっすら → 2026-12-01「40%透明度にして(少しハッキリ)」で 0.3 → 0.4)と、
+ * 突き上げで追う間の濃さ(気付けるように・慣性つきで上げる・普段との差が読めるよう 0.45 → 0.5)。
+ */
+export const LAKE_LORD_SWIM_ALPHA = 0.4;
+export const LAKE_LORD_SWIM_ALPHA_UPPER = 0.5;
 export const LAKE_LORD_SWIM_ALPHA_RISE_MS = 600;
-/** 浮上の予兆(社長「浮上してくる時に濃くして」): 浮上・突き上げの約0.8秒前から 0.3→0.7 へ慣性つきで濃くし、立ち絵との入れ替えへつなぐ。潜る時は逆(入れ替わった後 0.7→0.3)。 */
+/** 浮上の予兆(社長「浮上してくる時に濃くして」): 浮上・突き上げの約0.8秒前から 普段(0.4)→0.7 へ慣性つきで濃くし、立ち絵との入れ替えへつなぐ。潜る時は逆(入れ替わった後 0.7→普段)。 */
 export const LAKE_LORD_SWIM_ALPHA_DARK = 0.7;
 export const LAKE_LORD_SWIM_OMEN_MS = 800;
 /** 水の色へ沈める掛け色。 */
@@ -193,7 +201,7 @@ export const LAKE_LORD_STAND_FRAME_MS = 170;
 export const LAKE_LORD_STAND_EDGE_MS = 340;
 export const LAKE_LORD_STAND_JITTER_MS = 20;
 /** 立っている間の浮き沈み(描画の y・px と Hz)。 */
-export const LAKE_LORD_BOB_PX = 8;
+export const LAKE_LORD_BOB_PX = 6.4; // 本体の大きさに比例(2倍の時に 4 → 8、8割にした時に 8 → 6.4)
 export const LAKE_LORD_BOB_HZ = 0.33;
 /** 構える(立ちから頭を低く前へ・コマ7〜9=6..8)。 */
 export const LAKE_LORD_POSE_IN: readonly number[] = [6, 7, 8];
@@ -218,7 +226,7 @@ export const LAKE_LORD_DASH_WINDUP_MS = 650;
 export const LAKE_LORD_DASH_SPEED = 950;
 export const LAKE_LORD_DASH_MIN_RUN_MS = 320;
 /** 体当たりの半幅(px)・ダメージ。 */
-export const LAKE_LORD_DASH_HALF_W = 92; // 本体を2倍にした時に 46 → 92(体の幅 LAKE_LORD_HIT_W/2 に揃える)
+export const LAKE_LORD_DASH_HALF_W = 72; // 体の幅の半分−8(LAKE_LORD_HIT_W/2−8。2倍の時に 46 → 92、8割にした時に 92 → 72)
 export const LAKE_LORD_DASH_DAMAGE = 25;
 /** 走りの終点は縁からこれだけ内側。 */
 export const LAKE_LORD_DASH_INSET = 50;
@@ -335,9 +343,10 @@ export const LAKE_LAUNCH_PEAK_PX = 260;
 /**
  * 口の位置(体の当たりの中心から・右向きの時の絵の px=立ち絵のコマ1の u0.72/v0.46 を表示の大きさへ写した値)。水鉄砲の水の柱(派手さの絵)の出どころ。
  * 本体を2倍にした時(背丈 約504px・幅 約537px)に 59/−108 → 118/−244(=(0.72−0.5)×537、箱の半分28 − 504×0.54)。
+ * 8割にした時(背丈 約403px・幅 約430px)に 118/−244 → 95/−190(=(0.72−0.5)×430、28 − 403×0.54)。
  */
-export const LAKE_LORD_MOUTH_DX = 118;
-export const LAKE_LORD_MOUTH_DY = -244;
+export const LAKE_LORD_MOUTH_DX = 95;
+export const LAKE_LORD_MOUTH_DY = -190;
 /** 落下の2発目の技キー(damagePlayer はこのキーだけ被弾無敵を通り抜けさせる)。 */
 export const LAKE_LAUNCH_FALL_MOVE = 'lake-fall';
 
@@ -398,7 +407,7 @@ export interface LakeLordFields {
   swimFrame?: number;
   /** 触手の根元(泳ぐ姿の頭の上へ少し遅れて付く・描画の錨)と触手の向き(+1=右)。当たりの箱(tentacles[0])は根元から疑似餌の所。 */
   tentRoot?: LakeLordPt; tentFace?: 1 | -1;
-  /** 浮上の予兆で濃くし始めた時刻(潜行の間だけ)・薄れ始めの濃さ(潜った直後・取りやめ・交戦の外へ出た時 → 0.3 へ)とその時刻(無ければ段の始まり)。 */
+  /** 浮上の予兆で濃くし始めた時刻(潜行の間だけ)・薄れ始めの濃さ(潜った直後・取りやめ・交戦の外へ出た時 → 普段の濃さへ)とその時刻(無ければ段の始まり)。 */
   swimDarkAt?: number; swimFadeFrom?: number; swimFadeAt?: number;
   /** 突進: 何本目・段の溜めの始まり・走り出し・走りの長さ・起点・終点。 */
   seg?: number; segAt?: number; segRunAt?: number; segRunMs?: number; segWindupMs?: number; segFrom?: LakeLordPt; segTo?: LakeLordPt;
@@ -606,6 +615,73 @@ export const stepMover = (m: LakeLordMover, tx: number, ty: number, dtS: number,
   return { x: m.x + vx * dtS, y: m.y + vy * dtS, vx, vy };
 };
 
+// ---- 水しぶきの絵(社長支給2026-12-01・4種・高さ66・横1列・拡大はドットのまま) ----
+// 描画(pixiScene.syncLakeSplashes)だけが読む。どの瞬間に何を出すかはここの純関数(段の変わり目・泳ぐ速さ)。
+export const LAKE_SPLASH_RISE = 'fx/lake-splash-rise';     // 水中から浮上・突き上げ(1回)
+export const LAKE_SPLASH_SWIM = 'fx/lake-splash-swim';     // 泳ぐ・突進の波(繰り返し・絵は左向き)
+export const LAKE_SPLASH_DIVE = 'fx/lake-splash-dive';     // 潜る(1回)
+export const LAKE_SPLASH_RIPPLE = 'fx/lake-splash-ripple'; // 水上で止まっている間の足元の波紋(繰り返し)
+export const LAKE_SPLASH_FRAMES = { rise: 16, swim: 16, dive: 16, ripple: 15 } as const;
+/** 1コマの長さ(ms)。1回物は約0.9秒で崩れ切る。泳ぐ波は速さで変える(下の lakeSplashSwimLook)。 */
+export const LAKE_SPLASH_FRAME_MS = { rise: 55, swim: 70, dive: 60, ripple: 95 } as const;
+/**
+ * 表示の幅(world px・奥行きの倍率1の時)。本体の足元(立ち絵 約430px 幅・泳ぐ姿 約460px 幅)に合わせる。高さはコマの縦横比のまま。
+ * 突き上げは浮上の1.4倍(水面を突き破る勢い)。突進の波は泳ぐ波の1.2倍。
+ */
+export const LAKE_SPLASH_W = { rise: 300, swim: 360, dive: 320, ripple: 330 } as const;
+export const LAKE_SPLASH_UPPER_MULT = 1.4;
+export const LAKE_SPLASH_DASH_MULT = 1.2;
+export type LakeSplashOneShot = 'rise' | 'rise-big' | 'dive';
+/**
+ * 段の変わり目で出す1回物。浮上(潜行→浮上)・突き上げ(→uprise=大きめ)・崩しの強制の浮上(水の下から→気絶)=浮上のしぶき、
+ * 水上から潜る(→sink)=潜るしぶき。それ以外は null。
+ */
+export const lakeLordSplashOnPhase = (prev: LakeLordPhase | null, next: LakeLordPhase): LakeSplashOneShot | null => {
+  if (prev === null || prev === next) return null;
+  if (next === 'uprise') return 'rise-big';
+  if (next === 'rise') return 'rise';
+  if (next === 'stun' && !lakeLordBodyExposed(prev)) return 'rise';
+  if (next === 'sink') return 'dive';
+  return null;
+};
+/** 泳ぐ波の濃さとコマ送りの倍率(速さ px/s → 止まりかけは薄く遅く・巡航の上限で濃く速く)。 */
+export const lakeSplashSwimLook = (speed: number): { alpha: number; rate: number } => {
+  const k = Math.max(0, Math.min(1, speed / LAKE_LORD_SWIM_CRUISE[1]));
+  return { alpha: 0.15 + 0.6 * k, rate: 0.35 + 1.15 * k };
+};
+/** 水上で止まっている(足元に波紋を出す)段か。突進の走り・浮上・潜行の途中は出さない。 */
+export const lakeLordStillOnSurface = (phase: LakeLordPhase, dashRunning: boolean): boolean =>
+  phase === 'stand' || phase === 'stun' || phase === 'jet' || phase === 'uprise' || (phase === 'dash' && !dashRunning);
+
+// ---- 浮上・潜行の位置の連動(社長指示2026-12-01「遠くにいたのに、いきなりワープして違うところから浮上してくる」) ----
+// 立ち絵の足元=泳ぐ姿の足元(どちらも本体の位置 body が足元の真ん中)。浮上は必ず泳ぐ姿の居る所から(位置を寄せない)。
+// 浮上に向かない所(可視域の外・地平線に近い・行ける帯の外)に居る時は、予兆より前に泳ぐ姿を向いた所へ泳がせ、着いてから予兆→浮上。
+/** 泳ぐ姿が「浮上に向いた所」に着いたと見なす距離(px)。浮上はこの誤差を含んだまま泳ぐ姿の居る所から(寄せない)。 */
+export const LAKE_LORD_SURFACE_FIT_PX = 12;
+/** 浮上に向いた所(spot)へ泳ぐ時の速さの上限・加速度(=潜っている間の巡航の上限・慣性はうろつきと同じ)。 */
+export const LAKE_LORD_SURFACE_SEEK_SPEED = LAKE_LORD_SWIM_CRUISE[1];
+export const LAKE_LORD_SURFACE_SEEK_ACCEL = LAKE_LORD_SWIM_ACCEL_UPPER / 4;
+/** 泳ぐ姿が浮上に向いた所に居るか。 */
+export const lakeLordSurfaceFits = (body: LakeLordPt, spot: LakeLordPt): boolean =>
+  Math.hypot(spot.x - body.x, spot.y - body.y) <= LAKE_LORD_SURFACE_FIT_PX;
+/**
+ * 突き上げの追いの後半(円が止まった後): 泳ぐ姿を円の真下へ、当たる時刻ちょうどに着くよう寄せる(残りの距離 × 経った時間 ÷ 残りの時間)。
+ * 当たる時刻(msLeft<=0)では円の真下そのもの=浮上の瞬間に位置が飛ばない。水の下の動き(慣性は前半の追いで付いている)。
+ */
+export const lakeLordUpperApproach = (body: LakeLordPt, target: LakeLordPt, dtMs: number, msLeft: number): LakeLordPt => {
+  const k = msLeft <= 0 ? 1 : Math.min(1, Math.max(0, dtMs) / msLeft);
+  return { x: body.x + (target.x - body.x) * k, y: body.y + (target.y - body.y) * k };
+};
+/**
+ * 死体の箱(倒れた所)=本体の位置の本体の箱。潜っている間の当たりは触手の箱なので、そのままだと死体が触手の所から浮上して
+ * 泳ぐ姿の所から飛んで見える。body が無ければ当たりの箱のまま。
+ */
+export const lakeLordCorpseBox = (e: { x: number; y: number; width: number; height: number; lakeLord?: Pick<LakeLordFields, 'body'> }): { x: number; y: number; w: number; h: number } => {
+  const b = e.lakeLord?.body;
+  return b ? { x: b.x - LAKE_LORD_HIT_W / 2, y: b.y - LAKE_LORD_HIT_H / 2, w: LAKE_LORD_HIT_W, h: LAKE_LORD_HIT_H }
+    : { x: e.x, y: e.y, w: e.width, h: e.height };
+};
+
 /** 触手の次の行き先(湖の中・縁から内側)。乱数は注入。 */
 export const lakeLordWanderPoint = (lake: LakeEllipse, rng: () => number, inset = LAKE_LORD_TENTACLE_INSET): LakeLordPt => {
   const a = rng() * Math.PI * 2, d = Math.sqrt(rng());
@@ -705,8 +781,8 @@ export const lakeLordViewZoom = (
 /** 湖の主をボス戦のカメラの被写体にするか(気づいている・生きている・死体でない)。 */
 export const lakeLordCameraSubject = (e: { type: string; libAlerted?: boolean; health: number; corpseUntil?: number; lakeLord?: unknown }): boolean =>
   e.type === LAKE_LORD_TYPE && e.libAlerted === true && e.health > 0 && e.corpseUntil === undefined && !!e.lakeLord;
-/** 水上の立ち絵の寸法(world px・描画と同じ: 本体の箱 200×56 を ENEMY_VISUAL_SCALE 6.0×ENEMY_SIZE_MULT 1.5 の枠へ、コマ 162×152 を内接)。 */
-export const LAKE_LORD_STAND_ART_H = LAKE_LORD_HIT_H * 6.0 * 1.5;
+/** 水上の立ち絵の寸法(world px・描画と同じ: 本体の箱(縦56)を表示の倍率 LAKE_LORD_VISUAL_SCALE×ENEMY_SIZE_MULT 1.5 の枠へ、コマ 162×152 を内接)。 */
+export const LAKE_LORD_STAND_ART_H = LAKE_LORD_HIT_H * LAKE_LORD_VISUAL_SCALE * 1.5;
 export const LAKE_LORD_STAND_ART_W = LAKE_LORD_STAND_ART_H * (162 / 152);
 /**
  * カメラが写す湖の主(本体の位置=潜っている間は泳ぐ姿・水上は本体)。box=判定の帯に当たる箱(底=絵の足元)、
