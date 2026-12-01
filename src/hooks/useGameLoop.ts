@@ -279,7 +279,7 @@ import { hunterOpenSectors, hunterPatrolSpawnPoint, nextOpenSectorEntryAngle, ri
 import { stepHunterPatrol } from '../utils/hunterPatrolTick';
 import { runAstroTick, createAstroTickState, pickActiveAstro, releaseAstroOwner, runAstroThrows, runAstroScatter, astroRunPois } from '../utils/astroTick'; // research/ASTRONAUT_HORDE.md
 import { runWraithTick, createWraithTickState, pickActiveWraith, releaseWraithOwner, runWraithGrowths, runWraithGraveFx } from '../utils/wraithTick'; // research/WRAITH_MUTANT.md
-import { WRAITH_FLOAT_FRAME_MS, WRAITH_FLOAT_FRAMES, wraithAudioMix, mutantOmenLine, pickOmenSpeaker, type RunMutantBoss } from '../utils/wraithScript';
+import { WRAITH_FLOAT_FRAME_MS, WRAITH_FLOAT_FRAMES, wraithAudioMix, mutantOmenLine, pickOmenSpeaker, wraithCameraSubject, wraithWideZoom, type RunMutantBoss } from '../utils/wraithScript';
 import { astroSpawnPick, astroMeteorView, astroMeteorCamLead } from '../utils/astroScript';
 import { runLibertyTick, createLibertyTickState, pickActiveLiberty, releaseOrphanHorde, makeHordeBat, runOrphanLibertyArrows, resetOrphanLibertyArrows } from '../utils/libertyTick'; // research/LIBERTY_HORDE.md
 import { libPatrolRadius, ringPointBehind, LIB_PRACTICE_PATROL_R, LIB_ESCORTS, LIB_SLOT_GAP_PX, LIB_TRAIL_MAX, LIB_TRAIL_STEP_PX } from '../utils/libertyScript'; // research/LIBERTY_HORDE.md
@@ -640,7 +640,7 @@ import { recordHeartbeat, readHeapMB } from '../utils/crashDiagnostics';
 // 帯(判定)中心から**絵の中心**へ。表はrenderSpec(描画と同じBOSS_SPRITE_FIT)=絵とカメラが一致。
 import { bossArtCenter, BOSS_SPRITE_FIT } from '../pixi/renderSpec';
 import {
-  aabbGapDistance, bossDistanceZoomTarget, contextZoomTarget, isLargeForZoom, runZoomTarget,
+  aabbGapDistance, bossDistanceZoomTarget, bossCameraLabExcluded, labBossZoomFloor, contextZoomTarget, isLargeForZoom, runZoomTarget,
   ZOOM_MIN_ABS,
   springSmoothZoom, BOSS_DISTANCE_ZOOM_RETURN_TAU, zoomCameraDownFrac, bossCameraLeadY,
   bossWideShotZoom, BOSS_LEGACY_FRAMING_TUNING, bossFramedHalfW,
@@ -11821,15 +11821,19 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           let bossNearD2 = Infinity, bossNearDy = 0; // §6.37 v7: 最近接ボスの縦中心差(縦カメラ先読み用)
           let bossNearDx = 0; // v0.25.3063: 横中心差(横カメラ先読み用・社長裁定「2をまず揃える」)
           let bossNearHalfW = 0; // ★2026-10-01: 最近接ボスの絵の半幅(横の先読みが絵の端まで収める)
-          if (!indoor && !labTheme && !useGameStore.getState().corridorMode) {
+          // ★2026-12-01(社長「亡霊とアイドルも入れて」): 研究所はアイドルだけ入れる(cameraZoom.bossCameraLabExcluded・描画 pixiScene と同じ1本)。
+          if (!indoor && !useGameStore.getState().corridorMode) {
+            const stageThemeNow = useGameStore.getState().stageTheme;
             for (const e of enemies) {
               // 湖の主(2026-12-01): 気づいている間はほかのボスと同じカメラ(描画 pixiScene と同じ条件・同じ箱)。
               const lakeSubject = lakeLordCameraSubject(e);
-              if (!(isBossCameraSubject(e) || heroZoomEligible(e) || lakeSubject) || e.dormant === true || e.bossState === 'return') continue; // 英雄はプレイヤーを狙う間だけ(MUTANT_HERO)・まだ出会っていない拳鬼は外す(描画と同じ)
+              // 亡霊(2026-12-01): 戦っている間(wraithScript.isWraithInBattle=暗さ・音と同じ1本)。描画と同じ条件。
+              const wraithSubject = wraithCameraSubject(e, player);
+              if (bossCameraLabExcluded(stageThemeNow, e.type) || !(isBossCameraSubject(e) || heroZoomEligible(e) || lakeSubject || wraithSubject) || e.dormant === true || e.bossState === 'return') continue; // 英雄はプレイヤーを狙う間だけ(MUTANT_HERO)・まだ出会っていない拳鬼は外す(描画と同じ)
               const cb = bossCameraBox(e); // 湖の主=本体(泳ぐ姿/水上の本体)の箱・ほかは当たりの箱
               const dx = cb.x + cb.width / 2 - pcCamX, dy = cb.y + cb.height / 2 - pcCamY;
               const d2 = dx * dx + dy * dy;
-              if (!lakeSubject) {
+              if (!lakeSubject && !wraithSubject) {
                 const limit = bossEngagementDistancePx(e.type, est.engaged, e.isStoryBoss === true);
                 if (d2 > limit * limit) continue;
               }
@@ -11845,14 +11849,15 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               const lakeNow = useGameStore.getState().lake;
               const tWide = lakeSubject
                 ? (lakeNow ? lakeLordWideZoom(e.lakeLord?.phase, gameBounds.width, lakeNow.r, ZOOM_MIN_ABS) : null)
+                : wraithSubject ? wraithWideZoom(e)
                 : bossWideShotZoom(e.type, e.bossState, e.type === 'uri' && uriRingFlamesBurning(useGameStore.getState().uriFlames, e.id, useGameStore.getState().gameTime));
-              const t = tWide != null ? Math.min(tDist, tWide) : tDist;
+              const t = labBossZoomFloor(stageThemeNow, tWide != null ? Math.min(tDist, tWide) : tDist); // 研究所(アイドル戦)の引きの床(描画と同じ式)
               bossTargetNow = bossTargetNow == null ? t : Math.min(bossTargetNow, t);
               // 湖の主: 銃の射程は今までどおり「湖の横幅を入れる引き」の画角で決める(カメラだけ寄せる=射程を動かさない)。
               const tDistLegacy = lakeSubject
                 ? (lakeNow ? lakeLordZoomTarget(true, gameBounds.width, lakeNow.r, ZOOM_MIN_ABS) ?? 1 : 1)
                 : bossDistanceZoomTarget(e.type, aabbGapDistance(player, cb), e.isStoryBoss === true, fr, BOSS_LEGACY_FRAMING_TUNING);
-              const tLegacy = tWide != null ? Math.min(tDistLegacy, tWide) : tDistLegacy;
+              const tLegacy = labBossZoomFloor(stageThemeNow, tWide != null ? Math.min(tDistLegacy, tWide) : tDistLegacy);
               bossLegacyTargetNow = bossLegacyTargetNow == null ? tLegacy : Math.min(bossLegacyTargetNow, tLegacy);
             }
           }
@@ -11902,7 +11907,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // §6.37 v7(社長指示「左右みたいに上下もカメラを寄せて」): 縦のボス先読み。横(描画側の
           // bossViewBiasX=中心差の半分)と同じ狙いを、縦は**カメラ本体**で寄せる(描画側のパンだと
           // 床上端が地平線から剥がれて「上の地面切れ」が再発するため)。入り0.5s/戻り1.0s=横と同系。
-          const wantLead = est.engaged ? bossCameraLeadY(bossNearDy, gameBounds.height, est.z) : 0;
+          // 研究所(アイドル戦・2026-12-01)は縦の先読みをしない=プレイヤーは今までどおり画面の縦の中央(下の camDownBase と同じ「屋内/ラボは中央維持」)。
+          const wantLead = est.engaged && !labTheme ? bossCameraLeadY(bossNearDy, gameBounds.height, est.z) : 0;
           const lk = 1 - Math.exp(-baseDeltaTime / (est.engaged ? 0.5 : 1.0));
           camBossLeadYRef.current += (wantLead - camBossLeadYRef.current) * lk;
           // v0.25.3063(社長裁定「2をまず揃えるべきでは?」): 横のボス先読みも縦と同じ目標ライン式・
@@ -19570,8 +19576,10 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           - camMeteorLeadRef.current.y; // カメラ(camDownOff)と完全に同じ式(隕石へ寄せる縦も)
         // 文脈カメラズームで引いている分だけ、湧き位置を外へ広げる(引いても画面外に湧かせる・社長指示)。
         // ボス交戦域では距離によって最大0.58まで動くため最深値を安全側に採る。通常時は従来の純関数どおり。
+        // 2026-12-01(社長「亡霊とアイドルも入れて」): 研究所はボス戦のカメラを使う型(アイドル)だけ数える・亡霊は戦っている間(カメラと同じ1本)。
         const bossCameraMayPull = allEnemiesNow.some(e => {
-          if (!isBossCameraSubject(e) || e.dormant === true) return false;
+          if (wraithCameraSubject(e, player)) return true;
+          if (!isBossCameraSubject(e) || e.dormant === true || bossCameraLabExcluded(labTheme ? 'lab' : undefined, e.type)) return false;
           const dx = e.x + e.width / 2 - zpcx, dy = e.y + e.height / 2 - zpcy;
           const bossCameraRange = bossEngagementDistancePx(e.type, true, e.isStoryBoss === true);
           return dx * dx + dy * dy <= bossCameraRange * bossCameraRange;
@@ -19581,7 +19589,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // ★B9: 走りの引き(描画と同じ純関数)も湧き位置へ反映=引いた分だけ外に湧く(目標値=安全側)。
           : Math.min(contextZoomTarget(nearEnemies.length, nearEnemies.some(e => isLargeForZoom(e.type))),
             runZoomTarget(useGameStore.getState().player.speedRampSustainMs, nearEnemies.length > 0));
-        const czInvZoom = (labTheme || indoor) ? 1 : 1 / spawnZoomTarget;
+        // 研究所は湧きを引きで広げない(従来)。ただしアイドル戦でボス戦のカメラが引く間(bossCameraMayPull)は広げる=引いた画面の中に湧かない(2026-12-01)。
+        const czInvZoom = (indoor || (labTheme && !bossCameraMayPull)) ? 1 : 1 / spawnZoomTarget;
         const spawnBounds: SpawnBoundsProj = czInvZoom > 1.0001
           ? (PROJ_GAME_SPAWN
             ? { width: gameBounds.width * czInvZoom, height: gameBounds.height * czInvZoom, projZ: 1 / czInvZoom } // ?proj=1 段階6: 横長の湧く矩形が z を読む(★#36)

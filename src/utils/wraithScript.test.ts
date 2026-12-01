@@ -401,3 +401,51 @@ describe('亡霊: 縄張り(§18)', () => {
     expect(inWraithTerritory({ x: 0, y: 0 }, WRAITH_TERRITORY_PX + 1, 0)).toBe(false);
   });
 });
+
+// 2026-12-01(社長「亡霊とアイドルも入れて」): ボス戦のカメラ(寄り・引き)に亡霊を入れる。
+import { wraithCameraSubject, wraithWideZoom, wraithScreamFraming } from './wraithScript';
+import { bossFramingFor } from './bossFraming';
+import type { Enemy } from '../types/game';
+describe('亡霊: ボス戦のカメラ(2026-12-01)', () => {
+  const player = { x: 0, y: 0, width: 28, height: 40, health: 100 };
+  const pcx = 14, pcy = 20;
+  const mk = (over: Partial<Enemy> = {}): Enemy => ({
+    id: 'w', type: 'mutant-wraith', x: pcx + 200 - 30, y: pcy - 25, width: 60, height: 50, health: 2000, maxHealth: 2000,
+    libAlerted: true, ...over,
+  } as unknown as Enemy);
+  it('戦っている間(気づいている・近い・生きている)だけ写す=暗さ・音(wraithBattleActive)と同じ1本', () => {
+    expect(wraithCameraSubject(mk(), player)).toBe(true);
+    expect(wraithCameraSubject(mk({ libAlerted: false }), player)).toBe(false);
+    expect(wraithCameraSubject(mk({ health: 0 }), player)).toBe(false);
+    expect(wraithCameraSubject(mk({ corpseUntil: 1 }), player)).toBe(false);
+    expect(wraithCameraSubject(mk({ x: pcx + WRAITH_BATTLE_RANGE_PX + 10 - 30 }), player)).toBe(false);
+    expect(wraithCameraSubject(mk(), { ...player, health: 0 })).toBe(false);
+    expect(wraithCameraSubject(mk({ type: 'zombie' }), player)).toBe(false);
+    for (const e of [mk(), mk({ libAlerted: false }), mk({ x: 5000 })]) {
+      expect(wraithBattleActive([e], player)).toBe(wraithCameraSubject(e, player));
+    }
+  });
+  it('指差し・召喚の間は等倍まで引く・叫びと普段は技の引きなし(叫びは被写体を円に広げる)', () => {
+    expect(wraithWideZoom(mk({ wraithPointAt: 100 }))).toBe(1);
+    expect(wraithWideZoom(mk({ wraithSummonAt: 100 }))).toBe(1);
+    expect(wraithWideZoom(mk({ wraithScreamAt: 100 }))).toBeNull();
+    expect(wraithWideZoom(mk())).toBeNull();
+    expect(wraithWideZoom(mk({ type: 'zombie', wraithPointAt: 1 }))).toBeNull();
+    expect(wraithScreamFraming(mk({ wraithScreamAt: 100 }))).toBe(true);
+    expect(wraithScreamFraming(mk())).toBe(false);
+  });
+  it('叫びの溜め〜余韻の間、カメラの被写体は紫の円(体の中心・半径160)=遠い側も切らない・下端も測る', () => {
+    const vp = { width: 405, height: 878 };
+    const e = mk({ wraithScreamAt: 100 });
+    const fr = bossFramingFor(e, pcx, pcy, vp);
+    expect(fr.dxCenter).toBe(e.x + e.width / 2 - pcx);
+    expect(fr.dyCenter).toBe(e.y + e.height / 2 - pcy);
+    expect(fr.artHalfW).toBeGreaterThanOrEqual(WRAITH_SCREAM_RADIUS);
+    expect(fr.artTopUp).toBeGreaterThanOrEqual(WRAITH_SCREAM_RADIUS);
+    expect(fr.artBottomDown).toBe(WRAITH_SCREAM_RADIUS);
+    expect(fr.fullHalfW).toBe(true);
+    const plain = bossFramingFor(mk(), pcx, pcy, vp);
+    expect(plain.fullHalfW).toBeUndefined();
+    expect(plain.artBottomDown).toBeUndefined();
+  });
+});

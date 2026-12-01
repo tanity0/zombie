@@ -594,3 +594,70 @@ describe('★湖の主は収まる所で決める(2026-12-01)', () => {
     expect(bossZoomClassFor('lake-lord')).toBe('giant');
   });
 });
+
+// 2026-12-01(社長「亡霊とアイドルも入れて」): 研究所はアイドルだけボス戦のカメラへ・技の範囲を被写体にする時の下端と遠い側。
+import { bossCameraLabExcluded, LAB_BOSS_CAMERA_TYPES, BOSS_FRAME_BOTTOM_AVAIL_FRAC, LAB_BOSS_ZOOM_FLOOR, labBossZoomFloor } from './cameraZoom';
+describe('★亡霊とアイドルもボス戦のカメラへ(2026-12-01)', () => {
+  const phone = { width: 405, height: 878 };
+  it('研究所はアイドルだけ入れる・ほかのステージは型で外さない', () => {
+    expect(LAB_BOSS_CAMERA_TYPES.has('idol')).toBe(true);
+    expect(bossCameraLabExcluded('lab', 'idol')).toBe(false);
+    for (const t of ['giantbat', 'mimir', 'bounty-melee', 'guardian-phantom', 'mutant-wraith', 'mutant-hero', 'lake-lord'] as const) {
+      expect(bossCameraLabExcluded('lab', t)).toBe(true);
+    }
+    for (const theme of ['forest', 'city', 'snow', undefined]) {
+      expect(bossCameraLabExcluded(theme, 'giantbat')).toBe(false);
+      expect(bossCameraLabExcluded(theme, 'idol')).toBe(false);
+    }
+  });
+  it('研究所の引きの床は群衆の引き(CONTEXT_ZOOM_MIN)と同じ・寄りと研究所の外はそのまま', () => {
+    expect(LAB_BOSS_ZOOM_FLOOR).toBe(CONTEXT_ZOOM_MIN);
+    expect(labBossZoomFloor('lab', 0.48)).toBe(LAB_BOSS_ZOOM_FLOOR);
+    expect(labBossZoomFloor('lab', 0.9)).toBe(0.9);
+    expect(labBossZoomFloor('lab', 1.5)).toBe(1.5);
+    expect(labBossZoomFloor('forest', 0.48)).toBe(0.48);
+    expect(labBossZoomFloor(undefined, 0.48)).toBe(0.48);
+  });
+  it('アイドル(compact)も足元では等倍を超えて寄る・中距離は従来どおり引く', () => {
+    expect(bossZoomClassFor('idol')).toBe('compact');
+    expect(bossZoomClassFor('mutant-wraith')).toBe('standard');
+    const near = { dxCenter: 8, dyCenter: -84, viewport: phone, halfW: 48, artHalfW: 48, artTopUp: 127 };
+    expect(bossDistanceZoomTarget('idol', 60, false, near)).toBe(BOSS_ZOOM_IN_MAX);
+    const mid = { dxCenter: 342, dyCenter: 0, viewport: phone, halfW: 48, artHalfW: 48, artTopUp: 127 };
+    expect(bossDistanceZoomTarget('idol', 300, false, mid)).toBeLessThan(1);
+  });
+  it('下端の余りは均衡構図のプレイヤーの画面比の下(CAMERA_HORIZON_FRAC から)', () => {
+    expect(BOSS_FRAME_BOTTOM_AVAIL_FRAC).toBeCloseTo(1 - (1 + CAMERA_HORIZON_FRAC) / 2, 12);
+  });
+  it('下端(artBottomDown)は渡した時だけ効く・被写体の下端が下の余りに収まる', () => {
+    const base = { dxCenter: 0, dyCenter: 110, viewport: phone, halfW: 160, artHalfW: 160, artTopUp: 160, fullHalfW: true };
+    const z0 = bossFitZoom(base);
+    const z1 = bossFitZoom({ ...base, artBottomDown: 160 });
+    expect(z1).toBeLessThanOrEqual(z0);
+    expect((110 + 160) * z1).toBeLessThanOrEqual(phone.height * BOSS_FRAME_BOTTOM_AVAIL_FRAC - BOSS_FRAME_EDGE_MARGIN_PX + 1e-6);
+    // 被写体が上(北)なら下端は効かない
+    const north = { ...base, dyCenter: -300 };
+    expect(bossFitZoom({ ...north, artBottomDown: 160 })).toBeCloseTo(bossFitZoom(north), 12);
+  });
+  it('fullHalfW は遠い側を割合で切らない(省略=従来どおり)', () => {
+    expect(bossFramedHalfW({ artHalfW: 160 })).toBe(Math.max(BOSS_FRAMING_TUNING.farHalfFrac * 160, BOSS_FRAMING_TUNING.fullHalfPx));
+    expect(bossFramedHalfW({ artHalfW: 160, fullHalfW: true })).toBe(160);
+    expect(bossFramedHalfW({ artHalfW: 60, fullHalfW: true })).toBe(bossFramedHalfW({ artHalfW: 60 }));
+  });
+  it('叫びの円(半径160)を被写体にすると、寄った時も円の左右の端が画面に入る(横の先読みも同じ倍率)', () => {
+    const m = BOSS_FRAMING_TUNING.marginXPx;
+    for (const vp of [phone, { width: 960, height: 540 }]) {
+      for (const dx of [-250, -120, -60, 0, 60, 120, 250]) {
+        const fr = { dxCenter: dx, dyCenter: 0, viewport: vp, halfW: 160, artHalfW: 160, artTopUp: 160, artBottomDown: 160, fullHalfW: true };
+        const z = bossDistanceZoomTarget('mutant-wraith', Math.max(0, Math.abs(dx) - 45), false, fr);
+        const hw = bossFramedHalfW(fr);
+        expect(hw).toBe(160);
+        const shift = bossCameraLeadX(dx, vp.width, z, hw);
+        const playerX = 0.5 * vp.width - shift * z;
+        const cx = playerX + dx * z;
+        expect(cx + 160 * z).toBeLessThanOrEqual(vp.width - m + 1e-6);
+        expect(cx - 160 * z).toBeGreaterThanOrEqual(m - 1e-6);
+      }
+    }
+  });
+});

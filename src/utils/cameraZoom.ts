@@ -99,6 +99,24 @@ const GIANT_BOSS_TYPES = new Set<EnemyType>(['mimir', 'jormungand', 'skadi', 'ph
 // 大きく描かれるので、従来の式の「足元は等倍」だと絵が画面からはみ出す(実測: 立ち上がった主が画面幅の1.5倍)。
 const FIT_ONLY_BOSS_TYPES = new Set<EnemyType>(['lake-lord']);
 
+/**
+ * ★研究所(ステージ2・stageTheme 'lab')でボス戦のカメラ(寄り・引き・先読み)を使う型(2026-12-01・社長「亡霊とアイドルも入れて」)。
+ * 研究所はステージごとボス戦のカメラの外(PACING_PUZZLE.md §6.37 v4-3「専用背景構造と深い引きの相性問題を根から断つ」)だが、
+ * アイドル(stage-2 の隠しボス)と交戦している間だけ入れる。研究所の他の場面のカメラは変えない。
+ * 描画(pixiScene)・カメラの推定(useGameLoop)・湧きの可視域(useGameLoop)が同じこの1本を読む。
+ */
+export const LAB_BOSS_CAMERA_TYPES: ReadonlySet<EnemyType> = new Set<EnemyType>(['idol']);
+export const bossCameraLabExcluded = (stageTheme: string | undefined, type: EnemyType): boolean =>
+  stageTheme === 'lab' && !LAB_BOSS_CAMERA_TYPES.has(type);
+/**
+ * 研究所でのボス戦のカメラの引きの床(2026-12-01)。研究所の奥の壁は「画面に固定の遠景(天井と什器の列)」と「床と一緒に縮む窓の帯」の2枚で、
+ * 引くと窓の帯が縮んで、その上に遠景の什器の列がもう1段うっすらのぞく(実測の描画倍率: 0.79 ではのぞかない・0.71〜0.72 でうっすら・0.66 ではっきり・0.52 で二重)。
+ * 研究所で普段から使っている引き(群衆の引き CONTEXT_ZOOM_MIN=0.8・同値をテストで固定)より引かない。寄り(>1)はそのまま。
+ */
+export const LAB_BOSS_ZOOM_FLOOR = 0.8;
+export const labBossZoomFloor = (stageTheme: string | undefined, target: number): number =>
+  (stageTheme === 'lab' ? Math.max(LAB_BOSS_ZOOM_FLOOR, target) : target);
+
 export const bossZoomClassFor = (type: EnemyType, isStoryBoss = false): BossZoomClass => {
   if (type === 'giantbat' && isStoryBoss) return 'giant';
   if (GIANT_BOSS_TYPES.has(type)) return 'giant';
@@ -197,9 +215,10 @@ export const BOSS_FRAME_TOP_AVAIL_FRAC = 0.5;
 
 /** 横で画面に収める「絵の中心からプレイヤーと反対側への幅」(world px)。引きの要求と横の先読みが同じ値を使う。 */
 export const bossFramedHalfW = (
-  framing: { halfW?: number; artHalfW?: number }, tuning: BossFramingTuning = BOSS_FRAMING_TUNING,
+  framing: { halfW?: number; artHalfW?: number; fullHalfW?: boolean }, tuning: BossFramingTuning = BOSS_FRAMING_TUNING,
 ): number => {
   const base = Math.max(0, (tuning.useArtHalfW ? (framing.artHalfW ?? framing.halfW) : framing.halfW) ?? 0);
+  if (framing.fullHalfW === true) return base; // 技の範囲を被写体にしている間(亡霊の叫びの円)は遠い側も切らない
   return Math.min(base, Math.max(tuning.farHalfFrac * base, tuning.fullHalfPx));
 };
 
@@ -246,7 +265,14 @@ export const bossVisibilityZoomX = (
 // 横の可視条件と横の寄せが「絵の遠い方の端」で効く。省略(halfW=0)=従来どおり。縦は従来どおり(社長が調整した構図)。
 // artHalfW(2026-11-26)= 描画の枠の半幅。絵の表(BOSS_SPRITE_FIT)に在る型は halfW と同じ、無い型(城ボス等)は enemyFootBox の半幅。
 // artTopUp(2026-12-01)= 判定の帯の中心(dyCenter の基準)から絵の上端までの高さ(world px・上=正)。寄り(bossFitZoom)の縦の条件だけが読む。
-export interface BossFramingInput { dxCenter: number; dyCenter: number; viewport: { width: number; height: number }; halfW?: number; artHalfW?: number; artTopUp?: number }
+// fullHalfW(2026-12-01)= true なら横の幅を割合で切らない(bossFramedHalfW)。artBottomDown(2026-12-01)= 判定の帯の中心から被写体の下端まで
+// (world px・下=正)。どちらも技の範囲を被写体にする間(亡霊の叫びの円)だけ渡す。省略=従来どおり。
+export interface BossFramingInput {
+  dxCenter: number; dyCenter: number; viewport: { width: number; height: number };
+  halfW?: number; artHalfW?: number; artTopUp?: number; fullHalfW?: boolean; artBottomDown?: number;
+}
+// 縦: プレイヤーの中心から被写体の下端までに使ってよい高さ(画面高の比)。均衡構図のプレイヤーの画面比(≈0.63)の下の余り。
+export const BOSS_FRAME_BOTTOM_AVAIL_FRAC = 1 - (1 + 0.26) / 2; // = 1 − (1+CAMERA_HORIZON_FRAC)/2(下で定義・同値をテストで固定)
 
 /**
  * ★収まる所までの寄り(2026-12-01・社長指示「ボス全体的にですが、見切れるか見切れないかくらい寄って欲しい。ボスの大きさが伝わらない」)。
@@ -256,6 +282,7 @@ export interface BossFramingInput { dxCenter: number; dyCenter: number; viewport
  *  ・横3: 絵がプレイヤーの背中側へはみ出す分が、画面の半分の内側に入る(寄せが要らない時の左右)。
  *  ・縦1: 判定の帯の中心が見える帯の内側(bossFramingZoom の needY と同じ式・ただし薄めない)。
  *  ・縦2: 絵の上端が、プレイヤーの中心から画面高×BOSS_FRAME_TOP_AVAIL_FRAC の内側。
+ *  ・縦3(artBottomDown を渡した時だけ): 被写体の下端が、プレイヤーの中心から画面高×BOSS_FRAME_BOTTOM_AVAIL_FRAC−余白 の内側。
  * bossDistanceZoomTarget は「従来の式」とこれの**寄る方**を採る=従来より引くことは無い(見切れる方向には動かない)。
  */
 export const bossFitZoom = (framing: BossFramingInput, tuning: BossFramingTuning = BOSS_FRAMING_TUNING): number => {
@@ -270,7 +297,9 @@ export const bossFitZoom = (framing: BossFramingInput, tuning: BossFramingTuning
   const y1 = Math.max(0.01, (H * tuning.bandFrac) / 2 - BOSS_FRAME_EDGE_MARGIN_PX) / Math.max(1, Math.abs(framing.dyCenter));
   const topUp = -framing.dyCenter + Math.max(0, framing.artTopUp ?? 0); // プレイヤーの中心から絵の上端まで(上=正)
   const y2 = topUp > 1 ? (H * BOSS_FRAME_TOP_AVAIL_FRAC) / topUp : Infinity;
-  return Math.min(x1, x2, x3, y1, y2);
+  const downB = framing.artBottomDown == null ? 0 : framing.dyCenter + Math.max(0, framing.artBottomDown); // プレイヤーの中心から被写体の下端まで(下=正)
+  const y3 = downB > 1 ? Math.max(0.01, H * BOSS_FRAME_BOTTOM_AVAIL_FRAC - BOSS_FRAME_EDGE_MARGIN_PX) / downB : Infinity;
+  return Math.min(x1, x2, x3, y1, y2, y3);
 };
 
 // 入力の組み立て(絵の寸法を引く)は `bossFraming.ts` の `bossFramingFor`(renderSpec→cameraZoom の循環を避けて別ファイル)。

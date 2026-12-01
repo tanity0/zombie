@@ -383,7 +383,7 @@ import { FLAMER_RANGE_PX, FLAMER_HALF_ANGLE_RAD, FLAMER_PULSE_MS, PHANTOM_FLAMER
 import { FLAMER_SPRAY_SLOTS, FLAMER_SPRAY_LIFE_MAX_MS, FLAMER_MUZZLE_PX, flamerSprayBirth, flamerSprayParticleAt, flamerSprayStopAt, type FlamerSprayOrigin } from '../utils/flamerSpray';
 import { NewGunsFx } from './newGunsFx';
 import { PileDriverFx } from './pileDriverFx';
-import { wraithScreamRisePx, wraithGrowthRise, isWraithGrave, WRAITH_GROWTH_FRAMES, WRAITH_GROWTH_SINK_MS, wraithWarpState, wraithLiftPx, wraithScreamFrame, wraithFloatFrame, wraithScreamBodyH, WRAITH_SCREAM_FRAMES, WRAITH_FLOAT_FRAMES, WRAITH_SCREAM_ALIGN_X, WRAITH_FLOAT_ALIGN_X, WRAITH_SCREAM_FRAME_W, WRAITH_FLOAT_FRAME_W, WRAITH_SCREAM_WINDUP_MS, WRAITH_SUMMON_WINDUP_MS, WRAITH_SCREAM_RADIUS, WRAITH_POINT_FRAMES, WRAITH_POINT_FRAME_W, WRAITH_POINT_ALIGN_X, wraithPointFrame, WRAITH_CURSE_HOVER_PX, WRAITH_GRAVE_STONE_KEEP, wraithBattleActive, wraithFlingLiftPx, WRAITH_FLING_LIFT_PX } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md // research/NEW_GUNS.md: 塊弾・衛星弾・スキャンセンサーの絵
+import { wraithScreamRisePx, wraithGrowthRise, isWraithGrave, WRAITH_GROWTH_FRAMES, WRAITH_GROWTH_SINK_MS, wraithWarpState, wraithLiftPx, wraithScreamFrame, wraithFloatFrame, wraithScreamBodyH, WRAITH_SCREAM_FRAMES, WRAITH_FLOAT_FRAMES, WRAITH_SCREAM_ALIGN_X, WRAITH_FLOAT_ALIGN_X, WRAITH_SCREAM_FRAME_W, WRAITH_FLOAT_FRAME_W, WRAITH_SCREAM_WINDUP_MS, WRAITH_SUMMON_WINDUP_MS, WRAITH_SCREAM_RADIUS, WRAITH_POINT_FRAMES, WRAITH_POINT_FRAME_W, WRAITH_POINT_ALIGN_X, wraithPointFrame, WRAITH_CURSE_HOVER_PX, WRAITH_GRAVE_STONE_KEEP, wraithBattleActive, wraithFlingLiftPx, WRAITH_FLING_LIFT_PX, wraithCameraSubject, wraithWideZoom } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md // research/NEW_GUNS.md: 塊弾・衛星弾・スキャンセンサーの絵
 import { SATELLITE_WEAPON_KEY } from '../utils/satelliteOrbit';
 import { biasedShakeOffset, speedLineRemainingMs, speedLineAlpha } from '../utils/dirFx';
 import { escortPose, escortBarWant, escortDownDotAlpha, escortReviveLitTarget, ESCORT_SINK_FRAC, type EscortPose } from './escortVisual'; // 軍人の倒れる/起きる/体力の線の曲線(research/ESCORT_TARGETED.md §6・§7)
@@ -400,7 +400,7 @@ import { NAMED_TINT, normalizeNamedName } from '../utils/namedEnemy';
 import { hasFullWarlordSet, emptyEquipLoadout } from '../data/equipment';
 import { attentionUnityZoom, attentionUnityKeep, attentionZoomEnvelope, findAttentionSubject } from '../utils/attentionZoom';
 import {
-  aabbGapDistance, bossDistanceZoomTarget, contextZoomTarget, isLargeForZoom, runZoomTarget, RUN_ZOOM_MIN, RUN_ZOOM_OUT_S, RUN_ZOOM_IN_S, RUN_ZOOM_HOLD_S,
+  aabbGapDistance, bossDistanceZoomTarget, bossCameraLabExcluded, labBossZoomFloor, contextZoomTarget, isLargeForZoom, runZoomTarget, RUN_ZOOM_MIN, RUN_ZOOM_OUT_S, RUN_ZOOM_IN_S, RUN_ZOOM_HOLD_S,
   BOSS_DISTANCE_ZOOM_RETURN_TAU, springSmoothZoom, ZOOM_MIN_ABS,
 } from '../utils/cameraZoom';
 import { airHopHeight01 } from '../utils/airHop';
@@ -13901,7 +13901,8 @@ export class PixiScene {
     // PACING_PUZZLE.md §10-20#11: EXはこの除外から外す(スリィエル/フィル戦でボスズームが効くように
     // する。corridorLayer側はzoomを受けて「広間S×worldズーム」の1式で合成するのでズレない)。
     // M6(stage-6)は従来どおり除外のまま=1バイトも変えない。
-    const bossZoomExcluded = s.stageTheme === 'lab' || (s.corridorMode && !isExStageRun());
+    // ★2026-12-01(社長「亡霊とアイドルも入れて」): 研究所はアイドルだけ入れる(cameraZoom.bossCameraLabExcluded・下のループで型ごとに見る)。
+    const bossZoomExcluded = s.corridorMode && !isExStageRun();
     this.tickHeroLeftFog(now); // research/MUTANT_HERO.md §2: 去った英雄の霧を3秒残す
     let bossDistanceTarget: number | null = null;
     let bossBiasDx = 0, bossBiasDy = 0, bossBiasD2 = Infinity; // 最も近い交戦ボスへの中心差(カメラ寄せ用)
@@ -13911,10 +13912,12 @@ export class PixiScene {
       // (bossBiasD2/最近ボス選定)も同じループなので一緒に外れる。
       // 湖の主(2026-12-01): 気づいている間はほかのボスと同じカメラ(交戦の距離は湖の主の制御=libAlerted が決める)。
       const lakeSubject = lakeLordCameraSubject(e);
-      if (bossZoomExcluded || !(isBossCameraSubject(e) || heroZoomEligible(e) || lakeSubject) || e.dormant === true || e.bossState === 'return') continue; // 英雄はプレイヤーを狙う間だけ(MUTANT_HERO)・まだ出会っていない拳鬼は外す
+      // 亡霊(2026-12-01): 戦っている間(暗さ・音と同じ wraithScript.isWraithInBattle・距離もその1本)はほかのボスと同じカメラ。
+      const wraithSubject = wraithCameraSubject(e, s.player);
+      if (bossZoomExcluded || bossCameraLabExcluded(s.stageTheme, e.type) || !(isBossCameraSubject(e) || heroZoomEligible(e) || lakeSubject || wraithSubject) || e.dormant === true || e.bossState === 'return') continue; // 英雄はプレイヤーを狙う間だけ(MUTANT_HERO)・まだ出会っていない拳鬼は外す
       const cb = bossCameraBox(e); // 湖の主=本体(泳ぐ姿/水上の本体)の箱・ほかは当たりの箱
       const dx = cb.x + cb.width / 2 - zpx, dy = cb.y + cb.height / 2 - zpy;
-      if (!lakeSubject) {
+      if (!lakeSubject && !wraithSubject) {
         const bossEngageLimit = bossEngagementDistancePx(e.type, this.bossCameraEngaged, e.isStoryBoss === true);
         if (dx * dx + dy * dy > bossEngageLimit * bossEngageLimit) continue;
       }
@@ -13927,10 +13930,13 @@ export class PixiScene {
         bossFramingFor(e, zpx, zpy, s.gameBounds));
       // v0.25.3081(社長指示): 刃を撒く技の間は**距離に関わらず引く**(飛んでくる刃を画面内に収める)。
       // 湖の主: メイルシュトローム(湖全体の紫)の間だけ湖の横幅へ引く(useGameLoop の推定と同じ式)。
+      // 亡霊: 指差し・召喚の間は等倍まで引く(wraithWideZoom・useGameLoop の推定と同じ式)。
       const wide = lakeSubject
         ? (s.lake ? lakeLordWideZoom(e.lakeLord?.phase, s.gameBounds.width, s.lake.r, ZOOM_MIN_ABS) : null)
+        : wraithSubject ? wraithWideZoom(e)
         : bossWideShotZoom(e.type, e.bossState, e.type === 'uri' && uriRingFlamesBurning(s.uriFlames, e.id, s.gameTime));
-      const target = wide != null ? Math.min(distTarget, wide) : distTarget;
+      // 研究所(アイドル戦)は引きの床 LAB_BOSS_ZOOM_FLOOR(奥の壁が二重に見えない深さ・useGameLoop の推定と同じ式)。
+      const target = labBossZoomFloor(s.stageTheme, wide != null ? Math.min(distTarget, wide) : distTarget);
       bossDistanceTarget = bossDistanceTarget == null ? target : Math.min(bossDistanceTarget, target);
     }
     const bossCameraActive = bossDistanceTarget != null;

@@ -421,12 +421,37 @@ export const WRAITH_BATTLE_RANGE_PX = 900;
 export const wraithBattleActive = (
   enemies: readonly Pick<Enemy, 'type' | 'health' | 'corpseUntil' | 'libAlerted' | 'x' | 'y' | 'width' | 'height'>[],
   player: { x: number; y: number; width: number; height: number; health: number },
+): boolean => enemies.some(e => isWraithInBattle(e, player));
+
+/** この1体の亡霊と戦っている間か(wraithBattleActive の1体ぶん。ボス戦のカメラ=wraithCameraSubject も同じ1本を読む)。 */
+export const isWraithInBattle = (
+  e: Pick<Enemy, 'type' | 'health' | 'corpseUntil' | 'libAlerted' | 'x' | 'y' | 'width' | 'height'>,
+  player: { x: number; y: number; width: number; height: number; health: number },
 ): boolean => {
-  if (!(player.health > 0)) return false;
+  if (!(player.health > 0) || e.type !== 'mutant-wraith' || isCorpse(e) || !(e.health > 0) || e.libAlerted !== true) return false;
   const px = player.x + player.width / 2, py = player.y + player.height / 2;
-  return enemies.some(e => e.type === 'mutant-wraith' && !isCorpse(e) && e.health > 0 && e.libAlerted === true
-    && Math.hypot(e.x + e.width / 2 - px, e.y + e.height / 2 - py) <= WRAITH_BATTLE_RANGE_PX);
+  return Math.hypot(e.x + e.width / 2 - px, e.y + e.height / 2 - py) <= WRAITH_BATTLE_RANGE_PX;
 };
+
+// ---- ボス戦のカメラ(2026-12-01・社長「亡霊とアイドルも入れて」) ----
+/**
+ * 亡霊をボス戦のカメラ(cameraZoom.bossDistanceZoomTarget の寄り・引き・縦横の先読み)で写すか。
+ * 戦っている間(暗さ・音と同じ isWraithInBattle)だけ。交戦の距離は WRAITH_BATTLE_RANGE_PX(ボスの交戦距離の表は使わない)。
+ */
+export const wraithCameraSubject = isWraithInBattle;
+/**
+ * 叫びの溜め〜余韻の間か。この間はカメラの被写体を「叫びの紫の円」(体の判定の中心・半径 WRAITH_SCREAM_RADIUS)に広げる
+ * (bossFraming.bossFramingFor)=円とプレイヤーが画面に収まる所まで引く。
+ */
+export const wraithScreamFraming = (e: Pick<Enemy, 'type' | 'wraithScreamAt'>): boolean =>
+  e.type === 'mutant-wraith' && e.wraithScreamAt !== undefined;
+/**
+ * 技で決まる引き(cameraZoom.bossWideShotZoom の亡霊版・湖の主の lakeLordWideZoom と同じ作法)。
+ * 指差し(雑魚を吹き飛ばす/墓石を飛ばす)と召喚は、飛ばす雑魚・墓石・コウモリの置き場所を「等倍の画面」(viewZoom・上限1)の中から選ぶ。
+ * 寄った(>1)ままだと選ばれた物が画面の外から飛んでくるので、溜めの始まりから腕を下ろし切るまで等倍まで引く。null=技の引きなし。
+ */
+export const wraithWideZoom = (e: Pick<Enemy, 'type' | 'wraithPointAt' | 'wraithSummonAt'>): number | null =>
+  (e.type === 'mutant-wraith' && (e.wraithPointAt !== undefined || e.wraithSummonAt !== undefined) ? 1 : null);
 
 // ---- 亡霊に近づいた時の音(§12-3・社長指示2026-10-30「近づくと徐々にBGMがフェードアウトしていき(距離に応じて)、代わりにSEがフェードインしてくる。花とかと連動した距離間」) ----
 /** 音が混ざり始める距離=花と墓石が生え始める距離(WRAITH_GROWTH_NEAR_PX)。 */
