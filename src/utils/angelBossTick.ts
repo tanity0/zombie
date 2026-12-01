@@ -82,7 +82,7 @@ import {
 import {
   pickSurielMove, surielRingCount, SURIEL_PHASE_HP_THRESHOLD,
   SURIEL_QUADRING_CD_MS, SURIEL_RING2_DELAY_MS, surielRingshotTimes,
-  surielQuadLaps, surielQuadLapHits, surielQuadStartAngles, surielQuadLapPos, surielQuadGapPos,
+  surielQuadLaps, surielQuadRingHits, surielQuadStartAngles, surielQuadLapPos, surielQuadGapPos,
 } from './surielScript';
 
 /** 半音→再生速度(四重の金環の周ごとのピッチ・環の射出の2本目)。 */
@@ -3203,9 +3203,11 @@ export const runSurielTick = (
   let sGhostFire: GhostCounterFire | null = null;
   if (surielFull) {
     patch.bossState = 'chase'; patch.bossNextActionAt = newGameTime + AN_C.stunNextActionMs;
-  } else if (!(st === 'ring2-tail' && !ring2Live()) && (sGhostFire = takeGhostAngelCounter(suriel)) !== null) {
+  } else if (!(st === 'ring2-tail' && !ring2Live()) && st !== 'quadring-spin' && (sGhostFire = takeGhostAngelCounter(suriel)) !== null) {
     // v0.25.2480: 守護霊カウンター成立(効果=プレイヤー成立の各州分岐と同一のchase復帰)。
     // ring2-tail は2本目の判定が出ている間だけ成立する(2本目の溜めの間は1本目の溜めと同じく不成立=2巡目監査A-2)。
+    // quadring-spin(四重の金環の周回)は本体の重なりでは成立させない=金環に重なった時だけ(州の分岐の
+    // fireGhostStrikeCounter が金環の判定で成立させる・社長指示2026-11-30「金環に当たり判定」)。
     surielCounterHit(scx, scy, sGhostFire);
     patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
   } else if (takeAngelPlay(suriel, 'suriel', startSurielMove)) {
@@ -3444,7 +3446,7 @@ export const runSurielTick = (
       }
     }
   } else if (st === 'quadring-spin') {
-    // ---- 四重の金環: 1周(判定は回転斬と同じく、回っている間ずっと、その周の円/輪の帯の全体) ----
+    // ---- 四重の金環: 1周(判定は回っている間ずっと、金環そのもの。帯は予告=金環が通り得る道) ----
     const q = suriel.surielQuad;
     const lap = q?.laps[q.lap];
     if (!q || !lap) {
@@ -3453,9 +3455,13 @@ export const runSurielTick = (
       // 環の位置: 周ごとに向きが反転し、1周目は加速・2/3周目は等速に近く・4周目は減速(surielScript)。
       const rp = surielQuadLapPos(lap, q.lap, q.startAngs[q.lap] ?? 0, (newGameTime - (suriel.aiStartedAt ?? newGameTime)) / Math.max(1, SR_T.quadring.lapMs));
       patch.ringX = rp.x; patch.ringY = rp.y;
+      // 判定=金環そのもの(社長指示2026-11-30「金環に当たり判定」)。前のフレームの金環の位置→今の位置のカプセル
+      // (半径=周回中の金環の絵の半径)。速い金環が1フレームで相手を飛び越えない(すり抜け防止)。
+      const prx = suriel.ringX ?? rp.x, pry = suriel.ringY ?? rp.y;
+      const ringHits = (hx: number, hy: number, hr: number): boolean => surielQuadRingHits(prx, pry, rp.x, rp.y, hx, hy, hr);
       const pr = Math.max(player.width, player.height) / 2;
       let countered = false;
-      if (surielQuadLapHits(lap, pcx, pcy, pr)
+      if (ringHits(pcx, pcy, pr)
         && !shieldGuardsPlayerArea(lap.cx, lap.cy, 'suriel')) { // research/SHIELD_BLOCK.md §1(円): 回転斬と同じ(その周の中心から見て盾の影なら防ぐ)
         const cp = useGameStore.getState().player;
         if (isCounterActive(cp, Date.now())) {
@@ -3472,13 +3478,13 @@ export const runSurielTick = (
       // 守護霊も同じ形で判定時置換(プレイヤー優先)。
       if (!countered) {
         const gb = ghostAllyBodyFor(suriel.id);
-        if (gb && surielQuadLapHits(lap, gb.x, gb.y, gb.r)
+        if (gb && ringHits(gb.x, gb.y, gb.r)
           && fireGhostStrikeCounter(suriel, gb.x, gb.y, sfx)) {
           countered = true;
           patch.bossState = 'chase'; patch.bossNextActionAt = nextActionDelay(newGameTime, suriel);
         }
       }
-      hitOthers(countered, { kind: 'test', hits: (hx, hy, hr) => surielQuadLapHits(lap, hx, hy, hr), fx: lap.cx, fy: lap.cy }, suriel.damage, suriel.id, 'suriel-ring');
+      hitOthers(countered, { kind: 'test', hits: ringHits, fx: lap.cx, fy: lap.cy }, suriel.damage, suriel.id, 'suriel-ring');
       if (!countered && newGameTime >= (suriel.bossStateUntil ?? 0)) {
         if (q.lap + 1 < q.laps.length) {
           // 次の周の溜め(=周の間)。環は今の位置から次の周の回り始めへ移る。

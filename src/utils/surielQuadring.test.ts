@@ -5,7 +5,7 @@ import {
   surielQuadLaps, surielQuadTimes, surielQuadLapHits, surielRingshotTimes,
   surielQuadLapAngle, surielQuadLapPos, surielQuadLapVel, surielQuadGapPos, surielQuadStartAngles, SURIEL_QUAD_DIRS,
   pickSurielMove, surielMoveEligible, SURIEL_MOVE_WEIGHTS, SURIEL_QUADRING_CD_MS, SURIEL_QUADRING_LAPS,
-  SURIEL_RING2_DELAY_MS,
+  SURIEL_RING2_DELAY_MS, surielQuadRingHits, SURIEL_QUAD_RING_HIT_R, SURIEL_RING_VIS_D, SURIEL_QUAD_RING_VIS_SCALE,
 } from './surielScript';
 import { ANGEL_SURIEL_TUNING as SR_T } from './angelScript';
 import { counterMoveKeyOf, counterWeightOf, COUNTER_MOVE_ROWS } from './postureChip';
@@ -60,7 +60,7 @@ describe('四重の金環: 4周の形(surielQuadLaps)', () => {
     }
   });
 
-  it('判定: 1周目は中まで当たる円、2〜4周目は輪の帯だけ', () => {
+  it('帯の形(予告=金環が通り得る道): 1周目は中まで塗った円、2〜4周目は輪の帯だけ', () => {
     const laps = surielQuadLaps(0, 0, 0, 0, ARENA, SR_T.ringspin.radius, HW);
     expect(surielQuadLapHits(laps[0], 0, 0, 10)).toBe(true);
     expect(surielQuadLapHits(laps[0], SR_T.ringspin.radius + 9, 0, 10)).toBe(true);
@@ -104,6 +104,55 @@ describe('四重の金環: 4周の形(surielQuadLaps)', () => {
       expect(g0.x).toBeCloseTo(prevEnd.x, 6); expect(g0.y).toBeCloseTo(prevEnd.y, 6);
       expect(g1.x).toBeCloseTo(start.x, 6); expect(g1.y).toBeCloseTo(start.y, 6);
     }
+  });
+});
+
+describe('四重の金環: 判定は金環そのもの(社長指示2026-11-30「金環に当たり判定」)', () => {
+  const PR = 12;
+  it('判定の半径=周回中の金環の絵の半径(直径54×1.4÷2)', () => {
+    expect(SURIEL_RING_VIS_D).toBe(54);
+    expect(SURIEL_QUAD_RING_VIS_SCALE).toBe(1.4);
+    expect(SURIEL_QUAD_RING_HIT_R).toBeCloseTo(54 * 1.4 / 2, 9);
+  });
+
+  it('帯の上でも、金環から離れた所では当たらない(1〜4周目とも)', () => {
+    const laps = surielQuadLaps(0, 0, 0, 0, ARENA, SR_T.ringspin.radius, HW);
+    for (let k = 0; k < 4; k++) {
+      const l = laps[k];
+      const ring = surielQuadLapPos(l, k, 0, 0.5); // 金環は角度 π あたり
+      const onBand = { x: l.cx + l.radius, y: l.cy }; // 帯の上・角度0(金環の反対側)
+      expect(surielQuadLapHits(l, onBand.x, onBand.y, PR), `lap${k + 1} 帯の上`).toBe(true);
+      expect(surielQuadRingHits(ring.x, ring.y, ring.x, ring.y, onBand.x, onBand.y, PR), `lap${k + 1}`).toBe(false);
+    }
+    // 1周目の円の中(本体のすぐ横)も、金環が通らなければ当たらない
+    const r0 = surielQuadLapPos(laps[0], 0, 0, 0.5);
+    expect(surielQuadRingHits(r0.x, r0.y, r0.x, r0.y, 60, 0, PR)).toBe(false);
+  });
+
+  it('金環に重なった所では当たる(縁の内側ぎりぎりまで)・縁の外は当たらない', () => {
+    expect(surielQuadRingHits(100, 50, 100, 50, 100, 50, PR)).toBe(true);
+    expect(surielQuadRingHits(100, 50, 100, 50, 100 + SURIEL_QUAD_RING_HIT_R + PR - 0.5, 50, PR)).toBe(true);
+    expect(surielQuadRingHits(100, 50, 100, 50, 100 + SURIEL_QUAD_RING_HIT_R + PR + 0.5, 50, PR)).toBe(false);
+  });
+
+  it('1フレームで大きく動いても、間にいた相手に当たる(すり抜けない)', () => {
+    // 前のフレーム (0,0) → 今 (300,0)。間の (150,10) は両端の円からは外れるがカプセルには入る。
+    expect(Math.hypot(150, 10)).toBeGreaterThan(SURIEL_QUAD_RING_HIT_R + PR);
+    expect(surielQuadRingHits(0, 0, 300, 0, 150, 10, PR)).toBe(true);
+    expect(surielQuadRingHits(0, 0, 300, 0, 150, SURIEL_QUAD_RING_HIT_R + PR + 1, PR)).toBe(false);
+    expect(surielQuadRingHits(0, 0, 300, 0, -SURIEL_QUAD_RING_HIT_R - PR - 1, 0, PR)).toBe(false); // 線分の外の端
+  });
+
+  it('描画の赤い縁取りは判定と同じ定数を読む(pixiScene に自前の直径・倍率・半径を持たない)', () => {
+    const src = Object.values(import.meta.glob('../pixi/pixiScene.ts', { eager: true, import: 'default', query: '?raw' }) as Record<string, string>)[0] ?? '';
+    expect(src.length).toBeGreaterThan(1000);
+    expect(src).toMatch(/SURIEL_QUAD_RING_HIT_R[\s\S]*from '\.\.\/utils\/surielScript'/);
+    expect(src).toMatch(/views\.edge\.circle\(0, 0, SURIEL_QUAD_RING_HIT_R\)/);
+    expect(src).not.toMatch(/const SURIEL_RING_VIS_D\s*=/);
+    expect(src).toMatch(/quadOn \? SURIEL_QUAD_RING_VIS_SCALE : 1/);
+    // 四重の金環の州の間は、金環の絵の回転の中心を輪の中心(素材の上から48.5px)へ寄せる=縁取りの中心と輪の中心を揃える。
+    expect(src).toMatch(/const SURIEL_RING_HOOP_ANCHOR_Y = 48\.5 \/ 128;/);
+    expect(src).toMatch(/views\.ring1\.anchor\.set\(0\.5, ancY\)/);
   });
 });
 
@@ -257,14 +306,102 @@ describe('状態機械: 四重の金環', () => {
     g.play('sr-quadring');
     while (g.state() === 'quadring-windup') g.step();
     expect(g.state()).toBe('quadring-spin');
-    // 本体の真横(1周目=中まで当たる円の中)でカウンターの窓を開ける
+    // 金環の今の位置(1周目)に重なってカウンターの窓を開ける
     useGameStore.setState(s => {
       const b = s.enemies[0];
-      return { player: { ...s.player, x: b.x + b.width / 2 + 60 - s.player.width / 2, y: b.y + b.height / 2 - s.player.height / 2, counterWindowEnd: Date.now() + 5000 } };
+      return { player: { ...s.player, x: b.ringX! - s.player.width / 2, y: b.ringY! - s.player.height / 2, counterWindowEnd: Date.now() + 5000 } };
     });
     g.step();
     expect(['chase', 'counter-leap']).toContain(g.state());
     for (let i = 0; i < 120; i++) { g.step(); expect(g.state().startsWith('quadring')).toBe(false); }
+  });
+});
+
+describe('状態機械: 四重の金環の判定は金環そのもの', () => {
+  beforeEach(() => { clearAngelPlayback(); });
+  const placePlayer = (x: number, y: number, counter = false): void => useGameStore.setState(s => ({
+    player: { ...s.player, x: x - s.player.width / 2, y: y - s.player.height / 2, counterWindowEnd: counter ? Date.now() + 5000 : 0 },
+  }));
+  const toSpin = (g: ReturnType<typeof setup>, lap: number): void => {
+    for (let i = 0; i < 2000; i++) {
+      if (g.state() === 'quadring-spin' && g.boss().surielQuad?.lap === lap) return;
+      g.step();
+    }
+    throw new Error('spin に入らない');
+  };
+
+  it('帯の上でも金環の反対側に居れば当たらない・カウンターも成立しない(1〜4周目)', () => {
+    const g = setup(1);
+    g.play('sr-quadring');
+    for (let lap = 0; lap < 4; lap++) {
+      toSpin(g, lap);
+      const b = g.boss(); const q = b.surielQuad!; const l = q.laps[lap];
+      // 帯の上・今の金環から見て輪の反対側
+      const a = Math.atan2(b.ringY! - l.cy, b.ringX! - l.cx) + Math.PI;
+      placePlayer(l.cx + Math.cos(a) * l.radius, l.cy + Math.sin(a) * l.radius, true);
+      const hp = useGameStore.getState().player.health;
+      g.step();
+      expect(g.state(), `lap${lap + 1}`).toBe('quadring-spin');
+      expect(useGameStore.getState().player.health, `lap${lap + 1}`).toBe(hp);
+      placePlayer(5000, 5000);
+    }
+  });
+
+  it('守護霊: 本体に重なっていても金環に重なっていなければカウンターは成立しない・金環に重なれば成立する', () => {
+    clearGhostCounterClaim();
+    const g = setup(1);
+    g.play('sr-quadring');
+    toSpin(g, 1);
+    placePlayer(5000, 5000);
+    const b = g.boss();
+    const bcx = b.x + b.width / 2, bcy = b.y + b.height / 2;
+    const mkGhost = (x: number, y: number): Summon => ({
+      id: 'ghost-test', width: 24, height: 24, speed: 200, x: x - 12, y: y - 12,
+      health: 100, maxHealth: 100, damage: 0, kind: 'ghost-ally', reusedType: 'zombie', level: 1,
+      createdAt: Date.now(), lastHit: 0, ghostBossId: b.id, ghostCounterWindowEnd: Date.now() + 300,
+    });
+    expect(Math.hypot(b.ringX! - bcx, b.ringY! - bcy)).toBeGreaterThan(SURIEL_QUAD_RING_HIT_R + 40);
+    useGameStore.setState({ summons: [mkGhost(bcx, bcy)] });
+    setGhostCounterClaim({ bossId: b.id, ghostX: bcx, ghostY: bcy, dmg: 60, atMs: Date.now() });
+    g.step();
+    expect(g.state()).toBe('quadring-spin');
+    expect(peekGhostCounterClaim(Date.now())).not.toBeNull();
+    const b2 = g.boss();
+    useGameStore.setState({ summons: [mkGhost(b2.ringX!, b2.ringY!)] });
+    g.step();
+    expect(['chase', 'counter-leap']).toContain(g.state());
+    expect(peekGhostCounterClaim(Date.now())).toBeNull();
+    clearGhostCounterClaim();
+  });
+
+  it('金環に重なれば当たる', () => {
+    const g = setup(1);
+    g.play('sr-quadring');
+    toSpin(g, 1);
+    placePlayer(g.boss().ringX!, g.boss().ringY!);
+    const hp = useGameStore.getState().player.health;
+    g.step();
+    expect(useGameStore.getState().player.health).toBeLessThan(hp);
+  });
+
+  it('1フレームで大きく動いても、前の位置と今の位置の間に居たプレイヤーに当たる', () => {
+    const g = setup(1);
+    g.play('sr-quadring');
+    toSpin(g, 1);
+    const b = g.boss(); const q = b.surielQuad!; const l = q.laps[1];
+    const p0 = { x: b.ringX!, y: b.ringY! };
+    const BIG = 120;
+    const t1 = (g.now() + BIG - (b.aiStartedAt ?? 0)) / SR_T.quadring.lapMs;
+    const p1 = surielQuadLapPos(l, 1, q.startAngs[1], t1);
+    const mid = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 };
+    const pr = Math.max(useGameStore.getState().player.width, useGameStore.getState().player.height) / 2;
+    expect(Math.hypot(p1.x - p0.x, p1.y - p0.y)).toBeGreaterThan(100);
+    expect(Math.hypot(mid.x - p0.x, mid.y - p0.y)).toBeGreaterThan(SURIEL_QUAD_RING_HIT_R + pr);
+    expect(Math.hypot(mid.x - p1.x, mid.y - p1.y)).toBeGreaterThan(SURIEL_QUAD_RING_HIT_R + pr);
+    placePlayer(mid.x, mid.y);
+    const hp = useGameStore.getState().player.health;
+    g.step(BIG);
+    expect(useGameStore.getState().player.health).toBeLessThan(hp);
   });
 });
 

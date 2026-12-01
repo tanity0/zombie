@@ -279,7 +279,7 @@ export const ANGEL_SURIEL_TUNING: AngelSurielTuning = {
   // radius 92→200 = v0.25.3590 貼り戻し(社長確定)。
   ringspin: { windup: 800, active: 600, recover: withRecoverFloor(700), radius: 200 },
   // 四重の金環: windup/recover は回転斬の値を流用。1周0.5秒・周の間0.25秒(設計チャットの決め)。
-  // halfWidth 27 = 金環の絵の半径(pixiScene.SURIEL_RING_VIS_D=54 の半分)=環が通った所が当たる。
+  // halfWidth 27 = 予告の帯の半幅(金環の絵の半径・surielScript.SURIEL_RING_VIS_D=54 の半分)=金環が通り得る道。判定は金環そのもの(SURIEL_QUAD_RING_HIT_R)。
   quadring: { windup: 800, gapMs: 250, lapMs: 500, recover: withRecoverFloor(700), halfWidth: 27 },
   sweep: { windup: 800, active: 220, recover: withRecoverFloor(650), range: 310, halfWidth: 40 },
   // ★v0.25.3590 貼り戻し+手書き「10連射に変更」: windup300/recover100を1発のサイクルとして

@@ -285,7 +285,10 @@ import { rafiFlankSlashWindupMs, rafiSweepTelegraphProg } from '../utils/rafiScr
 // PACING_PUZZLE.md §10-12#17(フィル・羽根の檻/裁きの光/急降下の可視域クランプ=可視短辺の0.45倍上限)。
 import { phillCageInitialRadiusPx, phillWingcomboRed, phillRingtossRed, phillGoldringProg, phillLightrainDrawAt, phillLightrainProg } from '../utils/phillScript';
 // スリィエル: 環の射出 Phase2 の2本目の時刻(社長指示2026-11-30「0.5秒ずらして」)=判定(angelBossTick)と同じ関数を読む。
-import { surielRingshotTimes, SURIEL_RING2_DELAY_MS, surielQuadLapPos, surielQuadGapPos, surielQuadLapAngle } from '../utils/surielScript';
+import {
+  surielRingshotTimes, SURIEL_RING2_DELAY_MS, surielQuadLapPos, surielQuadGapPos, surielQuadLapAngle,
+  SURIEL_RING_VIS_D, SURIEL_QUAD_RING_VIS_SCALE, SURIEL_QUAD_RING_HIT_R,
+} from '../utils/surielScript';
 import {
   miguelSwordRainTelegraphProg, MIGUEL_SWORDRAIN_LINGER_MS, MIGUEL_SWORDRAIN_FADE_MS, type MiguelSwordRainLive,
 } from '../utils/miguelScript'; // ミゲル「剣雨十字」の剣の雨(予告=紫の流星・影・剣の絵)
@@ -3050,7 +3053,11 @@ const WHIP360_LOOP_MS = 380;   // 賞金首 bm-whip360(振り抜きの間ずっ�
 
 // スリィエルの環(suriel-ring.png=304×512)。待機中も頭上に浮遊し、攻撃時は本体から離れて飛ぶ
 // (§6.28-18「武器絵が読みの主役になる唯一のボス」)。katanaSlash系ではなく単純な回転スプライト。
-const SURIEL_RING_VIS_D = 54; // 画面上の直径(px・叩き台)
+// 画面上の直径 SURIEL_RING_VIS_D(54px)は surielScript に置く(四重の金環の判定の半径が同じ値を読むため)。
+// 素材 suriel-ring.png(76×128)の輪(金の輪)の中心は、横=中央・縦=上から48.5px(実測: 輪の上の縁の芯が18px・
+// 下の縁の芯が78px付近。下に飾りが垂れているので画像の中心(64px)より上)。中の目玉(約53px)は輪の中心ではない。
+// 四重の金環の州の間だけ、回転の中心(anchor)をここへ寄せる=金環の絵の輪と判定・赤い縁取りの中心を揃える(1類)。
+const SURIEL_RING_HOOP_ANCHOR_Y = 48.5 / 128;
 
 // PACING_PUZZLE.md §6.28-8/17/18/19(バッチM57/M61/M62/M63): 新規T3/T6ゾーンの「溜め進行」描画に
 // 使う予備動作の長さ(半幅はTHOR_HARAI_VIS_HALFWIDTH=40/THOR_TSUKI_VIS_HALFWIDTH=15/
@@ -5721,6 +5728,11 @@ export class PixiScene {
     // 四重の金環(社長指示2026-11-30・クリエイティブ監査): 周回中の見た目の大きさ(慣性つきで 1→1.4)・
     // 環の残像4枚(加算・後ろ詰め)・弧状の金の軌跡(加算)。判定には関係しない(描画だけ)。
     visScale: number; ghosts: Sprite[]; trail: Graphics;
+    // 四重の金環の周回中だけ、金環の縁に細い赤い縁取り(1類=判定に揃える絵・半径=SURIEL_QUAD_RING_HIT_R)。
+    edge: Graphics;
+    // 回転の中心を輪の中心へ寄せる度合い(0=画像の中心 / 1=輪の中心)。四重の金環の州で1へ、それ以外で0へ、
+    // 時定数つきで動く(anchor の切り替えで絵が1フレームで跳ばない)。
+    hoopW: number;
     // ?proj=1: 最後に見えた持ち主の足元 F・旧い倍率 d と、環1本目が薙ぎ(地面の点)だったか(本体が消えた後の減速フェードの写しに使う)
     pFx?: number; pFy?: number; pD?: number; pGround?: boolean;
   }>();
@@ -24621,12 +24633,13 @@ export class PixiScene {
           const ring2 = new Sprite(tex); ring2.anchor.set(0.5, 0.5);
           const trail = new Graphics(); trail.blendMode = 'add';
           const ghosts = [0, 1, 2, 3].map(() => { const g = new Sprite(tex); g.anchor.set(0.5, 0.5); g.blendMode = 'add'; g.visible = false; return g; });
-          this.L.effectLayer.addChild(trail, ...ghosts, ring1, ring2);
-          views = { ring1, ring2, spinAng: 0, spinVel: 0, lastSpinAt: now, vanishAt: null, visScale: 1, ghosts, trail };
+          const edge = new Graphics();
+          this.L.effectLayer.addChild(trail, ...ghosts, ring1, ring2, edge);
+          views = { ring1, ring2, spinAng: 0, spinVel: 0, lastSpinAt: now, vanishAt: null, visScale: 1, ghosts, trail, edge, hoopW: 0 };
           this.surielRingSprites.set(e.id, views);
         }
         // ?proj=1(段階2・§3-5d): 頭上に浮く環=体として持ち主(この敵)へ登録(環を投げる技の飛ぶ環は段階3)。
-        { const ov = this.projFrame ? this.enemies.get(e.id) : undefined; if (ov) { this.projAttach(ov, views.ring1, 'attachedArt'); this.projAttach(ov, views.ring2, 'attachedArt'); } }
+        { const ov = this.projFrame ? this.enemies.get(e.id) : undefined; if (ov) { this.projAttach(ov, views.ring1, 'attachedArt'); this.projAttach(ov, views.ring2, 'attachedArt'); this.projAttach(ov, views.edge, 'attachedArt'); } }
         views.vanishAt = null; // 再出現: 残っていた角速度から加速し直す(速度の持ち越し)
         const sdt = Math.max(0, Math.min(100, now - views.lastSpinAt));
         views.lastSpinAt = now;
@@ -24636,8 +24649,17 @@ export class PixiScene {
         const quadOn = e.bossState === 'quadring-spin' || (e.bossState === 'quadring-windup' && (sq?.lap ?? 0) > 0);
         const kSpin = 1 - Math.exp(-sdt / SPIN_TAU_MS);
         views.spinVel += ((quadOn ? SPIN_TARGET * 4 : SPIN_TARGET) - views.spinVel) * kSpin;
-        views.visScale += ((quadOn ? 1.4 : 1) - views.visScale) * kSpin;
+        views.visScale += ((quadOn ? SURIEL_QUAD_RING_VIS_SCALE : 1) - views.visScale) * kSpin;
         views.spinAng = (views.spinAng + views.spinVel * sdt) % (Math.PI * 2);
+        // 四重の金環の州(溜め・周回・硬直)の間は、回転の中心を輪の中心へ(判定=金環の位置と絵の輪を揃える)。
+        // 切り替えは時定数120msで寄せる=絵は1フレームで跳ばない(1周目の溜め0.8秒のうちに寄り切る)。
+        // 待機・薙ぎなどほかの州は画像の中心のまま(州を出ると同じ時定数で戻る)。
+        const quadState = e.bossState === 'quadring-windup' || e.bossState === 'quadring-spin' || e.bossState === 'quadring-recover';
+        views.hoopW += ((quadState ? 1 : 0) - views.hoopW) * (1 - Math.exp(-sdt / 120));
+        if (!quadState && views.hoopW < 1e-3) views.hoopW = 0;
+        const ancY = 0.5 + (SURIEL_RING_HOOP_ANCHOR_Y - 0.5) * views.hoopW;
+        views.ring1.anchor.set(0.5, ancY);
+        for (const g of views.ghosts) g.anchor.set(0.5, ancY);
         views.ring1.alpha = 1;
         views.ring2.alpha = 1;
         const spin = views.spinAng;
@@ -24662,6 +24684,18 @@ export class PixiScene {
         views.ring1.rotation = spin;
         views.ring1.visible = true;
         this.drawSurielQuadTrail(e, views, sc, gameTime);
+        // 四重の金環: 判定が生きている周回中(quadring-spin)だけ、金環の縁に細い赤(1類=判定と同じ半径・
+        // 社長指示2026-11-30「金環に当たり判定」)。周の間・溜めの間は当たらないので出さない(赤いのに当たらない、をしない)。
+        // 原点に描いて金環の位置へ置く(?proj=1 では環1本目と同じく持ち主の体の相似で写る=環の絵と重なったまま)。
+        views.edge.clear();
+        if (e.bossState === 'quadring-spin') {
+          views.edge.circle(0, 0, SURIEL_QUAD_RING_HIT_R).stroke({ width: 2, color: 0xff3b3b, alpha: 0.8 });
+          views.edge.position.set(e.ringX, e.ringY);
+          views.edge.alpha = 1;
+          views.edge.visible = true;
+        } else {
+          views.edge.visible = false;
+        }
         if (e.ring2X !== undefined && e.ring2Y !== undefined) {
           views.ring2.position.set(e.ring2X, e.ring2Y);
           views.ring2.scale.set(sc);
@@ -24689,7 +24723,7 @@ export class PixiScene {
       if (views.vanishAt === null) views.vanishAt = now;
       const vt = (now - views.vanishAt) / RING_VANISH_MS;
       if (vt >= 1) {
-        views.ring1.destroy(); views.ring2.destroy(); views.trail.destroy(); for (const g of views.ghosts) g.destroy();
+        views.ring1.destroy(); views.ring2.destroy(); views.trail.destroy(); views.edge.destroy(); for (const g of views.ghosts) g.destroy();
         this.surielRingSprites.delete(id);
         continue;
       }
@@ -24698,7 +24732,7 @@ export class PixiScene {
       views.spinVel += (0 - views.spinVel) * (1 - Math.exp(-sdt / SPIN_TAU_MS));
       views.spinAng = (views.spinAng + views.spinVel * sdt) % (Math.PI * 2);
       const fade = 1 - vt;
-      views.trail.clear(); for (const g of views.ghosts) g.visible = false;
+      views.trail.clear(); views.edge.clear(); for (const g of views.ghosts) g.visible = false;
       views.ring1.rotation = views.spinAng; views.ring1.alpha = fade;
       views.ring2.rotation = -views.spinAng; views.ring2.alpha = fade;
       // ?proj=1: 本体が消えると後掛け(体の相似)が呼ばれず world の点のまま残って跳んでいた=最後に見えた足元 F の体の相似で写し続ける
@@ -55261,7 +55295,7 @@ export class PixiScene {
     for (const o of this.bossGunMuzzleSprites.values()) o.destroy();
     for (const p of this.petalPool) p.sp.destroy();
     for (const t of this.maikoTrailPool) t.sp.destroy(); // ★慣性バッチ: 毬残像pool
-    for (const o of this.surielRingSprites.values()) { o.ring1.destroy(); o.ring2.destroy(); o.trail.destroy(); for (const g of o.ghosts) g.destroy(); }
+    for (const o of this.surielRingSprites.values()) { o.ring1.destroy(); o.ring2.destroy(); o.trail.destroy(); o.edge.destroy(); for (const g of o.ghosts) g.destroy(); }
     for (const o of this.surielSweepStreakFx.values()) o.destroy();
     for (const o of this.acrasielSpearPool.values()) o.destroy();
     this.acrasielSpearGfx.destroy();

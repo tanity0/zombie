@@ -151,10 +151,34 @@ export const surielQuadLaps = (
   ];
 };
 
-/** その周の判定に (x,y,半径r) の相手が触れているか。 */
+/** その周の帯全体(金環が通り得る道=予告の帯)に (x,y,半径r) の相手が触れているか。判定には使わない(判定は surielQuadRingHits=金環そのもの)。 */
 export const surielQuadLapHits = (lap: SurielQuadLap, x: number, y: number, r: number): boolean => {
   const dd = Math.hypot(x - lap.cx, y - lap.cy);
   return dd <= lap.outer + r && (lap.inner <= 0 || dd >= lap.inner - r);
+};
+
+/** スリィエルの金環の絵の画面上の直径(px)。描画(pixiScene.syncSurielRing)もこれを読む。 */
+export const SURIEL_RING_VIS_D = 54;
+/** 四重の金環の周回中、金環の絵を大きく見せる倍率(描画も同じ値を読む)。 */
+export const SURIEL_QUAD_RING_VIS_SCALE = 1.4;
+/**
+ * 四重の金環の当たり判定の半径=周回中の金環の絵の半径(社長指示2026-11-30「金環に当たり判定」)。
+ * 描画の赤い縁取り(1類=判定に揃える絵)も同じ値を読む。
+ */
+export const SURIEL_QUAD_RING_HIT_R = SURIEL_RING_VIS_D * SURIEL_QUAD_RING_VIS_SCALE / 2;
+
+/**
+ * 金環そのものに (x,y,半径r) の相手が触れているか。金環は1フレームに100px以上進むことがあるので、
+ * 前のフレームの位置 (ax,ay) から今の位置 (bx,by) までを結んだカプセル(半径 SURIEL_QUAD_RING_HIT_R)で見る
+ * (すり抜け防止)。1〜4周目とも同じ。
+ */
+export const surielQuadRingHits = (
+  ax: number, ay: number, bx: number, by: number, x: number, y: number, r: number,
+): boolean => {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 > 1e-9 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
+  return Math.hypot(x - (ax + dx * t), y - (ay + dy * t)) <= SURIEL_QUAD_RING_HIT_R + r;
 };
 
 /** 1周ぶんの時刻(溜めの開始=予告が出る / 判定の開始=予告が消え切る / 判定の終わり)。 */
