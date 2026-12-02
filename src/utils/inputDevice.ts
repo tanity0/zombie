@@ -21,11 +21,16 @@ export const isTouchPrimary = (): boolean => hasTouchScreen() && !hasFinePointer
  * スマホは従来どおり止める(短い辺 360〜430)。マウス/トラックパッドのある端末は従来どおり止めない。
  */
 export const TABLET_MIN_SHORT_SIDE = 600;
-export const blocksLandscape = (touchPrimary: boolean, screenShortSide: number): boolean =>
-  touchPrimary && screenShortSide < TABLET_MIN_SHORT_SIDE;
+// ★折りたたみ端末(社長実機2026-12-02): 開いた画面は四角に近いのに、Safari は短い辺を 466(画面 466×678)と伝える=
+//   短い辺だけで見るとスマホ扱いで横持ちが止まっていた(同じ端末の Chrome は止まらない)。スマホは細長い(短い辺÷長い辺が
+//   16:9 で 0.5625・それより細長い機種ばかり)ので、四角に近い(0.6 以上)画面は短い辺が小さくても止めない。
+export const PHONE_MAX_ASPECT = 0.6;
+export const blocksLandscape = (touchPrimary: boolean, screenShortSide: number, screenLongSide?: number): boolean =>
+  touchPrimary && screenShortSide < TABLET_MIN_SHORT_SIDE
+  && !(screenLongSide !== undefined && screenLongSide > 0 && screenShortSide / screenLongSide >= PHONE_MAX_ASPECT);
 export const isLandscapeBlocked = (): boolean =>
   typeof window !== 'undefined' &&
-  blocksLandscape(isTouchPrimary(), Math.min(window.screen?.width ?? 0, window.screen?.height ?? 0));
+  blocksLandscape(isTouchPrimary(), Math.min(window.screen?.width ?? 0, window.screen?.height ?? 0), Math.max(window.screen?.width ?? 0, window.screen?.height ?? 0));
 
 // ---- いま使っている操作の種類(タッチ/マウス) ----
 // タッチとマウスの両方がある端末(Surface・タブレット+マウス等)は、**最後に触れた入力**で操作層を切り替える
