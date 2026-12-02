@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6034', items: ['武器商人でサブウェポンを鍛える代金が、レベルが上がるほど高くなった']},
   { version: '0.25.6033', items: ['縮地で続けて斬れる回数に限りができた。続けられる回数はレベルが上がるほど増える']},
   { version: '0.25.6032', items: ['湖の主に弾が当たった時の白い光が控えめになり、撃ち続けても体が真っ白に塗り潰れない']},
   { version: '0.25.6031', items: [

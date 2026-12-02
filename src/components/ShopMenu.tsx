@@ -6,9 +6,7 @@ import {
   SHOP_AMMO_COST,
   shopAmmoAmount,
   AMMO_MAX,
-  SHOP_CLASS_SKILL_COST,
-  SHOP_DOG_COST,
-  SHOP_KATANA_COST,
+  subWeaponShopShelfCost, // 表示と購入は同じ1本(Lv1=100・Lv2=200・Lv3=300・社長指示2026-12-02)
   SHOP_MEDKIT_COST,
   SHOP_SUBWEAPON_SELL_VALUE,
   SHOP_VACCINE_COST,
@@ -161,7 +159,8 @@ const ShopMenu: React.FC = () => {
         // 台帳(subWeaponUpgradeNotes.ts)から出す。上限で買えない時は現在Lv表記(名前側)のまま、
         // 説明欄は短く「これ以上強化できない」。
         description: maxedForStock ? 'これ以上強化できない。' : subWeaponUpgradeNoteText(skillKey, currentLevel + 1),
-        cost: skillKey === 'dog' ? SHOP_DOG_COST : skillKey === 'katana' || skillKey === 'brawler' ? SHOP_KATANA_COST : SHOP_CLASS_SKILL_COST, // 格闘は刀と同じ値段(research/BRAWLER.md §1)
+        // 買うと何Lvになるかで値段が上がる(階段)。上限で買えない時は次の段が無いので今のLvの値段を出す。
+        cost: subWeaponShopShelfCost(skillKey, currentLevel, maxedForStock),
         disabled: maxedForStock
       };
     });

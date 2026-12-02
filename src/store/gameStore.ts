@@ -417,7 +417,7 @@ import {
   buildSummon, ALCHEMY_MAX_NORMAL, ALCHEMY_AGGRO_RANGE,
   ALCHEMY_DESPAWN_DIST, ALCHEMY_FOLLOW_GAP_PX,
   ALCHEMY_ATTACK_RANGE, ALCHEMY_ATTACK_INTERVAL_MS, ALCHEMY_RARE_SUCTION_PULL_RANGE,
-  ALCHEMY_RARE_SUCTION_MAX_TARGETS, ALCHEMY_RARE_SUCTION_SPEED, SHOP_ALCHEMY_COST,
+  ALCHEMY_RARE_SUCTION_MAX_TARGETS, ALCHEMY_RARE_SUCTION_SPEED,
   ALCHEMY_RARE_MELEE_INTERVAL_MS, ALCHEMY_RARE_MELEE_DAMAGE, ALCHEMY_RARE_SUCTION_RADIUS, ALCHEMY_CHANNEL_MS
 } from '../utils/summonUtils';
 import { resolveTreeCollision, treesInRegion, trunkRect, setTreesDisabled } from '../world/trees';
@@ -832,8 +832,9 @@ export const SHOP_AMMO_COST = 10;
 export const SHOP_AMMO_AMOUNTS: Partial<Record<AmmoType, number>> = { handgun: 25, rifle: 15 };
 export const shopAmmoAmount = (type: AmmoType, pickupAmounts: Record<AmmoType, number>): number =>
   SHOP_AMMO_AMOUNTS[type] ?? pickupAmounts[type];
-export const SHOP_DOG_COST = 100;
-export const SHOP_CLASS_SKILL_COST = 100;
+// サブウェポンの値段(基準=Lv1)と階段は utils/subWeaponShopCost.ts が正(社長指示2026-12-02)。
+export { SHOP_DOG_COST, SHOP_CLASS_SKILL_COST, SHOP_KATANA_COST, SHOP_WHIP_COST, SHOP_TURRET_COST, SHOP_SHIJIN_COST, SHOP_SAGE_STONE_COST, subWeaponShopCost, subWeaponShopShelfCost } from '../utils/subWeaponShopCost';
+import { subWeaponShopCost } from '../utils/subWeaponShopCost';
 export const SHOP_MEDKIT_COST = 50;
 export const SHOP_VACCINE_COST = 500;
 export const SHOP_SUBWEAPON_SELL_VALUE = 100; // 商人: サブウェポン換金額(1個=100s)
@@ -2406,7 +2407,6 @@ export const KATANA_FLICK_WINDOW_MS = 120;
 // 縦持ちの画面は幅が約430pxしかなく、横へ倒したスティックから同じ横へはじくと指が画面の端に近くて34pxに届かなかった。
 export const KATANA_FLICK_MIN_DIST = 20;
 export const KATANA_FLICK_MIN_SPEED = 0.9; // px/ms
-export const SHOP_KATANA_COST = 100; // TODO(刀): 仮値。商人での刀カード価格。
 
 // ---- ワイヤーアンカー(移動系サブウェポン) ------------------------------------
 // 操作: フリックでフリック方向にワイヤーを刺し、WIRE_PLANT_DELAY_MS(1秒)後にその地点へ自動で
@@ -2633,10 +2633,6 @@ export const HURRICANE_TICK_MS = 60;                             // 吸引tick�
 // 鞭ハリケーンも死神と同様、巻き込んだ敵へ周期ダメージ(吸引で寄せた敵を削る)。
 export const HURRICANE_DAMAGE = 10;                              // 1回のAoEダメージ(死神 ALCHEMY_RARE_MELEE_DAMAGE と同値)
 export const HURRICANE_DAMAGE_INTERVAL_MS = 500;                 // ダメージ周期(死神と同じ0.5秒)
-export const SHOP_WHIP_COST = 100;                               // TODO(鞭): 商人での鞭カード価格
-export const SHOP_TURRET_COST = 100;                             // TODO(自動タレット): 仮値。商人でのタレットカード価格
-export const SHOP_SHIJIN_COST = 100;                             // TODO(四神舞): 仮値。商人での四神舞カード価格
-export const SHOP_SAGE_STONE_COST = 100;                         // 賢者の石: 100s(仕様確定)。錬金術Lv3で武器商人に並ぶ特殊枠サブ価格
 
 export const hasWhip = (player: Player): boolean => player.subWeapons.includes('whip');
 // 鞭モード = 鞭所持 かつ 刀モードでない(刀優先)。取得段階で排他だが二重防御。
@@ -21349,9 +21345,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
 
       const subWeaponKey = key === 'dog' ? 'dog' : classSubWeaponFor(state.player.characterClass);
-      const cost = key === 'dog' ? SHOP_DOG_COST : SHOP_CLASS_SKILL_COST;
       const currentLevel = state.player.subWeaponLevels[subWeaponKey] ?? 0;
       if (currentLevel >= 3) return {};
+      const cost = subWeaponShopCost(subWeaponKey, currentLevel + 1); // Lv1=100・Lv2=200・Lv3=300(社長指示2026-12-02)
       const result = spend(cost, applySubWeaponCard(state.player, subWeaponKey));
       if ('player' in result && result.player) {
         const sageUnlock = maybeUnlockSageStone(result.player as Player, state.unlockedShopSkillCards);
@@ -21412,7 +21408,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       const unlockedLevel = Math.max(0, Math.min(3, state.unlockedShopSkillCards[key] ?? 0));
       const currentLevel = state.player.subWeaponLevels[key] ?? 0;
       if (unlockedLevel <= 0 || currentLevel >= unlockedLevel || currentLevel >= 3) return {};
-      const cost = key === 'dog' ? SHOP_DOG_COST : key === 'katana' || key === 'brawler' ? SHOP_KATANA_COST : key === 'whip' ? SHOP_WHIP_COST : key === 'alchemy' ? SHOP_ALCHEMY_COST : key === 'turret' ? SHOP_TURRET_COST : key === 'shijin' ? SHOP_SHIJIN_COST : key === 'sage-stone' ? SHOP_SAGE_STONE_COST : SHOP_CLASS_SKILL_COST;
+      const cost = subWeaponShopCost(key, currentLevel + 1); // 表示(ShopMenu)と同じ1本。Lv1=100・Lv2=200・Lv3=300(社長指示2026-12-02)
       if (state.player.straps < cost) return {};
       purchased = true;
       purchaseCost = cost;
