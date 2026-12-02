@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { playSfx } from '../audio/audioManager';
 import './pageHeader.css';
 
@@ -11,18 +11,43 @@ import './pageHeader.css';
 // - 音のボタンは置かない(作戦室の下段・オプション・一時停止に在る)。
 
 /** 左の戻る(見出しの外で使う時=入れ子の一覧へ戻る等も、同じ形・同じ動き)。 */
-export const BackButton: React.FC<{ onBack: () => void; label?: string; className?: string }> = ({ onBack, label = '戻る', className }) => (
-  <button
-    type="button"
-    className={`page-hdr-back${className ? ` ${className}` : ''}`}
-    aria-label={label}
-    data-nav-back
-    onClick={() => { playSfx('ui-back'); onBack(); }}
-  >
-    <span className="page-hdr-chev" aria-hidden><i /></span>
-    <span className="page-hdr-label">{label}</span>
-  </button>
-);
+// ★指で押した時は「指を離した瞬間」に戻る(社長報告2026-12-02「横持ちの戻るが反応しない」)。
+//   実機の記録(?tapdebug=1)で、指の押す/離すは「戻る」に届いているのに、ブラウザが最後のクリックを出していなかった
+//   (iPhone 系の Safari・横持ち。押した間の沈み込みの動きがある部品で起きる)。クリック待ちをやめ、指が離れた所が
+//   ボタンの上で、ほとんど動いていなければ(=なぞってスクロールしたのではない)その場で戻る。
+//   離した時に preventDefault=後から来るクリックを止める(戻った先の画面の同じ位置を二度押ししない)。
+//   マウス・キー・パッド(menuNav の .click())は従来どおり onClick。
+const TAP_SLOP_PX = 12;
+export const BackButton: React.FC<{ onBack: () => void; label?: string; className?: string }> = ({ onBack, label = '戻る', className }) => {
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const firedAt = useRef(0);
+  const fire = () => { playSfx('ui-back'); onBack(); };
+  return (
+    <button
+      type="button"
+      className={`page-hdr-back${className ? ` ${className}` : ''}`}
+      aria-label={label}
+      data-nav-back
+      onTouchStart={e => { const t = e.touches[0]; start.current = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY } : null; }}
+      onTouchCancel={() => { start.current = null; }}
+      onTouchEnd={e => {
+        const s = start.current; start.current = null;
+        const t = e.changedTouches[0];
+        if (!s || !t) return;
+        if (Math.hypot(t.clientX - s.x, t.clientY - s.y) > TAP_SLOP_PX) return; // なぞった=押していない
+        const r = e.currentTarget.getBoundingClientRect();
+        if (t.clientX < r.left || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom) return; // ボタンの外で離した
+        if (e.cancelable) e.preventDefault(); // 後から来るクリックを止める
+        firedAt.current = performance.now();
+        fire();
+      }}
+      onClick={() => { if (performance.now() - firedAt.current < 700) return; fire(); }} // 止め損ねたクリックで二度戻らない
+    >
+      <span className="page-hdr-chev" aria-hidden><i /></span>
+      <span className="page-hdr-label">{label}</span>
+    </button>
+  );
+};
 
 const PageHeader: React.FC<{
   title: string;
