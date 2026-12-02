@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6039', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6038', items: [
     '水上に出た湖の主と、水面から伸びた触手の根元に体がぶつかるようになり、すり抜けて重ならない',
     '触手を近接で続けて叩くと、湖の主がたまらず浮かび上がる。一度浮かせると、しばらくは同じ手が効かない',

@@ -52,6 +52,7 @@ import { installGamepad } from './utils/gamepad';
 import { flushTimeAlive } from './utils/timeAliveSync';
 import NavCursor from './components/NavCursor';
 import NavPrompt from './components/NavPrompt';
+import TapDebug from './components/TapDebug';
 
 const LOADING_MIN_MS = 650;
 
@@ -849,6 +850,8 @@ function App({ playingOverlay, bare = false, onExternalStart }: AppProps = {}) {
       {/* メニュー操作のカーソルと案内(research/MENU_NAV.md)。キー/パッドを触った時(html.kbnav)だけ描く=スマホでは何も出ない。 */}
       <NavCursor />
       <NavPrompt />
+      {/* 調査用: ?tapdebug=1 の時だけ、指の合図の行き先を左下に出す(社長報告2026-12-02 横持ちの戻る)。 */}
+      <TapDebug />
     </div>
     </HudScaleProvider>
   );
