@@ -449,7 +449,7 @@ const ZOOM_OVERSCAN = 1 / ZOOM_MIN_ABS; // ★一番引いた時(巨大ボス遠
 import { LAB_BOUNDS, LAB_OUTER_BOUNDS, LAB_WALLS, LAB_DOORS, LAB_BUTTON, LAB_GOAL_TRIGGER, LAB_ROOMS } from '../world/labMap';
 import {
   isCorpse, // ★死体は投影影を落とさない(v0.25.3933)
-  getEnemyColor, isHiddenBoss, isGate2AngelBoss, isBossType, isBountyType, isPumpkinTier, isLabCrawlerProxyType,
+  getEnemyColor, isHiddenBoss, isHiddenBossClass, enemyRangeRect, isGate2AngelBoss, isBossType, isBountyType, isPumpkinTier, isLabCrawlerProxyType,
   isReaperFamily, isHangedman, getEnemyFireProfile, // (getEnemyFireProfile=E21 凝視の射線の半幅) PACING_PUZZLE.md §14-4(新死神): 型名ベタ書きの集約述語
 } from '../utils/enemyUtils';
 import { recoilKickOffset, killChainEdgeEnvelope } from '../utils/combatFeel';
@@ -625,7 +625,7 @@ import { TREE_VISUAL_SCALE, TREE_BOX_W, TREE_BOX_H, LEAFY_TREE_SKINS, STAGE3_TRE
 import { cityPropsInRegion, cityPropDef, STAGE_PROPS, CITY_ZONE } from '../world/cityProps';
 import { forestFlowersInRegion, FLOWER_ZONE, FLOWER_DISPLAY_H } from '../world/forestDecor';
 import { WeatherWetLayer, type WetActor, type WetLake, type WetLandscape, type WetLight, type WetTree } from './weatherWet';
-import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields, type LakeLordPhase, LAKE_SPLASH_RISE, LAKE_SPLASH_SWIM, LAKE_SPLASH_DIVE, LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES, LAKE_SPLASH_FRAME_MS, LAKE_SPLASH_W, LAKE_SPLASH_UPPER_MULT, LAKE_SPLASH_DASH_MULT, lakeLordSplashOnPhase, lakeSplashSwimLook, lakeLordStillOnSurface, type LakeSplashOneShot, LAKE_LORD_SWIM_ALPHA } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
+import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields, type LakeLordPhase, LAKE_SPLASH_RISE, LAKE_SPLASH_SWIM, LAKE_SPLASH_DIVE, LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES, LAKE_SPLASH_FRAME_MS, LAKE_SPLASH_W, LAKE_SPLASH_UPPER_MULT, LAKE_SPLASH_DASH_MULT, lakeLordSplashOnPhase, lakeSplashSwimLook, lakeLordStillOnSurface, type LakeSplashOneShot } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
 import { mimirLaserFill01 as lakeJetFill01 } from '../utils/mimirLaserTrack';
 import { lakeClearingNow, lakeSinkStartMs, lakeSinkK, LAKE_SINK_MS } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
 import { treesSunkByLake } from '../world/trees';
@@ -32935,7 +32935,7 @@ export class PixiScene {
     // 以後は SHOW_HITBOX_STRIP=true にした時だけ全敵ぶんが出る(開発用)。
     if (SHOW_HITBOX_STRIP) {
       const pulse = 0.5 + 0.5 * Math.sin(now / 280);
-      const hb = isHiddenBoss(e.type) ? { x: e.x, y: e.y, width: e.width, height: e.height } : enemyHitStrip(e);
+      const hb = enemyRangeRect(e); // 当たりと同じ出どころ(裏ボスの区分=生の帯・水上の湖の主も / 他=enemyHitStrip)
       r.rect(hb.x, hb.y, hb.width, hb.height).fill({ color: 0xf97316, alpha: 0.07 + 0.04 * pulse });
       r.rect(hb.x, hb.y, hb.width, hb.height).stroke({ width: 2, color: 0xfb923c, alpha: 0.3 + 0.1 * pulse });
     } else if ((BOSS_HITBOX_HINT_ENABLED || useGameStore.getState().bossMaker.showHitbox) && isBossType(e.type)) {
@@ -32943,7 +32943,7 @@ export class PixiScene {
       //  ①ボスメーカーの「判定」トグルON ②`?bosshitbox=1` の2つだけ=**開発用**。
       // 判定枠は**当たり判定と同じ出どころ**(裏ボス=生AABB / 他=enemyHitStrip)を使うので
       // 「見えている枠=判定」が厳密に一致する(分類①の掟)。
-      const hb = isHiddenBoss(e.type) ? { x: e.x, y: e.y, width: e.width, height: e.height } : enemyHitStrip(e);
+      const hb = enemyRangeRect(e); // 当たりと同じ出どころ(裏ボスの区分=生の帯・水上の湖の主も / 他=enemyHitStrip)
       const pl = useGameStore.getState().player;
       const px = pl.x + pl.width / 2, py = pl.y + pl.height / 2;
       // プレイヤー中心→判定帯の最近点(=gameplay側 enemyMeleeDist と同じ幾何)。
@@ -39677,7 +39677,7 @@ export class PixiScene {
     // ★量と連動(2026-09-17・跳ね/フラッシュと同じ1つの数)。
     const hitT = Math.max(0, 1 - (now - e.lastHit) / ENEMY_HIT_LIGHT_MS) * flashMul(enemyHitReaction(e));
     // PACING_PUZZLE.md §9-7#1(pixiSceneのカリング保護対象の光): driller はpumpkinと同格。
-    const boss = isPumpkinTier(e.type) || e.type === 'giantbat' || isReaperFamily(e.type) || e.type === 'hunter' || isHiddenBoss(e.type);
+    const boss = isPumpkinTier(e.type) || e.type === 'giantbat' || isReaperFamily(e.type) || e.type === 'hunter' || isHiddenBossClass(e.type); // 湖の主も裏ボスの区分(光を間引かない)
     if (this.enemyCount >= ENEMY_LIGHT_CULL_COUNT && !boss && hitT <= 0) {
       view.light.visible = false;
       return;
@@ -51084,11 +51084,15 @@ export class PixiScene {
         } else {
           const v = ll.swimV ?? { vx: 0, vy: 0 };
           const look = lakeSplashSwimLook(Math.hypot(v.vx, v.vy));
-          // 泳ぐ姿の濃さに付いていく(浮上と入れ替わる所・潜り切る前は姿と一緒に薄れる)。
-          alpha = look.alpha * Math.min(1, lakeLordSwimLook(ll, gameTime).alpha / LAKE_LORD_SWIM_ALPHA); rate = look.rate;
+          // ★起点=触手の根元(水面の切り口)(社長指示2026-12-02「波の位置だけど、触覚の根本が起点になってないとおかしい」)。
+          //   水面を割って出ているのは触手=泳ぐ姿の足元(水の下)ではない。根元は制御がばねで頭へ付けた ll.tentRoot(syncLakeLordTentacle の錨と同じ点)。
+          //   濃さは触手の出ている量(引っ込める・出す慣性に付いていく)× 触手が見えているか(立ち絵が見えている間・突き上げで潜っている間は0)。
+          //   向きは泳ぐ姿の進む向きのまま。
+          const tl = lakeLordTentLook(ll, gameTime, lakeLordSeed(e.id));
+          alpha = look.alpha * tl.surf * lakeLordTentAlpha(ll, gameTime, lakeLordSeed(e.id)); rate = look.rate;
           face = ll.swimFace ?? 1;
-          const b = ll.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
-          wx = b.x; wy = b.y + LAKE_LORD_HIT_H / 2;
+          const r0 = ll.tentRoot ?? { x: ll.tentacles[0]?.x ?? e.x + e.width / 2, y: ll.tentacles[0]?.y ?? e.y + e.height };
+          wx = r0.x; wy = r0.y;
         }
         this.lakeSplashWaveF = (this.lakeSplashWaveF + (dtMs / LAKE_SPLASH_FRAME_MS.swim) * rate) % LAKE_SPLASH_FRAMES.swim;
         // 絵は左向き=右へ進む時は左右を返す。

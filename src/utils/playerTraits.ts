@@ -39,7 +39,7 @@ import {
 } from './meleeSpacing';
 import { bitePhaseOf, isBiteSubject } from './enemyBite';
 import { isBiteExemptType } from './enemyUtils';
-import { isHiddenBoss, enemyRangeRect } from './enemyUtils';
+import { usesRawHitBand, enemyRangeRect } from './enemyUtils';
 import { enemyHitStrip } from '../pixi/renderSpec';
 import {
   createMoveReactionState, stepMoveReactions, markMoveReactionCounter, markMoveReactionHit,
@@ -600,7 +600,7 @@ const distBucketsToHist = (buckets: readonly number[]): MicroHistDist | undefine
 // store非依存を保つため gameStore.ts からは import せず、その式が使っている pure な部品
 // (enemyHitStrip/isHiddenBoss)だけを直接使う。
 const bossBandDist = (px: number, py: number, e: Enemy): number => {
-  const r = isHiddenBoss(e.type) ? { x: e.x, y: e.y, width: e.width, height: e.height } : enemyHitStrip(e);
+  const r = usesRawHitBand(e) ? { x: e.x, y: e.y, width: e.width, height: e.height } : enemyHitStrip(e);
   const nx = Math.max(r.x, Math.min(px, r.x + r.width));
   const ny = Math.max(r.y, Math.min(py, r.y + r.height));
   return Math.hypot(px - nx, py - ny);

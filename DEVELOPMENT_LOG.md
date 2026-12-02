@@ -1,5 +1,17 @@
 # Development Log
 
+## v0.25.6035 — 湖の主を裏ボスの区分へ・浮上は背後側優先・泳ぐ波は触手の根元から【2026-12-02 15:56 JST】
+- 社長指示「扱い裏ボスでいいです。裏ボスの仕様に併せてください」「飛び出てくる時できるだけプレイヤーの裏の位置を意識」「波の位置…触手の根本が起点」。実装=opusサブエージェント(worktree)、検収=設計チャット(画を目視)。
+- 区分: `isHiddenBossClass`(裏ボス12体+湖の主)を新設し、区分の仕様を付ける箇所だけ切替。`isHiddenBoss` 自体は変えない(裏ボス専用の描画枝・共有の透け値・拠点の一撃陥落まで付くため)。
+  - 付けた: 当たり=生の帯(`usesRawHitBand`・水上の間のみ。160×56=絵比 幅0.37/高0.14)/盾すり抜け/盾への接触10・突進30・弾10/ノックバック無効/画面内で時間死神の抽選停止/護衛から見た強敵/光を間引かない/汎用発砲から除外/年表(初討伐)。
+  - 湖の主の作りを優先(据え置き): 透けの値・交戦/カットイン・突進の型・接触0・描画・HPバー・カメラ・報酬。
+  - ★社長判断待ち(止めた): ①体勢値90→120(裏ボス4体は120) ②体力を裏ボスの固定表へ移すか ③練習の棚・ボスラッシュ・ボスメーカーへ入れるか(画面の追加)。
+- 浮上の位置: 純関数 `lakeLordSurfaceSpot`/`lakeLordSurfaceSide`(奥→横→手前・距離280px)。浮上の時だけ足元の上限を「地平線から236px+絵の上端が画面内」に緩和(ステージ4縦持ちの実測値。画面構成の作り直し後に再確認が要る)。奥の割合: 本編ヘッドレス 25%→100%(n=4/3)、模擬150秒×4本 0%→67%。
+- 泳ぐ波(lake-splash-swim)の起点を泳ぐ姿の足元→触手の根元(ばね追従後の錨)へ。濃さ=触手の出ている量×可視。
+- 気づき(未対応): 制御の触手の輪(`spawnRing`)は疑似餌の足元起点で、根元と約72px ずれる。
+- 検証: typecheck/lint 0、関連テスト(lakeLordScript・brawlerGuard)164件通過、サブエージェント側で20ファイル731件通過。画: 浮上が奥側・触手根元の波を目視。
+- 変更: src/hooks/useGameLoop.ts, src/pixi/pixiScene.ts, src/store/gameStore.ts, src/utils/{collisionUtils,combatTick,enemyUtils,escortAdvance,lakeLordScript,lakeLordScript.test,lakeLordTick,playerTraits}.ts, package.json, src/data/changelog.ts, DEVELOPMENT_LOG.md
+
 ## v0.25.6034 — 武器商人のサブウェポン強化の値段を階段に(100→200→300)【2026-12-02 13:19 JST】
 - 社長「武器商人のレベル2以降の値段を階段にして」→裁定 Lv1=100・Lv2=200・Lv3=300(推薦)。
 - 新規 `src/utils/subWeaponShopCost.ts`: `subWeaponShopCost(key, nextLevel)`=基準×1/2/3、`subWeaponShopShelfCost`(棚=次の段・上限は今のLvの値段)、基準の振り分け(全部100)。定数は gameStore から移して再 export。

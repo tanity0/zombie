@@ -359,6 +359,7 @@ import {
   getEnemySpawnInterval,
   isBossType,
   isHiddenBoss,
+  isHiddenBossClass,
   spawnEnemyAt,
   spawnEnemyAtWithTier,
   ENEMY_STATS,
@@ -805,14 +806,15 @@ const SHIELD_HP_BY_LEVEL = [0, 10, 30, 60];  // 耐久(Lv1/2/3)。被ダメー�
 // 盾への被ダメージ表(社長指定)。接触は SHIELD_HIT_INTERVAL_MS ごとに1回・状態(突進/ジャンプ)で増える。
 // 犬(werewolf/lab-zombie-2): 通常5/ダッシュ(charge)10。パンプキン: 通常10/ジャンプ30。
 // 城ボス(giantbat)・死神(reaper)・裏ボス: 通常10/ダッシュ(charge)30/ジャンプ30、弾1発=10。その他雑魚=通常1。
-const shieldContactDamage = (enemy: { type: EnemyType; aiPhase?: string; bossState?: string }): number => {
+const shieldContactDamage = (enemy: { type: EnemyType; aiPhase?: string; bossState?: string; lakeLord?: { phase: string } }): number => {
   const t = enemy.type;
   if (t === 'werewolf' || t === 'lab-zombie-2') return enemy.aiPhase === 'charge' ? 10 : 5;
   // PACING_PUZZLE.md §9-7#1(盾への接触ダメージ表): driller はpumpkinと同格(jump相当の技を
   // 持たないため常に10。パンプキンのジャンプ着地分岐はdrillerには効かない=無害)。
   if (isPumpkinTier(t)) return enemy.aiPhase === 'jump' ? 30 : 10;
-  if (t === 'giantbat' || isReaperFamily(t) || isHiddenBoss(t)) {
+  if (t === 'giantbat' || isReaperFamily(t) || isHiddenBossClass(t)) {
     if (isHiddenBoss(t)) return enemy.bossState === 'dash' ? 30 : 10; // 裏ボスは bossState で突進判定
+    if (isHiddenBossClass(t)) return enemy.lakeLord?.phase === 'dash' ? 30 : 10; // 湖の主(裏ボスの区分・社長指示2026-12-02)は自分の段で突進判定
     if (enemy.aiPhase === 'jump' || enemy.aiPhase === 'charge') return 30;
     return 10;
   }
@@ -820,7 +822,7 @@ const shieldContactDamage = (enemy: { type: EnemyType; aiPhase?: string; bossSta
 };
 // 敵弾が盾に当たった時の被ダメージ。城ボス/死神/裏ボスの弾は10、その他は1。
 const shieldBulletDamage = (ownerType?: EnemyType): number =>
-  (ownerType === 'giantbat' || (ownerType !== undefined && isReaperFamily(ownerType)) || (ownerType !== undefined && isHiddenBoss(ownerType))) ? 10 : 1;
+  (ownerType === 'giantbat' || (ownerType !== undefined && isReaperFamily(ownerType)) || (ownerType !== undefined && isHiddenBossClass(ownerType))) ? 10 : 1;
 const SHIELD_PLACE_DISTANCE = 34;            // プレイヤー中心から設置足元までの距離
 // 当たり判定は木と同じく「下部のみ」の小さなフットプリント(敵もプレイヤーも貫通不可)。
 // スプライトはこの足元から上へ伸びる。絵に合わせた範囲。実機で微調整(TODO)。
@@ -7182,7 +7184,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // 裏ボスが画面内に居る間は「時間死神」の抽選を止める(距離死神は不変・社長指示)。
           // 画面内 ≒ プレイヤー中心(カメラ追従)±半画面+マージン。
           const reaperGB = useGameStore.getState().gameBounds;
-          const hiddenBossOnScreen = liveEnemies.some(e => isHiddenBoss(e.type)
+          const hiddenBossOnScreen = liveEnemies.some(e => isHiddenBossClass(e.type) // 湖の主も裏ボスの区分(社長指示2026-12-02)
             && Math.abs((e.x + e.width / 2) - pcx) <= reaperGB.width / 2 + BOSS_SCREEN_MARGIN
             && Math.abs((e.y + e.height / 2) - pcy) <= reaperGB.height / 2 + BOSS_SCREEN_MARGIN);
           // 討伐/消滅 → クールダウン(リスク0へ。深奥に居続ければまた溜まる)。
@@ -17263,7 +17265,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             const toKnockback: { id: string; dx: number; dy: number }[] = [];
             const movedEnemies = sstate.enemies.map(enemy => {
               // 死神/裏ボスは物理ブロックされず「すり抜け」るが、接触ダメージ(表)は盾に与える。
-              const passesThrough = isReaperFamily(enemy.type) || isHiddenBoss(enemy.type);
+              const passesThrough = isReaperFamily(enemy.type) || isHiddenBossClass(enemy.type); // 湖の主も裏ボスの区分(位置は湖の主の制御が書く)
               const ebox = { x: enemy.x, y: enemy.y, width: enemy.width, height: enemy.height };
               let touched = false;
               for (const s of shieldRects) {

@@ -1,5 +1,5 @@
 import type { ActiveEventKind, Enemy, EnemyType, EscortSoldier } from '../types/game';
-import { isHiddenBoss, isPumpkinTier, isReaperFamily } from './enemyUtils';
+import { isHiddenBossClass, isPumpkinTier, isReaperFamily } from './enemyUtils';
 
 // PACING_PUZZLE.md §17-14: ウェルカム(輪)が開いている間、護衛NPCは出撃地点から前進しない。
 // 輪が閉じた瞬間(kind !== 'welcome')から従来どおり前進を始める(=出陣)。新しいフラグは作らず
@@ -53,7 +53,8 @@ const REAR_ENTER_COS = -FRONT_ENTER_COS;
 const REAR_EXIT_COS = -FRONT_EXIT_COS;
 
 export const isEscortStrongEnemy = (type: EnemyType): boolean =>
-  isHiddenBoss(type) || isPumpkinTier(type) || type === 'giantbat' || isReaperFamily(type) ||
+  isHiddenBossClass(type) || isPumpkinTier(type) || // 湖の主も裏ボスの区分(社長指示2026-12-02)
+  type === 'giantbat' || isReaperFamily(type) ||
   type === 'lab-zombie-3' || type === 'hunter';
 
 const enemyCenterDist2 = (x: number, y: number, enemy: Enemy): number => {

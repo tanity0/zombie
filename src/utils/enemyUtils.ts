@@ -16,7 +16,7 @@ import { enemyHitStrip } from '../pixi/renderSpec';
 import { worldDist } from '../config/worldScale'; // 世界の距離スケール(v0.25.4293)
 import { getProjGameView, projGameSpawnRect } from './projGameView'; // ?proj=1 段階6(★#36・§3-9o ア)
 import { PROJ_GAME_SPAWN } from './projFlag';
-import { lakeLordHidden } from './lakeLordScript'; // 湖の主が触手ごと潜っている間は何も通らない(research/LAKE_LORD.md)
+import { lakeLordHidden, lakeLordBodyExposed } from './lakeLordScript'; // 湖の主が触手ごと潜っている間は何も通らない(research/LAKE_LORD.md)
 import { isJormBurrowState } from './jormBurrow'; // ★ヨルムンガルドの潜行中(潜る・地中・出現)は何も通らない
 
 // 固定ビュー矩形からの「画面外」バンド(px・社長指示Bで具体値決め直し)。全辺一律で「画面端から○px外」を意味する。
@@ -287,9 +287,29 @@ export const isHiddenBoss = (t: EnemyType): boolean => t === 'mimir' || t === 'j
  * 近接(`gameStore.enemyMeleeDist`)も銃(`aimEnemyDist2`)もここを見る=**測る相手が1つ**になる。
  */
 export const enemyRangeRect = (e: Enemy): { x: number; y: number; width: number; height: number } =>
-  isHiddenBoss(e.type)
+  usesRawHitBand(e)
     ? { x: e.x, y: e.y, width: e.width, height: e.height }
     : enemyHitStrip(e);
+
+/**
+ * ★裏ボスの区分(社長指示2026-12-02「扱い裏ボスでいいです。裏ボスの仕様に併せてください」)。
+ * isHiddenBoss(専用の制御が座標を書く12体)+湖の主。区分の仕様(当たりは生の帯・盾をすり抜ける・
+ * 盾への接触10/突進30・弾10・ノックバックしない・時間死神を止める・護衛の強敵・光を間引かない・
+ * 年表・汎用の発砲から外す)を付ける所はこの述語を読む。
+ * ★isHiddenBoss 自体へは入れない: そちらは「裏ボスの描画の枝(bossFixed)・共有の透け bossBehindAlpha・
+ *   拠点の一撃陥落」等の湖の主の作り(水面の切り取り・潜行・湖の中だけ)と衝突する所も読んでいるため。
+ */
+export const isHiddenBossClass = (t: EnemyType): boolean => isHiddenBoss(t) || isLakeLord(t);
+
+/**
+ * 当たりが「生の帯」(e.x/y/width/height=ENEMY_STATS の w×h)そのものの敵か(裏ボスの決め方)。
+ * それ以外は足元の帯(enemyHitStrip=絵の幅×0.55・高さ×0.5)。
+ * 湖の主は**本体が水上に居る間だけ**生の帯(本体の帯=LAKE_LORD_HIT_W×H・絵の足元の帯)。潜っている間の触手は今までどおり
+ * enemyHitStrip(触手の絵に合わせた帯・ダメージ0.5倍)。
+ */
+export const usesRawHitBand = (e: Pick<Enemy, 'type'> & { lakeLord?: { phase: Parameters<typeof lakeLordBodyExposed>[0] } }): boolean =>
+  isHiddenBoss(e.type)
+  || (isLakeLord(e.type) && e.lakeLord !== undefined && (lakeLordBodyExposed(e.lakeLord.phase) || lakeLordHidden(e.lakeLord.phase)));
 
 // 銃の照準/射程ゲート用の二乗距離(v0.25.2567でweaponUtils.aimDist2の中身をここへ移設=正本)。
 // プレイヤー(weaponUtils)と守護霊(ghostDriver)が**同じこの1本**を使う

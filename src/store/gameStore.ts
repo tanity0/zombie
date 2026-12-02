@@ -243,7 +243,7 @@ import type { AstroThrowEntry, AstroScatterPiece } from '../utils/astroScript'; 
 import type { WraithGrowth } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md §9
 import { isWraithForced } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md §17
 import { clearWraithGraves, resolveWraithGraveCollision } from '../world/wraithGraves';
-import { isBossType, isTrueBossType, isHiddenBoss, usesBossCrit, resistsChipKnockback, enemyRangeRect, getsDramaticDeath, getsDeathAttention, getEnemyColor, resolveEnemyTarget, spawnEnemyAt, areaIndexForPos, OFFSCREEN_RECYCLE_MARGIN, getEnemyBaseSpeed, setCorridorSpawn, setAreaDistanceScale, createEnemyProjectile, isFinalBossKill, isCorpse, isUntouchable, corpseEligible, isBountyType, isGuardianPhantom, isMutantHero, isLibertyBearer, isMutantAstro, isMutantWraith, isLakeLord, isBodyWallBoss, isHordeFollower, isArenaSweepProtected, setStageDifficultyMults, isPumpkinTier, isBiteExemptType, isReaperFamily, isTerminalReaper, isGate2AngelBoss, isHangedman, AREA_THRESHOLDS, pickNearestTarget, isEscortAggroMob, isLabCrawlerProxyType, blastAnchorOf } from '../utils/enemyUtils';
+import { isBossType, isTrueBossType, isHiddenBoss, isHiddenBossClass, usesBossCrit, resistsChipKnockback, enemyRangeRect, getsDramaticDeath, getsDeathAttention, getEnemyColor, resolveEnemyTarget, spawnEnemyAt, areaIndexForPos, OFFSCREEN_RECYCLE_MARGIN, getEnemyBaseSpeed, setCorridorSpawn, setAreaDistanceScale, createEnemyProjectile, isFinalBossKill, isCorpse, isUntouchable, corpseEligible, isBountyType, isGuardianPhantom, isMutantHero, isLibertyBearer, isMutantAstro, isMutantWraith, isLakeLord, isBodyWallBoss, isHordeFollower, isArenaSweepProtected, setStageDifficultyMults, isPumpkinTier, isBiteExemptType, isReaperFamily, isTerminalReaper, isGate2AngelBoss, isHangedman, AREA_THRESHOLDS, pickNearestTarget, isEscortAggroMob, isLabCrawlerProxyType, blastAnchorOf } from '../utils/enemyUtils';
 import { lakeLordDamageMult, lakeLordHidden, LAKE_LAUNCH_FALL_MOVE, lakeLordCorpseBox } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md): 触手は0.5倍・潜っている間は当たらない・打ち上げの落下
 import { isJormBurrowState } from '../utils/jormBurrow'; // ★ヨルムンガルドの潜行中は何も通らない(damageEnemy の入口)
 // 二人組クエストv2(EVENT_QUEST_DESIGN.md §2-3・B2): 出現位置のジオメトリ(純関数)+賞金首の索敵圏既定値。
@@ -9406,7 +9406,7 @@ const triggerDramaticDeath = (get: () => GameState, enemy: Enemy, x: number, y: 
   // 現状 isHiddenBoss/giantbat/hunter のどれにも当たらないので既に載らないが、明示で止めておく
   // (将来 isHiddenBoss 等の構成が変わった時に黙って混入しないための1行)。
   if (!glenForm1Kill && !isGuardianPhantom(enemy.type)
-    && (isHiddenBoss(enemy.type) || enemy.type === 'giantbat' || enemy.type === 'hunter')) {
+    && (isHiddenBossClass(enemy.type) || enemy.type === 'giantbat' || enemy.type === 'hunter')) { // 湖の主も裏ボスの区分=年表に載る(社長指示2026-12-02)
     // 年表フレーズ(社長指示v0.25.1658→1659で動詞は「討伐」に統一):
     //  ・城ボス(giantbat=各ステージのストーリーボス・固有名なし)→「ストーリーボスを討伐」。
     //  ・固有名持ち(天使/裏ボス)は「CODE:◯◯を討伐」(§6.20 M45)。「天使」等の種族接頭辞は
@@ -17869,7 +17869,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         // 重い敵/ボス/すり抜け勢はノックバック無効(既存のシールド等と同じ慣例)。
         // PACING_PUZZLE.md §9-7#1(ノックバック免除): driller はpumpkinと同格=isPumpkinTier経由で共有。
         const knockbackImmune = e.type === 'giantbat' || isPumpkinTier(e.type)
-          || isReaperFamily(e.type) || isHiddenBoss(e.type);
+          || isReaperFamily(e.type) || isHiddenBossClass(e.type); // 湖の主も裏ボスの区分(社長指示2026-12-02)
         if (!killed && !knockbackImmune) {
           const nrm = Math.max(0.001, dist);
           // エクスプローダー覚醒(Lv3): 爆発KB距離×1.5(v0.25.3300)。

@@ -33,7 +33,7 @@ import { counterClashPoint } from './counterClash';
 import { GLOW_R_L, GLOW_R_S } from './glowTiers';
 import type { SfxKey } from '../audio/audioManager';
 import {
-  isBossType, isHiddenBoss, isBountyType, resolveEnemyTarget, getEnemyFireProfile, createEnemyProjectile, isCorpse,
+  isBossType, isHiddenBoss, isHiddenBossClass, isBountyType, resolveEnemyTarget, getEnemyFireProfile, createEnemyProjectile, isCorpse,
   isGuardianPhantom, isBiteExemptType, isHangedman, isTerminalReaper, isReaperFamily, isTrueBossType, isMutantHero, isPumpkinTier, isLabCrawlerProxyType,
 } from './enemyUtils';
 // PACING_PUZZLE.md §14-4-8/8b(神付き): ?rp2kami=/?rp2kamims=(判定側=生URLSearchParams・中12の作法)。
@@ -909,7 +909,7 @@ export const applyEnemyFire = (now: number): void => {
     // KILL吹き飛び(死体・SKILL_BUILD_REDESIGN.md §26-2-2): 死体は発砲しない。
     if (isCorpse(enemy)) return;
     // 裏ボスの発砲(3連発/全方位16発)は専用コントローラが直接撃つので汎用ループからは除外。
-    if (isHiddenBoss(enemy.type)) return;
+    if (isHiddenBossClass(enemy.type)) return; // 湖の主(裏ボスの区分)も自分の制御が撃つ
     // M51: 新スクリプト有効時の giantbat は咆哮弾(g-bolt-*)を自前で発射する(gameStore.ts の
     // giantBoltFires 経路)。この汎用ゲート(旧: 無予告で3秒おきに自動発砲)は完全に無効化する
     // (`?giantscript=0` の時だけ旧経路のこのチェックへ戻る=フォールバック)。

@@ -13,7 +13,12 @@ import {
   lakeLordCameraSubject, lakeLordCameraFrame, lakeLordWideZoom, LAKE_LORD_SWIM_FRAME_W, LAKE_LORD_SWIM_FRAME_H, LAKE_LORD_SWIM_PX,
   LAKE_LORD_STAND_ART_W, LAKE_LORD_STAND_ART_H, lakeLordStandAlpha, lakeLordTentAlpha, lakeLordTentWanted, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_FX_OUT_MS, LAKE_LORD_MAEL_ACTIVE_MS,
   type LakeLordFields,
+  lakeLordSurfaceSpot, lakeLordSurfaceSide, LAKE_LORD_SURFACE_DIST_PX, LAKE_LORD_SURFACE_SIDE_MAX_PX,
+  LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, LAKE_LORD_TENT_HIT_W, LAKE_LORD_TENT_HIT_H,
 } from './lakeLordScript';
+import { spawnEnemyAt, usesRawHitBand, enemyRangeRect, isHiddenBossClass, isHiddenBoss } from './enemyUtils';
+import { enemyContactBox } from './collisionUtils';
+import { enemyHitStrip, BOSS_SPRITE_FIT } from '../pixi/renderSpec';
 import { LAKE_RADIUS_X } from './lakeRare';
 import { lakeContains, lakeEllipseK, LAKE_AREA_ASPECT } from '../world/lakeArea';
 import { PLAYER_BASE_SPEED } from '../store/gameStore';
@@ -438,5 +443,92 @@ describe('メイルシュトロームの見せ方の強さ', () => {
     expect(max).toBeGreaterThanOrEqual(2);
     expect(max).toBeLessThanOrEqual(4);
     expect(Math.abs(lakeMaelQuakePx(123, 0))).toBe(0);
+  });
+});
+
+// 社長指示2026-12-02「飛び出てくる時できるだけプレイヤーの裏の位置を意識してほしい(前だと常に透けちゃうので)」。
+describe('浮上する所: プレイヤーの奥 → 横 → 手前の順(lakeLordSurfaceSpot)', () => {
+  const ident = (p: { x: number; y: number }) => p;
+  const foot = (s: { y: number }) => s.y + LAKE_LORD_HIT_H / 2;
+  it('奥が空いていれば、手前に居ても奥を選ぶ(足元がプレイヤーより奥)', () => {
+    const pf = { x: 1000, y: 1000 };
+    const body = { x: 1000, y: 1200 }; // 手前(画面の下)を泳いでいる
+    const r = lakeLordSurfaceSpot(body, pf, ident);
+    expect(r.side).toBe('behind');
+    expect(foot(r.spot)).toBeLessThan(pf.y);
+  });
+  it('奥の候補は適度な距離(近すぎ・遠すぎより、LAKE_LORD_SURFACE_DIST_PX に近い方)', () => {
+    const pf = { x: 1000, y: 1000 };
+    const r = lakeLordSurfaceSpot({ x: 1000, y: 900 }, pf, ident);
+    const d = Math.hypot(r.spot.x - pf.x, foot(r.spot) - pf.y);
+    expect(d).toBeGreaterThan(LAKE_LORD_SURFACE_DIST_PX * 0.5);
+    expect(d).toBeLessThan(LAKE_LORD_SURFACE_DIST_PX * 1.5);
+  });
+  it('奥に場所が無い時(寄せる関数が足元をプレイヤーより奥へ置かせない)は横、手前は最後の手段', () => {
+    const pf = { x: 1000, y: 1000 };
+    // 足元の最小=プレイヤーの足元(地平線の薄れ・湖の奥の縁の代わり)。
+    const placeSide = (p: { x: number; y: number }) => ({ x: p.x, y: Math.max(p.y, pf.y - LAKE_LORD_HIT_H / 2) });
+    const r = lakeLordSurfaceSpot({ x: 1000, y: 1300 }, pf, placeSide);
+    expect(r.side).toBe('side');
+    expect(Math.abs(foot(r.spot) - pf.y)).toBeLessThan(LAKE_LORD_SURFACE_SIDE_MAX_PX);
+    // 足元をプレイヤーより 100px 手前より奥へ置けない=手前しか無い。
+    const placeFront = (p: { x: number; y: number }) => ({ x: p.x, y: Math.max(p.y, pf.y + 100 - LAKE_LORD_HIT_H / 2) });
+    expect(lakeLordSurfaceSpot({ x: 1000, y: 1300 }, pf, placeFront).side).toBe('front');
+  });
+  it('候補は必ず寄せる関数(placeBody=湖・可視域・地平線・行ける帯)を通った後の所', () => {
+    const pf = { x: 1000, y: 1000 };
+    const clampBox = (p: { x: number; y: number }) => ({ x: Math.max(900, Math.min(1100, p.x)), y: Math.max(850, Math.min(1150, p.y)) });
+    for (const body of [{ x: 500, y: 500 }, { x: 1500, y: 1500 }, { x: 1000, y: 1000 }]) {
+      const r = lakeLordSurfaceSpot(body, pf, clampBox);
+      expect(r.spot.x).toBeGreaterThanOrEqual(900); expect(r.spot.x).toBeLessThanOrEqual(1100);
+      expect(r.spot.y).toBeGreaterThanOrEqual(850); expect(r.spot.y).toBeLessThanOrEqual(1150);
+    }
+  });
+  it('前後の区分(足元どうしの差)', () => {
+    const pf = { x: 0, y: 500 };
+    expect(lakeLordSurfaceSide({ x: 0, y: 500 - LAKE_LORD_HIT_H / 2 - 20 }, pf)).toBe('behind');
+    expect(lakeLordSurfaceSide({ x: 0, y: 500 - LAKE_LORD_HIT_H / 2 }, pf)).toBe('side');
+    expect(lakeLordSurfaceSide({ x: 0, y: 500 - LAKE_LORD_HIT_H / 2 + 60 }, pf)).toBe('front');
+  });
+});
+
+// 社長指示2026-12-02「当たり範囲が全体になっちゃってるので、ここは裏ボスと同じにして。扱い裏ボスでいいです」。
+describe('当たりの範囲: 水上の本体は裏ボスと同じ生の帯・潜っている間の触手は今までの帯', () => {
+  const mk = (phase: LakeLordFields['phase']) => ({
+    ...spawnEnemyAt('lake-lord', 1000, 1000, 0), x: 920, y: 972, width: LAKE_LORD_HIT_W, height: LAKE_LORD_HIT_H,
+    lakeLord: { ...createLakeLordFields({ cx: 1000, cy: 1000, r: 400 }, 0, () => 0.5), phase },
+  });
+  it('水上(浮上・立ち・突進・水鉄砲・気絶・潜る途中)=e の箱そのもの(絵の全体ではない)', () => {
+    for (const ph of ['rise', 'stand', 'dash', 'jet', 'stun', 'sink', 'uprise'] as const) {
+      const e = mk(ph);
+      expect(usesRawHitBand(e)).toBe(true);
+      expect(enemyRangeRect(e)).toEqual({ x: 920, y: 972, width: LAKE_LORD_HIT_W, height: LAKE_LORD_HIT_H });
+      expect(enemyContactBox(e)).toEqual({ x: 920, y: 972, width: LAKE_LORD_HIT_W, height: LAKE_LORD_HIT_H });
+    }
+  });
+  it('潜行(触手)=今までの足元の帯(enemyHitStrip)のまま', () => {
+    for (const ph of ['sub', 'shot', 'mael'] as const) {
+      const e = { ...mk(ph), width: LAKE_LORD_TENT_HIT_W, height: LAKE_LORD_TENT_HIT_H };
+      expect(usesRawHitBand(e)).toBe(false);
+      expect(enemyRangeRect(e)).toEqual(enemyHitStrip(e));
+      expect(enemyContactBox(e)).toEqual(enemyHitStrip(e));
+    }
+  });
+  it('本体の帯は裏ボスの決め方(絵に対する帯の比=BOSS_SPRITE_FIT の範囲・帯の底=絵の足元)', () => {
+    const fits = Object.values(BOSS_SPRITE_FIT);
+    const hMin = Math.min(...fits.map(f => f.h)), hMax = Math.max(...fits.map(f => f.h));
+    const wMin = Math.min(...fits.map(f => f.w));
+    const w = LAKE_LORD_HIT_W / LAKE_LORD_STAND_ART_W, h = LAKE_LORD_HIT_H / LAKE_LORD_STAND_ART_H;
+    expect(h).toBeGreaterThanOrEqual(hMin); expect(h).toBeLessThanOrEqual(hMax);
+    // 幅は胴(水面の所)に合わせた=裏ボスの一番細い帯(phillboss 0.25)以上・絵の全幅より十分細い。
+    expect(w).toBeGreaterThanOrEqual(wMin); expect(w).toBeLessThan(0.6);
+    // 今までの当たり(絵の幅×0.55・高さ×0.5)より小さい。
+    expect(LAKE_LORD_HIT_W).toBeLessThan(LAKE_LORD_STAND_ART_W * 0.55);
+    expect(LAKE_LORD_HIT_H).toBeLessThan(LAKE_LORD_STAND_ART_H * 0.5);
+  });
+  it('裏ボスの区分に入る(isHiddenBoss=描画の枝は別のまま)', () => {
+    expect(isHiddenBossClass('lake-lord')).toBe(true);
+    expect(isHiddenBoss('lake-lord')).toBe(false);
+    expect(isHiddenBossClass('mutant-wraith')).toBe(false);
   });
 });

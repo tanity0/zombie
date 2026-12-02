@@ -1,13 +1,14 @@
 import { Player, Enemy, Projectile, Pickup, Summon } from '../types/game';
 import { enemyFootBox, enemyHitStrip } from '../pixi/renderSpec';
-import { isCorpse, isHangedman } from './enemyUtils';
+import { isCorpse, isHangedman, isLakeLord, usesRawHitBand } from './enemyUtils';
 import { isJormBurrowState, jormBurrowContactOff } from './jormBurrow';
 
 // 当たり判定=「帯」方式(社長指示)。通常敵は足元の帯(幅=影と同規格=実描画幅×0.55 / 高さ=e.height)で判定。
 // 裏ボスは従来どおり生の帯(AABB=ENEMY_STATS の w×h、BOSS_SPRITE_FIT で絵を追従)。絵は別経路で帯より大きく描く。
+// 湖の主も裏ボスの区分(社長指示2026-12-02)=本体が水上に居る間は生の帯(usesRawHitBand・潜っている間の触手は今までの帯)。
 const isHiddenBossType = (t: Enemy['type']): boolean => t === 'mimir' || t === 'jormungand' || t === 'skadi' || t === 'thor';
 export const enemyContactBox = (e: Enemy): { x: number; y: number; width: number; height: number } =>
-  isHiddenBossType(e.type) ? { x: e.x, y: e.y, width: e.width, height: e.height } : enemyHitStrip(e);
+  isHiddenBossType(e.type) || (isLakeLord(e.type) && usesRawHitBand(e)) ? { x: e.x, y: e.y, width: e.width, height: e.height } : enemyHitStrip(e);
 
 // PHILL銃の頭部リージョン(見た目の上部)= 描画ボックス上端から boxH×この割合。
 const HEAD_FRACTION = 0.33;

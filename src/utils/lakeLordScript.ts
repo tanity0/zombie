@@ -664,6 +664,62 @@ export const LAKE_LORD_SURFACE_SEEK_ACCEL = LAKE_LORD_SWIM_ACCEL_UPPER / 4;
 /** 泳ぐ姿が浮上に向いた所に居るか。 */
 export const lakeLordSurfaceFits = (body: LakeLordPt, spot: LakeLordPt): boolean =>
   Math.hypot(spot.x - body.x, spot.y - body.y) <= LAKE_LORD_SURFACE_FIT_PX;
+// ---- 浮上する所はプレイヤーの奥(社長指示2026-12-02「飛び出てくる時できるだけプレイヤーの裏の位置を意識してほしい(前だと常に透けちゃうので)」) ----
+// 立ち絵は足元から上へ約400px 伸びる。主の足元がプレイヤーの足元より手前(画面の下)だと、浮上した主の絵がプレイヤーを隠して
+// 裏回りの透け(bossBehindTarget)が掛かり続ける。主の足元がプレイヤーの足元より奥(world の y が小さい)なら、プレイヤーが手前に立つ=透けない。
+// 浮上の前に泳いで向かう所(浮上に向いた所)を、奥 → 横 → 手前の順に選ぶ。突き上げ(真下から)と崩しの強制浮上(その場)は対象外。
+/** 浮上する所とプレイヤーの適度な距離(px・足元どうし)。立ち絵の半幅(約215px)より少し遠い=絵がプレイヤーに大きく被らず、突進・水鉄砲が届く。 */
+export const LAKE_LORD_SURFACE_DIST_PX = 280;
+/** 候補の距離(適度な距離の何倍か)と向き(何等分)。 */
+export const LAKE_LORD_SURFACE_DIST_MULTS: readonly number[] = [1, 0.75, 1.35];
+export const LAKE_LORD_SURFACE_DIRS = 24;
+/** 「奥」と見なす足元の差(px)。これより奥なら、プレイヤーは手前に立つ=透けない。 */
+export const LAKE_LORD_SURFACE_BEHIND_MIN_PX = 8;
+/** 「横」と見なす足元の差(px)。手前でもこれ以内なら、絵の足元だけがプレイヤーに掛かる(透けの①=自分の身長の半分ほどまでは不透明)。 */
+export const LAKE_LORD_SURFACE_SIDE_MAX_PX = 30;
+/** 泳ぐ距離の重み(遠い所を選んで浮上が遅れすぎないよう、近い候補を少し優先する)。 */
+export const LAKE_LORD_SURFACE_SWIM_W = 0.35;
+/** 一度決めた所を、プレイヤーがこれだけ動いたら決め直す。 */
+export const LAKE_LORD_SURFACE_REPICK_PX = 140;
+export type LakeLordSurfaceSide = 'behind' | 'side' | 'front';
+/** 浮上する所の、プレイヤーとの前後(足元どうし)。 */
+export const lakeLordSurfaceSide = (spot: LakeLordPt, playerFoot: LakeLordPt): LakeLordSurfaceSide => {
+  const dy = playerFoot.y - (spot.y + LAKE_LORD_HIT_H / 2); // 正=主の足元がプレイヤーより奥
+  if (dy >= LAKE_LORD_SURFACE_BEHIND_MIN_PX) return 'behind';
+  if (dy > -LAKE_LORD_SURFACE_SIDE_MAX_PX) return 'side';
+  return 'front';
+};
+/**
+ * 浮上する所を選ぶ(純関数)。候補=プレイヤーの足元の周り(適度な距離×向き)+今の泳ぐ姿の所。各候補は place(湖の中・可視域・
+ * 地平線の薄れ・手前の薄れ・行ける帯へ寄せる=制御の placeBody)を通してから比べる=Y方向の副作用にかからない所だけを選ぶ。
+ * 比べ方: 奥 → 横 → 手前の順(手前は最後の手段)。同じ順位なら「プレイヤーとの距離が適度か」+「泳ぐ距離」の小さい方。
+ */
+export const lakeLordSurfaceSpot = (
+  body: LakeLordPt, playerFoot: LakeLordPt, place: (p: LakeLordPt) => LakeLordPt,
+): { spot: LakeLordPt; side: LakeLordSurfaceSide } => {
+  const rank: Record<LakeLordSurfaceSide, number> = { behind: 0, side: 1, front: 2 };
+  let best: { spot: LakeLordPt; side: LakeLordSurfaceSide; r: number; cost: number } | null = null;
+  const consider = (raw: LakeLordPt): void => {
+    const spot = place(raw);
+    const side = lakeLordSurfaceSide(spot, playerFoot);
+    const foot = { x: spot.x, y: spot.y + LAKE_LORD_HIT_H / 2 };
+    const dist = Math.hypot(foot.x - playerFoot.x, foot.y - playerFoot.y);
+    const cost = Math.abs(dist - LAKE_LORD_SURFACE_DIST_PX) + LAKE_LORD_SURFACE_SWIM_W * Math.hypot(spot.x - body.x, spot.y - body.y);
+    const r = rank[side];
+    if (!best || r < best.r || (r === best.r && cost < best.cost - 1e-6)) best = { spot, side, r, cost };
+  };
+  consider(body);
+  for (const m of LAKE_LORD_SURFACE_DIST_MULTS) {
+    for (let k = 0; k < LAKE_LORD_SURFACE_DIRS; k++) {
+      const a = (k / LAKE_LORD_SURFACE_DIRS) * Math.PI * 2;
+      const d = LAKE_LORD_SURFACE_DIST_PX * m;
+      // 足元をプレイヤーの足元の周りへ置く(奥行きは画面の見え方に合わせて半分=湖の楕円と同じ潰れ)。
+      consider({ x: playerFoot.x + Math.cos(a) * d, y: playerFoot.y + Math.sin(a) * d * LAKE_AREA_ASPECT - LAKE_LORD_HIT_H / 2 });
+    }
+  }
+  const b = best as unknown as { spot: LakeLordPt; side: LakeLordSurfaceSide };
+  return { spot: b.spot, side: b.side };
+};
 /**
  * 突き上げの追いの後半(円が止まった後): 泳ぐ姿を円の真下へ、当たる時刻ちょうどに着くよう寄せる(残りの距離 × 経った時間 ÷ 残りの時間)。
  * 当たる時刻(msLeft<=0)では円の真下そのもの=浮上の瞬間に位置が飛ばない。水の下の動き(慣性は前半の追いで付いている)。
