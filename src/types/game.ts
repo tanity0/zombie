@@ -437,6 +437,7 @@ export interface Player extends DashLocomotionState {
   shukuchiStrikeAt?: number;      // 押した時刻(Date.now・0/未設定=待ちなし)
   shukuchiTargetId?: string;
   shukuchiStrikeMult?: number;    // この一撃のダメージ倍率(連鎖の上乗せ)
+  shukuchiStrikeIndex?: number;   // この一撃が窓の中で何発目のワープ斬撃か(1始まり・予約で書き解決で消す。連鎖の上限の数え)
   shukuchiStriking?: boolean;
   /** ★ナイフ(近接)の連撃(社長指示2026-11-26・utils/knifeCombo): 最後に振った段(1..2・2連撃)と時刻(Date.now)・先行入力の予約の時刻(Date.now・0/未定義=予約なし)。 */
   knifeComboStage?: number;

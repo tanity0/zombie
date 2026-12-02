@@ -13,7 +13,7 @@ import { canTogglePause } from '../utils/pauseGate';
 import type { RainArrow } from '../utils/arrowRain';
 import { tickSpawnWalk, resetSpawnWalk } from '../utils/spawnWalkBias';
 import { steerDirToward } from '../utils/mimirWheel';
-import { SHUKUCHI_INVULN_MS, pickShukuchiTarget, shukuchiChainMult, shukuchiLandingPoint, shukuchiParams, shukuchiWindowOpen } from '../utils/shukuchi';
+import { SHUKUCHI_INVULN_MS, pickShukuchiTarget, shukuchiCanWarp, shukuchiChainMult, shukuchiLandingPoint, shukuchiParams, shukuchiWindowOpen } from '../utils/shukuchi';
 import { counterClashPoint } from '../utils/counterClash';
 import { create } from 'zustand';
 import type { TutorialSlide } from '../data/tutorials';
@@ -11278,17 +11278,27 @@ const placeSensorMineOnSwing = (
  * ★縮地(SKILL_BUILD_REDESIGN.md §32): 追撃の窓を開く(プレイヤー本人の近接での撃破の後に呼ぶ)。
  * ワープ斬撃の解決中(`shukuchiStriking`)の撃破なら連鎖を+1、それ以外の撃破は窓が開いていれば連鎖を残し
  * (窓だけ延ばす)、閉じていれば0から(社長裁定2026-10-01)。窓の時計は gameTime(ヒットストップ/スロー中は止まる)。
+ * ★連鎖の上限(社長指示2026-12-02): ワープ斬撃の撃破で連鎖が Lv の上限(maxChain)に届いたら、窓を開き直さずに**閉じて連鎖を0**へ。
  */
 const openShukuchiWindow = (get: () => GameState): void => {
   const p = get().player;
   if (!hasSkill(p, 'shukuchi')) return;
-  const { windowMs } = shukuchiParams(skillLevel(p, 'shukuchi'));
-  // 連鎖: ワープ斬撃の撃破=+1 / それ以外の撃破は、窓が開いている間なら**そのまま残す**(社長裁定2026-10-01:
-  // 「途切れたらリセット」=窓が切れるかワープ斬撃で倒せなかった時だけ0) / 窓が閉じていれば0から。
+  const lv = skillLevel(p, 'shukuchi');
+  const { windowMs } = shukuchiParams(lv);
+  if (p.shukuchiStriking) {
+    // ワープ斬撃の撃破: 連鎖=この一撃の番号(予約の時に決めた1始まりの番号)。同じ一撃の中で撃破が何度来ても
+    // (追い打ちの撃破ごと等)+1 は1回だけ=番号で書く。上限に届いたら窓を閉じて連鎖0(以後この一撃の撃破でも開き直さない)。
+    const idx = p.shukuchiStrikeIndex ?? (p.shukuchiChain ?? 0) + 1;
+    const more = shukuchiCanWarp(idx, lv);
+    useGameStore.setState(st => ({ player: {
+      ...st.player, shukuchiWindowUntil: more ? st.gameTime + windowMs : 0, shukuchiChain: more ? idx : 0,
+    } }));
+    return;
+  }
+  // それ以外の撃破は、窓が開いている間なら連鎖を**そのまま残す**(社長裁定2026-10-01:「途切れたらリセット」=
+  // 窓が切れるかワープ斬撃で倒せなかった時だけ0。連鎖は戻さない=上限までの残り回数は増えない) / 窓が閉じていれば0から。
   const wasOpen = shukuchiWindowOpen(p.shukuchiWindowUntil, get().gameTime);
-  const chain = p.shukuchiStriking
-    ? (p.shukuchiChain ?? 0) + 1
-    : wasOpen ? (p.shukuchiChain ?? 0) : 0;
+  const chain = wasOpen ? (p.shukuchiChain ?? 0) : 0;
   useGameStore.setState(st => ({ player: {
     ...st.player, shukuchiWindowUntil: st.gameTime + windowMs, shukuchiChain: chain,
   } }));
@@ -11331,6 +11341,7 @@ const reserveShukuchiWarp = (get: () => GameState, now: number): boolean => {
   if (isSeekerActive(p, gt) && skillLevel(p, 'seeker') < 3) return false;
   if (!get().m0Unlocked.melee) return false;
   if (!shukuchiWindowOpen(p.shukuchiWindowUntil, gt)) return false;
+  if (!shukuchiCanWarp(p.shukuchiChain, skillLevel(p, 'shukuchi'))) return false; // 連鎖の上限に達していれば通常の振りへ
   const target = findShukuchiTarget(get, p);
   if (!target) return false;
   const pcx = p.x + p.width / 2, pcy = p.y + p.height / 2;
@@ -11346,6 +11357,7 @@ const reserveShukuchiWarp = (get: () => GameState, now: number): boolean => {
       shukuchiStrikeAt: now,
       shukuchiTargetId: target.id,
       shukuchiStrikeMult: shukuchiChainMult(chainIndex),
+      shukuchiStrikeIndex: chainIndex,
       // 通常の振りと同じ近接CD(解決までの1フレームに次の振りを受け付けない。斬撃の解決でも同じ値が張り直される)。
       counterCooldownEnd: now + (COUNTER_WINDOW + COUNTER_COOLDOWN) * meleeCooldownMult(state.player),
       meleeSwingAt: now,
@@ -14821,11 +14833,18 @@ export const useGameStore = create<GameState>((set, get) => ({
       const k = get().performKatanaStrike([target.id], KATANA_DASH_DAMAGE_MULT, true, undefined, (p0.shukuchiStrikeMult ?? 1) * warlordIssenMult(get().player), undefined, undefined, false, { key: 'katana-shukuchi' }); // ★体勢: 縮地の斬撃=0(POSTURE_SPEC §3)
       swung = true; hit = hit || k.hit; finish = finish || k.finish; killed += k.killed;
     }
+    // ハリケーンの回は撃破が後から来る(ワープ斬撃の撃破として数えられない)ので、届いたワープはここで1回と数える
+    // (連鎖=この一撃の番号)。上限に届いたら窓を閉じて連鎖0(後から来る撃破は通常の近接の撃破として新しい窓を開く)。
+    const strikeIdx = p0.shukuchiStrikeIndex ?? (p0.shukuchiChain ?? 0) + 1;
+    const hurricaneCount = hurricaneRound && reachable && killed === 0;
+    const hurricaneMore = shukuchiCanWarp(strikeIdx, skillLevel(get().player, 'shukuchi'));
     set(state => ({ player: {
-      ...state.player, shukuchiStriking: false, shukuchiStrikeMult: undefined, shukuchiTargetId: undefined,
-      // 倒せなかった(ボスを斬っただけも含む)=窓を閉じて連鎖も0。倒せていれば撃破の側(openShukuchiWindow)が開き直し済み。
-      // 届かなかった回・ハリケーンの回は閉じない(上)。
-      ...(killed > 0 || !reachable || hurricaneRound ? {} : { shukuchiWindowUntil: 0, shukuchiChain: 0 }),
+      ...state.player, shukuchiStriking: false, shukuchiStrikeMult: undefined, shukuchiTargetId: undefined, shukuchiStrikeIndex: undefined,
+      // 倒せなかった(ボスを斬っただけも含む)=窓を閉じて連鎖も0。倒せていれば撃破の側(openShukuchiWindow)が開き直し済み
+      // (上限に届いた撃破なら閉じ済み)。届かなかった回は閉じない(上)。
+      ...(hurricaneCount
+        ? (hurricaneMore ? { shukuchiChain: strikeIdx } : { shukuchiWindowUntil: 0, shukuchiChain: 0 })
+        : killed > 0 || !reachable || hurricaneRound ? {} : { shukuchiWindowUntil: 0, shukuchiChain: 0 }),
     } }));
     return { swung, hit, finish, killed };
   },

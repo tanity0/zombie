@@ -52,7 +52,7 @@ describe('縮地: 窓を開く', () => {
 
 describe('縮地: 窓の中の振り', () => {
   it('射程内の最寄りの敵の手前へ瞬間移動して斬り、倒せば窓が開き直って連鎖+1', () => {
-    setup();
+    setup(3); // Lv1 は1発目で上限=窓が閉じるので、開き直しは Lv3 で見る
     useGameStore.setState({ enemies: [zombieAt(300, 0, 1, 'near'), zombieAt(380, 0, 1, 'far')] });
     openWindow();
     const before = center();
@@ -71,16 +71,16 @@ describe('縮地: 窓の中の振り', () => {
     expect(p.invulnerable).toBe(true); // ワープ直後は無敵
   });
   it('2発目からダメージ+20%ずつ(連鎖2の状態で振る=3発目=×1.4)', () => {
-    setup();
+    setup(3);
     useGameStore.setState({ enemies: [zombieAt(300, 0, 99999)] });
     openWindow(2);
     expect(useGameStore.getState().beginMeleeSwing()).toBe(true);
     expect(useGameStore.getState().player.shukuchiStrikeMult).toBeCloseTo(1.4);
   });
   it('倒せなければ窓が閉じ、連鎖は0', () => {
-    setup();
+    setup(3);
     useGameStore.setState({ enemies: [zombieAt(300, 0, 99999)] });
-    openWindow(3);
+    openWindow(2);
     const r = warpAndStrike();
     expect(r?.killed).toBe(0);
     const p = useGameStore.getState().player;
@@ -115,7 +115,7 @@ describe('縮地: 窓の中の振り', () => {
 
 describe('縮地: 入口と不成立(検収監査の是正)', () => {
   it('PC/ボットの直呼び(triggerCounter())でもワープして斬る', () => {
-    setup();
+    setup(3); // Lv1 は1発目で上限=窓が閉じるので、開き直しは Lv3 で見る
     useGameStore.setState({ enemies: [zombieAt(300, 0)] });
     openWindow();
     const before = center();
@@ -129,7 +129,7 @@ describe('縮地: 入口と不成立(検収監査の是正)', () => {
     expect(useGameStore.getState().player.shukuchiChain).toBe(1);
   });
   it('着地が押し出されて刃が届かなければ、窓と連鎖は残る', () => {
-    setup();
+    setup(3);
     useGameStore.setState({ enemies: [zombieAt(300, 0, 99999)] });
     openWindow(2);
     const until = useGameStore.getState().player.shukuchiWindowUntil;
@@ -146,7 +146,7 @@ describe('縮地: 入口と不成立(検収監査の是正)', () => {
   it('鞭でも連鎖の上乗せが乗る(3発目=×1.4)', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.999); // クリティカルを出さない
     const dealt = (chain: number) => {
-      setup();
+      setup(3);
       useGameStore.setState(st => ({ player: { ...st.player, subWeapons: ['whip'], whipCharged: false, whipHitCount: 0 } }));
       useGameStore.setState({ enemies: [zombieAt(300, 0, 99999, 'z')] });
       openWindow(chain);
@@ -163,7 +163,7 @@ describe('縮地: 入口と不成立(検収監査の是正)', () => {
 describe('縮地: 上乗せはワープ斬撃の打撃だけ', () => {
   it('同じ振りで投げるドローンブーメランには上乗せが乗らない', () => {
     const boomDamage = (chain: number) => {
-      setup();
+      setup(3);
       useGameStore.setState(st => ({ player: { ...st.player, subWeapons: ['drone-boomerang'], subWeaponCooldowns: {} } }));
       useGameStore.setState({ enemies: [zombieAt(300, 0, 99999)] });
       openWindow(chain);
@@ -172,7 +172,7 @@ describe('縮地: 上乗せはワープ斬撃の打撃だけ', () => {
     };
     const base = boomDamage(0);
     expect(base).toBeGreaterThan(0);
-    expect(boomDamage(4)).toBe(base);
+    expect(boomDamage(2)).toBe(base);
   });
 });
 
@@ -207,7 +207,7 @@ describe('縮地: 刀は一閃に限る / 窓が開いている間の連鎖(社�
   it('刀のワープ一閃にも連鎖の上乗せが乗る(3発目=×1.4)', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.999); // クリティカルを出さない
     const dealt = (chain: number) => {
-      setup(); katana();
+      setup(3); katana();
       useGameStore.setState({ enemies: [zombieAt(300, 0, 999999, 'z')] });
       openWindow(chain);
       warpAndStrike();
@@ -227,13 +227,86 @@ describe('縮地: 刀は一閃に限る / 窓が開いている間の連鎖(社�
     expect(useGameStore.getState().player.shukuchiWindowUntil ?? 0).toBeGreaterThan(useGameStore.getState().gameTime);
   });
   it('窓が開いている間のワープ以外の撃破は、窓を延ばして連鎖は残す', () => {
-    setup();
-    openWindow(3);
+    setup(3);
+    openWindow(2);
     useGameStore.setState({ enemies: [zombieAt(10, 0)] });
     useGameStore.getState().triggerCounter(Date.now()); // 前隙の解決=通常の振り(ワープの予約に入らない)
     const p = useGameStore.getState().player;
-    expect(p.shukuchiChain).toBe(3);
+    expect(p.shukuchiChain).toBe(2);
     expect(p.shukuchiWindowUntil ?? 0).toBeGreaterThan(useGameStore.getState().gameTime);
+  });
+});
+
+describe('縮地: 連鎖の上限(社長指示2026-12-02「レベル1:1回、レベルごとに1回ずつ増える」)', () => {
+  // 敵を1体ずつ置き、ワープ斬撃で倒し続ける。何回ワープしたかを数える(上限に達したら窓が閉じて通常の振りに落ちる)。
+  const warpsUntilStop = (level: number) => {
+    setup(level);
+    openWindow(0); // 近接の撃破で窓が開いた直後(連鎖0)
+    let warps = 0;
+    for (let i = 0; i < 6; i++) {
+      now += 5000; // 近接CDを明ける(Date.now)
+      useGameStore.setState(st => ({ enemies: [zombieAt(300, 0, 1, `z${i}`)], player: { ...st.player, counterCooldownEnd: 0, pendingSwingAt: 0 } }));
+      expect(useGameStore.getState().beginMeleeSwing()).toBe(true);
+      if (!useGameStore.getState().player.shukuchiWarpTo) {
+        expect(useGameStore.getState().player.pendingSwingAt).toBeGreaterThan(0); // 通常の振り(前隙)へ落ちた
+        break;
+      }
+      useGameStore.getState().movePlayer(NO_INPUT, 0.016);
+      const r = useGameStore.getState().resolveShukuchiStrike();
+      expect(r?.killed ?? 0).toBeGreaterThan(0);
+      warps++;
+    }
+    return warps;
+  };
+  it.each([1, 2, 3])('Lv%i: ワープ斬撃は Lv 回で止まり、止まった時は窓が閉じて連鎖0', (lv) => {
+    expect(warpsUntilStop(lv)).toBe(lv);
+    const p = useGameStore.getState().player;
+    expect(p.shukuchiChain).toBe(0);
+    expect(p.shukuchiWarpTo).toBeUndefined();
+  });
+  it('上限に届いた一撃の撃破で窓が閉じる(Lv1の1発目で倒す=窓0・連鎖0)', () => {
+    setup(1);
+    useGameStore.setState({ enemies: [zombieAt(300, 0, 1)] });
+    openWindow(0);
+    const r = warpAndStrike();
+    expect(r?.killed ?? 0).toBeGreaterThan(0);
+    const p = useGameStore.getState().player;
+    expect(p.shukuchiWindowUntil).toBe(0);
+    expect(p.shukuchiChain).toBe(0);
+  });
+  it('窓が開いていても連鎖が上限なら通常の振りに落ちる(保険の門)', () => {
+    setup(2);
+    useGameStore.setState({ enemies: [zombieAt(300, 0, 1)] });
+    openWindow(2);
+    expect(useGameStore.getState().beginMeleeSwing()).toBe(true);
+    expect(useGameStore.getState().player.shukuchiWarpTo).toBeUndefined();
+  });
+  it('窓の中のワープ以外の撃破は連鎖を戻さない(Lv2で1回ワープ後に普通に倒しても、残りは1回)', () => {
+    setup(2);
+    openWindow(1);
+    useGameStore.setState({ enemies: [zombieAt(10, 0)] });
+    useGameStore.getState().triggerCounter(Date.now()); // 通常の振りで撃破
+    expect(useGameStore.getState().player.shukuchiChain).toBe(1);
+    now += 5000;
+    useGameStore.setState(st => ({ enemies: [zombieAt(300, 0, 1, 'w')], player: { ...st.player, counterCooldownEnd: 0, pendingSwingAt: 0 } }));
+    const r = warpAndStrike();
+    expect(r?.killed ?? 0).toBeGreaterThan(0);
+    const p = useGameStore.getState().player;
+    expect(p.shukuchiWindowUntil).toBe(0); // 2回目のワープで上限
+    expect(p.shukuchiChain).toBe(0);
+  });
+  it('上限で閉じた後でも、近接(ワープ以外)で倒せば新しい窓が連鎖0から開く', () => {
+    setup(1);
+    useGameStore.setState({ enemies: [zombieAt(300, 0, 1)] });
+    openWindow(0);
+    warpAndStrike();
+    expect(useGameStore.getState().player.shukuchiWindowUntil).toBe(0);
+    now += 5000;
+    useGameStore.setState(st => ({ enemies: [zombieAt(10, 0)], player: { ...st.player, counterCooldownEnd: 0, pendingSwingAt: 0 } }));
+    useGameStore.getState().triggerCounter(Date.now());
+    const p = useGameStore.getState().player;
+    expect(p.shukuchiWindowUntil ?? 0).toBeGreaterThan(useGameStore.getState().gameTime);
+    expect(p.shukuchiChain).toBe(0);
   });
 });
 

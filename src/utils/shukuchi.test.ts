@@ -1,18 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import {
-  SHUKUCHI_INVULN_MS, pickShukuchiTarget, shukuchiChainMult, shukuchiLandingPoint, shukuchiParams, shukuchiWindowOpen,
+  SHUKUCHI_INVULN_MS, pickShukuchiTarget, shukuchiCanWarp, shukuchiChainMult, shukuchiLandingPoint, shukuchiParams, shukuchiWindowOpen,
 } from './shukuchi';
 
 describe('縮地(SKILL_BUILD_REDESIGN.md §32)', () => {
   it('Lvごとの射程と窓は社長の表のとおり', () => {
-    expect(shukuchiParams(1)).toEqual({ rangePx: 400, windowMs: 2000 });
-    expect(shukuchiParams(2)).toEqual({ rangePx: 500, windowMs: 2000 });
-    expect(shukuchiParams(3)).toEqual({ rangePx: 600, windowMs: 2500 });
+    expect(shukuchiParams(1)).toEqual({ rangePx: 400, windowMs: 2000, maxChain: 1 });
+    expect(shukuchiParams(2)).toEqual({ rangePx: 500, windowMs: 2000, maxChain: 2 });
+    expect(shukuchiParams(3)).toEqual({ rangePx: 600, windowMs: 2500, maxChain: 3 });
     expect(shukuchiParams(0)).toEqual(shukuchiParams(1));
     expect(shukuchiParams(9)).toEqual(shukuchiParams(3));
     expect(SHUKUCHI_INVULN_MS).toBe(500);
   });
-  it('連鎖2発目から+20%ずつ(上限なし)', () => {
+  it('ワープ斬撃の回数の上限: Lv1=1回 / Lv2=2回 / Lv3=3回', () => {
+    for (const lv of [1, 2, 3]) {
+      for (let chain = 0; chain < lv; chain++) expect(shukuchiCanWarp(chain, lv)).toBe(true);
+      expect(shukuchiCanWarp(lv, lv)).toBe(false);
+      expect(shukuchiCanWarp(lv + 1, lv)).toBe(false);
+    }
+    expect(shukuchiCanWarp(undefined, 1)).toBe(true);
+    expect(shukuchiCanWarp(1, 9)).toBe(true); // Lvは3で頭打ち
+    expect(shukuchiCanWarp(3, 9)).toBe(false);
+  });
+  it('連鎖2発目から+20%ずつ(式としての上限は無い)', () => {
     expect(shukuchiChainMult(1)).toBeCloseTo(1.0);
     expect(shukuchiChainMult(2)).toBeCloseTo(1.2);
     expect(shukuchiChainMult(3)).toBeCloseTo(1.4);
