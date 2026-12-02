@@ -337,21 +337,24 @@ export const LAKE_LORD_UPPER_TILT_OUT_MS = 520;
 /**
  * 振り向き(社長指示2026-12-02「振り向く時、斜めにしつつ、慣性入れて振り向く感じ」)。巨体なので普通の敵(120ms)よりゆっくり。
  * 返す face=左右の裏返りの進み(0=元の向き → 1=新しい向き・少し行き過ぎて戻る)、lean=体の傾き(rad・新しい向きへ頭を倒す=正)。
- * 前半は溜め(ゆっくり)→ 中盤で一気に返す → 行き過ぎて戻る。傾きは返す途中で最大、返し終わりに反対へ少し揺り戻して収まる。
+ * 小さく反ってから、なめらかに返す → 行き過ぎて戻る。傾きは返す途中で最大、返し終わりに反対へ少し揺り戻して収まる。
  */
-export const LAKE_LORD_TURN_MS = 560;
-export const LAKE_LORD_TURN_LEAN = 0.2;
+export const LAKE_LORD_TURN_MS = 820;
+export const LAKE_LORD_TURN_LEAN = 0.26;
 export const lakeLordTurnLook = (ms: number): { face: number; lean: number } => {
   const u = Math.max(0, Math.min(1, ms / LAKE_LORD_TURN_MS));
   if (u >= 1) return { face: 1, lean: 0 };
-  // 進み: 0〜0.7 で 0→1.08(ease-in-out・後半が速い)、0.7〜1 で 1.08→1 へ戻る(行き過ぎ)。
-  const a = Math.min(1, u / 0.7);
-  const io = a < 0.5 ? 4 * a * a * a : 1 - Math.pow(-2 * a + 2, 3) / 2;
-  const face = u < 0.7 ? io * 1.08 : 1.08 - 0.08 * Math.sin(((u - 0.7) / 0.3) * Math.PI / 2);
-  // 傾き: 返しの間に新しい向きへ倒れ(0.45 で最大)、最後の 35% で反対へ少し揺り戻して 0 へ。
-  const lean = u < 0.65
-    ? LAKE_LORD_TURN_LEAN * Math.sin((u / 0.65) * Math.PI)
-    : -LAKE_LORD_TURN_LEAN * 0.3 * Math.sin(((u - 0.65) / 0.35) * Math.PI);
+  // 進み(★社長「まだ唐突」2026-12-02 で 560ms・三次の S字 → 820ms・正弦の S字): 0〜0.78 で 0→1.06(真ん中でも急に跳ばない)、
+  //   0.78〜1 で 1.06→1 へ戻る(行き過ぎ)。
+  const a = Math.min(1, u / 0.78);
+  const io = (1 - Math.cos(Math.PI * a)) / 2;
+  const face = u < 0.78 ? io * 1.06 : 1.06 - 0.06 * Math.sin(((u - 0.78) / 0.22) * Math.PI / 2);
+  // 傾き: 出だしに一度だけ元の向きへ小さく反って(予備動作)、新しい向きへ大きく倒れ、最後に反対へ少し揺り戻して 0 へ。
+  const lean = u < 0.15
+    ? -LAKE_LORD_TURN_LEAN * 0.2 * Math.sin((u / 0.15) * Math.PI)
+    : u < 0.75
+      ? LAKE_LORD_TURN_LEAN * Math.sin(((u - 0.15) / 0.6) * Math.PI)
+      : -LAKE_LORD_TURN_LEAN * 0.25 * Math.sin(((u - 0.75) / 0.25) * Math.PI);
   return { face, lean };
 };
 /** 突き上げた姿のまま居る長さ(その後に立ち尽くし)。 */

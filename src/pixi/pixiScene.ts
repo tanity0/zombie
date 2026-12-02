@@ -42411,6 +42411,8 @@ export class PixiScene {
   // 向きは store の esc.face を使う(描画のみ・シミュレーション非干渉)。
   // ステージ4のジュンの変身の引き(1=引かない)とその実時間の時計。
   private junPull = 1;
+  /** 湖の主の泳ぐ姿の振り向き(元の向き→新しい向き・始めた実時間)。 */
+  private lakeSwimTurn: { from: number; to: number; at: number } | null = null;
   /** ジュンが倒れている間だけボス戦の引きを打ち消す係数(>=1)。変身で1へ戻る。 */
   private junFocus = 1;
   /** 変異の場面の曲線(junCameraZoomAt)がカメラを持っている間。 */
@@ -51181,11 +51183,23 @@ export class PixiScene {
         shadow.tint = LAKE_LORD_SWIM_TINT;
         shadow.alpha = sw.alpha;
         this.lakeSwimLast = { at: Date.now(), alpha: sw.alpha };
-        const sface = ll.swimFace ?? 1;
+        // 泳ぐ姿の振り向きも水上と同じ動き(lakeLordTurnLook・社長「まだ振り向きが唐突」2026-12-02): 一瞬で裏返さず、反って→返して→行き過ぎて戻る+傾き。
+        const sTarget = (ll.swimFace ?? 1) >= 0 ? 1 : -1;
+        const rn = Date.now();
+        if (!this.lakeSwimTurn) this.lakeSwimTurn = { from: sTarget, to: sTarget, at: rn - LAKE_LORD_TURN_MS };
+        else if (this.lakeSwimTurn.to !== sTarget) {
+          const prevNow = this.lakeSwimTurn.from + (this.lakeSwimTurn.to - this.lakeSwimTurn.from) * lakeLordTurnLook(rn - this.lakeSwimTurn.at).face;
+          this.lakeSwimTurn = { from: Math.max(-1, Math.min(1, prevNow)), to: sTarget, at: rn };
+        }
+        const stl = lakeLordTurnLook(rn - this.lakeSwimTurn.at);
+        let sface = this.lakeSwimTurn.from + (this.lakeSwimTurn.to - this.lakeSwimTurn.from) * stl.face;
+        if (Math.abs(sface) < 0.02) sface = sface < 0 ? -0.02 : 0.02; // 幅0の消えるコマを作らない
+        shadow.rotation = stl.lean * (this.lakeSwimTurn.to > this.lakeSwimTurn.from ? 1 : this.lakeSwimTurn.to < this.lakeSwimTurn.from ? -1 : 0);
         // 錨=頭の上(触手の根元が付く所・社長指示2026-12-01)=奥行きの倍率が変わっても頭と触手の根元はずれない。左右を返しても錨は頭のまま。
         shadow.anchor.set(LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V);
-        const head = lakeLordSwimHead(bodyNow, sface);
-        const hx = head.x, fy = head.y;
+        // 頭(錨)の位置も向きの進みに合わせて連続で動かす(符号で切り替えると返す瞬間に左右へ跳ぶ)。
+        const head = lakeLordSwimHead(bodyNow, 1);
+        const hx = bodyNow.x + (head.x - bodyNow.x) * sface, fy = head.y;
         if (pf) {
           const q = projectInto(pf, hx, fy, this.projScratch2);
           shadow.position.set(q.x, q.y);

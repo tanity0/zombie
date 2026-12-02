@@ -13,7 +13,7 @@ describe('湖の主の振り向き', () => {
     let max = 0;
     for (let ms = 0; ms <= LAKE_LORD_TURN_MS; ms += 5) max = Math.max(max, lakeLordTurnLook(ms).face);
     expect(max).toBeGreaterThan(1);
-    expect(max).toBeLessThanOrEqual(1.08 + 1e-9);
+    expect(max).toBeLessThanOrEqual(1.06 + 1e-9);
   });
   it('返す途中で新しい向きへ倒れ、最後に少し揺り戻す', () => {
     let maxLean = 0, minLean = 0;
