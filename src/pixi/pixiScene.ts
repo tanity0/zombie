@@ -625,7 +625,7 @@ import { TREE_VISUAL_SCALE, TREE_BOX_W, TREE_BOX_H, LEAFY_TREE_SKINS, STAGE3_TRE
 import { cityPropsInRegion, cityPropDef, STAGE_PROPS, CITY_ZONE } from '../world/cityProps';
 import { forestFlowersInRegion, FLOWER_ZONE, FLOWER_DISPLAY_H } from '../world/forestDecor';
 import { WeatherWetLayer, type WetActor, type WetLake, type WetLandscape, type WetLight, type WetTree } from './weatherWet';
-import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields, type LakeLordPhase, LAKE_SPLASH_RISE, LAKE_SPLASH_SWIM, LAKE_SPLASH_DIVE, LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES, LAKE_SPLASH_FRAME_MS, LAKE_SPLASH_W, LAKE_SPLASH_UPPER_MULT, LAKE_SPLASH_DASH_MULT, lakeLordSplashOnPhase, lakeSplashSwimLook, lakeLordStillOnSurface, type LakeSplashOneShot, lakeSwimWaveOriginX, LAKE_SPLASH_SWIM_LEAD_U, lakeLordTurnLook, LAKE_LORD_TURN_MS } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
+import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields, type LakeLordPhase, LAKE_SPLASH_RISE, LAKE_SPLASH_SWIM, LAKE_SPLASH_DIVE, LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES, LAKE_SPLASH_FRAME_MS, LAKE_SPLASH_W, LAKE_SPLASH_UPPER_MULT, LAKE_SPLASH_DASH_MULT, lakeLordSplashOnPhase, lakeSplashSwimLook, lakeLordStillOnSurface, type LakeSplashOneShot, lakeSwimWaveOriginX, LAKE_SPLASH_SWIM_LEAD_U, lakeLordTurnLook, LAKE_LORD_TURN_MS, LAKE_LORD_TENT_FOLLOW_TAU_S } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
 import { mimirLaserFill01 as lakeJetFill01 } from '../utils/mimirLaserTrack';
 import { lakeClearingNow, lakeSinkStartMs, lakeSinkK, LAKE_SINK_MS } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
 import { treesSunkByLake } from '../world/trees';
@@ -42413,6 +42413,9 @@ export class PixiScene {
   private junPull = 1;
   /** 湖の主の泳ぐ姿の振り向き(元の向き→新しい向き・始めた実時間)。 */
   private lakeSwimTurn: { from: number; to: number; at: number } | null = null;
+  /** 湖の主の触手の振り向き(seen=最後に描いた実時間)と、描く根元の横位置(泳ぐ姿の頭へばねで付ける)。 */
+  private lakeTentTurn: { from: number; to: number; at: number; seen: number } | null = null;
+  private lakeTentDrawX: number | null = null;
   /** ジュンが倒れている間だけボス戦の引きを打ち消す係数(>=1)。変身で1へ戻る。 */
   private junFocus = 1;
   /** 変異の場面の曲線(junCameraZoomAt)がカメラを持っている間。 */
@@ -50869,14 +50872,40 @@ export class PixiScene {
     sp.anchor.set(LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V);
     if (sp.parent !== this.L.actorLayer) this.L.actorLayer.addChild(sp);
     const root = ll.tentRoot ?? { x: ll.tentacles[0].x, y: ll.tentacles[0].y };
-    const footX = root.x, footY = root.y;
+    // ★触手も泳ぐ姿と一緒に振り向く(社長「触覚もついていってね？」2026-12-02): 向きは lakeLordTurnLook で返し(一瞬で裏返さない・傾きつき)、
+    //   根元の横位置は泳ぐ姿の頭(振り向きの進みで連続に動く)へ、制御と同じ時定数のばねで少し遅れて付ける。当たり(制御の tentRoot)は動かさない=見た目だけ。
+    const rn = Date.now();
+    const tTarget = (ll.tentFace ?? 1) >= 0 ? 1 : -1;
+    const tentGap = this.lakeTentTurn ? rn - this.lakeTentTurn.seen : Infinity; // 前に描いてからの実時間(長く空いた=出し直し)
+    if (!this.lakeTentTurn || tentGap > 300) this.lakeTentTurn = { from: tTarget, to: tTarget, at: rn - LAKE_LORD_TURN_MS, seen: rn };
+    else if (this.lakeTentTurn.to !== tTarget) {
+      const cur = this.lakeTentTurn.from + (this.lakeTentTurn.to - this.lakeTentTurn.from) * lakeLordTurnLook(rn - this.lakeTentTurn.at).face;
+      this.lakeTentTurn = { from: Math.max(-1, Math.min(1, cur)), to: tTarget, at: rn, seen: rn };
+    }
+    const ttl = lakeLordTurnLook(rn - this.lakeTentTurn.at);
+    let face = this.lakeTentTurn.from + (this.lakeTentTurn.to - this.lakeTentTurn.from) * ttl.face;
+    if (Math.abs(face) < 0.02) face = face < 0 ? -0.02 : 0.02;
+    const tentLean = ttl.lean * (this.lakeTentTurn.to > this.lakeTentTurn.from ? 1 : this.lakeTentTurn.to < this.lakeTentTurn.from ? -1 : 0);
+    let footX = root.x;
+    if (ll.body && ll.phase !== 'shot') {
+      const sw = this.lakeSwimTurn;
+      const sf = sw ? sw.from + (sw.to - sw.from) * lakeLordTurnLook(rn - sw.at).face : tTarget;
+      const headDx = lakeLordSwimHead(ll.body, 1).x - ll.body.x;
+      const tx = ll.body.x + headDx * sf;
+      const dtS = Math.max(0, tentGap / 1000);
+      this.lakeTentDrawX = this.lakeTentDrawX === null || tentGap > 300 ? tx
+        : this.lakeTentDrawX + (tx - this.lakeTentDrawX) * (1 - Math.exp(-dtS / LAKE_LORD_TENT_FOLLOW_TAU_S));
+      footX = this.lakeTentDrawX;
+    } else this.lakeTentDrawX = root.x;
+    this.lakeTentTurn.seen = rn;
+    const footY = root.y;
     const scale = LAKE_LORD_TENT_PX * this.depthScaleEnemy(footY) * this.stageEnemyVisualMul('lake-lord');
-    const face = ll.tentFace ?? 1;
     const sinkScr = lk.sinkPx * this.depthScaleEnemy(footY);
     sp.texture = this.lakeTrimBottom(base, sinkScr / Math.max(0.01, scale)) ?? base;
     sp.visible = true;
     sp.tint = this.envTintNow();
     sp.scale.set(scale * face, scale);
+    sp.rotation = tentLean;
     const hitT = Date.now() - (e.lastHit ?? 0);
     const shake = hitT >= 0 && hitT < 140 ? Math.sin(hitT / 14) * 3 * (1 - hitT / 140) : 0;
     sp.position.set(Math.round(footX + shake), Math.round(footY + sinkScr));

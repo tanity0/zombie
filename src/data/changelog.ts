@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6044', items: ['湖の主が水の中で向きを変える時、水面の触手も一緒にひねって向きを変える']},
   { version: '0.25.6043', items: ['湖の主の振り向きがゆったりした。水の中を泳ぐ影も、一瞬で裏返らずに体をひねって向きを変える']},
   { version: '0.25.6042', items: [
     '湖の主は一度浮上すると、突進と水鉄砲を続けて繰り出してから潜る。水上にいる時間が長くなり、本体を叩ける機会が増えた',
