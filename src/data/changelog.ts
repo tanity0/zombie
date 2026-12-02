@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6037', items: ['ボスを倒して城や祠が崩れる時の地割れが、自分の姿の上に重ならず床に走る']},
   { version: '0.25.6036', items: ['横持ちのロール選択で、立ち絵の顔に影がかからなくなった']},
   { version: '0.25.6035', items: [
     '湖の主はできるだけ背後側から浮上する。正面に出て体が透けたままになることが減った',

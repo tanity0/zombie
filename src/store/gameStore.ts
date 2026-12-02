@@ -1615,7 +1615,7 @@ const collapseCastleOnBossDeath = (enemy: Enemy): void => {
   for (const dx of [-120, -70, -30, 30, 70, 120]) st.spawnBurst(castle.x + dx, fy - 8, '#6b7280', 16);
   st.spawnRing(castle.x, fy, 20, 300, 'rgba(148,163,184,0.8)', 7, 1000);
   st.spawnRing(castle.x, fy, 10, 190, 'rgba(203,213,225,0.55)', 4, 700);
-  st.spawnImageMark(castle.x, fy, 'fx/ground-crack', { scale: 2.4, duration: 2600 }); // 足元が割れる
+  st.spawnImageMark(castle.x, fy, 'fx/ground-crack', { scale: 2.4, duration: 2600, ground: true }); // 足元が割れる
   st.spawnRubble(castle.x, fy - 20, 18, 190);
   st.triggerShake(950, 9);
 };

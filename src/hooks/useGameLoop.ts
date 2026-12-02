@@ -4312,7 +4312,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               // 揺れは波ごとに一度。着地だけ大きく長く(社長「ガラガラ」=地面に来る衝撃)。
               st0.triggerShake(last ? 900 : 260, last ? 11 : 3 + w * 0.6);
               if (last) {
-                st0.spawnImageMark(cco.x, dfy, 'fx/ground-crack', { scale: 3.2, duration: 3000 });
+                st0.spawnImageMark(cco.x, dfy, 'fx/ground-crack', { scale: 3.2, duration: 3000, ground: true });
                 spawnRing(cco.x, dfy, 24, 420, 'rgba(203,213,225,0.5)', 6, 1300);
               }
               cdr.wave += 1;
@@ -5602,7 +5602,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               after.spawnRubble(sh.x, sh.y - 40 - w * 8, last ? 16 : 4 + w * 3, wide * 1.6, ['#78716c', '#57534e', '#7f1d1d', '#292524']);
               after.spawnRing(sh.x, sh.y, 12, (90 + 30 * w) * (last ? 1.6 : 1), 'rgba(168,162,158,0.55)', 3, last ? 900 : 600);
               after.triggerShake(last ? 520 : 180, last ? 6 : 2 + w);
-              if (last) after.spawnImageMark(sh.x, sh.y, 'fx/ground-crack', { scale: 1.4, duration: 2400 });
+              if (last) after.spawnImageMark(sh.x, sh.y, 'fx/ground-crack', { scale: 1.4, duration: 2400, ground: true });
               r.wave += 1;
             }
           }
