@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6045', items: ['湖の主の突進が湖を端から端まで縦横無尽に駆け回る。最後の一本は必ずこちらを狙ってくる']},
   { version: '0.25.6044', items: ['湖の主が水の中で向きを変える時、水面の触手も一緒にひねって向きを変える']},
   { version: '0.25.6043', items: ['湖の主の振り向きがゆったりした。水の中を泳ぐ影も、一瞬で裏返らずに体をひねって向きを変える']},
   { version: '0.25.6042', items: [

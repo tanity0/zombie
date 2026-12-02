@@ -23,7 +23,7 @@ import type { LakeState } from './lakeRare';
 import {
   LAKE_LORD_TYPE, type LakeLordFields, type LakeLordSkill, type LakeLordPt, lakeTween, lakeTweenAt, createLakeLordFields,
   lakeLordEngaged, lakeLordBodyExposed, lakeLordHidden, stepMover,
-  pickLakeLordSubSkill, pickLakeLordSurfaceSkill, lakeLordNextSurfaceAt, lakeLordDashEnd, lakeLordDashRunMs, lakeLordDashPos,
+  pickLakeLordSubSkill, pickLakeLordSurfaceSkill, lakeLordNextSurfaceAt, lakeLordDashEnd, lakeLordDashWanderEnd, lakeLordDashRunMs, lakeLordDashPos,
   lakeLordVolleyTimes, lakeLordShotDirs, stepLakeLordRing, setLakeLordTentacleHitId,
   LAKE_LORD_SURFACE_GAP_MS, LAKE_LORD_SUB_GAP_MS, LAKE_LORD_STAND_MS,
   LAKE_LORD_RISE_MS, LAKE_LORD_SINK_MS, LAKE_LORD_FORCE_RISE_MS, LAKE_LORD_AFTER_SKILL_STAND_MS, LAKE_LORD_UPPER_STAND_MS, LAKE_LORD_SURF_SKILLS_PER_RISE, LAKE_LORD_BETWEEN_SKILL_STAND_MS,
@@ -116,7 +116,13 @@ export interface LakeLordTickResult { firstSeen: boolean; cutin: boolean }
  */
 const LAKE_LORD_SURF_TOP_SCREEN_PX = 236;
 /** 体を置く所: 湖の中(縁から内側)・画面の中・行ける帯の中(§8-15)。surfacing=浮上する所を選ぶ時(足元の上限を上の値にする)。 */
-const placeBody = (lake: LakeEllipse, p: LakeLordPt, w: number, h: number, surfacing = false): LakeLordPt => {
+/**
+ * 突進の終点の横の幅(社長指示2026-12-02「端から端まで縦横無尽」): 今映っている画面の端ではなく、**プレイヤーを中心に、カメラが
+ * これだけ引いた時の画面の幅**まで走ってよい(ボス戦のカメラは主を画面に収めるよう引く=bossFramingFor)。余白は絵の半分強(world px)。
+ */
+const LAKE_LORD_DASH_VIEW_ZOOM = 0.5;
+const LAKE_LORD_DASH_SIDE_MARGIN = 144;
+const placeBody = (lake: LakeEllipse, p: LakeLordPt, w: number, h: number, surfacing = false, dashAroundX?: number): LakeLordPt => {
   const st = useGameStore.getState();
   let q = clampIntoLake(lake, p.x, p.y, 70);
   // 実際に映っている矩形(引きは地平線が支点)。足元が手前の薄れ(画面の下 LAKE_LORD_VIEW_BOTTOM_PX)と地平線の薄れにかからない所(§8-15・CLAUDE.md「Y方向」)。
@@ -128,7 +134,10 @@ const placeBody = (lake: LakeEllipse, p: LakeLordPt, w: number, h: number, surfa
     : rv.horizonY + LAKE_LORD_VIEW_TOP_PX;
   const footMax = rv.bottom - LAKE_LORD_VIEW_BOTTOM_PX / z;
   const foot = Math.max(footMin, Math.min(footMax, q.y + h / 2));
-  q = { x: Math.max(rv.left + mx, Math.min(rv.right - mx, q.x)), y: foot - h / 2 };
+  if (dashAroundX !== undefined) {
+    const half = st.gameBounds.width / (2 * LAKE_LORD_DASH_VIEW_ZOOM) - LAKE_LORD_DASH_SIDE_MARGIN;
+    q = { x: Math.max(dashAroundX - half, Math.min(dashAroundX + half, q.x)), y: foot - h / 2 };
+  } else q = { x: Math.max(rv.left + mx, Math.min(rv.right - mx, q.x)), y: foot - h / 2 };
   const c = clampRectToPlayableArea(q.x - w / 2, q.y - h / 2, w, h, {
     farBackdrop: st.farBackdrop, labTheme: false, corridorMode: st.corridorMode,
     m0AdvanceLimitX: st.m0AdvanceLimitX, m0LeftLimitX: st.m0LeftLimitX, corridorRunInActive: st.corridorRunInActive,
@@ -258,13 +267,19 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       st.spawnBurst(x, y - 20, '#eaf7ff', Math.round(12 * mult), 0, -1);
     }
   };
+  // 突進の i 本目の終点: 最後の1本はプレイヤーの方(縁まで)、それ以外は湖を端から端へ縦横無尽に(lakeLordDashWanderEnd)。横はプレイヤーの周りの広い幅まで。
+  const dashEndFor = (i: number, from: LakeLordPt, prev: LakeLordPt | null): LakeLordPt => {
+    const place = (q: LakeLordPt): LakeLordPt => placeBody(lake, q, e.width, e.height, false, pcx);
+    return i >= LAKE_LORD_DASH_SEGMENTS - 1
+      ? place(lakeLordDashEnd(lake, from, { x: pcx, y: pcy }, prev ?? undefined))
+      : lakeLordDashWanderEnd(lake, from, prev, Math.random, place);
+  };
   const startSurfSkill = (sk: LakeLordSkill): void => {
     s.lastSurf = sk;
     s.surfDone += 1;
     const b = body();
     if (sk === 'dash') {
-      const to = lakeLordDashEnd(lake, b, { x: pcx, y: pcy }, s.prevDir ?? undefined);
-      set({ phase: 'dash', at: gt, seg: 0, segAt: gt, segWindupMs: LAKE_LORD_DASH_WINDUP_FIRST_MS, segFrom: b, segTo: placeBody(lake, to, e.width, e.height), segRunAt: undefined });
+      set({ phase: 'dash', at: gt, seg: 0, segAt: gt, segWindupMs: LAKE_LORD_DASH_WINDUP_FIRST_MS, segFrom: b, segTo: dashEndFor(0, b, s.prevDir), segRunAt: undefined });
       s.segDone = false;
     } else if (sk === 'jet') {
       set({ phase: 'jet', at: gt, fireAt: gt + LAKE_LORD_JET_WINDUP_MS, aim: { x: pcx, y: pcy, vx: 0, vy: 0 } });
@@ -448,7 +463,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
           set({ seg: undefined, segAt: undefined, segRunAt: undefined, segFrom: undefined, segTo: undefined });
           toStand(afterSurfStandMs(), true);
         } else {
-          const nto = placeBody(lake, lakeLordDashEnd(lake, to, { x: pcx, y: pcy }, s.prevDir), e.width, e.height);
+          const nto = dashEndFor(seg, to, s.prevDir);
           set({ seg, segAt: gt, segWindupMs: LAKE_LORD_DASH_WINDUP_MS, segFrom: to, segTo: nto, segRunAt: undefined });
         }
       }

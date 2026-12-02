@@ -882,6 +882,36 @@ export const lakeLordDashEnd = (lake: LakeEllipse, from: LakeLordPt, target: Lak
   if (Math.hypot(ux, uy) < 8) { ux = -(prevDir?.x ?? 1); uy = -(prevDir?.y ?? 0); }
   return lakeRayExit(lake, from.x, from.y, ux, uy, LAKE_LORD_DASH_INSET);
 };
+/**
+ * 縦横無尽の1本(社長指示2026-12-02「端から端まで縦横無尽感・最後の一発はかならずプレイヤーがいる方」): 最後の1本以外は、
+ * 湖の縁まで走れる向きを候補(16方向)から選ぶ。place=置ける所へ寄せる関数(画面の幅・地平線・行ける帯)。
+ * 前の向きから LAKE_LORD_DASH_TURN_MIN〜MAX 度曲がる向きのうち、実際に走れる距離が長い上位 3 本から乱数で選ぶ(同じ線を往復しない・短い本を選ばない)。
+ */
+export const LAKE_LORD_DASH_TURN_MIN = 50;
+export const LAKE_LORD_DASH_TURN_MAX = 160;
+export const lakeLordDashWanderEnd = (
+  lake: LakeEllipse, from: LakeLordPt, prevDir: LakeLordPt | null | undefined, rng: () => number, place: (p: LakeLordPt) => LakeLordPt,
+): LakeLordPt => {
+  const cands: { p: LakeLordPt; len: number; turnOk: boolean }[] = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + (rng() - 0.5) * (Math.PI / 16);
+    const ux = Math.cos(a), uy = Math.sin(a);
+    const p = place(lakeRayExit(lake, from.x, from.y, ux, uy, LAKE_LORD_DASH_INSET));
+    const dx = p.x - from.x, dy = p.y - from.y;
+    const len = Math.hypot(dx, dy);
+    let turnOk = true;
+    if (prevDir && len > 1) {
+      const cos = (dx * prevDir.x + dy * prevDir.y) / len;
+      const deg = (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
+      turnOk = deg >= LAKE_LORD_DASH_TURN_MIN && deg <= LAKE_LORD_DASH_TURN_MAX;
+    }
+    cands.push({ p, len, turnOk });
+  }
+  const pool = cands.some(c => c.turnOk) ? cands.filter(c => c.turnOk) : cands;
+  pool.sort((x, y) => y.len - x.len);
+  const top = pool.slice(0, Math.min(3, pool.length));
+  return top[Math.min(top.length - 1, Math.floor(rng() * top.length))].p;
+};
 /** 突進の走りの長さ(距離÷速さ・最短 LAKE_LORD_DASH_MIN_RUN_MS)。 */
 export const lakeLordDashRunMs = (from: LakeLordPt, to: LakeLordPt): number =>
   Math.max(LAKE_LORD_DASH_MIN_RUN_MS, (Math.hypot(to.x - from.x, to.y - from.y) / LAKE_LORD_DASH_SPEED) * 1000);

@@ -23,3 +23,28 @@ describe('湖の主の振り向き', () => {
     expect(minLean).toBeGreaterThan(-LAKE_LORD_TURN_LEAN * 0.5);
   });
 });
+
+import { lakeLordDashWanderEnd, LAKE_LORD_DASH_TURN_MIN, LAKE_LORD_DASH_TURN_MAX } from './lakeLordScript';
+// 突進の縦横無尽の1本(社長指示2026-12-02「端から端まで縦横無尽・最後の一発はプレイヤーの方」)。
+describe('湖の主の突進(縦横無尽の本)', () => {
+  const lake = { cx: 0, cy: 0, r: 1000 };
+  const id = (p: { x: number; y: number }) => p;
+  it('前の向きから曲がる(同じ線を往復しない)', () => {
+    let seed = 1; const rng = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let k = 0; k < 40; k++) {
+      const from = { x: (rng() - 0.5) * 600, y: (rng() - 0.5) * 300 };
+      const prev = { x: 1, y: 0 };
+      const to = lakeLordDashWanderEnd(lake, from, prev, rng, id);
+      const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy);
+      const deg = Math.acos((dx * prev.x + dy * prev.y) / len) * 180 / Math.PI;
+      expect(deg).toBeGreaterThanOrEqual(LAKE_LORD_DASH_TURN_MIN - 1e-6);
+      expect(deg).toBeLessThanOrEqual(LAKE_LORD_DASH_TURN_MAX + 1e-6);
+    }
+  });
+  it('置ける所に寄せた後で長く走れる本を選ぶ(短い本を選ばない)', () => {
+    const rng = () => 0.5;
+    const from = { x: 0, y: 0 };
+    const to = lakeLordDashWanderEnd(lake, from, null, rng, id);
+    expect(Math.hypot(to.x, to.y)).toBeGreaterThan(400); // 湖の半径の大半を走る
+  });
+});
