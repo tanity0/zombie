@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6032', items: ['湖の主に弾が当たった時の白い光が控えめになり、撃ち続けても体が真っ白に塗り潰れない']},
   { version: '0.25.6031', items: [
     '湖の主が二体に分かれて片方が動かなくなるのが直った',
     '湖の主は泳いでいた所からそのまま浮上する。体と触手はひと回り小さく、水底の影は少しはっきり見える',
