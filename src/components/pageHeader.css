@@ -135,6 +135,12 @@
 @media (orientation: landscape) {
   .page-hdr { padding-left: 0; padding-right: 0; }
   .page-hdr.is-overlay { padding-left: 0; padding-right: 0; }
+  /* 横長では立ち絵の顔が帯の高さに来る=帯全体の暗いグラデが顔に影を落とす(社長指示2026-12-02「横持ちの時は影いらない」)。
+     題字の読みやすさは題字の後ろだけの暗がり(::before)が受け持つので、帯の地は消す。ロール選択・射撃練習場の両方に効く。 */
+  .page-hdr.is-overlay { background: none; }
+  /* 題字の後ろの暗がり(::before)は題字の箱に付く。箱が flex:1 で横いっぱいに伸びると、暗がりの楕円が画面の真ん中=顔に落ちる。
+     横長では箱を文字の幅に縮め、暗がりを題字の後ろだけに留める。 */
+  .page-hdr.is-overlay .page-hdr-title { flex: 0 1 auto; }
   .page-hdr-in { width: 100%; max-width: 1040px; margin: 0 auto; padding: 0 16px 0 2px; }
   .page-hdr.is-overlay .page-hdr-in { max-width: min(1040px, calc(100% - 24px)); }
   .page-hdr-back { font-size: 15px; min-width: 92px; }

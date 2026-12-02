@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6036', items: ['横持ちのロール選択で、立ち絵の顔に影がかからなくなった']},
   { version: '0.25.6035', items: [
     '湖の主はできるだけ背後側から浮上する。正面に出て体が透けたままになることが減った',
     '湖の主の当たりは、隠しボスと同じく足元の帯だけになった。盾をすり抜け、ノックバックもしない',
