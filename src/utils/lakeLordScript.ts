@@ -127,6 +127,13 @@ export const LAKE_LORD_FORCE_RISE_MS = 300;
  * 2026-12-01 に浮上の技の選択肢から立ち尽くし(5秒)を外した代わりに 700 → 2000(突き上げの後の2秒と揃える)。
  */
 export const LAKE_LORD_AFTER_SKILL_STAND_MS = 2000;
+/**
+ * 1回の浮上で出す水上の技の数(社長指示2026-12-02「もう少し水上の時間を増やした方がいい」)。1 → 2:
+ * 浮上 → 技(突進/水鉄砲)→ 短い立ち尽くし → もう一方の技 → 立ち尽くし(2秒)→ 潜る。水上の間は本体を叩ける。
+ */
+export const LAKE_LORD_SURF_SKILLS_PER_RISE = 2;
+/** 水上の技と技の間の立ち尽くし(ms)。最後の技の後(LAKE_LORD_AFTER_SKILL_STAND_MS)より短い=まだ潜らないと分かる間。 */
+export const LAKE_LORD_BETWEEN_SKILL_STAND_MS = 1200;
 
 // ---- 立ち絵・技のコマ(シート 16コマ・0始まり) ----
 export const LAKE_LORD_SHEET = 'lake-lord-sheet';
@@ -327,6 +334,26 @@ export const LAKE_LORD_UPRISE_FRAME_MS = 60;
 export const LAKE_LORD_UPRISE_SEQ: readonly number[] = [8, 9, 10];
 export const LAKE_LORD_UPPER_TILT_IN_MS = 220;
 export const LAKE_LORD_UPPER_TILT_OUT_MS = 520;
+/**
+ * 振り向き(社長指示2026-12-02「振り向く時、斜めにしつつ、慣性入れて振り向く感じ」)。巨体なので普通の敵(120ms)よりゆっくり。
+ * 返す face=左右の裏返りの進み(0=元の向き → 1=新しい向き・少し行き過ぎて戻る)、lean=体の傾き(rad・新しい向きへ頭を倒す=正)。
+ * 前半は溜め(ゆっくり)→ 中盤で一気に返す → 行き過ぎて戻る。傾きは返す途中で最大、返し終わりに反対へ少し揺り戻して収まる。
+ */
+export const LAKE_LORD_TURN_MS = 560;
+export const LAKE_LORD_TURN_LEAN = 0.2;
+export const lakeLordTurnLook = (ms: number): { face: number; lean: number } => {
+  const u = Math.max(0, Math.min(1, ms / LAKE_LORD_TURN_MS));
+  if (u >= 1) return { face: 1, lean: 0 };
+  // 進み: 0〜0.7 で 0→1.08(ease-in-out・後半が速い)、0.7〜1 で 1.08→1 へ戻る(行き過ぎ)。
+  const a = Math.min(1, u / 0.7);
+  const io = a < 0.5 ? 4 * a * a * a : 1 - Math.pow(-2 * a + 2, 3) / 2;
+  const face = u < 0.7 ? io * 1.08 : 1.08 - 0.08 * Math.sin(((u - 0.7) / 0.3) * Math.PI / 2);
+  // 傾き: 返しの間に新しい向きへ倒れ(0.45 で最大)、最後の 35% で反対へ少し揺り戻して 0 へ。
+  const lean = u < 0.65
+    ? LAKE_LORD_TURN_LEAN * Math.sin((u / 0.65) * Math.PI)
+    : -LAKE_LORD_TURN_LEAN * 0.3 * Math.sin(((u - 0.65) / 0.35) * Math.PI);
+  return { face, lean };
+};
 /** 突き上げた姿のまま居る長さ(その後に立ち尽くし)。 */
 export const LAKE_LORD_UPPER_HOLD_MS = 650;
 /** 突き上げを弾かれた時の気絶(その場で浮上・§8-13)。 */

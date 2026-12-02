@@ -26,7 +26,7 @@ import {
   pickLakeLordSubSkill, pickLakeLordSurfaceSkill, lakeLordNextSurfaceAt, lakeLordDashEnd, lakeLordDashRunMs, lakeLordDashPos,
   lakeLordVolleyTimes, lakeLordShotDirs, stepLakeLordRing, setLakeLordTentacleHitId,
   LAKE_LORD_SURFACE_GAP_MS, LAKE_LORD_SUB_GAP_MS, LAKE_LORD_STAND_MS,
-  LAKE_LORD_RISE_MS, LAKE_LORD_SINK_MS, LAKE_LORD_FORCE_RISE_MS, LAKE_LORD_AFTER_SKILL_STAND_MS, LAKE_LORD_UPPER_STAND_MS,
+  LAKE_LORD_RISE_MS, LAKE_LORD_SINK_MS, LAKE_LORD_FORCE_RISE_MS, LAKE_LORD_AFTER_SKILL_STAND_MS, LAKE_LORD_UPPER_STAND_MS, LAKE_LORD_SURF_SKILLS_PER_RISE, LAKE_LORD_BETWEEN_SKILL_STAND_MS,
   LAKE_LORD_DASH_SEGMENTS, LAKE_LORD_DASH_WINDUP_FIRST_MS, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_DASH_HALF_W, LAKE_LORD_DASH_DAMAGE,
   LAKE_LORD_DASH_COUNTER_STUN_MS, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_MAEL_DAMAGE, LAKE_LORD_MAEL_CD_MS,
   LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_JET_DAMAGE,
@@ -77,13 +77,15 @@ export interface LakeLordTickState {
   surfSpot: LakeLordPt | null; surfSpotFrom: LakeLordPt | null;
   /** 触手を近接で叩いた回数と、叩いて浮上させた後の耐性の終わり(社長指示2026-12-02「5回で浮上・30秒は上がってこない」)。 */
   tentMelee: LakeTentMelee;
+  /** この浮上で出した水上の技の数(浮上のたびに0・潜ったら数えない=Infinity)。LAKE_LORD_SURF_SKILLS_PER_RISE まで続けて出す。 */
+  surfDone: number;
 }
 export const createLakeLordTickState = (): LakeLordTickState => ({
   activeId: null, nextSurfaceAt: 0, nextSkillAt: 0, surfaceRearm: false, lastSub: null, lastSurf: null, maelReadyAt: 0, pendingSurf: null,
   swimTarget: null, swimCruise: LAKE_LORD_SWIM_CRUISE[0], segRunReal: 0, segDone: false, prevDir: null, prevBody: null,
   upperBlast: null, upperReal: 0, surfacedOnce: false, cutinPending: false, lastGt: null, surfSeek: false, surfSpot: null, surfSpotFrom: null,
   nextRippleAt: 0, tentRippleAt: 0, dashFxAt: 0, dashWakeAt: 0, upperFxAt: 0, maelFxAcc: 0, maelShakeAt: 0, maelBubbleAt: 0, columns: [], jetFxAt: 0,
-  tentMelee: createLakeTentMelee(),
+  tentMelee: createLakeTentMelee(), surfDone: Infinity,
 });
 
 const rand = (lo: number, hi: number): number => lo + Math.random() * (hi - lo);
@@ -230,6 +232,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       if (ll.phase !== 'stand' && ll.phase !== 'stun' && ll.phase !== 'rise') set({ phase: 'stand', at: gt, until: gt, poseOutAt: undefined, seg: undefined, segAt: undefined, segRunAt: undefined, segFrom: undefined, segTo: undefined, aim: undefined, fireAt: undefined });
       return;
     }
+    s.surfDone = Infinity; // 潜ったら続きの技は出さない(次の浮上で0から)
     const b = body();
     // 潜行は ease-in-quad(沈み始めはゆっくり・水面の下へ吸い込まれる)。技の欄は同じフレームで消す(赤・紫が残らない)。
     set({ phase: 'sink', at: gt, until: gt + LAKE_LORD_SINK_MS, surf: lakeTween(Math.min(1, lakeTweenAt(ll.surf, gt)), 0, gt, LAKE_LORD_SINK_MS, 'inQuad'),
@@ -237,6 +240,9 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       tilt: lakeTween(lakeTweenAt(ll.tilt, gt), 0, gt, LAKE_LORD_UPPER_TILT_OUT_MS) });
     st.spawnRing(b.x, b.y + e.height / 2, 30, 150, 'rgba(170,210,230,0.55)', 5, 700);
   };
+  // 水上の技の後の立ち尽くし: まだ続けて技を出すなら短く(LAKE_LORD_BETWEEN_SKILL_STAND_MS)、最後の技の後は従来の長さ。
+  const surfChainLeft = (): boolean => s.surfDone < LAKE_LORD_SURF_SKILLS_PER_RISE;
+  const afterSurfStandMs = (): number => (surfChainLeft() ? LAKE_LORD_BETWEEN_SKILL_STAND_MS : LAKE_LORD_AFTER_SKILL_STAND_MS);
   const toStand = (ms: number, poseOut: boolean): void => {
     set({ phase: 'stand', at: gt, until: gt + ms, poseOutAt: poseOut ? gt : undefined });
   };
@@ -254,6 +260,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
   };
   const startSurfSkill = (sk: LakeLordSkill): void => {
     s.lastSurf = sk;
+    s.surfDone += 1;
     const b = body();
     if (sk === 'dash') {
       const to = lakeLordDashEnd(lake, b, { x: pcx, y: pcy }, s.prevDir ?? undefined);
@@ -366,6 +373,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
     case 'rise': {
       if (gt >= (ll.until ?? gt)) {
         if (!engaged) { toSink(); break; }
+        s.surfDone = 0;
         startSurfSkill(s.pendingSurf ?? 'stand');
         s.pendingSurf = null;
       }
@@ -373,7 +381,8 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
     }
     case 'stand': {
       // クリティカル中に立ち尽くしが明けたら、潜らずに水上の技を出す(攻撃は可・浮上した時と同じ選び方)。
-      if (holdSurface && engaged && gt >= (ll.until ?? gt)) startSurfSkill(FORCE_SURF && FORCE_SKILL ? FORCE_SKILL : pickLakeLordSurfaceSkill(Math.random, s.lastSurf));
+      // 1回の浮上で水上の技を LAKE_LORD_SURF_SKILLS_PER_RISE 個まで続けて出す(社長指示2026-12-02「水上の時間を増やす」)。
+      if (engaged && gt >= (ll.until ?? gt) && (holdSurface || surfChainLeft())) startSurfSkill(FORCE_SURF && FORCE_SKILL ? FORCE_SKILL : pickLakeLordSurfaceSkill(Math.random, s.lastSurf));
       else if (gt >= (ll.until ?? gt) || (!engaged && gt - ll.at > 400)) toSink();
       break;
     }
@@ -437,7 +446,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
         s.prevDir = { x: (to.x - from.x) / dl, y: (to.y - from.y) / dl };
         if (seg >= LAKE_LORD_DASH_SEGMENTS || !engaged) {
           set({ seg: undefined, segAt: undefined, segRunAt: undefined, segFrom: undefined, segTo: undefined });
-          toStand(LAKE_LORD_AFTER_SKILL_STAND_MS, true);
+          toStand(afterSurfStandMs(), true);
         } else {
           const nto = placeBody(lake, lakeLordDashEnd(lake, to, { x: pcx, y: pcy }, s.prevDir), e.width, e.height);
           set({ seg, segAt: gt, segWindupMs: LAKE_LORD_DASH_WINDUP_MS, segFrom: to, segTo: nto, segRunAt: undefined });
@@ -486,7 +495,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
         break;
       }
       set({ aim: undefined, fireAt: undefined });
-      toStand(LAKE_LORD_AFTER_SKILL_STAND_MS, true);
+      toStand(afterSurfStandMs(), true);
       break;
     }
     case 'mael': {

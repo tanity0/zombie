@@ -625,7 +625,7 @@ import { TREE_VISUAL_SCALE, TREE_BOX_W, TREE_BOX_H, LEAFY_TREE_SKINS, STAGE3_TRE
 import { cityPropsInRegion, cityPropDef, STAGE_PROPS, CITY_ZONE } from '../world/cityProps';
 import { forestFlowersInRegion, FLOWER_ZONE, FLOWER_DISPLAY_H } from '../world/forestDecor';
 import { WeatherWetLayer, type WetActor, type WetLake, type WetLandscape, type WetLight, type WetTree } from './weatherWet';
-import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields, type LakeLordPhase, LAKE_SPLASH_RISE, LAKE_SPLASH_SWIM, LAKE_SPLASH_DIVE, LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES, LAKE_SPLASH_FRAME_MS, LAKE_SPLASH_W, LAKE_SPLASH_UPPER_MULT, LAKE_SPLASH_DASH_MULT, lakeLordSplashOnPhase, lakeSplashSwimLook, lakeLordStillOnSurface, type LakeSplashOneShot, lakeSwimWaveOriginX, LAKE_SPLASH_SWIM_LEAD_U } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
+import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields, type LakeLordPhase, LAKE_SPLASH_RISE, LAKE_SPLASH_SWIM, LAKE_SPLASH_DIVE, LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES, LAKE_SPLASH_FRAME_MS, LAKE_SPLASH_W, LAKE_SPLASH_UPPER_MULT, LAKE_SPLASH_DASH_MULT, lakeLordSplashOnPhase, lakeSplashSwimLook, lakeLordStillOnSurface, type LakeSplashOneShot, lakeSwimWaveOriginX, LAKE_SPLASH_SWIM_LEAD_U, lakeLordTurnLook, LAKE_LORD_TURN_MS } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
 import { mimirLaserFill01 as lakeJetFill01 } from '../utils/mimirLaserTrack';
 import { lakeClearingNow, lakeSinkStartMs, lakeSinkK, LAKE_SINK_MS } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
 import { treesSunkByLake } from '../world/trees';
@@ -32255,6 +32255,7 @@ export class PixiScene {
     // 実移動速度を論理座標の差分から推定(指数平滑)。移動と同期して揺れるので、止まっている敵
     // (気絶/拘束/紫/休眠/壁ハマり)は自然に静止する=状態フラグを個別に見る必要が無い。
     let motRot = 0, motBob = 0, motSqX = 1, motSqY = 1, faceMul = 1;
+    let lakeTurnLean = 0; // 湖の主の振り向きの傾き(rad・画面の右回り=正)
     if (ENEMY_MOTION_FX && !isHiddenBoss(e.type) && !e.dormant) {
       // 城ボスだけステージ別絵に合わせて動きも分岐(v0.25.2909・enemyMotion.tsの表を参照)。
       const spec = e.type === 'giantbat'
@@ -32395,10 +32396,16 @@ export class PixiScene {
             : bpSide !== 0 ? (bpSide > 0 ? toRight : -toRight)
               : vx > 25 ? toRight : vx < -25 ? -toRight : cur;
         // ★ボス級は一度振り向いたら BOSS_TURN_MIN_MS は振り向かない(連続で裏返らない・社長報告2026-10-06)。雑魚は従来どおり。
-        const turnOk = !bpBoss || view.motFaceAt === undefined || now - view.motFaceAt >= BOSS_TURN_MIN_MS;
+        const turnOk = !bpBoss || view.motFaceAt === undefined || now - view.motFaceAt >= (e.type === 'lake-lord' ? Math.max(BOSS_TURN_MIN_MS, LAKE_LORD_TURN_MS) : BOSS_TURN_MIN_MS); // 湖の主は振り向き切るまで次を始めない
         if (want !== cur && turnOk) { view.motFaceFrom = cur; view.motFace = want; view.motFaceAt = now; }
-        const t = view.motFaceAt !== undefined ? Math.min(1, (now - view.motFaceAt) / ENEMY_TURN_MS) : 1;
+        let t = view.motFaceAt !== undefined ? Math.min(1, (now - view.motFaceAt) / ENEMY_TURN_MS) : 1;
         const from = view.motFaceFrom ?? (view.motFace ?? 1);
+        // 湖の主: ゆっくり溜めて一気に返し、少し行き過ぎて戻る+返す間は新しい向きへ体を倒す(lakeLordTurnLook・社長指示2026-12-02)。
+        if (e.type === 'lake-lord' && view.motFaceAt !== undefined && from !== (view.motFace ?? 1)) {
+          const tl = lakeLordTurnLook(now - view.motFaceAt);
+          t = tl.face;
+          lakeTurnLean = tl.lean * ((view.motFace ?? 1) > from ? 1 : -1);
+        }
         faceMul = from + ((view.motFace ?? 1) - from) * t;
         if (faceMul === 0) faceMul = 0.02; // scale.x=0の完全消失フレームを作らない
       }
@@ -32458,6 +32465,7 @@ export class PixiScene {
     view.sprite.rotation = motRot; // 足元アンカー(0.5,1)なので回転=足元支点の傾ぎ。毎フレーム代入=OFF時は0へ戻る
     // research/LAKE_LORD.md §4-4: 突き上げは体を上向きに傾ける(慣性つき・向きに合わせて頭が上へ=右向きは反時計回り)。
     if (e.type === 'lake-lord' && e.lakeLord && !isCorpse(e)) view.sprite.rotation -= lakeLordLook(e.lakeLord, gameTime).tilt * (view.sprite.scale.x < 0 ? -1 : 1);
+    if (lakeTurnLean !== 0) view.sprite.rotation += lakeTurnLean; // 振り向きの傾き(右へ振り向く=頭を右へ倒す)
     // ★スープレックスの投げ越し(research/BRAWLER.md §34-3・§34-7・社長実機報告2026-11-19): 掴まれた相手の絵だけを、頭の上を越えて背中側へ運び、
     //   反りの頂点で逆さまに叩きつけ、起き上がりながら元の位置へ戻す。体の中心で回す(足元の anchor から中心へ補う)。判定・位置・影は動かさない。
     let s5SupH = 0; // ?proj=1(段階5・Z13): 空中のスープレックスの上昇と投げ越しの持ち上げ(上=正)
