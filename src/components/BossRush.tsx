@@ -45,6 +45,7 @@ const categoryOf = (slot: PracticeSlot): PracticeCategory =>
     : slot.bossType === 'mutant-hero' ? 'neutral'
     // 解放群・宇宙飛行群・亡霊は英雄と同じ棚(野を巡る変異体・社長指示2026-10-29)。
     : slot.bossType === 'mutant-liberty' || slot.bossType === 'mutant-astro' || slot.bossType === 'mutant-wraith' ? 'neutral'
+    : slot.bossType === 'lake-lord' ? 'hidden' // 湖の主=裏ボスの区分(research/LAKE_LORD.md・社長指示2026-12-02)
     : slot.bossType === 'scarecrow' ? 'practice'
     : 'story');
 

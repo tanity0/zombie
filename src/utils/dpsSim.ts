@@ -61,7 +61,8 @@ const BAND_EXCEPTION_TYPES: readonly string[] = ['guardian-phantom', 'kenki'];
 
 /** ボタンで出せるボス(ボスメーカーと同じ一覧+グレン第二形態)。 */
 export const DPS_SIM_BOSSES: readonly { type: EnemyType; label: string; glenForm2?: boolean }[] = [
-  ...BOSS_MAKER_BOSSES.map(t => ({ type: t, label: t })),
+  // 湖の主は湖ごと出す経路でしか立たない(ボタンの出現の作り方=単体スポーンに乗らない)ので外す(research/LAKE_LORD.md)。
+  ...BOSS_MAKER_BOSSES.filter(t => t !== 'lake-lord').map(t => ({ type: t, label: t })),
   { type: 'giantbat' as EnemyType, label: 'giantbat(グレン第二形態・S7)', glenForm2: true },
 ];
 

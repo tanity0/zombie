@@ -25,7 +25,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useGameStore } from '../../store/gameStore';
 import type { Enemy } from '../../types/game';
 import {
-  getBossTuning, getAtPath, setAtPath, clampField, changedPaths, resetTuning,
+  getBossTuning, registerBossTuning, getAtPath, setAtPath, clampField, changedPaths, resetTuning,
   formatTuningText, parseTuningText, saveTuning, applySavedTuning, clearSavedTuning,
   getTextAtPath, setTextAtPath, fieldVisible,
   choiceApplicable, matchedOption, matchedOptionLabel, choiceValues,
@@ -44,6 +44,8 @@ registerIdolTuning(); // フェーズ1(BOSS_MAKER.md §6)
 registerBountyTuning(); // フェーズ4・第1弾(v0.25.3558): 賞金首4種
 registerAngelTuning(); // フェーズ4・第3弾(v0.25.3567): 天使6種
 registerHiddenBossTuning(); // フェーズ4・第4弾(v0.25.3573): 裏ボス4種
+// 湖の主(research/LAKE_LORD.md・2026-12-02): 数字の欄はまだ無い。登録だけして部屋の道具(無敵・停止・判定・HP)を出す。
+registerBossTuning({ bossType: 'lake-lord', label: '湖の主', table: {}, defaults: {}, fields: [] });
 
 // 部屋に出ている1体(URLの ?makerboss= で決まる=**読込時に固定**。BOSS_MAKER.md §1-3)。
 // ★モジュール定数にしてある: 強制出現フラグと同じく読込時に決まる値で、コンポーネントの寿命の

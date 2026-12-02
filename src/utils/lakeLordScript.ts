@@ -15,14 +15,9 @@ export const LAKE_LORD_TYPE = 'lake-lord' as const;
 export const LAKE_LORD_NAME = '湖の主';
 
 // ---- 体力・体勢(§5・§8-4) ----
-/**
- * 体力の基礎(mutantFieldMaxHealth の base)。亡霊(WRAITH_BASE_HP=6666)と同じ値。
- * 根拠: 潜っている時間(触手だけ・0.5倍)と浮上の隙(等倍)の比で、同じ火力なら実効の削りは亡霊の約0.6倍=
- *   同じ体力で戦いが約1.6倍長くなる(亡霊の想定の長さに対して、社長の「3分はかかる」に寄る)。実機で詰める叩き台。
- */
-export const LAKE_LORD_BASE_HP = 6666;
-/** 体勢値(亡霊・宇宙飛行群と同じ90)。触手への削りは0.5倍なので、崩すまでの手数は自然に増える。 */
-export const LAKE_LORD_POSTURE = 90;
+// 体力は裏ボスの固定の表(config/bossHealth.ts の HIDDEN_BOSS_HEALTH['lake-lord'])。
+/** 体勢値(裏ボス4体=ミーミル・ヨルムンガンド・スカディ・トールと同じ120・裏ボスの区分に揃えた)。触手への削りは0.5倍なので、崩すまでの手数は自然に増える。 */
+export const LAKE_LORD_POSTURE = 120;
 /**
  * 立ち絵(浮上した本体・技の絵)の表示の倍率(renderSpec の ENEMY_VISUAL_SCALE['lake-lord'] はこれを読む=描画とカメラの被写体が同じ値)。
  * 社長指示2026-12-01「本体も2倍くらい大きく」で 3.0 → 6.0、同日「浮上した本体 8割くらいに」で 6.0 → 4.8(背丈 約504 → 約403px)。
@@ -591,6 +586,93 @@ export const lakeLordBodyExposed = (phase: LakeLordPhase): boolean =>
   phase === 'rise' || phase === 'stand' || phase === 'sink' || phase === 'stun' || phase === 'dash' || phase === 'jet' || phase === 'uprise';
 /** 何も当たらない段(突き上げで触手も潜っている間)。 */
 export const lakeLordHidden = (phase: LakeLordPhase): boolean => phase === 'upper';
+
+/**
+ * 足元の壁(プレイヤーが体をすり抜けない・裏ボスの区分の仕様)を出す浮上の量の下限。浮上・潜水の途中で、体の大半が水面下に
+ * 沈んでいる間は壁を出さない(見えない壁を作らない)。1=出切った所(浮上の ease-out-back の行き過ぎで一瞬1を超える)。
+ */
+export const LAKE_LORD_WALL_SURF_MIN = 0.9;
+/**
+ * 足元の壁を今出すか(裏ボスの区分=ほかの裏ボスと同じ足元の壁 biteWallRect を生の帯に当てる・gameStore.playerEnemyBodyBlockers が読む)。
+ * - 水上に姿を見せている段(lakeLordBodyExposed)で、体が出切っている(浮上の量 ≥ LAKE_LORD_WALL_SURF_MIN)間だけ。
+ *   潜行(触手だけ)・突き上げで潜っている間・浮上/潜水の途中で体が水面下にある間は出さない。
+ * - 体をぶつける技の最中は外す(裏ボスの isBodySlamNow と同じ考え方): 突進の走り(溜めの間は出す)・突き上げで飛び出す間(uprise)。
+ */
+export const lakeLordBodyWallOn = (ll: Pick<LakeLordFields, 'phase' | 'surf' | 'segRunAt'>, gt: number): boolean => {
+  if (!lakeLordBodyExposed(ll.phase)) return false;
+  if (ll.phase === 'uprise') return false;
+  if (ll.phase === 'dash' && ll.segRunAt !== undefined) return false;
+  return lakeTweenAt(ll.surf, gt) >= LAKE_LORD_WALL_SURF_MIN;
+};
+
+// ---- 触手の足元の壁(社長指示2026-12-02「触手にも壁判定入れて」) ----
+/**
+ * 触手の絵の中で、根元(茎が水面を割っている所=絵の下端の茎の真ん中)の横の位置(0..1・右向きの絵)。
+ * 絵の画素で測った値(待機のコマ4〜10と差し伸べのコマ1〜3で、下端の行の不透明な画素の重心が 37〜42px / 157px)。
+ * 描画の錨(LAKE_LORD_TENT_ROOT_U=0.2=茎の巻きの左の底)より少し右=泳ぐ波の起点・触手の壁はこちらに置く。
+ */
+export const LAKE_LORD_TENT_CUT_U = 0.255;
+/** 根元の切り口の、錨(tentRoot)からの横のずれ(世界 px・向き +1 の時・奥行きの倍率1の時)。 */
+export const LAKE_LORD_TENT_CUT_DX = (LAKE_LORD_TENT_CUT_U - LAKE_LORD_TENT_ROOT_U) * LAKE_LORD_TENT_FRAME_W * LAKE_LORD_TENT_PX;
+/**
+ * 触手の足元の壁を今出すか: 潜行中に水面へ出ている触手が見えていて(lakeLordTentAlpha)、出切っている(出ている量 ≥ 本体と同じ下限)間だけ。
+ * 引っ込んでいる間・出てくる途中で絵がほとんど見えていない間・本体が水上にいる間・突き上げで潜っている間は出さない。
+ */
+export const lakeLordTentWallOn = (ll: LakeLordFields, gt: number): boolean => {
+  if (lakeLordBodyExposed(ll.phase) || lakeLordHidden(ll.phase)) return false;
+  if (lakeLordTentAlpha(ll, gt) <= 0) return false;
+  return lakeLordTentLook(ll, gt).surf >= LAKE_LORD_WALL_SURF_MIN;
+};
+/**
+ * 触手の足元の壁を作る元の箱(=触手の当たりの箱と同じ大きさ・足元の真ん中が根元の切り口)。壁は本体と同じく biteWallRect をこの箱に当てる
+ * (gameStore.playerEnemyBodyBlockers)。錨が無い時(作った直後)は null。
+ */
+export const lakeLordTentFootBox = (ll: Pick<LakeLordFields, 'tentRoot' | 'tentFace'>): { x: number; y: number; width: number; height: number } | null => {
+  if (!ll.tentRoot) return null;
+  const cx = ll.tentRoot.x + (ll.tentFace ?? 1) * LAKE_LORD_TENT_CUT_DX;
+  return { x: cx - LAKE_LORD_TENT_HIT_W / 2, y: ll.tentRoot.y - LAKE_LORD_TENT_HIT_H, width: LAKE_LORD_TENT_HIT_W, height: LAKE_LORD_TENT_HIT_H };
+};
+
+// ---- 泳ぐ波の起点(社長指示2026-12-02「潜ってる時の波、もう少し後ろ。触手の根本が発生源なので」) ----
+/** 泳ぐ波の絵(左向き=左へ進む)の先頭の端(不透明な画素の一番左=2〜3px / 157px)。ここを起点に置くと、波は全部が進む向きの後ろへ伸びる。 */
+export const LAKE_SPLASH_SWIM_LEAD_U = 0.015;
+/** 泳ぐ波の起点(世界 x)=触手の根元の切り口。tentScale=描画の触手の拡大(LAKE_LORD_TENT_PX×奥行き×ステージの倍率)。 */
+export const lakeSwimWaveOriginX = (root: LakeLordPt, tentFace: number, tentScale: number): number =>
+  root.x + (tentFace >= 0 ? 1 : -1) * (LAKE_LORD_TENT_CUT_U - LAKE_LORD_TENT_ROOT_U) * LAKE_LORD_TENT_FRAME_W * tentScale;
+
+// ---- 触手を近接で叩いて浮上させる(社長指示2026-12-02「触手を近接で5回攻撃すると強制的に水面に上がってくるようにして(1度くらうと、30秒間耐性CD 上がってこない)」) ----
+/** 潜行中に触手へ近接で当てた回数がこれに届いたら、その場から強制で浮上する。 */
+export const LAKE_LORD_TENT_MELEE_SURFACE_HITS = 5;
+/** 強制で浮上した時から、触手を叩いても数えない(浮上もしない)長さ(ゲーム時間 ms)。 */
+export const LAKE_LORD_TENT_MELEE_IMMUNE_MS = 30000;
+/** 叩いて浮上させた時の、水上に居る長さ(浮上の立ち尽くしと同じ LAKE_LORD_STAND_MS)。 */
+export const LAKE_LORD_TENT_MELEE_SURFACE_MS = LAKE_LORD_STAND_MS;
+export interface LakeTentMelee { count: number; immuneUntil: number }
+export const createLakeTentMelee = (): LakeTentMelee => ({ count: 0, immuneUntil: -Infinity });
+/** 触手への近接の当たり hits 回を数える。耐性の間は数えない。届いたら surface=true(数は0・耐性の30秒が始まる)。 */
+export const stepLakeTentMelee = (st: LakeTentMelee, hits: number, gt: number): { state: LakeTentMelee; surface: boolean } => {
+  if (hits <= 0 || gt < st.immuneUntil) return { state: st, surface: false };
+  const count = st.count + hits;
+  if (count >= LAKE_LORD_TENT_MELEE_SURFACE_HITS) return { state: { count: 0, immuneUntil: gt + LAKE_LORD_TENT_MELEE_IMMUNE_MS }, surface: true };
+  return { state: { count, immuneUntil: st.immuneUntil }, surface: false };
+};
+/** 浮上のたびに数を0へ戻す(耐性の時刻は残す)。 */
+export const resetLakeTentMeleeCount = (st: LakeTentMelee): LakeTentMelee => (st.count === 0 ? st : { count: 0, immuneUntil: st.immuneUntil });
+// 近接の当たりの受け口(store の近接の振り・刀・鞭が当たった敵を渡す・制御が毎フレーム取り出す)。触手(lakeLordDamageMult<1)への当たりだけ数える。
+let pendingTentMeleeHits = 0;
+export const noteLakeLordTentacleMeleeHits = (hits: readonly { enemy: { id: string } }[]): void => {
+  for (const h of hits) if (lakeLordDamageMult(h.enemy.id) < 1) pendingTentMeleeHits++;
+};
+export const takeLakeLordTentacleMeleeHits = (): number => { const n = pendingTentMeleeHits; pendingTentMeleeHits = 0; return n; };
+
+// ---- クリティカル中は潜らない(社長指示2026-12-02「クリティカル中は潜らないようにして。攻撃は可」) ----
+/**
+ * 潜る遷移(予定の潜水・技の後の潜水・交戦の外での潜水)を待たせるか。クリティカル中=気絶(stunUntil)・ボス式のクリティカル(bossSlowUntil)
+ * (utils/postureChip.isEnemyInCritState と同じ定義・銃弾×1.2の窓)と、体勢の崩れ(bossFullStunUntil)の間。
+ */
+export const lakeLordHoldSurface = (e: { stunUntil?: number; bossSlowUntil?: number; bossFullStunUntil?: number }, gt: number): boolean =>
+  (e.stunUntil !== undefined && gt < e.stunUntil) || (e.bossSlowUntil !== undefined && gt < e.bossSlowUntil)
+  || (e.bossFullStunUntil !== undefined && gt < e.bossFullStunUntil);
 
 /** 当たりを置く触手(今の触手より LAKE_LORD_TENTACLE_SWITCH_PX 以上近い触手が在れば移す)。 */
 export const lakeLordPickTentacle = (ts: readonly LakeLordPt[], cur: number, px: number, py: number): number => {

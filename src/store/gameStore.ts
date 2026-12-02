@@ -244,7 +244,7 @@ import type { WraithGrowth } from '../utils/wraithScript'; // research/WRAITH_MU
 import { isWraithForced } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md §17
 import { clearWraithGraves, resolveWraithGraveCollision } from '../world/wraithGraves';
 import { isBossType, isTrueBossType, isHiddenBoss, isHiddenBossClass, usesBossCrit, resistsChipKnockback, enemyRangeRect, getsDramaticDeath, getsDeathAttention, getEnemyColor, resolveEnemyTarget, spawnEnemyAt, areaIndexForPos, OFFSCREEN_RECYCLE_MARGIN, getEnemyBaseSpeed, setCorridorSpawn, setAreaDistanceScale, createEnemyProjectile, isFinalBossKill, isCorpse, isUntouchable, corpseEligible, isBountyType, isGuardianPhantom, isMutantHero, isLibertyBearer, isMutantAstro, isMutantWraith, isLakeLord, isBodyWallBoss, isHordeFollower, isArenaSweepProtected, setStageDifficultyMults, isPumpkinTier, isBiteExemptType, isReaperFamily, isTerminalReaper, isGate2AngelBoss, isHangedman, AREA_THRESHOLDS, pickNearestTarget, isEscortAggroMob, isLabCrawlerProxyType, blastAnchorOf } from '../utils/enemyUtils';
-import { lakeLordDamageMult, lakeLordHidden, LAKE_LAUNCH_FALL_MOVE, lakeLordCorpseBox } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md): 触手は0.5倍・潜っている間は当たらない・打ち上げの落下
+import { lakeLordDamageMult, lakeLordHidden, LAKE_LAUNCH_FALL_MOVE, lakeLordCorpseBox, lakeLordBodyWallOn, lakeLordTentWallOn, lakeLordTentFootBox, noteLakeLordTentacleMeleeHits } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md): 触手は0.5倍・潜っている間は当たらない・打ち上げの落下
 import { isJormBurrowState } from '../utils/jormBurrow'; // ★ヨルムンガルドの潜行中は何も通らない(damageEnemy の入口)
 // 二人組クエストv2(EVENT_QUEST_DESIGN.md §2-3・B2): 出現位置のジオメトリ(純関数)+賞金首の索敵圏既定値。
 import { BOUNTY_AGGRO_RANGE_DEFAULT } from '../utils/bountyDims'; // ★葉から取る(bountyTick から直接取ると循環import=起動全損・v0.25.4097)
@@ -11698,6 +11698,17 @@ export const playerEnemyBodyBlockers = (enemies: readonly Enemy[], gameTime: num
       blockers.push(hb);
       continue;
     }
+    // ★湖の主も裏ボスの区分の足元の壁で塞ぐ(社長「まだ壁判定がない」2026-12-02)。接触ダメージ0なので上の噛みつきの枝にも
+    // 接触0の枝(ボス級を除外)にも入らない=ここで拾う。壁はほかの裏ボスと同じ biteWallRect(生の帯=e.x/y/width/height)。
+    // 出すのは水上に姿を見せて体が出切っている間だけ・突進の走り/突き上げの飛び出しは外す(lakeLordBodyWallOn)。
+    // 潜行中は水面に出ている触手の足元(根元の切り口)にも同じ作りの壁(社長「触手にも壁判定入れて」・lakeLordTentWallOn/lakeLordTentFootBox)。
+    if (isLakeLord(en.type)) {
+      if (en.health <= 0 || !en.lakeLord) continue;
+      const tb = lakeLordTentWallOn(en.lakeLord, gameTime) ? lakeLordTentFootBox(en.lakeLord) : null;
+      const lb = lakeLordBodyWallOn(en.lakeLord, gameTime) ? biteWallRect(en) : tb ? biteWallRect(tb) : null;
+      if (lb && Math.abs(lb.x - nearX) <= 300 && Math.abs(lb.y - nearY) <= 300) blockers.push({ x: lb.x, y: lb.y, width: lb.width, height: lb.height });
+      continue;
+    }
     // ★接触ダメージ0の雑魚(プラント)も足元の箱で塞ぐ(社長報告2026-10-17「プラント、重なれちゃう」・噛まないので壁を開ける時間も無い)。
     if (en.health > 0 && isHarmlessFootWallSubject(en, isBossType)) { // ボス級(接触0の英雄等)は上の専用の壁 or 塞がない=対象外
       const fb = biteWallRect(en);
@@ -16818,6 +16829,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     recordDamageDealt('melee', meleeSwingDamage);
     for (const h of swingMasteryHits) noteMasteryDirectHits(player, h.key, [h], bs ? `triggerCounter:brawler-strike:${bs.finish ? `finish-${String(bs.finish)}` : bs.combo ? bs.combo.move : 'tech'}` : retaliateOne ? 'triggerCounter:hit-retaliate' : 'triggerCounter:swing'); // 熟練度(v2.1 A-9): 当たりごとのキーで貯める
     recordMeleeSwing(slashAt.length);
+    noteLakeLordTentacleMeleeHits(swingMasteryHits); // 湖の主の触手を近接(ナイフ・盾・格闘・被弾反撃)で叩いた回数(5回で浮上)
     // ★ナイフの連撃のカウンターの可否(段は振りの頭で決めてある=knifeStage)。
     // カウンター窓は1段目だけ・カウンターのクールダウンは連撃の終わりから・次の振りまでは段の間隔(3段目の後は隙)。被弾反撃・格闘は対象外(今のまま)。
     const knifePlan = !knifeNow ? null : knifeViaPress
@@ -18146,6 +18158,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       recordDamageDealt(asShot ? 'gun' : 'melee', katanaSwingDamage); // オート斬撃=射撃の与ダメ(社長指示2026-11-22)
       noteMasteryDirectHits(player, 'katana', katanaMasteryHits, `performKatanaStrike:${asShot ? 'auto' : slashMove ?? (allowFinisher ? 'issen' : 'other')}`); // 熟練度(v2.1 A-9): 守護霊の分は貯めない
       if (!asShot) recordMeleeSwing(slashAt.length); // 近接の振りの計測。オート斬撃(射撃扱い)は数えない
+      if (!asShot) noteLakeLordTentacleMeleeHits(katanaMasteryHits); // 湖の主の触手を近接で叩いた回数(5回で浮上・オート斬撃=射撃扱いは数えない)
     }
     set(state => ({
       // このスイングで近接ダメージを受けた敵(lastHit===now)に meleeAggro を付与(救助で以後プレイヤー狙い)。
@@ -18539,6 +18552,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       recordDamageDealt('melee', whipSwingDamage);
       noteMasteryDirectHits(player, 'whip', whipMasteryHits, 'performWhipStrike'); // 熟練度(v2.1 A-9)・守護霊の分は貯めない
       recordMeleeSwing(slashAt.length);
+      noteLakeLordTentacleMeleeHits(whipMasteryHits); // 湖の主の触手を近接で叩いた回数(5回で浮上)
     }
     set(state => ({
       // このスイングで近接ダメージを受けた敵(lastHit===now)に meleeAggro を付与(救助で以後プレイヤー狙い)。

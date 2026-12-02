@@ -1,5 +1,21 @@
 # Development Log
 
+## v0.25.6038 — 湖の主を裏ボスの区分へ揃え・本体と触手の壁・触手5発で強制浮上・崩し中は潜らない・波の起点【2026-12-02 19:06 JST】
+- 社長指示: 「はい」(裏ボス3点を揃える)+「まだ壁判定がない」+「触手を近接で5回→強制浮上(30秒耐性)/クリティカル中は潜らない・攻撃可/触手にも壁/波をもう少し後ろ(触手の根本が発生源)」。
+- 実装: Opus 5.5 サブエージェント(worktree)。設計チャットが差分を取り込み、画を確認。
+  1. 本体の壁: `playerEnemyBodyBlockers` に湖の主の枝(`lakeLordBodyWallOn`=水上・浮上量0.9以上・突進の走行中/突き上げ中は外す)。生の帯160×56に `biteWallRect` → 105.6×22.4。
+  2. 体勢値 90→120(`LAKE_LORD_POSTURE`)。
+  3. 体力を固定表へ: `HIDDEN_BOSS_HEALTH['lake-lord']=6693`(旧式の実効値。ステージ4では×2.1=14055で不変)。hpMult も `isHiddenBossClass` 扱い。
+  4. 対策室 DEEP 棚+ボスメーカー: 出撃先ステージ4、`lakenow` 経路で湖ごと出す。解放は `lake-rare` 遭遇。reachable=false。DPSシミュからは除外。攻略ヒント3行を新設(要クリエイティブ監査)、資料室の物語は未作成のため除外一覧へ。
+  5. 触手の近接5発で強制浮上(`forceRise`・水上5秒)、浮上から30秒は数えない。数える当たり=ナイフ/盾/格闘/被弾反撃・刀(オート斬撃除く)・鞭。
+  6. 気絶/クリティカル/体勢崩れの窓の間は潜る遷移を保留(`lakeLordHoldSurface`)。潜る途中で窓が開けば浮き戻る。攻撃は可。
+  7. 触手の壁: 根元に触手の当たり箱+`biteWallRect`(33.7×14)。出切っている間だけ。
+  8. 泳ぐ波の起点を茎の切り口(横0.255)へ、波の絵の先頭端を起点に合わせ後ろへだけ伸ばす(約175px後退)。
+- 検証: typecheck OK / lint エラー0 / 関連テスト(lakeLordWall 新規18件・lakeLordScript・bossPractice)214件緑。実装側の全テストで落ちる3ファイル(thorNihil・moveReaction・projFxGuard/shieldMastery)は変更前の HEAD でも同じく落ちる既存分。画: 本体の壁で止まる/押し出し・対策室の棚・触手の壁・5発後の浮上・波を確認。
+- 自己点検: 初心者ゾーン・緩を荒らさない(第4/5条)に抵触なし(ステージ4の裏ボス枠内のみ)。
+- 社長判断待ち: 波の絵の向き(絵は右進行=山が先頭にも読める。反転すれば山が根元・尾が後ろ)。攻略ヒント3行の文言はクリエイティブ監査未通過。
+- Files: src/{components/BossRush.tsx,config/bossHealth.ts,data/bossHints.ts,hooks/useGameLoop.ts,pixi/pixiScene.ts,store/gameStore.ts,tools/bossmaker/BossMakerPanel.tsx,utils/{bossPosture,bossPractice(+test),bossStoryArchive,bossTest,dpsSim,enemyUtils,lakeLordScript,lakeLordTick,lakeLordWall.test}.ts}, package.json, changelog.ts, DEVELOPMENT_LOG.md
+
 ## v0.25.6037 — 城(と祠)の崩落の地割れを床の層へ【2026-12-02 17:55 JST】
 - 社長報告「城ボス倒したときの、城の地割れエフェクトがプレイヤーより上のレイヤーにある」。
 - 原因: 崩落の地割れ(`fx/ground-crack`)だけ `spawnImageMark` に `ground: true` が無く、宙の印の層(アクターより上)に出ていた。ほかの地割れ(着地・踏み潰し等5箇所)は全部 `ground: true` 付き。

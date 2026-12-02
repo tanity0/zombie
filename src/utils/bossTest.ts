@@ -258,6 +258,9 @@ export const BOSS_MAKER_BOSSES: readonly EnemyType[] = [
   // **そのボスのステージで立てる**(下の `BOSS_MAKER_CASTLE_STAGES`)。この1件だけ、部屋の固定ステージ
   // (`BOSS_MAKER_STAGE`)を上書きする=メニューのボタンも他と分けて並べる。
   'giantbat',
+  // research/LAKE_LORD.md: 湖の主(裏ボスの区分・2026-12-02)。湖の中でしか動けないので、部屋はステージ4で立て(bossMakerStageFor)、
+  // 出撃3秒で湖ごと出す経路(useGameLoop の forceLake)が出す。
+  'lake-lord',
 ];
 export const BOSS_MAKER_DEFAULT_BOSS: EnemyType = 'idol';
 
@@ -268,9 +271,10 @@ export const BOSS_MAKER_DEFAULT_BOSS: EnemyType = 'idol';
  */
 export const BOSS_MAKER_CASTLE_STAGES: readonly string[] = Object.keys(CASTLE_BOSS_NAME_BY_STAGE);
 
-/** 部屋を立てるステージ。城ボスだけ自分のステージ、それ以外は固定の部屋(森)。 */
+/** 部屋を立てるステージ。城ボスと湖の主だけ自分のステージ、それ以外は固定の部屋(森)。 */
 export const bossMakerStageFor = (bossType: EnemyType, stageId?: string): string =>
-  (bossType === 'giantbat' && stageId && BOSS_MAKER_CASTLE_STAGES.includes(stageId)) ? stageId : BOSS_MAKER_STAGE;
+  bossType === 'lake-lord' ? 'stage-4' // 湖の主=湖が出るステージ(research/LAKE_LORD.md)
+  : (bossType === 'giantbat' && stageId && BOSS_MAKER_CASTLE_STAGES.includes(stageId)) ? stageId : BOSS_MAKER_STAGE;
 
 /** `?makerboss=` を読む純関数(未知/未指定は既定=idol。window非依存でテストできる)。 */
 export const parseBossMakerBoss = (search: string): EnemyType => {

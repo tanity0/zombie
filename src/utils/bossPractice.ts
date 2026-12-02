@@ -32,6 +32,7 @@ import { GLEN_FORM1_HP_MULT } from './glenChain';
 // ここでは通さない。config/stageDifficulty.ts は依存ゼロの葉=循環importにならない。
 import { BOUNTY_HOME_STAGE } from '../config/stageDifficulty';
 import { isUnlockAllOn } from './unlockAll';
+import { LAKE_RARE_ENCOUNTER_KEY } from './lakeRare'; // 湖の主の出会いの記録のキー(本編の初浮上・撃破で付く)
 import { isDpsSimRun } from './dpsSimFlag'; // DPSシミュレーションモード(依存ゼロの葉) // 開発用「すべて解放」(対策室の枠を全部えらべる。遭遇記録は書き換えない)
 
 // ---------------------------------------------------------------------------------------------
@@ -130,7 +131,7 @@ export const isBossTestOrPracticeRun = (): boolean =>
 // 台帳: 守護霊メニューと同じ基礎台帳(GHOST_DOSSIER_SLOTS)+形態別の派生枠
 // ---------------------------------------------------------------------------------------------
 /** 出撃のさせ方。`param=null` = 強制出現パラメータ不要(ステージへ出撃すれば勝手に出る)。 */
-export type PracticeParam = 'castlenow' | 'gateboss' | 'bossnow' | 'idolnow' | 'bountynow' | 'phantomnow' | 'brawlerphantomnow' | 'phillnow' | 'heronow' | 'libertynow' | 'astronow' | 'wraithnow' | 'scarecrownow' | null;
+export type PracticeParam = 'castlenow' | 'gateboss' | 'bossnow' | 'idolnow' | 'bountynow' | 'phantomnow' | 'brawlerphantomnow' | 'phillnow' | 'heronow' | 'libertynow' | 'astronow' | 'wraithnow' | 'lakenow' | 'scarecrownow' | null;
 
 export interface PracticeSlot {
   slotKey: string;              // 基本はGHOST_DOSSIER_SLOTS.slotKeyと同一。形態別掲載だけ固有キー。
@@ -348,6 +349,19 @@ const MUTANT_WRAITH_SLOT: PracticeSlot = {
   reachable: false,
   alwaysUnlocked: true,
 };
+// research/LAKE_LORD.md: 湖の主(裏ボスの区分・社長指示2026-12-02)。ほかの裏ボスと同じく「裏ボス」の棚・本編で出会ったら解放
+// (出会いの記録=湖の主が初めて浮上した時/倒した時の LAKE_RARE_ENCOUNTER_KEY)。出撃先はステージ4=本編で湖が出るステージ。
+// 湖の主は湖の中でしか動けないので、出撃3秒で湖ごと出す ?lakenow の経路へ相乗りする(湖の無い所に主だけを置かない)。
+export const LAKE_LORD_SLOT_KEY = 'lake-lord@practice';
+const LAKE_LORD_SLOT: PracticeSlot = {
+  slotKey: LAKE_LORD_SLOT_KEY,
+  encounterSlotKey: LAKE_RARE_ENCOUNTER_KEY,
+  bossType: 'lake-lord',
+  stageId: 'stage-4',
+  param: 'lakenow',
+  label: '湖の主',
+  reachable: false, // 本編では徘徊の枠(湖)で出る=ステージ固定のボスではない(作戦室の地図・出撃前の並びは徘徊の枠として別に出す=亡霊と同じ)
+};
 // research/BRAWLER_PHANTOM.md §6-3: 固有の幻影「拳鬼(格闘)」の確認用の枠。汎用の幻影と同じ「決闘」の棚・常時解放。
 // 本編ではステージ1・3・4・5の徘徊の枠(亡霊・宇宙飛行群と3人から1人)で出る(useGameLoop・utils/phantomBrawlerSpawn.ts)=並びは sortieBossRoster が別に出す。
 export const PHANTOM_BRAWLER_SLOT_KEY = 'phantom-brawler@practice';
@@ -378,7 +392,7 @@ const SCARECROW_SLOT: PracticeSlot = {
   reachable: false, // 本編のどこにも置かれていない(sortieBossRoster・出撃の地図にも出ない)
   alwaysUnlocked: true,
 };
-export const PRACTICE_SLOTS: readonly PracticeSlot[] = [...BOUNTY_PRACTICE_SLOTS, MUTANT_HERO_SLOT, MUTANT_LIBERTY_SLOT, MUTANT_ASTRO_SLOT, MUTANT_WRAITH_SLOT, ...GHOST_DERIVED_SLOTS, GUARDIAN_PHANTOM_SLOT, PHANTOM_BRAWLER_SLOT, SCARECROW_SLOT];
+export const PRACTICE_SLOTS: readonly PracticeSlot[] = [...BOUNTY_PRACTICE_SLOTS, MUTANT_HERO_SLOT, MUTANT_LIBERTY_SLOT, MUTANT_ASTRO_SLOT, MUTANT_WRAITH_SLOT, ...GHOST_DERIVED_SLOTS, LAKE_LORD_SLOT, GUARDIAN_PHANTOM_SLOT, PHANTOM_BRAWLER_SLOT, SCARECROW_SLOT];
 
 // ★変異体対策室のカテゴリ表示順の正(社長指示v0.25.3444「小ボスは一番上だろ」)。
 // v3444では上の PRACTICE_SLOTS の並びだけを直したが、画面(BossRush.tsx)は**カテゴリごとに区切って

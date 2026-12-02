@@ -625,7 +625,7 @@ import { TREE_VISUAL_SCALE, TREE_BOX_W, TREE_BOX_H, LEAFY_TREE_SKINS, STAGE3_TRE
 import { cityPropsInRegion, cityPropDef, STAGE_PROPS, CITY_ZONE } from '../world/cityProps';
 import { forestFlowersInRegion, FLOWER_ZONE, FLOWER_DISPLAY_H } from '../world/forestDecor';
 import { WeatherWetLayer, type WetActor, type WetLake, type WetLandscape, type WetLight, type WetTree } from './weatherWet';
-import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields, type LakeLordPhase, LAKE_SPLASH_RISE, LAKE_SPLASH_SWIM, LAKE_SPLASH_DIVE, LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES, LAKE_SPLASH_FRAME_MS, LAKE_SPLASH_W, LAKE_SPLASH_UPPER_MULT, LAKE_SPLASH_DASH_MULT, lakeLordSplashOnPhase, lakeSplashSwimLook, lakeLordStillOnSurface, type LakeSplashOneShot } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
+import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields, type LakeLordPhase, LAKE_SPLASH_RISE, LAKE_SPLASH_SWIM, LAKE_SPLASH_DIVE, LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES, LAKE_SPLASH_FRAME_MS, LAKE_SPLASH_W, LAKE_SPLASH_UPPER_MULT, LAKE_SPLASH_DASH_MULT, lakeLordSplashOnPhase, lakeSplashSwimLook, lakeLordStillOnSurface, type LakeSplashOneShot, lakeSwimWaveOriginX, LAKE_SPLASH_SWIM_LEAD_U } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
 import { mimirLaserFill01 as lakeJetFill01 } from '../utils/mimirLaserTrack';
 import { lakeClearingNow, lakeSinkStartMs, lakeSinkK, LAKE_SINK_MS } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
 import { treesSunkByLake } from '../world/trees';
@@ -51001,10 +51001,10 @@ export class PixiScene {
   private lakeSplashPrev: { id: string; phase: LakeLordPhase } | null = null;
   private lakeSplashCorpseDived: number | null = null;
   /** 1枚の水しぶきを足元(world の x・y=水面)に置く。?proj=1 は足元を投影して s 倍、?proj=0 は奥行きの倍率。絵の下端=水面(anchor 0.5,1)。 */
-  private placeLakeSplash(sp: Sprite, tex: Texture, wx: number, wy: number, widthW: number, flip: number, alpha: number): void {
+  private placeLakeSplash(sp: Sprite, tex: Texture, wx: number, wy: number, widthW: number, flip: number, alpha: number, anchorX = 0.5): void {
     if (sp.parent !== this.L.groundLayer) this.L.groundLayer.addChild(sp);
     sp.texture = tex;
-    sp.anchor.set(0.5, 0.78); // 水面の線(絵の下から約2割の所=波の根元)を足元に合わせる
+    sp.anchor.set(anchorX, 0.78); // 水面の線(絵の下から約2割の所=波の根元)を足元に合わせる。横は既定で真ん中(泳ぐ波だけ先頭の端)
     const k = widthW / Math.max(1, tex.width);
     const pf = this.projFrame;
     if (pf) {
@@ -51077,7 +51077,7 @@ export class PixiScene {
     if (!exposed || dashRunning) {
       const frames = this.sheetSlices(LAKE_SPLASH_SWIM, LAKE_SPLASH_FRAMES.swim);
       if (frames) {
-        let alpha: number, rate: number, face: number, wx: number, wy: number, w = LAKE_SPLASH_W.swim;
+        let alpha: number, rate: number, face: number, wx: number, wy: number, w = LAKE_SPLASH_W.swim, waveAnchorX = 0.5;
         if (dashRunning) {
           alpha = 0.95; rate = 1.8; face = (e.heroFaceX ?? 1) >= 0 ? 1 : -1; w *= LAKE_SPLASH_DASH_MULT;
           wx = e.x + e.width / 2; wy = e.y + e.height;
@@ -51092,11 +51092,16 @@ export class PixiScene {
           alpha = look.alpha * tl.surf * lakeLordTentAlpha(ll, gameTime, lakeLordSeed(e.id)); rate = look.rate;
           face = ll.swimFace ?? 1;
           const r0 = ll.tentRoot ?? { x: ll.tentacles[0]?.x ?? e.x + e.width / 2, y: ll.tentacles[0]?.y ?? e.y + e.height };
-          wx = r0.x; wy = r0.y;
+          // ★起点を絵の茎の切り口へ(社長指示2026-12-02「もう少し後ろ。触手の根本が発生源なので」): 錨(tentRoot)は茎の巻きの左の底で、
+          //   水面を割っている茎の真ん中は少し先(LAKE_LORD_TENT_CUT_U・絵の画素で測った)。触手と同じ拡大で横へずらす。
+          //   波の絵は先頭の端を起点に置く(LAKE_SPLASH_SWIM_LEAD_U)=波は根元から進む向きの後ろへだけ伸びる(前へはみ出さない)。
+          const tentScale = LAKE_LORD_TENT_PX * this.depthScaleEnemy(r0.y) * this.stageEnemyVisualMul('lake-lord');
+          wx = lakeSwimWaveOriginX(r0, ll.tentFace ?? 1, tentScale); wy = r0.y;
+          waveAnchorX = LAKE_SPLASH_SWIM_LEAD_U;
         }
         this.lakeSplashWaveF = (this.lakeSplashWaveF + (dtMs / LAKE_SPLASH_FRAME_MS.swim) * rate) % LAKE_SPLASH_FRAMES.swim;
         // 絵は左向き=右へ進む時は左右を返す。
-        this.placeLakeSplash(wave, frames[Math.floor(this.lakeSplashWaveF)], wx, wy, w, face > 0 ? -1 : 1, alpha);
+        this.placeLakeSplash(wave, frames[Math.floor(this.lakeSplashWaveF)], wx, wy, w, face > 0 ? -1 : 1, alpha, waveAnchorX);
       }
     } else if (lakeLordStillOnSurface(ll.phase, dashRunning)) {
       const frames = this.sheetSlices(LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES.ripple);

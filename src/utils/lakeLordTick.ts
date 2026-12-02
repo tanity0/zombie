@@ -41,6 +41,8 @@ import {
   LAKE_LORD_UPPER_COLUMN_MS, LAKE_LORD_UPPER_HITSTOP_MS,
   lakeLordSurfaceFits, lakeLordUpperApproach, LAKE_LORD_SURFACE_SEEK_SPEED, LAKE_LORD_SURFACE_SEEK_ACCEL,
   lakeLordSurfaceSpot, LAKE_LORD_SURFACE_REPICK_PX, LAKE_LORD_STAND_ART_H,
+  type LakeTentMelee, createLakeTentMelee, stepLakeTentMelee, resetLakeTentMeleeCount, takeLakeLordTentacleMeleeHits, LAKE_LORD_TENT_MELEE_SURFACE_MS,
+  lakeLordHoldSurface,
 } from './lakeLordScript';
 
 /** 制御の持ち物(store に置かない・ランを跨がない)。 */
@@ -73,12 +75,15 @@ export interface LakeLordTickState {
   surfSeek: boolean;
   /** 浮上する所(プレイヤーの奥を優先・lakeLordSurfaceSpot)と、それを決めた時のプレイヤーの足元(動いたら決め直す)。 */
   surfSpot: LakeLordPt | null; surfSpotFrom: LakeLordPt | null;
+  /** 触手を近接で叩いた回数と、叩いて浮上させた後の耐性の終わり(社長指示2026-12-02「5回で浮上・30秒は上がってこない」)。 */
+  tentMelee: LakeTentMelee;
 }
 export const createLakeLordTickState = (): LakeLordTickState => ({
   activeId: null, nextSurfaceAt: 0, nextSkillAt: 0, surfaceRearm: false, lastSub: null, lastSurf: null, maelReadyAt: 0, pendingSurf: null,
   swimTarget: null, swimCruise: LAKE_LORD_SWIM_CRUISE[0], segRunReal: 0, segDone: false, prevDir: null, prevBody: null,
   upperBlast: null, upperReal: 0, surfacedOnce: false, cutinPending: false, lastGt: null, surfSeek: false, surfSpot: null, surfSpotFrom: null,
   nextRippleAt: 0, tentRippleAt: 0, dashFxAt: 0, dashWakeAt: 0, upperFxAt: 0, maelFxAcc: 0, maelShakeAt: 0, maelBubbleAt: 0, columns: [], jetFxAt: 0,
+  tentMelee: createLakeTentMelee(),
 });
 
 const rand = (lo: number, hi: number): number => lo + Math.random() * (hi - lo);
@@ -217,7 +222,14 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
     s.surfaceRearm = false;
     s.surfSpot = null; s.surfSpotFrom = null;
   };
+  // ★クリティカル中は潜らない(社長指示2026-12-02「クリティカル中は潜らないようにして。攻撃は可」): 窓(lakeLordHoldSurface)が開いている間は
+  //   潜る遷移を全部待たせる。技の途中からの潜水(交戦の外での取りやめ)は、その場の立ち尽くしへ置き換える(窓が閉じたら潜る)。
+  const holdSurface = lakeLordHoldSurface(e, gt);
   const toSink = (): void => {
+    if (holdSurface) {
+      if (ll.phase !== 'stand' && ll.phase !== 'stun' && ll.phase !== 'rise') set({ phase: 'stand', at: gt, until: gt, poseOutAt: undefined, seg: undefined, segAt: undefined, segRunAt: undefined, segFrom: undefined, segTo: undefined, aim: undefined, fireAt: undefined });
+      return;
+    }
     const b = body();
     // 潜行は ease-in-quad(沈み始めはゆっくり・水面の下へ吸い込まれる)。技の欄は同じフレームで消す(赤・紫が残らない)。
     set({ phase: 'sink', at: gt, until: gt + LAKE_LORD_SINK_MS, surf: lakeTween(Math.min(1, lakeTweenAt(ll.surf, gt)), 0, gt, LAKE_LORD_SINK_MS, 'inQuad'),
@@ -261,11 +273,12 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
   }
 
   // ---- 崩し・カウンターの気絶(§8-3・§8-13): 技は取りやめ、強制で浮上。紫(気絶)の間は本体に当たる ----
-  if (collapse && ll.phase !== 'stun') {
+  // 触手を近接で5回叩いた時の強制の浮上(社長指示2026-12-02)も同じ道(forceRise・水上に居る長さ=浮上の立ち尽くしと同じ)。
+  const forceRise = (until: number): void => {
     const b = body(); // 泳いでいた所(水上ならその場)で強制の浮上=位置を寄せない(画面の外ならカメラが被写体として追う)
     const surfNow = lakeTweenAt(ll.surf, gt);
     if (surfNow < 0.5) splash(b.x, b.y + e.height / 2, true);
-    set({ phase: 'stun', at: gt, until: stunEnd, body: b, poseOutAt: undefined, segRunAt: undefined, volleys: undefined, riseAt: undefined,
+    set({ phase: 'stun', at: gt, until, body: b, poseOutAt: undefined, segRunAt: undefined, volleys: undefined, riseAt: undefined,
       surf: lakeTween(Math.min(1, surfNow), 1, gt, LAKE_LORD_FORCE_RISE_MS * Math.max(0, 1 - surfNow), 'outCubic'),
       seg: undefined, segAt: undefined, segFrom: undefined, segTo: undefined, aim: undefined, fireAt: undefined, maelAt: undefined, ring: undefined, hitAt: undefined,
       tilt: lakeTween(lakeTweenAt(ll.tilt, gt), 0, gt, LAKE_LORD_UPPER_TILT_OUT_MS) });
@@ -273,6 +286,17 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
     s.surfaceRearm = true;
     s.surfSeek = false;
     s.surfSpot = null; s.surfSpotFrom = null;
+  };
+  if (collapse && ll.phase !== 'stun') forceRise(stunEnd);
+  // 触手を近接で叩いた回数(潜っている間だけ数える・耐性の30秒は数えない・浮上のたびに0へ)。
+  {
+    const tmHits = takeLakeLordTentacleMeleeHits();
+    if (lakeLordBodyExposed(ll.phase)) s.tentMelee = resetLakeTentMeleeCount(s.tentMelee);
+    else if (!lakeLordHidden(ll.phase)) {
+      const r = stepLakeTentMelee(s.tentMelee, tmHits, gt);
+      s.tentMelee = r.state;
+      if (r.surface && !collapse) forceRise(gt + LAKE_LORD_TENT_MELEE_SURFACE_MS);
+    }
   }
 
   // ---- 段ごと ----
@@ -348,7 +372,9 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       break;
     }
     case 'stand': {
-      if (gt >= (ll.until ?? gt) || (!engaged && gt - ll.at > 400)) toSink();
+      // クリティカル中に立ち尽くしが明けたら、潜らずに水上の技を出す(攻撃は可・浮上した時と同じ選び方)。
+      if (holdSurface && engaged && gt >= (ll.until ?? gt)) startSurfSkill(FORCE_SURF && FORCE_SKILL ? FORCE_SKILL : pickLakeLordSurfaceSkill(Math.random, s.lastSurf));
+      else if (gt >= (ll.until ?? gt) || (!engaged && gt - ll.at > 400)) toSink();
       break;
     }
     case 'stun': {
@@ -356,6 +382,12 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       break;
     }
     case 'sink': {
+      // 潜る途中でクリティカルの窓が開いた: 浮き戻って、窓が閉じるまで立ち尽くす(立ち尽くしの終わりの潜水は toSink が待たせる)。
+      if (holdSurface) {
+        const sNow = Math.min(1, lakeTweenAt(ll.surf, gt));
+        set({ phase: 'stand', at: gt, until: gt, surf: lakeTween(sNow, 1, gt, LAKE_LORD_FORCE_RISE_MS * Math.max(0, 1 - sNow), 'outCubic') });
+        break;
+      }
       if (gt >= (ll.until ?? gt)) { s.prevBody = body(); toSub(); }
       break;
     }

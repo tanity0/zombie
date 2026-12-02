@@ -44,6 +44,10 @@ export const HIDDEN_BOSS_HEALTH = {
   jormungand: 18000,
   skadi: 20000,
   thor: 22000,
+  // research/LAKE_LORD.md(湖の主・ステージ4の湖のレアボス): 裏ボスの区分へ入れた時(2026-12-02)に、それまでの式
+  // (亡霊と同じ基礎6666×出現時の難易度=湖が出る出撃3秒・区域0で ×1.004)が実際に出していた値をそのまま固定した。
+  // 本編のステージ4ではほかの裏ボスと同じくステージ係数(×2.1)が掛かる=14055(戦いの長さは変えていない)。
+  'lake-lord': 6693,
 } as const satisfies Partial<Record<EnemyType, number>>;
 
 // research/GHOST_BOSS.md(守護霊ボス「幻影」): 裏ボス方式の固定HP。ENEMY_HP_MULT・エリア・色倍率を

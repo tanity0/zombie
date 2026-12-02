@@ -188,7 +188,7 @@ export const ENEMY_STATS: Record<EnemyType, EnemyStats> = {
   'mutant-wraith': { width: 60, height: 50, speed: 80, health: 2000, damage: 0, experienceValue: 0 },
   // research/LAKE_LORD.md §8-4: 湖の主(ボス級)。動かすのは lakeLordTick、体力はスポーン側(亡霊と同じ式)。体の接触ダメージ0・経験値0。
   //  判定の箱は本体も触手も同じ(潜っている間は当たりを一番近い触手へ置く=utils/lakeLordScript)。
-  'lake-lord': { width: 100, height: 56, speed: 0, health: 2000, damage: 0, experienceValue: 0 },
+  'lake-lord': { width: 100, height: 56, speed: 0, health: HIDDEN_BOSS_HEALTH['lake-lord'], damage: 0, experienceValue: 0 },
   // research/LAB_CRAWLER.md §4: ステージ2の変異塊の代理(攻撃を受ける窓口だけ)。寸法・体力は utils/labCrawlerProxy.ts が
   // 毎フレーム塊に合わせて書く(ここの値は使わない)。動かない・接触ダメージ0・経験値0。
   'lab-crawler': { width: 742, height: 300, speed: 0, health: 37564, damage: 0, experienceValue: 0 },
@@ -1113,7 +1113,7 @@ const buildEnemy = (
   // research/STAGE_DIFFICULTY.md: HP係数は hpMult へ乗算。**非固定(=雑魚)の枝だけ**に掛ける
   // ——固定型(城ボス/賞金首/天使/裏ボス/ラボ敵ほか)はスポーン側の個別適用が担当なので、
   // ここで掛けると二重になる(除外の意図は diffDmg 側の fixed ガードと同じ)。
-  const hpMult = (isReaperFamily(type) || isHangedman(type) || isHiddenBoss(type) || isGuardianPhantom(type)) ? 1 : (fixed ? ENEMY_HP_MULT : diffHp * ENEMY_HP_MULT * stageDiffHpMult);
+  const hpMult = (isReaperFamily(type) || isHangedman(type) || isHiddenBossClass(type) || isGuardianPhantom(type)) ? 1 : (fixed ? ENEMY_HP_MULT : diffHp * ENEMY_HP_MULT * stageDiffHpMult);
   const dmgMult = (isReaperFamily(type) || isHangedman(type)) ? 1 : (fixed ? 1 : diffDmg);
   const sizeMult = colorTier ? COLOR_TIER_SIZE_MULT[colorTier] : 1;
 

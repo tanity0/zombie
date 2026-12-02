@@ -242,7 +242,7 @@ import { isPixiRenderer } from '../config/renderer';
 import { GAME_SPEED } from '../config/gameSpeed';
 import { CASTLE_BOSS_MIN_TIME_MS, DUO_COMM_TO_CASTLE_DELAY_MS } from '../config/castleBoss';
 import { worldDist } from '../config/worldScale'; // 世界の距離スケール(v0.25.4293)
-import { stageBossHealthFor, STAGE_BOSS_HEALTH_BY_STAGE, guardianPhantomHealth } from '../config/bossHealth';
+import { stageBossHealthFor, STAGE_BOSS_HEALTH_BY_STAGE, guardianPhantomHealth, HIDDEN_BOSS_HEALTH } from '../config/bossHealth';
 // research/STAGE_DIFFICULTY.md(ステージ難度の階段): 小ボスのステージ固定割当と、ボス個別適用の係数。
 import { BOUNTY_TYPE_BY_STAGE } from '../config/stageDifficulty';
 import { stageBossDiffMults } from '../utils/stageDiffMults';
@@ -295,7 +295,7 @@ import { treesSunkByLake } from '../world/trees';
 import { cityPropsSunkByLake } from '../world/cityProps';
 import { lakePlacement, LAKE_APPEAR_MS, LAKE_RARE_SPAWN_AT_MS, LAKE_APPEAR_SHAKE_MS, LAKE_APPEAR_SHAKE_MAG, LAKE_RARE_ENCOUNTER_KEY, lakeDryPose, lakeRadii, LAKE_DRY_MS, LAKE_DRY_STEAM_GAP_MS, LAKE_DRY_STEAM_PER, type LakeState } from '../utils/lakeRare';
 import { runLakeLordTick, createLakeLordTickState, pickActiveLakeLord, releaseLakeLord, runLakeLaunchLanding } from '../utils/lakeLordTick'; // 湖の主(research/LAKE_LORD.md)
-import { createLakeLordFields, lakeLordCameraSubject, lakeLordWideZoom, lakeLordZoomTarget, lakeLordCorpseSunkMs, LAKE_LORD_BASE_HP, LAKE_LORD_TYPE } from '../utils/lakeLordScript'; // ステージ4の湖のレアボス(徘徊の枠・今は湖だけ)
+import { createLakeLordFields, lakeLordCameraSubject, lakeLordWideZoom, lakeLordZoomTarget, lakeLordCorpseSunkMs, LAKE_LORD_TYPE } from '../utils/lakeLordScript'; // ステージ4の湖のレアボス(徘徊の枠・今は湖だけ)
 import { phantomSlotFree } from '../utils/phantomExclusive'; // 汎用の幻影と孫悟空を同時に出さない(相手が居る間は待つ)
 import { kenkiLeaveStep, kenkiLeaveAfterMs, KENKI_LEAVE_CROUCH_MS, phantomLeaveStep, genericPhantomMeetNow } from '../utils/kenkiLeave'; // 本編の孫悟空の「2分で跳んで帰る」
 import { createFleeSources, fleeSourcesActive, fleeSourcesExceptKenki, kenkiFleeActive, type FleeSources } from '../utils/fleeSources'; // 「他の敵が逃げる」旗の合成(裏ボス/アイドル/孫悟空)
@@ -10664,15 +10664,16 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               && (HERO_PATROL_STAGES.includes(getSelectedStageId() ?? '') && !firstLoop);
             if (patrolLakeStage && runMutantBossRef.current === null) runMutantBossRef.current = rollPatrolSlot();
             const patrolLake = patrolLakeStage && runMutantBossRef.current === 'lake' && !patrolHeldByWelcome;
-            const forceLake = FORCE_LAKE && !isPracticeRun() && !isBossMakerRun();
+            // 対策室の枠(practiceForces('lakenow'))・ボスメーカーの湖の主の部屋も同じ経路で湖ごと出す(湖の主は湖の中でしか動けない)。
+            const forceLake = (FORCE_LAKE && !isPracticeRun() && !isBossMakerRun()) || practiceForces('lakenow') || (BOSS_MAKER && BOSS_MAKER_BOSS === LAKE_LORD_TYPE);
             /**
              * 湖のレアボスの呼び口(1か所)。湖が出た瞬間に1回だけ呼ばれる(本編の抽選でも ?lakenow=1 でも)。
-             * 湖の主(research/LAKE_LORD.md)を潜ったまま出す(触手だけ・姿は見せない)。体力は亡霊と同じ式(基礎 LAKE_LORD_BASE_HP)。
-             * 出会いの記録とカットインは初めて浮上した時(下の制御)。練習ラン・ボスメーカーは上のゲートで既に外れている(徘徊の枠と同じ)。
+             * 湖の主(research/LAKE_LORD.md)を潜ったまま出す(触手だけ・姿は見せない)。体力は裏ボスの固定の表(HIDDEN_BOSS_HEALTH)×ステージ係数。
+             * 出会いの記録とカットインは初めて浮上した時(下の制御)。練習ラン・ボスメーカーは本編の抽選から外れ、対策室の枠とボスメーカーの湖の主の部屋だけが forceLake で通る。
              */
             const spawnLakeRareBoss = (lake: LakeState): void => {
               const lE = spawnEnemyAt(LAKE_LORD_TYPE, lake.cx - 50, lake.cy - 28, newGameTime);
-              const lHp = Math.round(mutantFieldMaxHealth(areaIndexForPos(lake.cx, lake.cy), newGameTime, LAKE_LORD_BASE_HP) * stageBossDiffMults().hp);
+              const lHp = Math.round(HIDDEN_BOSS_HEALTH['lake-lord'] * stageBossDiffMults().hp); // 裏ボスの固定の表×ステージ係数(ほかの裏ボスと同じ)
               lE.health = lHp; lE.maxHealth = lHp;
               lE.dormant = false;
               lE.fixed = true; // 上限の間引き・距離の回収・イベントの一掃で消さない(別カウント)
@@ -11002,7 +11003,10 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           const makerBossNow: EnemyType | null = BOSS_MAKER
             ? (!bossMakerReadyRef.current ? BOSS_MAKER_BOSS : null)
             : (simBossReq ? simBossReq.type as EnemyType : null);
-          if (makerBossNow) {
+          // 湖の主(research/LAKE_LORD.md)は湖の中でしか動けない=部屋に単体で置かない。部屋はステージ4で立ち、湖ごと出す経路(forceLake)が出撃3秒で出す。
+          if (makerBossNow === LAKE_LORD_TYPE) {
+            if (BOSS_MAKER) { bossMakerReadyRef.current = true; useGameStore.getState().setBossMaker({ active: true }); }
+          } else if (makerBossNow) {
             const makerGlenForm2 = BOSS_MAKER ? BOSS_MAKER_GLEN_FORM2 : simBossReq?.glenForm2 === true;
             if (BOSS_MAKER) {
               bossMakerReadyRef.current = true;

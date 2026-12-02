@@ -126,7 +126,7 @@ export const bossPostureMax = (e: PostureSubject): number => {
   if (type === 'mutant-liberty') return 90; // research/LIBERTY_HORDE.md §7: 英雄と同じ90
   if (type === 'mutant-astro') return 90; // research/ASTRONAUT_HORDE.md: 解放軍群と同じ90
   if (type === 'mutant-wraith') return 90; // research/WRAITH_MUTANT.md §8 A1: 宇宙飛行群と同じ90
-  if (type === 'lake-lord') return LAKE_LORD_POSTURE; // research/LAKE_LORD.md: 亡霊と同じ90(触手への削りは0.5倍)
+  if (type === 'lake-lord') return LAKE_LORD_POSTURE; // research/LAKE_LORD.md: 裏ボス4体と同じ120(裏ボスの区分・触手への削りは0.5倍)
   return 100;
 };
 

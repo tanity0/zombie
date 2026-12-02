@@ -13,7 +13,8 @@ import { isUnlockAllOn } from './unlockAll'; // 開発用「すべて解放」(�
 export const BOSS_STORY_GROUP_ORDER: readonly BossStoryGroup[] = ['賞金首', '徘徊', '大型変異体', '関所', '深層変異体'];
 
 /** 対策室には居るが棚に載せない枠: 汎用の幻影(本編に居ない=倒した記録が付かない)・案山子(練習の的=倒れない・物語を持たない)。 */
-export const BOSS_STORY_EXCLUDED_KEYS: readonly string[] = ['guardian-phantom', 'scarecrow'];
+// 湖の主(lake-rare)は物語(data/bossStories.ts)がまだ無い=本文ができるまで棚に載せない(対策室へ並べる前と同じ見え方)。
+export const BOSS_STORY_EXCLUDED_KEYS: readonly string[] = ['guardian-phantom', 'scarecrow', 'lake-rare'];
 
 export interface BossStoryFace { sprite: string; crop: BossHeadCrop }
 
