@@ -92,6 +92,8 @@ export const createLakeLordTickState = (): LakeLordTickState => ({
 
 /** カットインを出す浮上の量(1=浮上し切った)。 */
 const LAKE_LORD_CUTIN_SURF = 0.97;
+/** メイルシュトロームの溜めの音の長さ(ms・lake-mael-charge.mp3 = 4.008秒)。発動のこれだけ前に鳴らし始める。 */
+const LAKE_MAEL_CHARGE_SFX_MS = 4008;
 const rand = (lo: number, hi: number): number => lo + Math.random() * (hi - lo);
 /** 体の足元を置いてよい範囲: 地平線から下へ(絵の背丈ぶん=地平線の薄れにかからない・本体を2倍にした時に 280 → 540、8割にした時に 540 → 432)・画面の下端から上へ(画面 px・手前の薄れ110px+余白)。 */
 const LAKE_LORD_VIEW_TOP_PX = 432;
@@ -526,6 +528,9 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
         return { x: lake.cx + Math.cos(a) * d * lake.r, y: lake.cy + Math.sin(a) * d * lake.r * 0.5 };
       };
       if (gt < maelAt) {
+        // 溜めの音(社長支給2026-12-03「ため中の音はこっち」・約4.0秒): 鳴り終わりが発動の瞬間に重なるよう、発動の LAKE_MAEL_CHARGE_SFX_MS 前に1回だけ鳴らす
+        //   (溜め6秒の後半4秒=音が高まり切った所で発動の2本へつながる)。
+        if (gt - dt * 1000 < maelAt - LAKE_MAEL_CHARGE_SFX_MS && gt >= maelAt - LAKE_MAEL_CHARGE_SFX_MS) playSfx('lake-mael-charge');
         // 溜め: 湖の水が沸き立ち始める(泡と波紋が1回/秒→8回/秒へ・揺れは終盤で2→6)。
         const prog = Math.max(0, Math.min(1, 1 - (maelAt - gt) / LAKE_LORD_MAEL_WINDUP_MS));
         s.maelFxAcc += dt * (1 + 7 * prog);

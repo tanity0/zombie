@@ -1,5 +1,11 @@
 # Development Log
 
+## v0.25.6058 — 湖の主のメイルシュトロームの溜めの音【2026-12-03 19:39 JST】
+- 社長: 「ため中の音はこっち」(mp3 1本・約4.0秒)。
+- 対応: `public/audio/sfx/lake-mael-charge.mp3`・`lake-mael-charge`(音量1.0・加工なし)。溜めは6秒・音は4.0秒なので、**鳴り終わりが発動の瞬間に重なるよう発動の4.008秒前に1回**鳴らす(溜めの後半で高まり切って発動の2本へつながる)。溜めの途中で取りやめ(崩し等)になっても鳴り終わるまでは止まらない(止める仕組みが無い・最大約4秒)。CREDITS.md に1行(出典は確認待ち)。
+- 検証: typecheck OK / lint エラー0 / 湖の主のテスト緑。音は実機確認待ち。
+- Files: public/audio/sfx/lake-mael-charge.mp3(新), src/audio/audioManager.ts, src/utils/lakeLordTick.ts, CREDITS.md, package.json, changelog.ts, DEVELOPMENT_LOG.md
+
 ## v0.25.6057 — 湖の主のメイルシュトローム発動の音(社長支給の2本を重ねる)【2026-12-03 19:37 JST】
 - 社長: 「メイルシュトローム発動時、この音を二つ重ねて流して」(mp3 2本・約4.2秒/約3.5秒)。
 - 対応: `public/audio/sfx/lake-mael-a.mp3`/`lake-mael-b.mp3` を追加、audioManager に `lake-mael-a`/`lake-mael-b`(音量1.0・加工なし)。lakeLordTick の発動の瞬間(maelAt を跨いだフレーム=揺れと紫の輪と同じ所)で2本を同時に1回ずつ。CREDITS.md に2行(出典は社長に確認待ち)。

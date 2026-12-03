@@ -31,3 +31,4 @@
 | ChatGPT(画像生成)※社長支給 2026-11-21 | public/sprites/frames/stage1-left.png | IMG_9422.PNG | 横長画面のステージ1の左端の枠 | v0.25.5705 |
 | (社長支給・出典は確認待ち) | public/audio/sfx/lake-mael-a.mp3 | (日本語名・チャット添付の時点で読めず) | 湖の主のメイルシュトローム発動(2本を重ねる1本目) | v0.25.6057 |
 | (社長支給・出典は確認待ち) | public/audio/sfx/lake-mael-b.mp3 | (同上) | 同・2本目 | v0.25.6057 |
+| (社長支給・出典は確認待ち) | public/audio/sfx/lake-mael-charge.mp3 | (日本語名・チャット添付の時点で読めず) | 湖の主のメイルシュトロームの溜め | v0.25.6058 |
