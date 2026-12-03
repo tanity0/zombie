@@ -249,7 +249,9 @@ const markFocus = (el: HTMLElement): void => {
 /** 宣言の無い画面の選択(従来どおり即時スクロール)。 */
 const focusEl = (el: HTMLElement): void => {
   markFocus(el);
-  el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  // スクロール枠の中の物は、枠の上下に貼り付いた段(sticky)に潜らない所まで見せる(社長報告2026-12-03: 装備の銃のカードが上の段のタブの下に隠れていた)。
+  if (scrollerOf(el)) revealEl(el);
+  else el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   emit({ type: 'target', el, mode: 'near' });
   updatePrompt();
 };
@@ -407,10 +409,36 @@ const isTopmostVisible = (el: HTMLElement): boolean => {
   if (r.width < 2 || r.height < 2) return false;
   const vw = window.innerWidth, vh = window.innerHeight;
   // 画面内に見えている部分の中心で当たりを取る(スクロールで半分隠れていても選べる)
-  const x0 = Math.max(0, r.left), x1 = Math.min(vw, r.right), y0 = Math.max(0, r.top), y1 = Math.min(vh, r.bottom);
+  // スクロール枠の中の物は、枠の見えている範囲で切る(枠の外へスクロールで出た物は下の「枠ごと」の判定へ)。
+  const sc = scrollerOf(el);
+  const cr = sc ? sc.getBoundingClientRect() : null;
+  const x0 = Math.max(0, r.left, cr ? cr.left : 0), x1 = Math.min(vw, r.right, cr ? cr.right : vw);
+  const y0 = Math.max(0, r.top, cr ? cr.top : 0), y1 = Math.min(vh, r.bottom, cr ? cr.bottom : vh);
+  if (x1 - x0 < 2 || y1 - y0 < 2) {
+    // 社長報告2026-12-03(PCのコントローラー)「装備の銃で下までスクロールして上に戻ってくると、そこまで戻れなくなる」:
+    // 画面に見えている物だけを行き先にしていたので、スクロールで外へ出た物(上の武器カテゴリ・下の続きの銃)へ移れなかった。
+    // スクロール枠の中で外に出ているだけの物は、枠そのものが一番手前に見えていれば選べる(選ぶと focusEl が見える所までスクロールする)。
+    return !!sc && !!cr && isTopmostAt(sc, cr, vw, vh);
+  }
+  const hit = document.elementFromPoint((x0 + x1) / 2, (y0 + y1) / 2);
+  if (hit && (el === hit || el.contains(hit) || hit.contains(el))) return true;
+  // 同じ枠の上下に貼り付いた段(sticky)の下に潜っているだけの物も、スクロールすれば見える=選べる。
+  if (hit && sc && cr && sc.contains(hit) && isPinnedWithin(hit as HTMLElement, sc)) return isTopmostAt(sc, cr, vw, vh);
+  return false;
+};
+/** el を含む一番内側のスクロールできる枠(無ければ null)。 */
+const scrollerOf = (el: HTMLElement): HTMLElement | null => {
+  for (let n = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+    if (isScrollable(n, 'y') || isScrollable(n, 'x')) return n;
+  }
+  return null;
+};
+/** 枠が(重なった窓の下ではなく)一番手前に見えているか: 枠の見えている部分の中心が枠の中に当たる。 */
+const isTopmostAt = (sc: HTMLElement, cr: DOMRect, vw: number, vh: number): boolean => {
+  const x0 = Math.max(0, cr.left), x1 = Math.min(vw, cr.right), y0 = Math.max(0, cr.top), y1 = Math.min(vh, cr.bottom);
   if (x1 - x0 < 2 || y1 - y0 < 2) return false;
   const hit = document.elementFromPoint((x0 + x1) / 2, (y0 + y1) / 2);
-  return !!hit && (el === hit || el.contains(hit) || hit.contains(el));
+  return !!hit && (sc === hit || sc.contains(hit));
 };
 const candidates = (): HTMLElement[] =>
   Array.from(document.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(el => {
@@ -437,6 +465,14 @@ const legacyMove = (dir: NavDir): boolean => {
   const inSet = cur && cands.includes(cur);
   if (!inSet) { legacyPlace(); return true; }
   const others = cands.filter(c => c !== cur);
+  // 同じスクロール枠の中で流れる物(貼り付いた段ではない物)を先に探す: スクロールで外へ出た武器カテゴリより、
+  // 枠の上に貼り付いたタブの方が近く見えて先に選ばれ、カテゴリへ戻れなかった(社長報告2026-12-03)。
+  const sc = scrollerOf(cur!);
+  if (sc) {
+    const pool = others.filter(c => sc.contains(c) && !isPinnedWithin(c, sc));
+    const j = pickNeighbor(rectOf(cur!), pool.map(rectOf), dir);
+    if (j >= 0) { focusEl(pool[j]); return true; }
+  }
   const i = pickNeighbor(rectOf(cur!), others.map(rectOf), dir);
   if (i >= 0) focusEl(others[i]);
   return true;
