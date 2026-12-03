@@ -55,7 +55,7 @@ import {
 import { loadPlayerName } from './playerName'; // v0.25.2477: 計測時のプレイヤー名(srcName)の出どころ
 import { GHOST_KNOB_SET_V, GHOST_PROFILE_DEFAULTS } from '../../shared/ghostSanitize.mjs';
 import { bossStyleSlotKey } from './ghostSlot';
-import { isNoProgressRun } from './bossPractice'; // 練習・テストの出撃は撃破を積まない(年表・守護霊へ入れない)
+import { isNoProgressRunGate as isNoProgressRun } from './noProgressGate'; // 練習・テストの出撃は撃破を積まない(年表・守護霊へ入れない)。bossPractice を直接読むと循環import
 export { bossStyleSlotKey } from './ghostSlot';
 // research/AI_HUMANIZE.md B1(コマ台帳・記録専用): 押下エッジ検知+帰属確定は毎tick、
 // ラン単位のフォールドは決算(settlePendingTraits)時に読み出す。

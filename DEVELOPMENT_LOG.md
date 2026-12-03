@@ -1,5 +1,12 @@
 # Development Log
 
+## v0.25.6069 — CI の循環import 2本を直す【2026-12-03 22:42 JST】
+- CI(verify)が v0.25.6058 から「Circular imports」で赤のまま(後ろの test/build は走っていなかった)。気付かずに push を重ねていた=次からは push 後に CI を見る。
+  1. types/game.ts > utils/lakeLordScript.ts > utils/lakeRare.ts > world/playableArea.ts > world/exHall.ts > utils/cameraZoom.ts > types/game.ts(湖の主の状態の型)→ 型だけを依存ゼロの葉 `utils/lakeLordTypes.ts` へ移し、lakeLordScript は同じ名前で再輸出。types/game.ts は葉から読む。
+  2. utils/bossPractice.ts > config/bossHealth.ts > data/fixedGuardians.ts > utils/playerTraits.ts > utils/bossPractice.ts(v0.25.6061 で playerTraits が isNoProgressRun を読み始めたため)→ 依存ゼロの葉 `utils/noProgressGate.ts`(判定の関数を bossPractice が起動時に登録)を playerTraits が読む。
+- 確認: check-circular-imports 緑(既知3本のみ)・typecheck・lint(警告のみ)・assets:check・playerTraits/bossPractice/lakeLord のテスト469件。全テストは手元で実行中(CI でも走る)。
+- 変更: src/utils/lakeLordTypes.ts(新)/ src/utils/lakeLordScript.ts / src/types/game.ts / src/utils/noProgressGate.ts(新)/ src/utils/bossPractice.ts / src/utils/playerTraits.ts / package.json / changelog.ts
+
 ## v0.25.6068 — 作戦室: 地図の上の空き帯をなくし、SE で行リストを広げる【2026-12-03 22:27 JST】
 - 社長報告(iPhone SE・Safari 375×548 前後)「このマップ部分が崩れてる」「幅が無さすぎてメニューが2行ずつ位しか見えてない」。
 - 原因: ①地図の箱(DsStoryMap)は高さ 210 固定で、原画(1816×866)を下寄せの meet で置くため、幅の狭い端末ほど上に何も無い帯が空く(縦持ちでは中の SECTOR の札を出さないので帯だけが残っていた。430 でも約27px) ②作戦室の下余白が最低 40px(ホームバー避け)で、ホームバーの無い SE でも 40px を取っていた。

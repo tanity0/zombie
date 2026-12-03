@@ -9,7 +9,7 @@ import type { MasteryKey } from '../data/mastery'; // 熟練度のキー(依存�
 import type { AvatarId } from '../data/avatars'; // アバターシステム(試験・第1弾)。依存ゼロの純データモジュール(循環しない)。
 import type { BrawlerJuggleFields } from '../utils/brawlerJuggleTypes'; // ★プレイヤーの浮き(research/BRAWLER.md §36-0・型だけ)
 import type { BrawlerState, KenkiPrepTex } from '../utils/brawlerTypes'; // サブウェポン「格闘」の状態機械(research/BRAWLER.md・型だけ)
-import type { LakeLordFields } from '../utils/lakeLordScript'; // 湖の主の状態(research/LAKE_LORD.md・型だけ)
+import type { LakeLordFields } from '../utils/lakeLordTypes'; // 湖の主の状態(research/LAKE_LORD.md・型だけ)
 import type { SwordLungePlan } from '../utils/swordLunge'; // 剣ボスの踏み込み計画(依存ゼロの純関数モジュール=循環しない)。
 
 // Game state types

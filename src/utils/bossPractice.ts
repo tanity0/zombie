@@ -33,6 +33,7 @@ import { GLEN_FORM1_HP_MULT } from './glenChain';
 import { BOUNTY_HOME_STAGE } from '../config/stageDifficulty';
 import { isUnlockAllOn } from './unlockAll';
 import { LAKE_RARE_ENCOUNTER_KEY } from './lakeRare'; // 湖の主の出会いの記録のキー(本編の初浮上・撃破で付く)
+import { registerNoProgressChecker } from './noProgressGate'; // 依存ゼロの葉
 import { isDpsSimRun } from './dpsSimFlag'; // DPSシミュレーションモード(依存ゼロの葉) // 開発用「すべて解放」(対策室の枠を全部えらべる。遭遇記録は書き換えない)
 
 // ---------------------------------------------------------------------------------------------
@@ -93,6 +94,7 @@ export const setNoProgressRun = (on: boolean): void => { noProgressRun = on; };
 /** 進行を1つも残してはいけない出撃か(練習ラン ∪ ストーリー以外の出撃)。 */
 // ★DPSシミュレーションモード(開発用・research/DPS_SIM_PLAN.md 監査の反映 1)も記録の関所に入れる。
 export const isNoProgressRun = (): boolean => isPracticeRun() || noProgressRun || isDpsSimRun();
+registerNoProgressChecker(isNoProgressRun); // 葉(noProgressGate)へ登録=playerTraits が循環importなしで読む
 
 /**
  * 練習で狙っているボスの型(`?practiceboss=`)。**「ラッシュは1体」(社長)の実現に使う。**
