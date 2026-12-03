@@ -15,16 +15,17 @@ export const VF_BASE_REAL_W = 393;
 export const VF_BASE_REAL_H = 852;
 /** 今の式の 393×852 の倍率(= 393/405)。viewport.VIEW_CORE_W=405 の contain がそのまま効く(高さ側は 852/720 で余裕)。 */
 const BASE_SCALE = VF_BASE_REAL_W / 405;
-/** 窓の幅(論理px)。 */
-export const VF_DEFAULT_WIN_W = 405;
+/** 窓の幅(論理px)。社長裁定2026-12-03「窓360で進めて」(旧 405=393×852 の今の見え方そのまま。主流の小さめのスマホでキャラ・敵が約1.1倍に見える)。 */
+export const VF_DEFAULT_WIN_W = 360;
 /** 窓の高さ(遠景の帯+奥行き・論理px)= 852 / (393/405)。 */
 export const VF_DEFAULT_WIN_TOTAL_H = VF_BASE_REAL_H / BASE_SCALE;
 /** 今の屋外の遠景の帯の式(pixiScene の FAR_BACKDROP_* の写し)。 */
 export const farBandOfScreenH = (h: number): number => Math.min(h * 0.38, Math.max(168, h * 0.26));
 /** 帯の高さ(論理px)の既定 = 今の式を基準の高さに当てた値。 */
 export const VF_DEFAULT_BAND_H = farBandOfScreenH(VF_DEFAULT_WIN_TOTAL_H);
-/** 窓の奥行き(帯の下〜窓の下端・論理px)の既定。 */
-export const VF_DEFAULT_DEPTH_H = VF_DEFAULT_WIN_TOTAL_H - VF_DEFAULT_BAND_H;
+/** 窓の奥行き(帯の下〜窓の下端・論理px)の既定。社長裁定2026-12-03 窓360: 帯の高さ(≈228)はそのまま、手前の奥行きを 650→552(窓 360×≈780)。
+ *  旧(窓405)は VF_DEFAULT_WIN_TOTAL_H − 帯 ≈ 650。 */
+export const VF_DEFAULT_DEPTH_H = 552;
 
 export interface ViewFrameParams {
   /** 窓の幅(論理px)。 */

@@ -1,5 +1,12 @@
 # Development Log
 
+## v0.25.6065 — 見える範囲の固定の試作: 窓を 360 に【2026-12-03 21:52 JST】
+- 社長の質問「小さい標準的なスマホだとキャラも敵も小さいのでは」→ StatCounter で主流の寸法(日本: 414×896・375×812・390×844 / 世界: 360×800 等=9:19.5〜9:20)を調べ、3機種(390×844・360×800・375×667)×3案(今・窓405・窓360)の画を並べて比較。社長裁定「窓360で進めて」。
+- 変更: `VF_DEFAULT_WIN_W` 405→360、`VF_DEFAULT_DEPTH_H` ≈650→552(遠景の帯≈228は不変=窓 360×≈780)。主流のスマホでキャラ・敵が約1.125倍、SE は今とほぼ同じ。見える範囲は左右・奥とも約1割狭い。試作(?viewframe=1)の既定値だけ=ゲーム本体は不変。
+- テスト: viewFrame.test の「393×852 は今と同じ」を「窓360: 倍率 393/360・今の1.125倍・帯は今の高さ」に置き換え(52件)。画: 430×932 で窓が画面いっぱい・キャラが大きいことを確認。
+- 設計書: research/VIEWPORT_FRAME.md ★未決 #1「基準の値」を裁定済みに。
+- 変更: src/utils/viewFrame.ts / src/utils/viewFrame.test.ts / research/VIEWPORT_FRAME.md / package.json / changelog.ts
+
 ## v0.25.6064 — ローディング中はBGMを流さない【2026-12-03 21:26 JST】
 - 社長指示「ローディング全般、終わるまでBGM流さないで」。
 - 出撃: App の BGM の effect が gameState==='playing' で即ステージ曲を鳴らしていた=出撃の LOADING… %(SortieLoadingOverlay)の間も鳴っていた → オーバーレイを出す条件(Pixi かつ !rendererReady かつ !loadOverlayTimedOut)の間は 'off'。明けたら 'game'。

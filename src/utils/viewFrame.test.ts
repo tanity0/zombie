@@ -7,15 +7,14 @@ import { computeViewport } from './viewport';
 const DEVICES: Array<[number, number]> = [[393, 852], [430, 932], [375, 667], [703, 793], [951, 537], [1280, 720], [1920, 1080], [360, 800]];
 
 describe('viewFrame(固定の窓・research/VIEWPORT_FRAME.md 段階1の試作)', () => {
-  it('基準の端末 393×852 は今の見え方と同じ(倍率・論理寸法・帯の高さ・外側なし)', () => {
+  it('窓360(社長裁定2026-12-03): 393×852 では今より大きく見え(倍率 = 393/360)、帯の高さは今と同じ', () => {
     const now = computeViewport(393, 852); // テスト環境はツマミ無し=今の式
     const f = computeViewFrame(393, 852);
-    expect(f.scale).toBeCloseTo(now.scale, 9);
-    expect(f.logicalW).toBeCloseTo(now.logicalW, 6);
-    expect(f.logicalH).toBeCloseTo(now.logicalH, 6);
-    expect(f.bandH).toBeCloseTo(farBandOfScreenH(now.logicalH), 9);
-    expect(f.outside).toEqual([]);
-    expect(f.win).toEqual({ x: expect.closeTo(0, 6), y: 0, w: 405, h: expect.closeTo(now.logicalH, 6) });
+    expect(VF_DEFAULT_PARAMS.winW).toBe(360);
+    expect(f.scale).toBeCloseTo(393 / 360, 9);
+    expect(f.scale / now.scale).toBeCloseTo(405 / 360, 9); // キャラ・敵は今の 1.125 倍
+    expect(f.bandH).toBeCloseTo(farBandOfScreenH(now.logicalH), 9); // 遠景の帯は今の高さのまま
+    expect(viewFrameWinH(VF_DEFAULT_PARAMS)).toBeCloseTo(VF_DEFAULT_BAND_H + 552, 9);
   });
 
   it('帯の高さの既定は今の屋外の式(0.26×高さ)と同じ値', () => {
