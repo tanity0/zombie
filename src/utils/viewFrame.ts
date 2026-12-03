@@ -42,7 +42,7 @@ export interface ViewFrameParams {
 }
 
 export const VF_DEFAULT_PARAMS: ViewFrameParams = {
-  winW: VF_DEFAULT_WIN_W, bandH: VF_DEFAULT_BAND_H, depthH: VF_DEFAULT_DEPTH_H, dark: 0.55, edge: 24, recede: false,
+  winW: VF_DEFAULT_WIN_W, bandH: VF_DEFAULT_BAND_H, depthH: VF_DEFAULT_DEPTH_H, dark: 0, edge: 0, recede: false, // 外側は暗くしない(社長2026-12-03「この境界の黒い部分やめて！」=画面の縁は今までどおりの楕円の周辺減光だけ)。`?vfdark=` で試せる
 };
 
 export interface Rect { x: number; y: number; w: number; h: number }

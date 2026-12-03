@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6059', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6058', items: ['湖の主が渦を溜めている間、高まっていく音が鳴り、放つ瞬間の轟きへつながる']},
   { version: '0.25.6057', items: ['湖の主が湖を沸き立たせる渦を放つ瞬間に、轟く音が鳴る']},
   { version: '0.25.6056', items: ['ゲーム内容の変更はありません']},
