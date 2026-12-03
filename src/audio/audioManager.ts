@@ -158,6 +158,8 @@ export type SfxKey =
   | 'rank-down'      // ランク降格ジングル(社長提供・約3.4s。旧: 無音だった)
   | 'thor-sweep'     // 裏ボス トールの払い(横払い)SE(社長提供)
   | 'thor-thrust'    // 裏ボス トールの突きSE(社長提供)
+  | 'lake-mael-a'    // 湖の主メイルシュトローム発動の音・1本目(社長支給2026-12-03・2本を同時に重ねて鳴らす)
+  | 'lake-mael-b'    // 同・2本目
   | 'glen-nihil'    // グレン「虚無の三唱」(お墓技)SE(社長提供・壊れたラジオ加工)。長尺→フェードで止める
   // research/MUTANT_HERO.md(英雄(変異)・社長支給2026-10-03): いななき / 鼻息 / 蹄(駆け足のループ=setHeroGallop が鳴らす)。
   | 'hero-neigh' | 'hero-snort' | 'hero-gallop'
@@ -544,6 +546,9 @@ const SFX_SOURCES: Partial<Record<SfxKey, SfxConfig>> = {
   // トール(ステージ5裏ボス)の払い/突きSE(社長提供)。攻撃実行タイミングで1回。
   'thor-sweep': { src: `${import.meta.env.BASE_URL}audio/sfx/thor-sweep.mp3`, volume: 1.0, minIntervalMs: 60 },
   'thor-thrust': { src: `${import.meta.env.BASE_URL}audio/sfx/thor-thrust.mp3`, volume: 1.0, minIntervalMs: 60 },
+  // 湖の主のメイルシュトローム発動(社長支給2026-12-03「この音を二つ重ねて流して」)。発動の瞬間に2本を同時に1回ずつ。
+  'lake-mael-a': { src: `${import.meta.env.BASE_URL}audio/sfx/lake-mael-a.mp3`, volume: 1.0, minIntervalMs: 1000 },
+  'lake-mael-b': { src: `${import.meta.env.BASE_URL}audio/sfx/lake-mael-b.mp3`, volume: 1.0, minIntervalMs: 1000 },
   // 英雄(変異)(社長支給2026-10-03・加工なし=音量は既存のボス登場音と同程度)。
   'hero-neigh': { src: `${import.meta.env.BASE_URL}audio/sfx/hero-neigh.mp3`, volume: 1.0, minIntervalMs: 600 },
   'hero-snort': { src: `${import.meta.env.BASE_URL}audio/sfx/hero-snort.mp3`, volume: 1.0, minIntervalMs: 600 },

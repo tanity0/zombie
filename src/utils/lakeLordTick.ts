@@ -538,7 +538,10 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
         if (gt >= s.maelShakeAt) { s.maelShakeAt = gt + 300; st.triggerShake(320, 2 + 4 * Math.max(0, (prog - 0.5) / 0.5)); }
       }
       if (gt >= maelAt && gt < maelAt + LAKE_LORD_MAEL_ACTIVE_MS) {
-        if (gt - dt * 1000 < maelAt) { st.triggerShake(600, 10); st.spawnRing(lake.cx, lake.cy, 40, lake.r, 'rgba(196,160,255,0.6)', 8, 900); }
+        if (gt - dt * 1000 < maelAt) {
+          st.triggerShake(600, 10); st.spawnRing(lake.cx, lake.cy, 40, lake.r, 'rgba(196,160,255,0.6)', 8, 900);
+          playSfx('lake-mael-a'); playSfx('lake-mael-b'); // 発動の音(社長支給の2本を重ねる)
+        }
         // 渦の5秒は画面を揺らし続ける(低く細かい・溜めの終わりの強さ=6のまま保つ・社長指示2026-12-01「画面も揺らす」)。
         if (gt >= s.maelShakeAt) { s.maelShakeAt = gt + LAKE_MAEL_SHAKE_EVERY_MS; st.triggerShake(LAKE_MAEL_SHAKE_MS, LAKE_MAEL_SHAKE_PX); }
         // 渦の5秒: 沸き立つ泡(100msごとに3〜5か所・4〜16粒)と湯気(100msに4つ・白・1.2秒で60px上へ)。

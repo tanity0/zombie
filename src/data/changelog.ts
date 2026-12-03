@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6057', items: ['湖の主が湖を沸き立たせる渦を放つ瞬間に、轟く音が鳴る']},
   { version: '0.25.6056', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6055', items: [
     'ボス戦でボスと離れた時、カメラが必要以上に引かなくなった。奥にいるボスにも大きく寄ったまま戦える',

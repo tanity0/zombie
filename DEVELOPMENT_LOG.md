@@ -1,5 +1,11 @@
 # Development Log
 
+## v0.25.6057 — 湖の主のメイルシュトローム発動の音(社長支給の2本を重ねる)【2026-12-03 19:37 JST】
+- 社長: 「メイルシュトローム発動時、この音を二つ重ねて流して」(mp3 2本・約4.2秒/約3.5秒)。
+- 対応: `public/audio/sfx/lake-mael-a.mp3`/`lake-mael-b.mp3` を追加、audioManager に `lake-mael-a`/`lake-mael-b`(音量1.0・加工なし)。lakeLordTick の発動の瞬間(maelAt を跨いだフレーム=揺れと紫の輪と同じ所)で2本を同時に1回ずつ。CREDITS.md に2行(出典は社長に確認待ち)。
+- 検証: typecheck OK / lint エラー0 / 湖の主のテスト緑。音は実機確認待ち。
+- Files: public/audio/sfx/lake-mael-{a,b}.mp3(新), src/audio/audioManager.ts, src/utils/lakeLordTick.ts, CREDITS.md, package.json, changelog.ts, DEVELOPMENT_LOG.md
+
 ## v0.25.6056 — 見える範囲の固定・段階1の試作(`?viewframe=1` の時だけ・既定は不変)【2026-12-03 19:27 JST】
 - 社長「見える範囲を固定する設計すすめて」+遠景の方針(地平線固定・空の延長・奥へ縮むコピー)。research/VIEWPORT_FRAME.md §8。実装: Opus 5.5 サブエージェント(worktree)。
 - 試作: 窓=幅405×高さ878(帯228+奥行き650)=393×852 の今の論理寸法そのもの(倍率・論理寸法・帯が一致することをテストで固定)。倍率=min(実幅/405, 実高/878)、窓は上寄せ・左右中央、余りは外側(暗幕+境目のぼかし)。遠景の絵は窓の幅で拡大・下端(地平)を帯の下端に合わせ横は繰り返し。ツマミ: `?vfband=`(帯の高さ)/`?vfdark=`(外側の暗さ)/`?vfedge=`(境目のぼかし)/`?vfrecede=1`(奥へ縮むコピー・`?vfrecf=` 1段の縮み・`?vfhaze=`)。
