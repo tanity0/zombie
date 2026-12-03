@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6061', items: ['変異体対策室などの練習で倒したボスが、リザルトの討伐年表に載らなくなった。守護霊にも覚えさせない']},
   { version: '0.25.6060', items: [
     '湖の主を追って湖の手前側へ下がった時、湖が消えて雪原に見えてしまう不具合が直った',
     '回復の数字が 9.99999 のように小数のまま出ることがあったのを、整数で出すようにした',

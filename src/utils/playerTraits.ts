@@ -55,6 +55,7 @@ import {
 import { loadPlayerName } from './playerName'; // v0.25.2477: 計測時のプレイヤー名(srcName)の出どころ
 import { GHOST_KNOB_SET_V, GHOST_PROFILE_DEFAULTS } from '../../shared/ghostSanitize.mjs';
 import { bossStyleSlotKey } from './ghostSlot';
+import { isNoProgressRun } from './bossPractice'; // 練習・テストの出撃は撃破を積まない(年表・守護霊へ入れない)
 export { bossStyleSlotKey } from './ghostSlot';
 // research/AI_HUMANIZE.md B1(コマ台帳・記録専用): 押下エッジ検知+帰属確定は毎tick、
 // ラン単位のフォールドは決算(settlePendingTraits)時に読み出す。
@@ -1294,6 +1295,9 @@ export const notifyBossClear = (
   bossType: EnemyType, stageId: string, ally: GhostAllySnapshot | null = null,
 ): void => {
   const s = session;
+  // 練習・ボステスト・ボスメーカー等(ストーリー以外)の撃破は積まない(社長報告2026-12-03「練習で討伐したのも年表に載っちゃってる」
+  // =リザルトの討伐年表と守護霊への反映。社長指示2026-09-05「ストーリーモード以外は全て練習なので何も手に入ってはいけない。年表にも載らない」)。
+  if (isNoProgressRun()) return;
   // §6.38 v6 B-2(賞金首): ソロ台帳にも賞金首を乗せない(isEngageableBoss − 賞金首 = isGhostEligibleBoss)。
   if (!s || !isGhostEligibleBoss(bossType)) return;
   const key = bossStyleSlotKey(bossType, stageId);

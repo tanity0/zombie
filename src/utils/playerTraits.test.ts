@@ -3,6 +3,7 @@
 // 既存テストは各確定点の直後に commitPendingTraits()(=旧実装の即時保存の再現)を挟む。既存の
 // 期待値が全て無修正で通ること自体が「既定経路(commit)のEMAが旧実装と一致する」ことの固定になる。
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { setNoProgressRun } from './bossPractice';
 import {
   tickPlayerTraits, notifyCounterHit, loadPlayerProfile, resetPlayerTraits,
   notifyRetaliationWindow, notifyRetaliationHit, retaliateRateOf, // v0.25.5043
@@ -84,6 +85,17 @@ describe('playerTraits: セッション成立/破棄', () => {
     expect(p).not.toBeNull();
     expect(p!.runs).toBe(0); // 軸1(セッション)は混ぜない=30秒フロアは従来どおり効いている
     expect(p!.bossStyles?.[bossStyleSlotKey('thor', 'test-stage')]).toBeDefined();
+  });
+
+  it('練習・テストの出撃(isNoProgressRun)の撃破は積まない=リザルトの討伐年表に出ない(社長報告2026-12-03)', () => {
+    setNoProgressRun(true);
+    try {
+      tickPlayerTraits(baseInput({ gameTime: 0 }));
+      tickPlayerTraits(baseInput({ gameTime: 29_999 }));
+      notifyBossClear('thor', 'test-stage');
+      tickPlayerTraits(baseInput({ inCombat: false, gameTime: 30_000 }));
+      expect(pendingBossClears()).toEqual([]);
+    } finally { setNoProgressRun(false); }
   });
 
   it('交戦合計30秒未満かつ撃破なしのセッションは丸ごと破棄(従来どおり)', () => {
