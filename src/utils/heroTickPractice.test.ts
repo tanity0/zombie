@@ -72,3 +72,42 @@ describe('英雄の昇天: 対策室と本編', () => {
     expect(useGameStore.getState().practiceWinPendingSince).toBeNull();
   });
 });
+
+describe('英雄の休み(間合いの内): 佇みが続く(社長報告2026-12-03「絵がカクカク切り替わる」)', () => {
+  beforeEach(() => {
+    useGameStore.getState().resetGame('assault');
+    setTreesDisabled(true);
+    setTorchesDisabled(true);
+  });
+
+  it('技の合間に相手が近い間は hero-idle のまま=chase と毎ティック往復しない・佇みの時計も巻き戻らない', () => {
+    const st0 = useGameStore.getState();
+    const gb = st0.gameBounds;
+    const e = spawnEnemyAt('mutant-hero', 60, 0, START_GT);
+    Object.assign(e, { dormant: false, health: HERO_MAX_HP / 2, maxHealth: HERO_MAX_HP, bossState: 'chase', lastHit: 0,
+      bossNextActionAt: START_GT + 60_000 });
+    useGameStore.setState(s => ({
+      enemies: [e],
+      player: { ...s.player, x: -s.player.width / 2, y: -s.player.height / 2 },
+      camera: { x: -gb.width / 2, y: -gb.height / 2 },
+      viewZoom: 1,
+      gameTime: START_GT,
+    }));
+    let gt = START_GT;
+    const s = createHeroTickState();
+    const me = () => useGameStore.getState().enemies.find(x => x.id === e.id)!;
+    const states: (string | undefined)[] = [];
+    for (let i = 0; i < 12; i++) {
+      gt += 16;
+      useGameStore.setState({ gameTime: gt });
+      runHeroTick(me(), s, gt, 0.016, gt, undefined, true);
+      states.push(me().bossState);
+    }
+    expect(states.slice(2).every(x => x === 'hero-idle')).toBe(true);
+    const at = me().heroStateAt;
+    for (let i = 0; i < 6; i++) { gt += 16; useGameStore.setState({ gameTime: gt }); runHeroTick(me(), s, gt, 0.016, gt, undefined, true); }
+    expect(me().bossState).toBe('hero-idle');
+    expect(me().heroStateAt).toBe(at);
+  });
+});
+

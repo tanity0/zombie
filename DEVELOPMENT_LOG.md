@@ -1,5 +1,13 @@
 # Development Log
 
+## v0.25.6070 — 英雄の絵がカクカク切り替わる不具合【2026-12-03 22:46 JST】
+- 社長報告「英雄、たまに動きがカクカクしてる。動作というより、絵がカクカク切り替わってる」。調査はサブエージェント(opus)。
+- 原因: `utils/heroTick.ts` の休みの間(bossNextActionAt 待ち)で相手が HERO_NEAR の内にいる分岐。1回目は hero-idle に入るが、2回目は「既に hero-idle なので何も書かない」→ 直後の「bossState が未指定なら chase へ」に拾われて chase へ戻る、を毎ティック繰り返していた。描画(heroTexture→heroFrameFor)は状態どおりに駆け足のコマ ⇔ 佇みの0コマ目を出すので30Hz前後でちらつき、heroStateAt も毎回巻き戻って佇みのアニメ(前脚を掻く)が進まなかった。証拠: 計測(scratchpad/hero-choppy/still.log)で距離44・静止のまま 50ms ごとに chase/walk#1080 ⇔ hero-idle/rear#0 を25往復。
+- 修正: 佇みを続ける時も `patch.bossState = 'hero-idle'` を書く(1行)。コメントの意図「間合いの内で休む間は佇み」どおりの動き=仕様変更ではない。
+- テスト: heroTickPractice.test に「休み中に近い間は hero-idle のまま・heroStateAt が巻き戻らない」。直す前のコードで落ちる(×)・直した後で通ることを確認。
+- 未確認: 実ゲームでの修正後の計測は、ヘッドレスが遅く英雄が近くに来る前に時間切れ=実機で確認をお願いする。積み残し(提案のみ): HERO_NEAR の境目を出入りし続けると駆け足⇔佇みが切り替わる(閾値に行き戻りの幅が無い)/カウンター後に振り向きで古い技のコマが出る疑い(コードを読んだだけ・未再現)。
+- 変更: src/utils/heroTick.ts / src/utils/heroTickPractice.test.ts / package.json / changelog.ts
+
 ## v0.25.6069 — CI の循環import 2本を直す【2026-12-03 22:42 JST】
 - CI(verify)が v0.25.6058 から「Circular imports」で赤のまま(後ろの test/build は走っていなかった)。気付かずに push を重ねていた=次からは push 後に CI を見る。
   1. types/game.ts > utils/lakeLordScript.ts > utils/lakeRare.ts > world/playableArea.ts > world/exHall.ts > utils/cameraZoom.ts > types/game.ts(湖の主の状態の型)→ 型だけを依存ゼロの葉 `utils/lakeLordTypes.ts` へ移し、lakeLordScript は同じ名前で再輸出。types/game.ts は葉から読む。

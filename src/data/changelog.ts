@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6070', items: ['英雄が技の合間に近くで構えている時、絵が走る姿と佇む姿の間でちらついていたのが直った']},
   { version: '0.25.6069', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6068', items: ['作戦室の地図の上に空いていた帯が無くなった。縦の短いスマホでも準備のメニューが多く見える']},
   { version: '0.25.6067', items: ['体力が減って心音が鳴り始めると、画面の縁が心音と同じ瞬間に赤く脈打つ。体力が減るほど赤が濃くなる']},

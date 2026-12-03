@@ -649,6 +649,9 @@ export const runHeroTick = (
       // 間合いの内で休む間は佇み(前脚を掻く)。石像にしない。
       Object.assign(patch, { vx: 0, vy: 0 }, faceTowardsNoPause(hero, tgt.x));
       if (state !== 'hero-idle') Object.assign(patch, { bossState: 'hero-idle', heroStateAt: gt });
+      // 佇みを続ける(社長報告2026-12-03「英雄、たまに絵がカクカク切り替わる」: ここで何も書かないと下の「chase へ戻す」が効き、
+      // 休みの間 chase ⇔ hero-idle を毎ティック往復して、駆け足のコマ ⇔ 佇みの0コマ目がちらついていた)。
+      else patch.bossState = 'hero-idle';
       sfx.gallop(0, 1);
     }
     if (patch.bossState === undefined && state !== 'chase') patch.bossState = 'chase';
