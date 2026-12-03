@@ -885,7 +885,7 @@ describe('★突進のカウンター(弾き返し)の配線の不変条件(§5-
 //   足すこと(手間だが、「行き先を後から上書きする」構造を二度と作らせないための本数固定)。
 // =================================================================================================
 /**
- * `patch.ai(From|Target)(X|Y)` へ**代入**してよい形と本数(useGameLoop.ts 全域・**合計72本**(2026-10-01 一閃の本決まりで+4。数は下の count の合計))。
+ * `patch.ai(From|Target)(X|Y)` へ**代入**してよい形と本数(useGameLoop.ts 全域・**合計80本**(2026-10-01 一閃の本決まりで+4・2026-11-30 の溜めの後退りの平行移動+4/潜行の道筋+4。数は下の count の合計))。
  * ★単位は**行ではなく代入**(`;` で割った後の1文)。★全て完全アンカー(`^…$`)=部分一致で通さない。
  */
 const AI_WRITE_LEDGER: { where: string; match: RegExp; count: number }[] = [
@@ -945,6 +945,18 @@ const AI_WRITE_LEDGER: { where: string; match: RegExp; count: number }[] = [
   { where: '§9-9 同上(起点Y)', match: /^patch\.aiFromY = shifted\.fromY$/, count: 1 },
   { where: '§9-9 同上(到達点X)', match: /^patch\.aiTargetX = shifted\.toX$/, count: 1 },
   { where: '§9-9 同上(到達点Y)', match: /^patch\.aiTargetY = shifted\.toY$/, count: 1 },
+  // ---- 裏ボス共通ダッシュの溜め(dash-windup)の後退り(v0.25.6008・2026-11-30): 体が下がった分(st1)だけ赤い線を
+  //      **線ごと平行移動**する(§9-9 と同じ考え=起点/到達点のXYを同じ差分で動かす4本セット。行き先の差し替えではない)。
+  { where: '溜めの後退りで線ごと平行移動: 到達点X', match: /^patch\.aiTargetX = boss\.aiTargetX \+ st1\.dx$/, count: 1 },
+  { where: '同上(到達点Y)', match: /^patch\.aiTargetY = boss\.aiTargetY \+ st1\.dy$/, count: 1 },
+  { where: '同上(起点X)', match: /^patch\.aiFromX = boss\.aiFromX \+ st1\.dx$/, count: 1 },
+  { where: '同上(起点Y)', match: /^patch\.aiFromY = boss\.aiFromY \+ st1\.dy$/, count: 1 },
+  // ---- ヨルムンガンドの潜行(v0.25.6003・2026-11-30): 潜り切った瞬間に地中の道筋を決める(起点=今の体・到達点=jormBurrowExitPos の出口)。
+  //      jburrow-under はこの2点の間を進むだけ(判定なし)=状態に入る時の照準ロックと同じ形。
+  { where: '潜行の道筋: 起点X=潜った位置', match: /^patch\.aiFromX = boss\.x$/, count: 1 },
+  { where: '同上(起点Y)', match: /^patch\.aiFromY = boss\.y$/, count: 1 },
+  { where: '潜行の道筋: 到達点X=プレイヤーの裏の出口', match: /^patch\.aiTargetX = exit\.x$/, count: 1 },
+  { where: '同上(到達点Y)', match: /^patch\.aiTargetY = exit\.y$/, count: 1 },
 ];
 
 /** 行末コメントを落として `;` で割り、**1代入=1要素**にする(★v0.25.3810・行末への追記対策)。 */

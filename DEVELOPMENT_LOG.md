@@ -1,5 +1,17 @@
 # Development Log
 
+## v0.25.6071 — CI の単体テストの赤 12件を直す(残り1件は判断待ち)【2026-12-04 01:38 JST】
+- CI は 11/28(v0.25.5915)以降ずっと赤。v0.25.6069 で循環import を直した先の Unit tests の 11ファイル・13件をサブエージェント(opus・worktree)が調べて直した。挙動の変更なし。
+  - 6ファイル丸ごと(maskFilterClip / textureCensus / dpsSim 系4本): CI が Node 20=組み込みの navigator が無く読み込みで ReferenceError(手元は Node 22 で通っていた)→ ci.yml を Node 22 へ(server-deploy は元から 22。nightly.yml は 20 のまま=範囲外)。
+  - projStage8Guard: v0.25.6056 の見える範囲の固定の試作で layoutFarBackdrop に ?viewframe=1 だけの分岐 → 指紋を更新(ツマミ無しは元の式と同じ)。
+  - moveReaction: v0.25.6008 スカジの氷の連射で敵弾の発射箇所 25→26(既に skadi-burst に分類済み)→ 台帳の数。
+  - shieldMastery: 退行ではなく期待文字列が古い(v0.25.5967 crit・v0.25.6022 湖の主の倍率)→ 期待を更新+体力の減りと同じ式の行を追加。
+  - thorNihil: `Object.assign(patch, sh.patch)`(v0.25.6008・全域で禁止)を `patch.<field> =` 3行へ(同じ結果)/台帳に無かった代入8本(裏ボス共通ダッシュの後ずさりの赤線の平行移動4本=§9-9 と同じ形・ヨルムンガンドの潜行の道筋4本=状態入りの照準ロックと同じ形)を台帳へ(72→80)。
+  - projFxGuard: 天使の新技5つ(syncUriFlames / syncMiguelSwordRain / drawJibrilTrinityBodies / drawJibrilTrinityLances / syncJibrilTrinityFx)が投影を通ることを確かめて台帳へ。
+- **残した1件**: projFxGuard の `syncM0Finale: 3`(v0.25.5951 洞窟M0 #9 退場&救出の二人組・倒れたグレッグ・座標端末)。投影の写し方を1つも通っておらず、M0 は屋外扱い(投影 ON)なので**足元がずれて描かれている可能性**。直すには写し方を選ぶ=見た目が変わるので、画の確認と社長の判断待ち(台帳には載せない=CI はこの1件で赤のまま)。
+- 確認: typecheck・lint(エラー0)・循環import(既知のみ)・直した11ファイル(1件のみ失敗)。サブエージェントの全体実行は 893ファイル合格/1失敗。
+- 変更: .github/workflows/ci.yml / src/hooks/useGameLoop.ts / src/pixi/projFxGuard.test.ts / src/pixi/projStage8Guard.test.ts / src/utils/moveReaction.test.ts / src/utils/shieldMastery.test.ts / src/utils/thorNihil.test.ts / package.json / changelog.ts
+
 ## v0.25.6070 — 英雄の絵がカクカク切り替わる不具合【2026-12-03 22:46 JST】
 - 社長報告「英雄、たまに動きがカクカクしてる。動作というより、絵がカクカク切り替わってる」。調査はサブエージェント(opus)。
 - 原因: `utils/heroTick.ts` の休みの間(bossNextActionAt 待ち)で相手が HERO_NEAR の内にいる分岐。1回目は hero-idle に入るが、2回目は「既に hero-idle なので何も書かない」→ 直後の「bossState が未指定なら chase へ」に拾われて chase へ戻る、を毎ティック繰り返していた。描画(heroTexture→heroFrameFor)は状態どおりに駆け足のコマ ⇔ 佇みの0コマ目を出すので30Hz前後でちらつき、heroStateAt も毎回巻き戻って佇みのアニメ(前脚を掻く)が進まなかった。証拠: 計測(scratchpad/hero-choppy/still.log)で距離44・静止のまま 50ms ごとに chase/walk#1080 ⇔ hero-idle/rear#0 を25往復。

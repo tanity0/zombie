@@ -19,7 +19,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # 22: テストが Node の組み込み navigator(Node 21〜)を前提にしている(pixi.js を読み込むテスト・window だけ差し替える
+          # dpsSim のテスト)。20 では読み込みの時点で「navigator is not defined」になる(2026-12-03・手元/作業環境も 22)。
+          node-version: 22
           cache: npm
       - run: npm ci
       - name: Lint

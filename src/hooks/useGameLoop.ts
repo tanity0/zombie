@@ -7974,7 +7974,10 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   // 刃の発射時刻も同じだけ繰り下げる(弾と刃の時刻、赤い線が消え切る時刻を食い違わせない)。
                   if (boss.type === 'skadi') {
                     const sh = skadiKbShift(boss, useGameStore.getState().skadiIceBlades, kbDtMs);
-                    Object.assign(patch, sh.patch);
+                    // patch への書き込みは `patch.<field> =` で書く(Object.assign(patch …) は行き先の台帳 thorNihil.test.ts が全域で禁止)。
+                    if (sh.patch.skadiVolleyT0 !== undefined) patch.skadiVolleyT0 = sh.patch.skadiVolleyT0;
+                    if (sh.patch.skadiVolleyStartAt !== undefined) patch.skadiVolleyStartAt = sh.patch.skadiVolleyStartAt;
+                    if (sh.patch.skadiTwinBladeNextAt !== undefined) patch.skadiTwinBladeNextAt = sh.patch.skadiTwinBladeNextAt;
                     if (sh.blades) { const nb = sh.blades; useGameStore.setState({ skadiIceBlades: nb }); }
                   }
                   // ★§9-9(社長裁定2026-08-30=推薦(b)「線ごと平行移動」・対象はまず突進だけ):
@@ -9225,8 +9228,12 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   const st1 = hiddenDashBackstep(speed, MOVE_SPEED_MULT, deltaTime * 1000, bdx / bl, bdy / bl);
                   patch.x = boss.x + st1.dx; patch.y = boss.y + st1.dy;
                   // 赤い線も同じだけ平行移動する(線ごと動かす=走り出しの線の終点・止まる点と揃う・2026-11-30)。
-                  if (boss.aiTargetX !== undefined && boss.aiTargetY !== undefined) { patch.aiTargetX = boss.aiTargetX + st1.dx; patch.aiTargetY = boss.aiTargetY + st1.dy; }
-                  if (boss.aiFromX !== undefined && boss.aiFromY !== undefined) { patch.aiFromX = boss.aiFromX + st1.dx; patch.aiFromY = boss.aiFromY + st1.dy; }
+                  if (boss.aiTargetX !== undefined && boss.aiTargetY !== undefined) {
+                    patch.aiTargetX = boss.aiTargetX + st1.dx; patch.aiTargetY = boss.aiTargetY + st1.dy;
+                  }
+                  if (boss.aiFromX !== undefined && boss.aiFromY !== undefined) {
+                    patch.aiFromX = boss.aiFromX + st1.dx; patch.aiFromY = boss.aiFromY + st1.dy;
+                  }
                 }
                 if (newGameTime >= (boss.bossStateUntil ?? 0)) {
                   // 走る時間=全速の時間+止まり際で落とした分(2026-11-30・射程は dash.ms のまま=赤い線の終点と一致)。

@@ -53,7 +53,9 @@ describe('シールドの熟練度(防いだ数で貯める)', () => {
 
 describe('配線の台帳(シールドの熟練度)', () => {
   it('シールドバッシュの与ダメでも今どおり shield に貯まる', () => {
-    expect(STORE_SRC).toContain("swingMasteryHits.push({ enemy, amount: dmg, key: 'shield' });");
+    // 量は実際に減らした体力(v0.25.5967 で DPS 計測用の crit 印・v0.25.6022 で湖の主の触手の倍率が付いた=体力の減り方と同じ式)。
+    expect(STORE_SRC).toContain("swingMasteryHits.push({ enemy, amount: dmg * lakeLordDamageMult(enemy.id), key: 'shield', crit: true });");
+    expect(STORE_SRC).toContain('const newHealth = enemyHealthAfterHit(enemy, dmg * lakeLordDamageMult(enemy.id));');
   });
   it('防ぐ経路の3つ(技の共通口・敵弾・突進/跳びかかり)で、プレイヤー本人の盾の時だけ呼ぶ', () => {
     // 技の共通口 noteShieldGuard(範囲・帯・突進・光線・飛ぶ刃・継続技)

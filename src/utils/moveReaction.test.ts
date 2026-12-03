@@ -555,6 +555,8 @@ describe('GHOST-BULLET-TECH: 発射経路の網羅(ソース走査)', () => {
     //   落ちるのは必ず 'jrain' の間=全弾が落ちてから硬直へ進む)。合計23。
     // ★§10(弾幕C 凍てつく牙)で useGameLoop.ts に **+1**(輪を放つ・state='jfreeze'=分類済み)。合計24。
     // ★research/MIMIR_WHEEL.md(ミーミルの紫の車輪の変化=追跡弾)で useGameLoop.ts に **+1**(state='wheel-fire'=分類済み)。合計25。
+    // ★v0.25.6008(スカジの氷の連射)で useGameLoop.ts に **+1**(state='burst'=skadi の 'skadi-burst' に分類済み。
+    //   他の裏ボスの burst と同じ州から撃つ。音量をゆらすため fireBullet を通らず直接撃つ)。合計26。
     let sites = 0;
     for (const text of Object.values(BULLET_SOURCES)) {
       for (const line of text.split('\n')) {
@@ -563,7 +565,7 @@ describe('GHOST-BULLET-TECH: 発射経路の網羅(ソース走査)', () => {
         sites += (line.match(/createEnemyProjectile\(/g) ?? []).length;
       }
     }
-    expect(sites).toBe(25);
+    expect(sites).toBe(26);
   });
 });
 

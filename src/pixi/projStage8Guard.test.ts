@@ -148,8 +148,10 @@ describe('② 研究所だけの関数に ?proj=1 の枝・奥の壁の関数は
     }
   });
   it('奥の壁(遠景の組)の関数は段階8の前と同じ本文', () => {
+    // layoutFarBackdrop は v0.25.6056(見える範囲の固定の試作・research/VIEWPORT_FRAME.md)で `?viewframe=1` の時だけ効く枝が入った
+    // (ツマミ無しは farCoverW()=画面の幅・vfWinX()=0・vfFarTileY()=0・recede=false=今の式のまま)。?proj の枝ではないので本文の指紋だけ取り直した。
     const want: Record<string, string> = {
-      updateLabFarWindow: '325b8394', layoutFarBackdrop: '96e356a9', layoutNearHorizon: '2ad5715d', updateLabFarWindowZombies: 'daa4438d',
+      updateLabFarWindow: '325b8394', layoutFarBackdrop: 'b10c90b0', layoutNearHorizon: '2ad5715d', updateLabFarWindowZombies: 'daa4438d',
       updateLabFarRoomLight: '4d30ad0e', updateLabFarEmergency: '5fdacfc0', updateLabFarFront: '322fd45a',
     };
     for (const [n, h] of Object.entries(want)) expect(fnv(methodBody(PIXI, n)), n).toBe(h);

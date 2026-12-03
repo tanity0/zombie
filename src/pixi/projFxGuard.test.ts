@@ -64,6 +64,10 @@ const LAYER_ADD_LEDGER: Record<string, number> = {
   drawDogFetchSprite: 1, drawDamageNumber: 1, drawCalloutWithBg: 1, drawDamageNumberBitmap: 1, drawDamageNumberOutlined: 1, drawMultiHitBanner: 1,
   drawSkillBurstSprite: 1, drawMeleeHitSprite: 1, drawBloodBurstSprite: 2, drawBrawlerKiko: 2, syncAreaBoundaryTape: 1, syncPlayerFx: 1,
   syncPlayerBlur: 1, drawWhipTipStreaks: 1, // ブラー(research/BLUR.md): 一閃の通った道の筋・鞭の先端の筋(両端を projLiftPointInto で投影済み)
+  // 天使の新技(v0.25.6005〜6009)。どれも ?proj=1 の写す型を通っている:
+  syncUriFlames: 3, // ウリの炎輪: 床の輪は projCircle/projectInto で頂点ごと・炎の絵は projFxAt(…'fx')
+  syncMiguelSwordRain: 2, // ミゲルの剣雨十字: 円と影は projCircle/projFlatEllipse・剣と尾は projLiftPointInto(矢の雨と同じ作法)
+  drawJibrilTrinityBodies: 2, drawJibrilTrinityLances: 1, syncJibrilTrinityFx: 1, // ジブリールの三位の槍: 分身・ランタン・槍は projFxAt・光線は strokeBeamLayers(projBeamFrame で投影)
 };
 
 describe('投影の段階3: 点で出る演出(番人)', () => {
