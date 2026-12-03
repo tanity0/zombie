@@ -221,7 +221,9 @@ const DsStoryMap: React.FC<{
     // PC の横長: 箱が原画とほぼ同じ比になり、縦の余白(=札の帯)が無くなって SECTOR の札が絵に重なる。
     // 横長の時は中の札を出さず(index.css の .ds-home .ds-map-tag)、箱の外の上に右の列の「PREP ── 準備」と同じ書式の見出しを出す
     // (MissionSelect の .ds-glabel-sector)。縦持ちは今どおり(中の札・箱 210px)。
-    <div className="ds-map landscape:!h-[clamp(120px,calc(100svh/var(--hud-s,1)_-_250px),275px)]" style={{ height: 210, background: '#0d0e13' }}>{/* 原画の縁の色=幅に合わせた時の余白が帯に見えない */}
+    // ★縦持ち(社長報告2026-12-03 SE「マップ部分が崩れてる」): 箱を原画の縦横比にする(上限 210px)。旧は高さ 210 固定で、
+    // 幅の狭い端末ほど地図の上に何も無い帯が空いていた(中の SECTOR の札は縦持ちでは出さない=帯だけが残っていた)。空いた分は下の行リストへ回る。
+    <div className="ds-map portrait:max-h-[210px] landscape:!h-[clamp(120px,calc(100svh/var(--hud-s,1)_-_250px),275px)]" style={{ aspectRatio: `${OPS_MAP_W} / ${OPS_MAP_H}`, height: 'auto', background: '#0d0e13' }}>{/* 原画の縁の色=幅に合わせた時の余白が帯に見えない */}
       {/* 地図は下端に揃える=余白は上の SECTOR の札の帯に寄る(検収クリエイティブ監査 #7)。 */}
       <svg viewBox={`0 0 ${OPS_MAP_W} ${OPS_MAP_H}`} preserveAspectRatio="xMidYMax meet"
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: hoverHit ? 'pointer' : undefined }} aria-label="作戦地図"

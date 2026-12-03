@@ -904,6 +904,10 @@ html .ds-top .ds-top-big { font-family: "Rajdhani", var(--uf-jp), sans-serif !im
 /* 作戦室の地図の外の見出し(横長の時だけ出す)。縦持ちは地図の中の SECTOR の札も出さない=場所名は地図の下端だけ
    (社長 2026-11-25「場所名は地図の下端だけにする(PC は今のまま)」)。 */
 .ds-glabel.ds-glabel-sector { display: none; }
+/* 作戦室の下余白(旧: MissionSelect の inline)。ホームバーの端末は inset+24・それ以外も 40px を確保。
+   縦の短い画面(SE 級・ブラウザのバー込みで 700 未満)は行リストへ回す=inset+8・最低 12px(社長報告2026-12-03 SE)。横長は landscape:!pb-4 が勝つ。 */
+.ds-home { padding-bottom: max(calc(env(safe-area-inset-bottom) + 24px), 40px); }
+@media (orientation: portrait) and (max-height: 699px) { .ds-home { padding-bottom: max(calc(env(safe-area-inset-bottom) + 8px), 12px); } }
 @media (orientation: portrait) { .ds-home .ds-map .ds-map-tag { display: none; } }
 /* PC横長のホーム(段3-2): 2列の上辺を揃える(右列の最初の見出しの上余白を消してマップの上端に合わせる)/
    入りの順は左列と右列を並走(出撃が右列の後に来て目が左右を往復しない=クリエイティブ監査 #2/#11)/ マウスの反応(#12)。 */

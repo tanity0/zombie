@@ -376,7 +376,7 @@ const Shell: React.FC<{ children: React.ReactNode; fill?: boolean; dsHome?: bool
       style={{
         maxHeight: 'calc(100svh / var(--hud-s, 1))',
         paddingTop: 'max(env(safe-area-inset-top), 16px)',
-        paddingBottom: 'max(calc(env(safe-area-inset-bottom) + 24px), 40px)',
+        // 下余白は index.css の .ds-home(縦の短い画面=SE 級は小さく・社長報告2026-12-03「メニューが2行ずつ位しか見えてない」)。
         paddingLeft: 'max(env(safe-area-inset-left), 12px)',
         paddingRight: 'max(env(safe-area-inset-right), 12px)',
       }}
