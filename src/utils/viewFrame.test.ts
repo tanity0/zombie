@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  computeViewFrame, parseViewFrameParams, VF_DEFAULT_PARAMS, VF_DEFAULT_BAND_H, VF_DEFAULT_WIN_TOTAL_H, farBandOfScreenH, viewFrameWinH,
+  computeViewFrame, parseViewFrameParams, viewFrameParamsFor, VF_LAND_WIN_W, VF_LAND_WIN_H, VF_LAND_BAND_H, VF_DEFAULT_PARAMS, VF_DEFAULT_BAND_H, VF_DEFAULT_WIN_TOTAL_H, farBandOfScreenH, viewFrameWinH,
 } from './viewFrame';
 import { computeViewport } from './viewport';
 
@@ -61,3 +61,28 @@ describe('viewFrame(固定の窓・research/VIEWPORT_FRAME.md 段階1の試作)'
     expect(p.recede).toBe(true);
   });
 });
+
+describe('横画面の窓(社長 2026-12-03「横持ち推薦で進めて」=960×540)', () => {
+  const land = viewFrameParamsFor(VF_DEFAULT_PARAMS, true);
+  it('縦持ちは今の窓のまま・横長は 960×540(帯は今の PC と同じ 168)', () => {
+    expect(viewFrameParamsFor(VF_DEFAULT_PARAMS, false)).toBe(VF_DEFAULT_PARAMS);
+    expect(land.winW).toBe(VF_LAND_WIN_W);
+    expect(viewFrameWinH(land)).toBeCloseTo(VF_LAND_WIN_H, 9);
+    expect(land.bandH).toBe(VF_LAND_BAND_H);
+    expect(VF_LAND_BAND_H).toBe(168);
+  });
+  it('16:9(1280×720)は今の PC の見え方と同じ(倍率・論理寸法・外側なし)', () => {
+    const now = computeViewport(1280, 720);
+    const f = computeViewFrame(1280, 720, land);
+    expect(f.scale).toBeCloseTo(now.scale, 9);
+    expect(f.logicalW).toBeCloseTo(now.logicalW, 6);
+    expect(f.logicalH).toBeCloseTo(now.logicalH, 6);
+    expect(f.outside).toEqual([]);
+  });
+  it('折りたたみの横持ち(951×537)は縦540の窓が画面の高さに収まる=引き過ぎない', () => {
+    const f = computeViewFrame(951, 537, land);
+    expect(f.scale).toBeCloseTo(Math.min(951 / 960, 537 / 540), 9);
+    expect(f.logicalH).toBeLessThan(560);
+  });
+});
+

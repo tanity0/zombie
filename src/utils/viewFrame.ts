@@ -104,13 +104,37 @@ export const parseViewFrameParams = (search: string): ViewFrameParams | null => 
   };
 };
 
+/** 横画面(PC・タブレット/折りたたみの横持ち)の窓(社長 2026-12-03「横持ち推薦で進めて」=横960×縦540・今の PC の見える範囲と同じ)。 */
+export const VF_LAND_WIN_W = 960;
+export const VF_LAND_WIN_H = 540;
+/** 横画面の帯の高さ = 今の屋外の遠景の帯の式を縦540に当てた値(=今の PC の帯と同じ 168)。 */
+export const VF_LAND_BAND_H = farBandOfScreenH(VF_LAND_WIN_H);
+
+/**
+ * 画面の向きで窓を選ぶ(純関数)。縦持ち=そのまま(窓360×≈780)/横長=横の窓(960×540・帯168)。
+ * 外側の見せ方(dark・edge・recede)は縦持ちと同じツマミを使う。横の窓は `?vflw=` `?vflh=` で試せる。
+ */
+export const viewFrameParamsFor = (p: ViewFrameParams, landscape: boolean, search = ''): ViewFrameParams => {
+  if (!landscape) return p;
+  const q = new URLSearchParams(search);
+  const num = (k: string, def: number, lo: number, hi: number): number => {
+    const v = q.get(k);
+    if (v === null || v === '') return def;
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def;
+  };
+  const winW = num('vflw', VF_LAND_WIN_W, 300, 2000);
+  const winH = num('vflh', VF_LAND_WIN_H, 200, 1200);
+  const bandH = farBandOfScreenH(winH);
+  return { ...p, winW, bandH, depthH: winH - bandH };
+};
+
 let cached: ViewFrameParams | null | undefined;
 /** 実行中のページのツマミ(1回だけ読む)。ブラウザ以外(テスト)は null=今の式のまま。 */
 export const getViewFrameParams = (): ViewFrameParams | null => {
   if (cached !== undefined) return cached;
   cached = typeof window === 'undefined' || !window.location ? null : parseViewFrameParams(window.location.search);
-  // 試作は縦持ちだけ(横画面の窓の幅は未決=社長 2026-12-03 折りたたみの横持ちで「明らかに引き過ぎ」)。
-  // 横長で開いたページは試作を効かせず今の式のまま(開いた時の向きで1回だけ決める)。
-  if (cached && window.innerWidth > window.innerHeight) cached = null;
+  // 横長で開いたページは横の窓(960×540)へ(開いた時の向きで1回だけ決める)。旧: 縦の窓をそのまま横画面に収めて引き過ぎた(社長 2026-12-03 折りたたみの横持ち)。
+  if (cached) cached = viewFrameParamsFor(cached, window.innerWidth > window.innerHeight, window.location.search);
   return cached;
 };

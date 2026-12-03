@@ -1,5 +1,11 @@
 # Development Log
 
+## v0.25.6072 — 見える範囲の固定の試作: 横画面の窓 960×540【2026-12-04 01:58 JST】
+- 社長「横持ち推薦で進めて」(推薦=横画面の窓は横960×縦540=今の PC の見える範囲と同じ)。前の返事で横画面を未決扱いにして止めていたのは取り違え。
+- 変更: `viewFrameParamsFor(p, landscape)`(純関数)=縦持ちは今の窓(360×≈780)、横長で開いたページは 960×540・帯は今の屋外の式を縦540に当てた 168(=今の PC の帯と同じ)・奥行き 372。`?vflw=` `?vflh=` で試せる。v0.25.6063 の「横長では試作を効かせない」はこれに置き換え。
+- テスト: viewFrame.test に横の窓(1280×720 は今の PC と同じ倍率・論理寸法・外側なし/折りたたみの横持ち 951×537 は縦540が画面の高さに収まる)。55件。
+- 変更: src/utils/viewFrame.ts / src/utils/viewFrame.test.ts / package.json / changelog.ts(試作のツマミだけ)
+
 ## v0.25.6071 — CI の単体テストの赤 12件を直す(残り1件は判断待ち)【2026-12-04 01:38 JST】
 - CI は 11/28(v0.25.5915)以降ずっと赤。v0.25.6069 で循環import を直した先の Unit tests の 11ファイル・13件をサブエージェント(opus・worktree)が調べて直した。挙動の変更なし。
   - 6ファイル丸ごと(maskFilterClip / textureCensus / dpsSim 系4本): CI が Node 20=組み込みの navigator が無く読み込みで ReferenceError(手元は Node 22 で通っていた)→ ci.yml を Node 22 へ(server-deploy は元から 22。nightly.yml は 20 のまま=範囲外)。
