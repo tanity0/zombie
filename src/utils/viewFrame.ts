@@ -108,5 +108,8 @@ let cached: ViewFrameParams | null | undefined;
 export const getViewFrameParams = (): ViewFrameParams | null => {
   if (cached !== undefined) return cached;
   cached = typeof window === 'undefined' || !window.location ? null : parseViewFrameParams(window.location.search);
+  // 試作は縦持ちだけ(横画面の窓の幅は未決=社長 2026-12-03 折りたたみの横持ちで「明らかに引き過ぎ」)。
+  // 横長で開いたページは試作を効かせず今の式のまま(開いた時の向きで1回だけ決める)。
+  if (cached && window.innerWidth > window.innerHeight) cached = null;
   return cached;
 };
