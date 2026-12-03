@@ -14,6 +14,8 @@
 
 // 必ず見える 9:16 コア(ワールドpx・縦持ち)。CORE_W は中位スマホのCSS幅(~390-430)に近い値=旧来の1:1の見え方を
 // ほぼ維持(scale≈1)。社長が実機で微調整可。
+import { computeViewFrame, getViewFrameParams } from './viewFrame';
+
 export const VIEW_CORE_W = 405;
 export const VIEW_CORE_H = 720;
 // 伸ばし軸の上限(ワールドpx)。横=タブレット3:4で見せる横の上限 / 縦=縦長スマホ(~9:21)で見せる縦の上限。
@@ -36,6 +38,13 @@ export interface Viewport {
 
 // 実デバイス解像度(CSS px)から、固定ビューの scale と論理寸法を算出する。
 export const computeViewport = (realW: number, realH: number): Viewport => {
+  // 試作(research/VIEWPORT_FRAME.md 段階1): `?viewframe=1` の時だけ「固定の窓がはみ出さない方」の倍率へ差し替える。
+  // ツマミが無い時(既定)はこの分岐に入らず、下の今の式のまま(1バイトも変わらない)。
+  const vf = getViewFrameParams();
+  if (vf) {
+    const f = computeViewFrame(realW, realH, vf);
+    return { scale: f.scale, logicalW: f.logicalW, logicalH: f.logicalH };
+  }
   const w = Math.max(1, realW);
   const h = Math.max(1, realH);
   if (w >= h) {

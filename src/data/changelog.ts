@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6056', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6055', items: [
     'ボス戦でボスと離れた時、カメラが必要以上に引かなくなった。奥にいるボスにも大きく寄ったまま戦える',
     'ボスと横に離れた時は、両者が画面の端に収まるところまで寄り、それ以上離れたらボスは画面の外に出る',

@@ -18,6 +18,7 @@ import type { RainArrow } from '../utils/arrowRain'; // research/ARROW_RAIN.md
 import { VIEW_CORE_W } from '../utils/viewport';
 import { setViewTransform, setViewProjection, getLastCursorScreen, projAimStats } from '../utils/viewTransform';
 import { getHudAvoidRects, slideOutOfRects } from '../utils/hudAvoidRects';
+import { getViewFrameParams, viewFrameWinH } from '../utils/viewFrame';
 import { projFrameBase, projGroundPersp, projAimAllowed, projCamDownFracFor, projAttentionAnchorReleased, LAB_FAR_BOUNDARY_YR, type ProjScene, getProjGameView, projGameViewContains, projPropRegionRect, projFadeInBrightness, type ProjFrameBaseParams } from '../utils/projGameView';
 import { projEnemyFadeAlpha, projGhostAlpha, projBulletGhostAlpha, projGhostOverflow, projGhostDrift, projRecycledNear, PROJ_GHOST_DRIFT_TAU_MS, PROJ_BULLET_GHOST_DRIFT_TAU_MS, type ProjRecycleGhost, type ProjBulletGhost } from '../utils/projSpawnFade'; // ?proj=1 段階6(★#36・★#37) // 投影の組み立て(§3-9d=ゲーム側と1本)
 import { HORIZON_FOREST_UP_BY_STAGE, HORIZON_ACTOR_HIDE_OFFSET_PX, horizonForestHeightFor, horizonForestYFor, type HorizonForestInput, HORIZON_FOREST_OPAQUE_BOTTOM_FRAC, STAGE1_NEAR_FOREST_OPAQUE_TOP_FRAC, FOREST_GROUND_CAP_TUCK_PX, forestGroundCapStage, groundCapTopFor } from '../utils/horizonForestLine'; // 森1の配置(§3-9d=ゲーム側と1本)
@@ -859,7 +860,23 @@ const FAR_BACKDROP_BLUR = 1.1;
 const WORLD_GAP_FEATHER_PX = 16; // 隙間帯を遠景下端に重ねるフェザー量(画面px・引き最大時。等倍では0)
 // §6.37 v6(社長発案2026-08-07「遠景森1のコピーが1の裏に距離に応じてフェードして現れる」=リッジ3本):
 // 引きで森1が縮んで遠景との間に開く隙間を、森1のコピー(奥の山並み)を上へずらして重ねて埋める。
-const HORIZON_RIDGE_COUNT = 2;                // コピー枚数(森1と合わせて3本)
+const HORIZON_RIDGE_COUNT = 2;
+// 試作 `?vfrecede=1`(research/VIEWPORT_FRAME.md): 奥へ遠ざかるコピーの1段ごとの縮みと霞(?vfrecf= / ?vfhaze= で上書き)。
+const vfKnob = (key: string, def: number): number => {
+  if (typeof window === 'undefined') return def;
+  const v = new URLSearchParams(window.location.search).get(key);
+  const n = v === null ? NaN : Number(v);
+  return Number.isFinite(n) ? n : def;
+};
+const VF_RECEDE_F = vfKnob('vfrecf', 0.74);
+const VF_RECEDE_HAZE = vfKnob('vfhaze', 0.22);
+/** 色を霞(夜の藍)へ t だけ寄せる(乗算 tint なので「暗く・青く」寄る)。 */
+const vfHazeTint = (tint: number, t: number): number => {
+  const k = Math.max(0, Math.min(1, t));
+  const hz = [0x6a, 0x78, 0x96];
+  const c = [(tint >> 16) & 255, (tint >> 8) & 255, tint & 255].map((v, i) => Math.round(v + (hz[i] - v) * k));
+  return (c[0] << 16) | (c[1] << 8) | c[2];
+};                // コピー枚数(森1と合わせて3本)
 // 上ずらし量=**森2と森1の実距離**(社長指示v0.25.2995「コピーしたら、遠景森2と1の距離を調べて、
 // それと同じpxだけ上にして。それ以上はズレるので」)。両帯とも底が地平(farH)基準の帯なので、
 // 「距離」は底エッジ同士の差で測る(上端は素材の透明部で信用できない)。syncで毎フレーム算出。
@@ -6901,6 +6918,12 @@ export class PixiScene {
 
   private screenW = 1;
   private screenH = 1;
+  /** 試作(research/VIEWPORT_FRAME.md 段階1・`?viewframe=1`): 固定の窓の値。null=今の式(既定)。 */
+  private readonly vf = getViewFrameParams();
+  /** 窓の左端(論理px・上寄せ左右中央)。ツマミ無しは 0。 */
+  private vfWinX(): number { return this.vf ? (this.screenW - this.vf.winW) / 2 : 0; }
+  /** 遠景の絵を窓に合わせる時の幅(ツマミ無し=画面の幅=今の cover)。絵の拡大を画面の幅に連動させない(社長の方針1)。 */
+  private farCoverW(): number { return this.vf ? this.vf.winW : this.screenW; }
   private cameraY = 0;
   private zoomApplied = false; // ズーム(待機/パンチ)を worldGroup に適用中か(終了時に1度だけ戻す)
   /** DPS部屋だけ: プレイヤーを置く画面上の点(見えている所の中心・慣性つき・本編は使わない)。 */
@@ -7634,7 +7657,7 @@ export class PixiScene {
     // lab(M2)もM7と同じ「高さフィット」=絵の縦全体を境界までの帯にスケールで収める(v0.25.2190)。
     const farScale = (isM7far || this.currentFarKey === 'lab')
       ? farDrawH / this.L.farBackdrop.texture.height
-      : Math.max(w / this.L.farBackdrop.texture.width, farH / this.L.farBackdrop.texture.height);
+      : Math.max(this.farCoverW() / this.L.farBackdrop.texture.width, farH / this.L.farBackdrop.texture.height);
     this.L.farBackdrop.position.set(0, 0);
     this.L.farBackdrop.width = w;
     this.L.farBackdrop.height = farDrawH;
@@ -8447,11 +8470,29 @@ export class PixiScene {
   }
 
   private farBackdropHeight() {
+    // 試作(`?viewframe=1`): 帯は画面の上から絶対高。比率で決まる場面(洞窟・研究所)は画面ではなく窓の高さから測る。
+    if (this.vf) {
+      if (this.currentFarKey === 'tutorial') return viewFrameWinH(this.vf) * TUTORIAL_FAR_HEIGHT_RATIO;
+      if (this.currentFarKey === 'lab') return viewFrameWinH(this.vf) * LAB_FAR_BOUNDARY_YR;
+      return this.vf.bandH;
+    }
     // チュートリアル(洞窟)だけ縦を大きく使う(TUTORIAL_FAR_HEIGHT_RATIO参照)。
     if (this.currentFarKey === 'tutorial') return this.screenH * TUTORIAL_FAR_HEIGHT_RATIO;
     // 研究所(lab)もM0と同じ距離感になるよう同じ比率を使う(社長指示v0.25.2176)。
     if (this.currentFarKey === 'lab') return this.screenH * LAB_FAR_BOUNDARY_YR;
     return Math.min(this.screenH * FAR_BACKDROP_HEIGHT_CAP, Math.max(FAR_BACKDROP_MIN_HEIGHT, this.screenH * FAR_BACKDROP_HEIGHT_RATIO));
+  }
+
+  /**
+   * 試作(`?viewframe=1`・社長の方針1): 遠景の絵の下端(地平)を帯の下端=世界の地平に合わせる(絵が帯より高ければ上を切る)。
+   * 高さで合わせる場面(星雲・研究所)と、ツマミ無し(=今の上揃え)は 0。
+   */
+  private vfFarTileY(farH: number): number {
+    if (!this.vf) return 0;
+    if (this.currentFarKey === 'stage7' || this.currentFarKey === 'lab') return 0;
+    const fb = this.L.farBackdrop;
+    const artH = (fb.texture?.height ?? 0) * (fb.tileScale.y || 1);
+    return artH > 0 ? farH - artH : 0;
   }
 
   // 遠景森1(horizonForest)の縦位置。ステージ5は縮小により固定オフセット(-100px)が相対的に強く効いて
@@ -10365,7 +10406,7 @@ export class PixiScene {
     const farDrawH = farH;
     const farScale = isHeightFit
       ? farDrawH / tex.height
-      : Math.max(this.screenW / tex.width, farH / tex.height);
+      : Math.max(this.farCoverW() / tex.width, farH / tex.height);
     this.L.farBackdrop.width = this.screenW;
     this.L.farBackdrop.height = farDrawH;
     this.L.farBackdrop.tileScale.set(farScale);
@@ -14759,8 +14800,8 @@ export class PixiScene {
     if (!corridorOut) {
       this.L.farBackdrop.position.set(sx * 0.25, 0);
       this.L.farBackdrop.tilePosition.set(
-        -s.camera.x * FAR_BACKDROP_PARALLAX_X,
-        0
+        -s.camera.x * FAR_BACKDROP_PARALLAX_X + this.vfWinX(),
+        this.vfFarTileY(farH),
       );
     }
     // 遠景のソフトブルーム(lab=M2のみ)。遠景のジオメトリ確定直後に追従させる。
@@ -14819,8 +14860,11 @@ export class PixiScene {
       // (snow=氷壁帯/stage5=城塞の壁)は上端輪郭がほぼ水平(実測: 氷壁は高さ821px中ブレ±19px)なため、
       // コピーが「奥の山並み」ではなく「横一線」に見える。森/廃都のような不規則シルエット専用の演出
       // として、壁型ステージでは出さない(隙間自体は§6.37 v4の隙間埋め帯が塞いでいる=穴は開かない)。
+      // 試作 `?viewframe=1&vfrecede=1`(社長「コピーで増やす作戦」): 同じ大きさで上へ積むのではなく、地平(farH)へ向かって
+      // 1段ごとに小さく(VF_RECEDE_F 倍)・霞ませて奥へ遠ざける。壁型(雪の崖・城塞)も対象にする(横一線ではなく奥の列に見える)。
+      const recede = !!this.vf?.recede;
       const ridgeAllowed = !this.isLabStage && !s.corridorMode && this.currentFarKey !== 'tutorial'
-        && this.currentFarKey !== 'snow' && this.currentFarKey !== 'stage5';
+        && (recede || (this.currentFarKey !== 'snow' && this.currentFarKey !== 'stage5'));
       const pull01 = ridgeAllowed ? Math.max(0, Math.min(1, (1 - wzr) / (1 - ZOOM_MIN_ABS))) : 0;
       // 上ずらし量=森2と森1の距離(社長指示v0.25.2995・それ以上はズレる)。両帯とも底=地平基準なので
       // 底エッジ同士の差で測る(上端は素材の透明部があり視覚のリッジ線と一致しない)。森2が未レイアウト
@@ -14849,6 +14893,16 @@ export class PixiScene {
         sp.tint = hf.tint;
         sp.alpha = a;
         sp.position.set(hf.position.x, hf.position.y - ridgeStep * (k + 1));
+        if (recede) {
+          // 列 k+1 の縮み f=VF_RECEDE_F^(k+1)。足元(絵の下端)は地平 farH へ f 倍だけ寄せる(=遠近の消失点へ向かう列)。
+          // ズームの支点も farH なので、ローカル座標で組めば引いても列の並びは崩れない。
+          const f = Math.pow(VF_RECEDE_F, k + 1);
+          const base = farH + (hf.position.y + hf.height - farH) * f;
+          sp.height = hf.height * f;
+          sp.tileScale.set(hf.tileScale.x * f, hf.tileScale.y * f);
+          sp.position.set(hf.position.x, base - sp.height);
+          sp.tint = vfHazeTint(hf.tint, VF_RECEDE_HAZE * (k + 1));
+        }
         // 奥ほど横パララックスを遅く+柄を横へずらす(同じ絵の三連コピーに見せない)。
         sp.tilePosition.set(
           hf.tilePosition.x * (HORIZON_RIDGE_PARA_MULT[k] ?? 0.5) + HORIZON_RIDGE_TILE_STAGGER * (k + 1),

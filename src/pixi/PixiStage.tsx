@@ -7,6 +7,8 @@ import { PixiScene, releaseAllBakedTextures } from './pixiScene';
 import { useGameStore } from '../store/gameStore';
 import { setAudioSuspended, playDistantSfx } from '../audio/audioManager';
 import { computeViewport } from '../utils/viewport';
+import { computeViewFrame, getViewFrameParams } from '../utils/viewFrame';
+import { ViewFrameOutside } from './viewFrameOutside';
 import { loadProgressBegin, loadProgressDone, loadProgressResetWindow, getLoadProgress, getLoadInFlight, trackLoad } from '../utils/loadProgress';
 import { preloadCorridorTextures, CORRIDOR_TEXTURE_NAMES } from './corridorLayer';
 import { SORTIE_STAGE_TEXTURE_PATHS, sortieTexturesNeeded, sortieSpriteGroups } from './stageTextures';
@@ -54,6 +56,7 @@ const PixiStage: React.FC<PixiStageProps> = ({ width, height, onContextLost }) =
   const appRef = useRef<Application | null>(null);
   const sceneRef = useRef<PixiScene | null>(null);
   const sizeRef = useRef({ width, height });
+  const vfOutsideRef = useRef<ViewFrameOutside | null>(null); // 試作 `?viewframe=1` の外側の暗幕(既定は作らない)
   sizeRef.current = { width, height };
   const tickerCallbackRef = useRef<(() => void) | null>(null);
   const pauseUnsubRef = useRef<(() => void) | null>(null);   // isPaused購読の解除(電池対策)
@@ -137,6 +140,14 @@ const PixiStage: React.FC<PixiStageProps> = ({ width, height, onContextLost }) =
       const vp = computeViewport(currentSize.width, currentSize.height);
       app.stage.scale.set(vp.scale);
       scene.resize(vp.logicalW, vp.logicalH);
+      {
+        const vfp = getViewFrameParams();
+        if (vfp) {
+          const o = new ViewFrameOutside(app.stage);
+          o.layout(computeViewFrame(currentSize.width, currentSize.height, vfp), vfp);
+          vfOutsideRef.current = o;
+        }
+      }
 
       sceneRef.current = scene;
       // devビルド限定: シーングラフ診断用ハンドル(ヘッドレス調査でレイヤー状態を覗く)。prodには出ない。
@@ -240,6 +251,7 @@ const PixiStage: React.FC<PixiStageProps> = ({ width, height, onContextLost }) =
       };
       tickerCallbackRef.current = tick;
       app.ticker.add(tick);
+      if (vfOutsideRef.current) { const o = vfOutsideRef.current; app.ticker.add(() => o.keepOnTop()); }
 
       // 電池対策: 一時停止中(メニュー等)・裏(hidden)では描画tickerを止める=GPUを焼かない。
       //   ・isPaused: メニュー/一時停止中は静止画でいい=描画停止(見た目の劣化なし)。
@@ -411,6 +423,8 @@ const PixiStage: React.FC<PixiStageProps> = ({ width, height, onContextLost }) =
     const vp = computeViewport(width, height);
     app.stage.scale.set(vp.scale);
     scene.resize(vp.logicalW, vp.logicalH);
+    const vfp = getViewFrameParams();
+    if (vfp && vfOutsideRef.current) vfOutsideRef.current.layout(computeViewFrame(width, height, vfp), vfp);
   }, [width, height]);
 
   // Suppress page scroll/zoom gestures over the canvas (mirrors GameCanvas).
