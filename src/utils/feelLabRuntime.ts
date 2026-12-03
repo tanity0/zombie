@@ -16,12 +16,28 @@ export interface FeelLabRuntime {
   combo: ComboState;
   /** 連続ヒットの段と、段が上がった時刻(Date.now)。 */
   comboTier: number; comboTierAt: number;
+  // ---- カメラワーク(utils/feelLabCamera・書き手=feelLabTick / 読み手=pixi/feelLabOverlay の FeelLabCamRig)。時刻は Date.now。 ----
+  /** A. 戦闘中か(漂いの振れを 0⇄1 へ寄せる)。 */
+  camCombat: boolean;
+  /** B. 見せ場: 始めた時刻・相手(id と、毎フレーム更新する世界座標)。 */
+  showAt: number; showId: string | null; showX: number; showY: number;
+  /** C. 傾き: 始めた時刻・向き(±1)。 */
+  rollAt: number; rollSign: 1 | -1;
+  /** D. ピント送り: 始めた時刻・送り先(世界Y)。 */
+  focusAt: number; focusY: number;
+  /** E. 一時停止の「城のボス1を呼ぶ」の依頼(tick が次のフレームで1体だけ出す)。 */
+  bossCallReq: boolean;
 }
 
 const fresh = (): FeelLabRuntime => ({
   hurtAt: -Infinity, hurtDirX: 0, hurtDirY: 0, hurtSeq: 0,
   lastSaveAt: -Infinity,
   combo: COMBO_INIT, comboTier: 0, comboTierAt: -Infinity,
+  camCombat: false,
+  showAt: -Infinity, showId: null, showX: 0, showY: 0,
+  rollAt: -Infinity, rollSign: 1,
+  focusAt: -Infinity, focusY: 0,
+  bossCallReq: false,
 });
 
 export const feelLab: FeelLabRuntime = fresh();
@@ -50,3 +66,6 @@ export const feelLabNoteHurt = (px: number, py: number, fromX: number | undefine
   feelLab.hurtDirY = fromY !== undefined ? fromY - py : 0;
   feelLab.hurtSeq++;
 };
+
+/** E: 一時停止のボタンから(実験室の外は何もしない)。 */
+export const requestFeelLabBoss = (): void => { if (isFeelLabRun()) feelLab.bossCallReq = true; };

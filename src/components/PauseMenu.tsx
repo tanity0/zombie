@@ -16,6 +16,7 @@ import { currentRoute } from '../utils/runRoutes'; // §2-6 今回歩いた道
 import { getRunPois, isPoiRevealed } from '../world/pois';
 import { getSelectedStageId } from '../data/progress';
 import { isPracticeRun } from '../utils/bossPractice';
+import { isFeelLabRun, requestFeelLabBoss } from '../utils/feelLabRuntime'; // FEEL_LAB
 import { isGauntletRun } from '../utils/gauntletMode';
 import { sortieBossRoster, type SortieBoss } from '../utils/sortieBossRoster';
 import { appearedOnly } from '../utils/bossAppearances';
@@ -198,6 +199,15 @@ const PauseMenu: React.FC<PauseMenuProps> = ({ onResume, onQuit }) => {
             <Ff7rButton onClick={() => { playSfx('ui-select'); onQuit(); }} fade="both" paddingY="0.8rem">
               メニューに戻る
             </Ff7rButton>
+            {/* FEEL_LAB 手触り実験室だけ: 城のボス1を自機の横へ1体呼ぶ(カメラワークの見せ場/傾き/ピント送りを試すため)。出ている間は呼ばない。 */}
+            {isFeelLabRun() && (() => {
+              const out = useGameStore.getState().enemies.some(e => e.type === 'giantbat' && e.health > 0 && e.corpseUntil === undefined); // 開いた時の1回読み(購読しない)
+              return (
+                <Ff7rButton testId="feellab-boss" onClick={() => { playSfx(out ? 'ui-back' : 'ui-select'); if (!out) { requestFeelLabBoss(); onResume(); } }} fade="both" paddingY="0.8rem">
+                  {out ? '城のボス1は出ています' : '城のボス1を呼ぶ'}
+                </Ff7rButton>
+              );
+            })()}
             {/* 音を消す/戻す(社長指示2026-11-08・research/UIUX_PROPOSAL.md P2): ゲーム中の HUD には常駐させず、ここに文字の行で並べる。
                 状態はオプションの「ミュート」・他の画面の音のボタンと同じ1つ(setAudioMuted)。 */}
             <PauseSoundRow />

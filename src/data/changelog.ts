@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6050', items: ['手触り実験室で、カメラの動きの試しができるようになった。一時停止から城のボスを呼んで試せる。本編には影響しない']},
   { version: '0.25.6049', items: [
     '攻撃を受けると、来た側の画面の縁が赤く染まる',
     '拾い物を続けて拾うと、拾う音が一段ずつ高くなっていく',

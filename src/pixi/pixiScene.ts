@@ -453,7 +453,7 @@ import {
   isReaperFamily, isHangedman, getEnemyFireProfile, // (getEnemyFireProfile=E21 凝視の射線の半幅) PACING_PUZZLE.md §14-4(新死神): 型名ベタ書きの集約述語
 } from '../utils/enemyUtils';
 import { recoilKickOffset, killChainEdgeEnvelope } from '../utils/combatFeel';
-import { FeelLabOverlay } from './feelLabOverlay'; // FEEL_LAB
+import { FeelLabOverlay, FeelLabCamRig } from './feelLabOverlay'; // FEEL_LAB
 import { HitFeelOverlay } from './hitFeelOverlay'; // 手触りの本編採用分(来た向きの赤い縁・低体力の色抜け)
 import { isFeelLabRun } from '../utils/feelLabRuntime'; // FEEL_LAB
 import { feelHitFlash } from '../utils/feelLab'; // FEEL_LAB
@@ -6389,6 +6389,7 @@ export class PixiScene {
   // 深層域グレーディング(退色セピア・描画のみ)。stageルートに ColorMatrixFilter を1枚、alpha でフェード。
   private deepGradeFilter: ColorMatrixFilter | null = null;
   private feelLabOverlay: FeelLabOverlay | null = null; // FEEL_LAB 手触り実験室の画面の重ね(pixi/feelLabOverlay)
+  private feelLabCam: FeelLabCamRig | null = null; // FEEL_LAB 手触り実験室のカメラワーク(漂い/見せ場/傾き/ピント送り・pixi/feelLabOverlay)
   private hitFeelOverlay: HitFeelOverlay | null = null; // 手触りの本編採用分の画面の重ね(pixi/hitFeelOverlay)
   private deepGradeAmount = 0;       // 0..1 現在のかかり具合(1秒フェード)
   private deepGradeOn = false;       // ヒステリシス: 深層域内か(enter=D / exit=D-200)
@@ -7736,10 +7737,15 @@ export class PixiScene {
     const z = this.L.worldGroup.scale.x || 1;
     const tx = this.L.worldGroup.position.x;
     const ty = this.L.worldGroup.position.y;
-    const rectX = -tx / z;
-    const rectY = -ty / z;
-    const rectW = this.screenW / z;
-    const rectH = this.screenH / z; // proj-lift: exempt(not-height)
+    let rectX = -tx / z;
+    let rectY = -ty / z;
+    let rectW = this.screenW / z;
+    let rectH = this.screenH / z; // proj-lift: exempt(not-height)
+    // FEEL_LAB: 手触り実験室で世界を傾けている間は、画面の4隅を回転込みで逆に写した外接矩形(Pixi は枠を画面へ写した外接矩形を画面で切る=枠は画面ぴったりのまま)。
+    if (this.L.worldGroup.rotation !== 0) {
+      const b = this.invRotatedScreenAabb();
+      rectX = b.l; rectY = b.t; rectW = b.r - b.l; rectH = b.b - b.t;
+    }
     if (hasFilteredWorld) {
       const fa = this.L.filteredWorld.filterArea as Rectangle | undefined;
       const rect = fa ?? new Rectangle();
@@ -8563,6 +8569,8 @@ export class PixiScene {
    */
   private syncZoomWarp(vx: number, vy: number, now: number) {
     if (!ZWARP || !this.renderer || this.zwarpDisabled) return;
+    // FEEL_LAB: 手触り実験室で世界を傾けている間は台形の遠近を止める(フィルタ枠・立ち絵の逆変形が回転を前提にしていない・research/CINEMATIC_CAMERA.md §2-4)。
+    if (this.feelLabCam && this.feelLabCam.post.theta !== 0) { this.zwarpK = 0; this.zwarpV = 0; this.setZwarpAttached(false); return; }
     const gapMs = this.zwarpLastNow ? now - this.zwarpLastNow : 0;
     const dt = this.zwarpLastNow ? Math.min(0.1, gapMs / 1000) : 0;
     this.zwarpLastNow = now;
@@ -9557,9 +9565,26 @@ export class PixiScene {
    * sync() の中ではズーム変換(worldGroup)を決めた後で呼ばれる。
    * 寄り(拡大>1)の間は可視域が画面より狭くなるが、**等倍の画面より狭くはしない**(旧と同じ。寄りの戻りで端が欠けない)。
    */
+  /** FEEL_LAB: 画面の4隅を worldGroup の変換(回転込み)で逆に写した、worldGroup ローカルの外接矩形。 */
+  private invRotatedScreenAabb(): { l: number; t: number; r: number; b: number } {
+    const wg = this.L.worldGroup;
+    const z = wg.scale.x || 1, c = Math.cos(-wg.rotation), sn = Math.sin(-wg.rotation);
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    for (const [gx, gy] of [[0, 0], [this.screenW, 0], [0, this.screenH], [this.screenW, this.screenH]]) {
+      const dx = gx - wg.position.x, dy = gy - wg.position.y;
+      const x = (c * dx - sn * dy) / z, y = (sn * dx + c * dy) / z;
+      if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y;
+    }
+    return { l, t, r, b };
+  }
+
   private visibleWorldRect(): { left: number; top: number; right: number; bottom: number } {
     if (PROJ_AUDIT && this.projFrame) this.projS6CullMark(); // 計器 s6 cull(段階6・作る物9): ?proj=1 で旧い矩形を引いた呼び出し元
     const wg = this.L.worldGroup;
+    if (wg.rotation !== 0) { // FEEL_LAB: 手触り実験室で傾けている間は回転込みの外接矩形(縁の間引きが角で欠けない)
+      const ab = this.invRotatedScreenAabb(), wx0 = this.L.world.position.x, wy0 = this.L.world.position.y;
+      return { left: Math.min(ab.l - wx0, -wx0), top: Math.min(ab.t - wy0, -wy0), right: Math.max(ab.r - wx0, -wx0 + this.screenW), bottom: Math.max(ab.b - wy0, -wy0 + this.screenH) };
+    }
     const sc = wg.scale.x > 0 ? wg.scale.x : 1;
     const wx = this.L.world.position.x, wy = this.L.world.position.y;
     // 等倍(拡大なし)の画面
@@ -14352,6 +14377,19 @@ export class PixiScene {
       this.L.worldGroup.position.set(0, 0);
       this.zoomApplied = false;
     }
+    // FEEL_LAB 手触り実験室のカメラワーク(漂い/見せ場/傾き)。本編のカメラが決めた値の上に後掛け(描画のみ・外では作らない)。
+    // 横の余白=文脈ズームの引きの予算(上のボス寄せと同じ (1/ZOOM_MIN_ABS − 1/z)×画面半分 を画面pxで)。
+    if (isFeelLabRun()) {
+      const wz0 = this.L.worldGroup.scale.x || 1;
+      const slackX = Math.max(0, (wz0 / ZOOM_MIN_ABS - 1) * centerX);
+      const toDisp = (x: number, y: number) => {
+        if (!pfG) return { x, y };
+        const q = projectInto(pfG, x, y, this.projScratch);
+        return { x: q.x, y: q.y };
+      };
+      if ((this.feelLabCam ??= new FeelLabCamRig()).apply(this.L.worldGroup, realNow, this.screenW, this.screenH,
+        this.L.world.position, toDisp, { x: zpx, y: zpy }, zoomDecay > 0 || !!s.attention, slackX)) this.zoomApplied = true;
+    } else if (this.feelLabCam) { this.feelLabCam.reset(this.L.worldGroup); this.feelLabCam = null; }
     // PC のマウス照準の変換用(utils/viewTransform・描画の情報=ゲームの状態ではない)。
     setViewTransform(this.L.worldGroup.scale.x, this.L.worldGroup.position.x, this.L.worldGroup.position.y);
     // 近景の板(§6・v0.25.4296): 演目・モード・包絡線をそのまま渡す(描画のみ)。
@@ -14432,6 +14470,9 @@ export class PixiScene {
           const bp = projectInto(pfG, zpx, zpy + hh, this.projScratch);
           bandDispY = bp.y - hh * bp.s;
         }
+      }
+      if (this.feelLabCam && !s.attention) { // FEEL_LAB: ピント送り(B・とどめで相手の高さへ送って戻す)
+        bandDispY = this.feelLabCam.focusY(bandDispY, realNow, wy => (pfG ? projectInto(pfG, zpx, wy, this.projScratch).y : wy));
       }
       const bandY = ((this.L.world.position.y + bandDispY) * tz + this.L.worldGroup.position.y) * vpScale;
       // B-1(社長裁定2026-08-08): **アテンション中だけ**ボケの勾配幅を広げる。出現アテンションは
