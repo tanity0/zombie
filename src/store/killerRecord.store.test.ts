@@ -3,9 +3,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useGameStore } from './gameStore';
 import type { Enemy } from '../types/game';
+import { hitFeel } from '../utils/hitFeelRuntime';
 
 beforeEach(() => {
   useGameStore.getState().resetGame('warrior');
+  hitFeel.lastSaveAt = Infinity; // 最後の一撃の保護(utils/hitFeel)の踏みとどまりを使い切った扱い=この記録は「倒れた」時の話
 });
 
 const putEnemy = (id: string, type: Enemy['type'], extra: Partial<Enemy> = {}) => {

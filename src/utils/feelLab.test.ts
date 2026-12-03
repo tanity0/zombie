@@ -8,7 +8,7 @@ import {
   feelDesatAmount, feelHeartRate, feelZombiesToSpawn, FEEL_ZOMBIE_TARGET,
 } from './feelLab';
 import { beginPracticeRun, endPracticeRun, practiceSlotByKey, FEEL_LAB_SLOT_KEY, SCARECROW_SLOT_KEY, isFeelLabRun } from './bossPractice';
-import { feelLabHurtPlayer, feelLabIncomingDamage, feelLabMeleeMul, feelLabPickupRate, resetFeelLabRuntime } from './feelLabRuntime';
+import { feelLabHurtPlayer, feelLabIncomingDamage, feelLabMeleeMul, resetFeelLabRuntime } from './feelLabRuntime';
 
 describe('1. 段つきヒットストップ', () => {
   it('とどめ > 重い > 軽い。重さは1発の割合で決まる', () => {
@@ -134,8 +134,6 @@ describe('実験室の外では何も変えない(isFeelLabRun 1本)', () => {
       expect(isFeelLabRun()).toBe(false);
       expect(feelLabHurtPlayer(p)).toBe(p);
       expect(feelLabMeleeMul()).toBe(1);
-      expect(feelLabPickupRate(0)).toBe(1);
-      expect(feelLabPickupRate(10)).toBe(1);
       expect(feelLabIncomingDamage(999, 5, 100, 0)).toBe(999);
     }
   });
@@ -144,8 +142,6 @@ describe('実験室の外では何も変えない(isFeelLabRun 1本)', () => {
     expect(isFeelLabRun()).toBe(true);
     expect(feelLabHurtPlayer(p).width).toBeCloseTo(24);
     expect(feelLabMeleeMul()).toBeCloseTo(1.2);
-    expect(feelLabPickupRate(0)).toBe(1);
-    expect(feelLabPickupRate(10)).toBeGreaterThan(1);
     expect(feelLabIncomingDamage(999, 5, 100, 0)).toBe(4);
   });
 });

@@ -155,7 +155,6 @@ import { DOG_EXCLUDED_TYPES, dogEligiblePickups, dogTrackTarget, dogLostReturnPa
 import { HERO_DOG_FETCH_ARRIVE_PX, HERO_DOG_FETCH_TIMEOUT_MS, HERO_DOG_FETCH_RETURN_MS } from '../utils/heroDog';
 import { HIT_BLINK_TYPES } from '../utils/hitBlink';
 // healthDropMult は utils/gunKillDrops.ts へ移した(品質監査#4)
-import { lowHpTier, LOW_HP_HEART_RATE } from '../utils/lowHpPulse';
 import { stepMagnetPull } from '../utils/magnetPull'; // スキル マグネット=吸い寄せ(社長裁定2026-09-13) // ★ドッグが触る物の台帳(SAME_ARENA §3-d-4)
 import { TRAP_PVP_DEBUFF_MS } from '../utils/trapDebuff'; // ★対人トラップの効果時間(SAME_ARENA §3-g)
 import { glenScriptApplies } from '../utils/giantScript';
@@ -165,8 +164,9 @@ import { GATE2_BOSS_TYPE_BY_STAGE } from '../config/gateBoss';
 // 狙っている時だけこの判定が nospawn を上書きする。
 import { practiceWantsCastleBoss, practiceForces, isPracticeRun, practiceWantsGlenForm2, practiceBossType } from '../utils/bossPractice';
 import { feelLabTick } from '../utils/feelLabTick'; // FEEL_LAB
-import { isFeelLabRun, feelLabPickupRate } from '../utils/feelLabRuntime'; // FEEL_LAB
-import { feelHeartRate } from '../utils/feelLab'; // FEEL_LAB
+import { hitFeelTick } from '../utils/hitFeelTick'; // 手触りの本編採用分(全体停止・先行ダック)
+import { hitFeelPickupRate } from '../utils/hitFeelRuntime'; // 手触りの本編採用分(拾得SEの音程の梯子)
+import { lowHpHeartRate } from '../utils/hitFeel'; // 手触りの本編採用分(心音の速さ)
 import { shouldBeginFinaleReturnPhase } from '../utils/finaleReturnPhase';
 import { practiceBossAttnDelayMs, practiceSpawnWaitMs, practiceEdgeInsideDistance } from '../utils/practiceAttention'; // 変異体対策室だけ出現のアテンションを開始直後に(社長指示2026-11-23)
 import { loadKenkiLevel, kenkiSpawnLevel, kenkiLevelHealth, kenkiLevelLook, kenkiLevelLine, type KenkiLevel } from '../utils/kenkiLevel'; // 孫悟空のレベル(research/BRAWLER.md §36)
@@ -3354,7 +3354,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         const gs = useGameStore.getState();
         const hpFrac = gs.player.maxHealth > 0 ? gs.player.health / gs.player.maxHealth : 0;
         const critical = gs.player.health > 0 && hpFrac <= HEARTBEAT_HP_FRAC && !gs.isPaused;
-        setHeartbeatLoop(critical, isFeelLabRun() ? feelHeartRate(hpFrac) /* FEEL_LAB: 体力の割合で連続に速まる */ : LOW_HP_HEART_RATE[lowHpTier(gs.player.health)]); // 鼓動の速さは縁取りと同じ段(C3)
+        setHeartbeatLoop(critical, lowHpHeartRate(hpFrac)); // 鼓動の速さは体力の割合で連続に速まる(25%で1.0→0%で1.8・utils/hitFeel・社長採用2026-12-03)
         // PEAK重ねSE+BGMダッキング: トリガーは「多数の変異体を検知」バナーと同じ源=台本に統一
         // (社長指示。反応型macroのPEAKでは鳴らさない=macro基準だとRELAX表示中に鳴る、が起きる)。
         // PACING_PUZZLE.md M6(§4-C): パズル方式ON時の演出コマは**ピーク**(通常コマでは鳴らさない・
@@ -12097,6 +12097,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         // 変異体対策室(練習ラン)だけ: 弾切れの種類の弾を画面内のランダムな位置へ落とす(判定は store/utils・§21-4 弾ゼロでは止める)。
         if (isPracticeRun() && !NO_AMMO_RUN) useGameStore.getState().practiceAmmoResupplyTick();
         feelLabTick(newGameTime); // FEEL_LAB 手触り実験室(外では即 return・utils/feelLabTick)
+        hitFeelTick(newGameTime); // 手触りの本編採用分: 重い一撃/とどめの全体停止・先行ダック(実験室の間は即 return・utils/hitFeelTick)
         const postReloadPlayer = useGameStore.getState().player;
         if (!reloadBeforeAutoSwitch && postReloadPlayer.reloadingWeaponId) {
           // リロードSEは武器のリロード時間ぶんだけ鳴らし、完了と同時に止める(社長指示。音源は長尺約7.6s)。
@@ -18842,7 +18843,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             pk.type !== 'health' &&
             pk.type !== 'bomb'
           );
-          if (hasOtherPickup) playSfx('pickup', 1, undefined, feelLabPickupRate(Date.now())); // FEEL_LAB: 実験室だけ音程の梯子(外では常に1)
+          if (hasOtherPickup) playSfx('pickup', 1, undefined, hitFeelPickupRate(Date.now())); // 音程の梯子: 0.6秒以内の連続で長音階を1段ずつ上る(最大8段・utils/hitFeel)
           if (hasAmmoPickup) playSfx('ammo-pickup');
           if (hasWeaponPickup) playSfx('weapon-pickup');
           if (hasHealthPickup) playSfx('eat');   // meat / health

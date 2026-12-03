@@ -454,6 +454,7 @@ import {
 } from '../utils/enemyUtils';
 import { recoilKickOffset, killChainEdgeEnvelope } from '../utils/combatFeel';
 import { FeelLabOverlay } from './feelLabOverlay'; // FEEL_LAB
+import { HitFeelOverlay } from './hitFeelOverlay'; // 手触りの本編採用分(来た向きの赤い縁・低体力の色抜け)
 import { isFeelLabRun } from '../utils/feelLabRuntime'; // FEEL_LAB
 import { feelHitFlash } from '../utils/feelLab'; // FEEL_LAB
 import { isEnemyBreathHeld, BREATH_HELD_WAVE } from '../utils/enemyBreathHold';
@@ -6388,6 +6389,7 @@ export class PixiScene {
   // 深層域グレーディング(退色セピア・描画のみ)。stageルートに ColorMatrixFilter を1枚、alpha でフェード。
   private deepGradeFilter: ColorMatrixFilter | null = null;
   private feelLabOverlay: FeelLabOverlay | null = null; // FEEL_LAB 手触り実験室の画面の重ね(pixi/feelLabOverlay)
+  private hitFeelOverlay: HitFeelOverlay | null = null; // 手触りの本編採用分の画面の重ね(pixi/hitFeelOverlay)
   private deepGradeAmount = 0;       // 0..1 現在のかかり具合(1秒フェード)
   private deepGradeOn = false;       // ヒステリシス: 深層域内か(enter=D / exit=D-200)
   private deepGradeIsRedNight = false; // 紅き夜中は血赤マトリクス / 通常は深層域セピア
@@ -15318,11 +15320,12 @@ export class PixiScene {
       deepSepiaMult(s.secretPois.length ? this.secretSepia : 1,
         uraBossFightNow(s.enemies, s.player.x + s.player.width / 2, s.player.y + s.player.height / 2, s.bossFightNow)),
     );
-    // FEEL_LAB 手触り実験室(赤い縁・低体力の色抜け・連続ヒットの数字)。実験室の外は一度も作らない(作った後は隠すだけ)。
-    if (isFeelLabRun()) {
-      (this.feelLabOverlay ??= new FeelLabOverlay(this.L.uiLayer)).sync(realNow, this.screenW, this.screenH,
-        s.player.maxHealth > 0 ? s.player.health / s.player.maxHealth : 1, s.player.health > 0, this.L.stage);
-    } else if (this.feelLabOverlay) this.feelLabOverlay.hide(this.L.stage);
+    // 手触りの本編採用分(来た向きの赤い縁・低体力の色抜け)。stage.filters を触るので深層セピア(syncDeepZoneGrade)の直後に置く。
+    (this.hitFeelOverlay ??= new HitFeelOverlay(this.L.uiLayer)).sync(realNow, this.screenW, this.screenH,
+      s.player.maxHealth > 0 ? s.player.health / s.player.maxHealth : 1, s.player.health > 0, this.L.stage);
+    // FEEL_LAB 手触り実験室(連続ヒットの数字)。実験室の外は一度も作らない(作った後は隠すだけ)。
+    if (isFeelLabRun()) (this.feelLabOverlay ??= new FeelLabOverlay(this.L.uiLayer)).sync(realNow, this.screenH);
+    else if (this.feelLabOverlay) this.feelLabOverlay.hide();
     this.drawRescueSurvivors(s.rescueSurvivors, now);
     this.syncDecoys(s.projectiles, now);
     this.syncFireKnives(s.projectiles, now);

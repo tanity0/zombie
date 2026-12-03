@@ -615,7 +615,8 @@ import { GAME_SPEED } from '../config/gameSpeed';
 import { stunnedMeleeOutcome, usesBossStunnedMelee, ELITE_MELEE_STUN_MULT, resolveStunnedMeleeHit, MELEE_STUN_LIFT_MS, isEliteFatalStun, whipGrabStunnedMult } from '../utils/meleeExecute';
 // 案山子(変異体対策室の練習枠): 体力を減らす合流点はこの1本を通す=案山子だけ倒れない(utils/scarecrow.ts)。
 import { enemyHealthAfterHit, isScarecrow, survivesEnemySweeps } from '../utils/scarecrow';
-import { feelLabIncomingDamage, feelLabNoteHurt, feelLabMeleeMul } from '../utils/feelLabRuntime'; // FEEL_LAB 手触り実験室
+import { feelLabIncomingDamage, feelLabNoteHurt, feelLabMeleeMul, isFeelLabRun } from '../utils/feelLabRuntime'; // FEEL_LAB 手触り実験室
+import { hitFeelIncomingDamage, hitFeelLastHitAllowed, hitFeelNoteHurt, markPrimaryHit, resetHitFeelRuntime } from '../utils/hitFeelRuntime'; // 手触りの本編採用分(utils/hitFeel.ts)
 import { planPracticeFacilities } from '../utils/practiceFacilities'; // 練習ランの開幕の大型武器庫+武器商人の置き場所
 import { punisherLiftPatch, punisherFlyerStopPatch } from '../utils/punisherImpact'; // パニッシャーの衝突の止め+小さな浮き
 import { killSlashNeckPosition } from '../utils/killSlashFx'; // KILL時の首元斬撃(fx/kill-slash・社長指示2026-09-16)
@@ -17105,6 +17106,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // 演習が続くよう、当たった回数だけ数える(クリを解禁して確率クリへ戻す、はしない)。
     if (m0CritLocked && slashAt.length > 0) set(st => ({ m0MeleeHits: st.m0MeleeHits + 1 }));
 
+    for (const hid of meleeHitEnemyIds) markPrimaryHit(hid); // 手触りの本編採用分: 全体停止・ダックの対象(utils/hitFeelTick)
+    for (const k of killed) markPrimaryHit(k.enemy.id);
     if (killed.length > 0) get().registerPlayerKills(killed.length, true); // 戦闘の手触り②(v0.25.4269): 近接のキルも段へ(スロー許可)
     if (slashAt.length > 0) get().registerMeleeHits(slashAt.length); // 左上 COMBO(表示専用・近接ヒットの連続数・社長裁定2026-09-13)
 
@@ -18297,6 +18300,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       applyMeleeHitHeals(get, player, katanaHitEnemyIds, pcx, pcy);
     }
 
+    if (!isGhost) { for (const hid of katanaHitEnemyIds) markPrimaryHit(hid); for (const k of killed) markPrimaryHit(k.enemy.id); } // 手触りの本編採用分(utils/hitFeelTick)
     if (!isGhost && killed.length > 0) get().registerPlayerKills(killed.length, true); // 戦闘の手触り②(v0.25.4269): 本人の刀のキルも段へ
     if (!isGhost && slashAt.length > 0) get().registerMeleeHits(slashAt.length); // 左上 COMBO(表示専用)
     // 揺れの整理(v0.25.4284): 本人の刀の一振りを1事象で登録(守護霊の刀は揺らさない=境界)。
@@ -18640,6 +18644,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // スキル: リーパー。鞭フィニッシュ範囲(WHIP_LENGTH)内の敵を全員フィニッシュ。
     applyMeleeFinishSkillSpread(get, player, killed.some(k => k.finisher), pcx, pcy, WHIP_LENGTH_BY_LEVEL[1], meleeBase, meleeFinisherAt(killed));
 
+    if (!isGhost) { for (const hid of whipHitEnemyIds) markPrimaryHit(hid); for (const k of killed) markPrimaryHit(k.enemy.id); } // 手触りの本編採用分(utils/hitFeelTick)
     if (!isGhost && killed.length > 0) get().registerPlayerKills(killed.length, true); // 戦闘の手触り②(v0.25.4269): 鞭のキルも段へ
     if (!isGhost && slashAt.length > 0) get().registerMeleeHits(slashAt.length); // 左上 COMBO(表示専用)
     // 揺れの整理(v0.25.4284): 鞭の一振りを1事象で登録(守護霊の鞭は揺らさない=刀と同じ境界)。
@@ -20001,9 +20006,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     const amount0 = noDeath && skilled > 0
       ? Math.min(skilled, Math.max(0, player.health - 1))
       : skilled;
-    // FEEL_LAB 手触り実験室だけ: 体力10%未満は×0.6・倒れる一撃は8秒に1度体力1で踏みとどまる(外ではそのまま)。被弾の向きを記録(赤い縁・こもり)。
-    const amount = dot ? amount0 : feelLabIncomingDamage(amount0, player.health, player.maxHealth, Date.now());
-    if (amount > 0 && !dot) feelLabNoteHurt(player.x + player.width / 2, player.y + player.height / 2, fromX, fromY, Date.now());
+    // 最後の一撃の保護(utils/hitFeel・社長採用2026-12-03「推薦の形」): 体力10%未満は×0.6・倒れる一撃は8秒に1度体力1で踏みとどまる。
+    // 本編はストーリーの通常戦だけ(練習・開発の部屋・ガントレット・ボス級が居る戦闘では効かない=hitFeelLastHitAllowed)。
+    // FEEL_LAB 手触り実験室は今までどおり無条件(feelLabIncomingDamage)。持続ダメージには掛けない。
+    const amount = dot ? amount0
+      : isFeelLabRun() ? feelLabIncomingDamage(amount0, player.health, player.maxHealth, Date.now())
+      : hitFeelIncomingDamage(amount0, player.health, player.maxHealth, Date.now(), amount0 > 0 && hitFeelLastHitAllowed(get().enemies, get().bossFightNow));
+    if (amount > 0 && !dot) {
+      hitFeelNoteHurt(player.x + player.width / 2, player.y + player.height / 2, fromX, fromY, Date.now()); // 来た向きの赤い縁(本編)
+      feelLabNoteHurt(player.x + player.width / 2, player.y + player.height / 2, fromX, fromY, Date.now()); // FEEL_LAB: こもり(実験室の外は何もしない)
+    }
 
     // ★被弾の重さの段(社長裁定2026-09-16「一旦aでやってみよう」)。しゃがみの尺とストップの長さを
     // これで引く。**敵の体勢値とは別系統**(プレイヤーは無敵1秒が頻度を守るので間引かない)。
@@ -22192,6 +22204,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     // killChainSlowOk(プレイヤーの直接銃だけ=isDirectGunWeaponKey)を優先。未指定の経路は従来の「銃チャネル」。
     // 社長指示2026-10-15「犬の撃破も入れる」: 英雄の犬の噛みの撃破も連続撃破の段へ(錬金術召喚と同じ=スローは出さない)。
     if (killed && (hateSource === 'player' || hateSourceIn === 'dog') && damageChannel !== null) get().registerPlayerKills(1, hateSourceIn === 'dog' ? false : (killChainSlowOk ?? (damageChannel === 'gun')));
+    // 手触りの本編採用分(utils/hitFeel・hitFeelTick): 全体停止・ダックの対象になる当たりの印。本人の直接の当たり(連続撃破のスローと同じ許可線=
+    // 直接の銃)とカウンターだけ。爆風・持続・召喚・仲間・サブウェポンの当たりには付けない(CLAUDE.md サブウェポン起因で止め/スローを出さない)。
+    if (hateSourceIn === 'player' && damageChannel !== null && damageChannel !== 'dot' && appliedDamage > 0
+      && (postureImpact === 'counter' || (!blast && (killChainSlowOk ?? (damageChannel === 'gun'))))) markPrimaryHit(id, postureImpact === 'counter');
     if (critHitAt) { const ch = critHitAt as { x: number; y: number }; get().spawnCritImpact(ch.x, ch.y); }
     if (gunHitAt && Date.now() >= gravityShotNextRollAt) {
       const gravLv = skillLevel(get().player, 'gravity-shot');
@@ -31065,6 +31081,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     brawlerBeamCuts.clear(); // 構えで中断させた光線の合図(research/BRAWLER.md §12-3d)も前ランへ持ち越さない
     brawlerVampireHealLastAt = null; // 格闘の拳の吸血覚醒回復の間隔(500ms)も前ランへ持ち越さない
     impactQueue = []; impactLastFiredAt.clear(); // 揺れの整理: 前ランの未解決の命中・間隔を持ち越さない
+    resetHitFeelRuntime(); // 手触りの本編採用分: 被弾の向き・音程の梯子・最後の一撃の保護の時刻・当たりの印を前ランへ持ち越さない
     multiHitFxPending = []; // まとめて当てた時の予約した絵を前ランへ持ち越さない
     cutinShownThisRun.clear(); // 紹介カットインの既出はランごと(v0.25.4302)
     practiceAmmoLatch.clear(); practiceAmmoRecheckAt = 0; // 変異体対策室の弾の補給の確かめ済みも前ランへ持ち越さない

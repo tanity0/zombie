@@ -2,6 +2,7 @@
 // 窓の開閉 / 入力の検証 / 硬直と吹き飛びの打ち切り / 飛び込み / 着地の命中(×2・CDと窓を触らない・相手1体だけ)。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useGameStore } from './gameStore';
+import { hitFeel } from '../utils/hitFeelRuntime';
 import { spawnEnemyAt } from '../utils/enemyUtils';
 import { RETALIATE_WINDOW_MS, RETALIATE_LUNGE_MS } from '../utils/hitRetaliation';
 import { knifeStageDamageMult } from '../utils/knifeCombo';
@@ -97,6 +98,7 @@ describe('被弾反撃: 窓の開閉(damagePlayer)', () => {
     useGameStore.setState({ enemies: [zombieAt(100, 0, 'z')] });
     hitBy('z', 5);
     now += 50;
+    hitFeel.lastSaveAt = Infinity; // 最後の一撃の保護(utils/hitFeel)の踏みとどまりを使い切った扱い=本当に倒れる
     hitBy('z', 9999);
     expect(useGameStore.getState().hitRetaliation).toBeNull();
   });

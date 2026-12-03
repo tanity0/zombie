@@ -624,6 +624,9 @@ let labLp: BiquadFilterNode | null = null;
 let labBgmDuck: GainNode | null = null;
 const labOut = (context: AudioContext): AudioNode => labLp ?? context.destination;
 let bgmGain: GainNode | null = null; // BGM routed through WebAudio so its volume
+// 先行ダック(utils/hitFeel・社長採用2026-12-03): 曲=bgmGain→bgmHitDuck→(実験室の経路 or 出口)。音量の設定値(bgmGain)とは別の段に持つ
+// (設定・ボス曲の切替が bgmGain.gain.value を直に書いても、ダックの自動化と取り合わない)。
+let bgmHitDuck: GainNode | null = null;
 let bgmRouted = false;               // is controllable on iOS (element.volume isn't)
 let bgmAnalyser: AnalyserNode | null = null; // 確認用(経路に通した曲の信号の大きさ)
 const bgmSignalRms = (): number | null => {
@@ -894,7 +897,10 @@ const ensureBgmRouting = () => {
     bgmGain = ctx.createGain();
     bgmGain.gain.value = effectiveBgmVolume();
     source.connect(bgmGain);
-    bgmGain.connect(labBgmDuck ?? ctx.destination); // FEEL_LAB: 実験室の間だけダック→ローパスを通す
+    bgmHitDuck = ctx.createGain();
+    bgmHitDuck.gain.value = 1;
+    bgmGain.connect(bgmHitDuck);
+    bgmHitDuck.connect(labBgmDuck ?? ctx.destination); // FEEL_LAB: 実験室の間だけダック→ローパスを通す
     // 確認用: 曲が実際に経路へ流れているか(差し替え後の無音=v0.25.265 の事故が今も起きるか)を数値で見る。
     try { bgmAnalyser = ctx.createAnalyser(); bgmAnalyser.fftSize = 512; source.connect(bgmAnalyser); } catch { bgmAnalyser = null; }
     bgmRouted = true;
@@ -2702,6 +2708,23 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
 }
 
 // ---------------------------------------------------------------------------------------------
+// 先行ダック(本編・utils/hitFeel.ts の値・呼び手は utils/hitFeelTick): 重い一撃・カウンター・強個体/ボス級へのとどめで曲を一瞬下げる。
+// ---------------------------------------------------------------------------------------------
+/** 曲を depth まで一瞬で下げ、保持して、慣性つきで戻す(秒ではなく ms)。WebAudio の経路が無い時(?bgmroute=off 等)は何もしない。 */
+export const duckBgmForHit = (depth: number, attackMs: number, holdMs: number, releaseMs: number): void => {
+  const ctx = sfxContext;
+  if (!ctx || !bgmHitDuck) return;
+  const g = bgmHitDuck.gain, t = ctx.currentTime;
+  try {
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(depth, t + attackMs / 1000);
+    g.setValueAtTime(depth, t + (attackMs + holdMs) / 1000);
+    g.setTargetAtTime(1, t + (attackMs + holdMs) / 1000, releaseMs / 3000); // 指数で戻る(約 releaseMs で戻り切る)
+  } catch { /* ignore */ }
+};
+
+// ---------------------------------------------------------------------------------------------
 // FEEL_LAB 手触り実験室(utils/feelLab.ts の値)。消す時はこの節と labOut/labLp/labBgmDuck の行を消す。
 // ---------------------------------------------------------------------------------------------
 /** 実験室の音の経路を作る/外す(idempotent)。外す時は曲を出口へ直に繋ぎ直す。 */
@@ -2718,10 +2741,12 @@ export const setFeelLabAudio = (on: boolean): void => {
     labBgmDuck = ctx.createGain();
     labBgmDuck.gain.value = 1;
     labBgmDuck.connect(labLp);
-    if (bgmGain) { try { bgmGain.disconnect(); } catch { /* ignore */ } bgmGain.connect(labBgmDuck); }
+    const bgmTail = bgmHitDuck ?? bgmGain;
+    if (bgmTail) { try { bgmTail.disconnect(); } catch { /* ignore */ } bgmTail.connect(labBgmDuck); }
   } else {
     if (!labLp) return;
-    if (bgmGain) { try { bgmGain.disconnect(); } catch { /* ignore */ } bgmGain.connect(ctx.destination); }
+    const bgmTail = bgmHitDuck ?? bgmGain;
+    if (bgmTail) { try { bgmTail.disconnect(); } catch { /* ignore */ } bgmTail.connect(ctx.destination); }
     try { labBgmDuck?.disconnect(); labLp.disconnect(); } catch { /* ignore */ }
     labLp = null;
     labBgmDuck = null;
