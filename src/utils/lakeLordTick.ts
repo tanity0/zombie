@@ -180,6 +180,8 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
     const up = ll.phase === 'upper' && ll.ring;
     let tgt: LakeLordPt;
     if (up && ll.ring) tgt = { x: ll.ring.x, y: ll.ring.y - LAKE_LORD_HIT_H / 2 };
+    // メイルシュトロームの間は湖の真ん中へ泳いで留まる(社長指示2026-12-02)。速さ・慣性は浮上の場所へ向かう時と同じ(着いたら減速して留まる)。
+    else if (ll.phase === 'mael') tgt = { x: lake.cx, y: lake.cy };
     else if (seekSurf) tgt = s.surfSpot ?? placeBody(lake, cur, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H);
     else {
       if (!s.swimTarget || Math.hypot(s.swimTarget.x - cur.x, s.swimTarget.y - cur.y) < LAKE_LORD_SWIM_RETARGET_PX) {
@@ -189,8 +191,8 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       tgt = s.swimTarget;
     }
     let m = stepMover({ x: cur.x, y: cur.y, vx: ll.swimV?.vx ?? 0, vy: ll.swimV?.vy ?? 0 }, tgt.x, tgt.y, dt,
-      up ? LAKE_LORD_SWIM_SPEED_UPPER : seekSurf ? LAKE_LORD_SURFACE_SEEK_SPEED : s.swimCruise,
-      up ? LAKE_LORD_SWIM_ACCEL_UPPER : seekSurf ? LAKE_LORD_SURFACE_SEEK_ACCEL : LAKE_LORD_SWIM_ACCEL);
+      up ? LAKE_LORD_SWIM_SPEED_UPPER : seekSurf || ll.phase === 'mael' ? LAKE_LORD_SURFACE_SEEK_SPEED : s.swimCruise,
+      up ? LAKE_LORD_SWIM_ACCEL_UPPER : seekSurf || ll.phase === 'mael' ? LAKE_LORD_SURFACE_SEEK_ACCEL : LAKE_LORD_SWIM_ACCEL);
     // 突き上げの円が止まった後は、当たる時刻ちょうどに円の真下へ着く(突き上げの浮上で位置が飛ばない)。
     const upLock = !!up && gt >= ll.at + LAKE_LORD_UPPER_FOLLOW_MS && ll.hitAt !== undefined;
     if (upLock) {

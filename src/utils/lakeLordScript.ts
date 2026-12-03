@@ -233,7 +233,7 @@ export const LAKE_LORD_DASH_DAMAGE = 25;
 /** 走りの終点は縁からこれだけ内側。 */
 export const LAKE_LORD_DASH_INSET = 50;
 /** 突進を弾かれた時の気絶(浮上したまま・§8-13)。 */
-export const LAKE_LORD_DASH_COUNTER_STUN_MS = 1500;
+export const LAKE_LORD_DASH_COUNTER_STUN_MS = 2500; // 社長指示2026-12-02「カウンター食らったら、もう少し立ち尽くして」で 1500 → 2500
 
 // ---- 2: メイルシュトローム(§4-2・§8-14) ----
 /** 受け入れ条件の材料: 歩く速さ(store の PLAYER_BASE_SPEED と同じ値・テストで揃える)。 */
@@ -360,7 +360,7 @@ export const lakeLordTurnLook = (ms: number): { face: number; lean: number } => 
 /** 突き上げた姿のまま居る長さ(その後に立ち尽くし)。 */
 export const LAKE_LORD_UPPER_HOLD_MS = 650;
 /** 突き上げを弾かれた時の気絶(その場で浮上・§8-13)。 */
-export const LAKE_LORD_UPPER_COUNTER_STUN_MS = 2000;
+export const LAKE_LORD_UPPER_COUNTER_STUN_MS = 3000; // 社長指示2026-12-02「カウンター食らったら、もう少し立ち尽くして」で 2000 → 3000
 /** 打ち上げ(描画だけの持ち上げ・§8-12)の長さと頂点の高さ(px)。 */
 export const LAKE_LAUNCH_MS = 900;
 /** 頂点(社長指示2026-12-01「突き上げもっと勢いよく」で 170 → 260)。空中の長さ(0.9秒)は変えず、上りを速く・滞空を短く。 */
@@ -676,7 +676,7 @@ export const LAKE_LORD_TENT_MELEE_SURFACE_HITS = 5;
 /** 強制で浮上した時から、触手を叩いても数えない(浮上もしない)長さ(ゲーム時間 ms)。 */
 export const LAKE_LORD_TENT_MELEE_IMMUNE_MS = 30000;
 /** 叩いて浮上させた時の、水上に居る長さ(浮上の立ち尽くしと同じ LAKE_LORD_STAND_MS)。 */
-export const LAKE_LORD_TENT_MELEE_SURFACE_MS = LAKE_LORD_STAND_MS;
+export const LAKE_LORD_TENT_MELEE_SURFACE_MS = 6500; // 社長指示2026-12-02「引きずり出されたら、もう少し立ち尽くして」で 5000(=LAKE_LORD_STAND_MS)→ 6500
 export interface LakeTentMelee { count: number; immuneUntil: number }
 export const createLakeTentMelee = (): LakeTentMelee => ({ count: 0, immuneUntil: -Infinity });
 /** 触手への近接の当たり hits 回を数える。耐性の間は数えない。届いたら surface=true(数は0・耐性の30秒が始まる)。 */
