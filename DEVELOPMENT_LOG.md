@@ -1,5 +1,13 @@
 # Development Log
 
+## v0.25.6052 — 戦闘カメラ: 漂い・大技の見せ場・ピント送りを本編へ(傾きは実験室だけ)【2026-12-03 16:51 JST】
+- 社長: 採否表(カメラワーク)で A漂い・B見せ場・Dピント送り を採用、C傾きは不採用。実装: Opus 5.5 サブエージェント(worktree)。
+- 本編: 純関数と値 `src/utils/battleCamera.ts`(`BATTLE_CAM`=実験室の値そのまま・+test 21件)、合図 `battleCameraTick.ts`(store へは書かない)、後掛け `src/pixi/battleCamRig.ts`(pixiScene ~14382 の後掛け・~14484 のピント送り)。実験室側に残したのは傾きだけ(`FEEL_ROLL`・`feelLabRollTheta`)。
+- 出さない場面(`battleCamExcluded`): 訓練・エンディング・通路(洋館/研究所の廊下)・EX・研究所・リズム(ダンス)・DPS部屋・登場の降下(最初の5つは既存の cinePushOnly と同じ式)。アテンションと自分の寄り演出の間は漂い・見せ場を引っ込める。走りの引きが始まったら漂いを約1秒で抜く。
+- 漂いは寄るだけ(倍率1以上)で、カメラが決めた値の後に掛かる=湧き・回収・可視域の推定には効かない。待機ズーム(+5%)とは掛け算(止まって雑魚と戦うと最大約1.12倍)。
+- 負荷 1/10。検証: typecheck OK / lint エラー0 / 関連テスト140件緑(担当側では24ファイル380件)。画: 強個体の溜めで漂いのみ→見せ場+ピント送り、城のボス1の溜めで寄り・寄せ(自機とボスが画面内)。**赤い予告が写った画は無い**(溜めの州を外から書き込んだため予告が描かれなかった)=予告が画面に残ることは実機で確認待ち。phone-guard/pc-guard の NG は元からの画面(charselect/home/title)と、左下のデバッグ文字の行数(loop-stall 表示)だけ。
+- Files: src/utils/{battleCamera,battleCameraTick}.ts(新)・battleCamera.test.ts(新)・src/pixi/battleCamRig.ts(新)・pixiScene.ts・useGameLoop.ts・feelLab系、package.json、changelog.ts、DEVELOPMENT_LOG.md
+
 ## v0.25.6051 — 湖の主のアテンション(カットイン)を浮上し切った瞬間へ【2026-12-03 16:01 JST】
 - 社長: 「湖のボス、アテンションイベントのタイミングが出てくる直前だけど、水面にどか！っと出てきて全体像が見えた瞬間の方が迫力が出る」。
 - 旧: 本体の浮上の量が 0.05(見え始め)を超えた瞬間にカットイン=まだ水面の下。新: 本体が出ている段(lakeLordBodyExposed)で浮上の量 ≥ 0.97(`LAKE_LORD_CUTIN_SURF`・浮上し切った)になった最初の1回(`cutinShown`)。出会いの記録(firstSeen=地図の「?」が顔に変わる)は従来どおり見え始めた時。待ちの場面(ステージボス戦等)の外まで待つのは従来どおり。

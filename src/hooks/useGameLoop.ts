@@ -164,6 +164,7 @@ import { GATE2_BOSS_TYPE_BY_STAGE } from '../config/gateBoss';
 // 狙っている時だけこの判定が nospawn を上書きする。
 import { practiceWantsCastleBoss, practiceForces, isPracticeRun, practiceWantsGlenForm2, practiceBossType } from '../utils/bossPractice';
 import { feelLabTick } from '../utils/feelLabTick'; // FEEL_LAB
+import { battleCameraTick } from '../utils/battleCameraTick'; // 戦闘カメラの合図(漂い/見せ場/ピント送り・描画だけ)
 import { hitFeelTick } from '../utils/hitFeelTick'; // 手触りの本編採用分(全体停止・先行ダック)
 import { hitFeelPickupRate } from '../utils/hitFeelRuntime'; // 手触りの本編採用分(拾得SEの音程の梯子)
 import { lowHpHeartRate } from '../utils/hitFeel'; // 手触りの本編採用分(心音の速さ)
@@ -12096,6 +12097,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         autoSwitchIfDry();
         // 変異体対策室(練習ラン)だけ: 弾切れの種類の弾を画面内のランダムな位置へ落とす(判定は store/utils・§21-4 弾ゼロでは止める)。
         if (isPracticeRun() && !NO_AMMO_RUN) useGameStore.getState().practiceAmmoResupplyTick();
+        battleCameraTick(newGameTime); // 戦闘カメラの合図(敵の溜め/とどめ/寄り演目を観測するだけ・store には書かない・utils/battleCameraTick)
         feelLabTick(newGameTime); // FEEL_LAB 手触り実験室(外では即 return・utils/feelLabTick)
         hitFeelTick(newGameTime); // 手触りの本編採用分: 重い一撃/とどめの全体停止・先行ダック(実験室の間は即 return・utils/hitFeelTick)
         const postReloadPlayer = useGameStore.getState().player;

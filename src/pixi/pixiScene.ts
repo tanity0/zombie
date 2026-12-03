@@ -453,7 +453,9 @@ import {
   isReaperFamily, isHangedman, getEnemyFireProfile, // (getEnemyFireProfile=E21 凝視の射線の半幅) PACING_PUZZLE.md §14-4(新死神): 型名ベタ書きの集約述語
 } from '../utils/enemyUtils';
 import { recoilKickOffset, killChainEdgeEnvelope } from '../utils/combatFeel';
-import { FeelLabOverlay, FeelLabCamRig } from './feelLabOverlay'; // FEEL_LAB
+import { FeelLabOverlay, feelLabRollTheta } from './feelLabOverlay'; // FEEL_LAB
+import { BattleCamRig } from './battleCamRig'; // 戦闘カメラ(漂い/見せ場/ピント送り・本編)
+import { battleCamExcluded } from '../utils/battleCamera';
 import { HitFeelOverlay } from './hitFeelOverlay'; // 手触りの本編採用分(来た向きの赤い縁・低体力の色抜け)
 import { isFeelLabRun } from '../utils/feelLabRuntime'; // FEEL_LAB
 import { feelHitFlash } from '../utils/feelLab'; // FEEL_LAB
@@ -6389,7 +6391,7 @@ export class PixiScene {
   // 深層域グレーディング(退色セピア・描画のみ)。stageルートに ColorMatrixFilter を1枚、alpha でフェード。
   private deepGradeFilter: ColorMatrixFilter | null = null;
   private feelLabOverlay: FeelLabOverlay | null = null; // FEEL_LAB 手触り実験室の画面の重ね(pixi/feelLabOverlay)
-  private feelLabCam: FeelLabCamRig | null = null; // FEEL_LAB 手触り実験室のカメラワーク(漂い/見せ場/傾き/ピント送り・pixi/feelLabOverlay)
+  private battleCamRig = new BattleCamRig(); // 戦闘カメラ(A 漂い/B 見せ場/D ピント送り・pixi/battleCamRig。実験室では C 傾きも受ける)
   private hitFeelOverlay: HitFeelOverlay | null = null; // 手触りの本編採用分の画面の重ね(pixi/hitFeelOverlay)
   private deepGradeAmount = 0;       // 0..1 現在のかかり具合(1秒フェード)
   private deepGradeOn = false;       // ヒステリシス: 深層域内か(enter=D / exit=D-200)
@@ -7741,7 +7743,7 @@ export class PixiScene {
     let rectY = -ty / z;
     let rectW = this.screenW / z;
     let rectH = this.screenH / z; // proj-lift: exempt(not-height)
-    // FEEL_LAB: 手触り実験室で世界を傾けている間は、画面の4隅を回転込みで逆に写した外接矩形(Pixi は枠を画面へ写した外接矩形を画面で切る=枠は画面ぴったりのまま)。
+    // FEEL_LAB: 手触り実験室で世界を傾けている間(本編は回転しない)は、画面の4隅を回転込みで逆に写した外接矩形(Pixi は枠を画面へ写した外接矩形を画面で切る=枠は画面ぴったりのまま)。
     if (this.L.worldGroup.rotation !== 0) {
       const b = this.invRotatedScreenAabb();
       rectX = b.l; rectY = b.t; rectW = b.r - b.l; rectH = b.b - b.t;
@@ -8570,7 +8572,7 @@ export class PixiScene {
   private syncZoomWarp(vx: number, vy: number, now: number) {
     if (!ZWARP || !this.renderer || this.zwarpDisabled) return;
     // FEEL_LAB: 手触り実験室で世界を傾けている間は台形の遠近を止める(フィルタ枠・立ち絵の逆変形が回転を前提にしていない・research/CINEMATIC_CAMERA.md §2-4)。
-    if (this.feelLabCam && this.feelLabCam.post.theta !== 0) { this.zwarpK = 0; this.zwarpV = 0; this.setZwarpAttached(false); return; }
+    if (this.battleCamRig.post.theta !== 0) { this.zwarpK = 0; this.zwarpV = 0; this.setZwarpAttached(false); return; }
     const gapMs = this.zwarpLastNow ? now - this.zwarpLastNow : 0;
     const dt = this.zwarpLastNow ? Math.min(0.1, gapMs / 1000) : 0;
     this.zwarpLastNow = now;
@@ -14377,9 +14379,11 @@ export class PixiScene {
       this.L.worldGroup.position.set(0, 0);
       this.zoomApplied = false;
     }
-    // FEEL_LAB 手触り実験室のカメラワーク(漂い/見せ場/傾き)。本編のカメラが決めた値の上に後掛け(描画のみ・外では作らない)。
+    // 戦闘カメラ(A 漂い/B 見せ場・pixi/battleCamRig)。本編のカメラが決めた値の上に後掛け(描画のみ)。
+    // 湧き・回収の可視域(useGameLoop の推定・runZoomTarget・文脈ズーム)はこれより前に決まっていて、これを読まない。
+    // 出さない場面(utils/battleCamera.battleCamExcluded)は合図(utils/battleCameraTick)と同じ式でここでも引っ込める。
     // 横の余白=文脈ズームの引きの予算(上のボス寄せと同じ (1/ZOOM_MIN_ABS − 1/z)×画面半分 を画面pxで)。
-    if (isFeelLabRun()) {
+    {
       const wz0 = this.L.worldGroup.scale.x || 1;
       const slackX = Math.max(0, (wz0 / ZOOM_MIN_ABS - 1) * centerX);
       const toDisp = (x: number, y: number) => {
@@ -14387,9 +14391,15 @@ export class PixiScene {
         const q = projectInto(pfG, x, y, this.projScratch);
         return { x: q.x, y: q.y };
       };
-      if ((this.feelLabCam ??= new FeelLabCamRig()).apply(this.L.worldGroup, realNow, this.screenW, this.screenH,
-        this.L.world.position, toDisp, { x: zpx, y: zpy }, zoomDecay > 0 || !!s.attention, slackX)) this.zoomApplied = true;
-    } else if (this.feelLabCam) { this.feelLabCam.reset(this.L.worldGroup); this.feelLabCam = null; }
+      const camExcluded = battleCamExcluded({
+        farBackdrop: s.farBackdrop, corridorMode: s.corridorMode, exStage: isExStageRun(), stageTheme: s.stageTheme,
+        rhythmActive: s.rhythm.active, dpsSim: dpsSimZoomHold() !== null, introActive: this.introActive,
+      });
+      const rollTheta = isFeelLabRun() ? feelLabRollTheta(realNow) : 0; // FEEL_LAB: C 傾きは実験室だけ(本編は常に 0)
+      if (this.battleCamRig.apply(this.L.worldGroup, realNow, this.screenW, this.screenH,
+        this.L.world.position, toDisp, { x: zpx, y: zpy }, zoomDecay > 0 || !!s.attention, slackX,
+        this.runZoomT > 0, camExcluded, rollTheta)) this.zoomApplied = true;
+    }
     // PC のマウス照準の変換用(utils/viewTransform・描画の情報=ゲームの状態ではない)。
     setViewTransform(this.L.worldGroup.scale.x, this.L.worldGroup.position.x, this.L.worldGroup.position.y);
     // 近景の板(§6・v0.25.4296): 演目・モード・包絡線をそのまま渡す(描画のみ)。
@@ -14471,8 +14481,8 @@ export class PixiScene {
           bandDispY = bp.y - hh * bp.s;
         }
       }
-      if (this.feelLabCam && !s.attention) { // FEEL_LAB: ピント送り(B・とどめで相手の高さへ送って戻す)
-        bandDispY = this.feelLabCam.focusY(bandDispY, realNow, wy => (pfG ? projectInto(pfG, zpx, wy, this.projScratch).y : wy));
+      if (!s.attention) { // D ピント送り(B 見せ場・とどめで相手の高さへ送って戻す・pixi/battleCamRig)
+        bandDispY = this.battleCamRig.focusY(bandDispY, realNow, wy => (pfG ? projectInto(pfG, zpx, wy, this.projScratch).y : wy));
       }
       const bandY = ((this.L.world.position.y + bandDispY) * tz + this.L.worldGroup.position.y) * vpScale;
       // B-1(社長裁定2026-08-08): **アテンション中だけ**ボケの勾配幅を広げる。出現アテンションは
