@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6053', items: ['幅の広い折りたたみのスマホを縦持ちで開いた時、タイトルの絵の上下が切れなくなった']},
   { version: '0.25.6052', items: [
     '戦いの最中はカメラがゆっくり漂い、画面が止まった絵にならない',
     '強敵やボスが大技の構えに入ると、カメラが一瞬その相手に寄り、ピントもそちらへ合う',

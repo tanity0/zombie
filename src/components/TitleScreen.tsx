@@ -315,7 +315,9 @@ const INTRO_ZOOM_EASE = 'cubic-bezier(0.3, 0.55, 0.35, 1)'; // 減速して止�
 const introRate = (t: number): number => (t < 0.3 ? 0.9 : t < 2.45 ? 1.6 : 0.85);
 const INTRO_LINE_FILTER = (b: number) => `invert(1) sepia(0.6) saturate(2.4) hue-rotate(218deg) brightness(${b})`;
 const TITLE_BOX_CLASS = 'pointer-events-none absolute left-1/2 top-1/2 aspect-square max-w-none -translate-x-1/2 -translate-y-1/2 object-cover landscape:!h-full landscape:!w-full landscape:!aspect-auto';
-const TITLE_BOX_WIDTH = 'min(calc(150vw / var(--hud-s, 1)), calc(150svh / var(--hud-s, 1)))';
+// 縦持ち: 正方形の枠は画面の高さを超えない(社長報告2026-12-03「duoで縦持ちで起動すると、タイトルの上下が切れる」=幅の広い折りたたみの縦持ちで
+//   150vw が画面の高さを超え、ロゴの上と足の下が切れていた)。普通のスマホ(高さ ≥ 幅×1.5)は 150vw のまま=見え方は変わらない。
+const TITLE_BOX_WIDTH = 'min(calc(150vw / var(--hud-s, 1)), calc(100svh / var(--hud-s, 1)))';
 type IntroStep = 'wait' | 'lines' | 'reveal' | 'done';
 
 /**

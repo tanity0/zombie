@@ -1,5 +1,13 @@
 # Development Log
 
+## v0.25.6053 — 折りたたみ(duo)の縦持ちでタイトルの上下が切れる件【2026-12-03 16:58 JST】
+- 社長: 「duoの場合だけど、縦持ちで起動すると、タイトルの上下が切れる」。
+- 原因: タイトルの絵の正方形の枠が `min(150vw, 150svh)`。幅の広い縦持ち(例 466×600)では 150vw=699 が画面の高さ600を超え、ロゴの上と足の下が切れていた。
+- 対応: `TITLE_BOX_WIDTH` を `min(150vw, 100svh)` に。高さ ≥ 幅×1.5 の普通のスマホ(430×932・375×667)は 150vw のまま=見え方は変わらない(式上・430×932 は撮って同一を確認)。横長は従来どおり landscape の全面指定。
+- 検証: typecheck OK / lint エラー0。画: 466×600 で絵全体(ロゴ〜足元)が収まる、430×932 は変化なし。phone-guard は title が元から NG の画面なので回していない。
+- 残る点: 466×600 では START の文字が脚の下の方に重なる(画面の下に余白が無いため・元から)。
+- Files: src/components/TitleScreen.tsx, package.json, changelog.ts, DEVELOPMENT_LOG.md
+
 ## v0.25.6052 — 戦闘カメラ: 漂い・大技の見せ場・ピント送りを本編へ(傾きは実験室だけ)【2026-12-03 16:51 JST】
 - 社長: 採否表(カメラワーク)で A漂い・B見せ場・Dピント送り を採用、C傾きは不採用。実装: Opus 5.5 サブエージェント(worktree)。
 - 本編: 純関数と値 `src/utils/battleCamera.ts`(`BATTLE_CAM`=実験室の値そのまま・+test 21件)、合図 `battleCameraTick.ts`(store へは書かない)、後掛け `src/pixi/battleCamRig.ts`(pixiScene ~14382 の後掛け・~14484 のピント送り)。実験室側に残したのは傾きだけ(`FEEL_ROLL`・`feelLabRollTheta`)。
