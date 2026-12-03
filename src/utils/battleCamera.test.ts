@@ -221,3 +221,21 @@ describe('battleCamera: 合図の判定・出さない場面', () => {
     }
   });
 });
+
+// ステージ4の帯の切れ目(社長報告2026-12-03): 見せ場で北の相手へ寄せても、地平線が等倍の位置より下がらない(画面固定の遠景が覗かない)。
+describe('見せ場の縦のずらしは地平線を下げない', () => {
+  it('北の相手へ寄せても、地平線の画面Yは等倍の位置以下', () => {
+    for (const [W, H] of [[405, 878], [540, 960], [960, 540]] as const) {
+      const horizonY = H * 0.26;
+      const p = buildCamPost({ W, H, drift: { k: 1, dx: 0 }, show: 1, enemyX: W / 2, enemyY: H * 0.3, theta: 0, t: 1, horizonY });
+      const hAfter = (horizonY - H / 2) * p.k + H / 2 + p.dy;
+      expect(hAfter).toBeLessThanOrEqual(horizonY + 1e-6);
+    }
+  });
+  it('南の相手へ寄せる(上へずらす)のは制限しない', () => {
+    const W = 405, H = 878, horizonY = H * 0.26;
+    const a = buildCamPost({ W, H, drift: { k: 1, dx: 0 }, show: 1, enemyX: W / 2, enemyY: H * 0.85, theta: 0, t: 1, horizonY });
+    const b = buildCamPost({ W, H, drift: { k: 1, dx: 0 }, show: 1, enemyX: W / 2, enemyY: H * 0.85, theta: 0, t: 1 });
+    expect(a.dy).toBeCloseTo(b.dy, 9);
+  });
+});

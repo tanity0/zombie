@@ -14398,7 +14398,7 @@ export class PixiScene {
       const rollTheta = isFeelLabRun() ? feelLabRollTheta(realNow) : 0; // FEEL_LAB: C 傾きは実験室だけ(本編は常に 0)
       if (this.battleCamRig.apply(this.L.worldGroup, realNow, this.screenW, this.screenH,
         this.L.world.position, toDisp, { x: zpx, y: zpy }, zoomDecay > 0 || !!s.attention, slackX,
-        this.runZoomT > 0, camExcluded, rollTheta)) this.zoomApplied = true;
+        this.runZoomT > 0, camExcluded, rollTheta, this.farBackdropHeight())) this.zoomApplied = true;
     }
     // PC のマウス照準の変換用(utils/viewTransform・描画の情報=ゲームの状態ではない)。
     setViewTransform(this.L.worldGroup.scale.x, this.L.worldGroup.position.x, this.L.worldGroup.position.y);

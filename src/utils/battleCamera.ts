@@ -162,6 +162,8 @@ export const buildCamPost = (args: {
   theta: number;              // 満の強さでの回転(rad・本編は 0)
   t: number;
   slackX?: number;
+  /** 地平線(画面固定の遠景と世界の継ぎ目)の画面Y。与えた時は、後掛けで地平線が等倍の位置より下へ下がらないよう縦のずらしを抑える。 */
+  horizonY?: number;
 }): CamPost => {
   const { W, H, drift, t } = args;
   const slackX = Math.max(0, args.slackX ?? 0);
@@ -171,7 +173,10 @@ export const buildCamPost = (args: {
   const dxWant = drift.dx - BATTLE_CAM.showPanFrac * sh * k * (args.enemyX - W / 2);
   const dyWant = -BATTLE_CAM.showPanFrac * sh * k * (args.enemyY - H / 2);
   const dx = Math.max(-bx, Math.min(bx, dxWant));
-  const dy = Math.max(-by, Math.min(by, dyWant));
+  // 地平線より上は画面固定の遠景=世界を下へずらすと遠景の手前の崖が地平の帯の上に覗く(帯の切れ目)。
+  // 中央支点の寄りで地平線が上がる分 (k−1)×(H/2 − horizonY) までしか下へずらさない=地平線は等倍の位置より下がらない。
+  const dyDownMax = args.horizonY != null ? Math.max(0, (k - 1) * (H / 2 - args.horizonY)) : by;
+  const dy = Math.max(-by, Math.min(by, dyDownMax, dyWant));
   const theta = args.theta * t;
   return withCover({ k, theta, dx, dy }, W, H, slackX);
 };

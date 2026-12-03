@@ -27,7 +27,7 @@ export class BattleCamRig {
   apply(wg: Container, now: number, W: number, H: number, world: { x: number; y: number },
     toDisp: (x: number, y: number) => { x: number; y: number },
     player: { x: number; y: number }, hold: boolean, slackX: number,
-    runPulling: boolean, excluded: boolean, theta: number): boolean {
+    runPulling: boolean, excluded: boolean, theta: number, horizonY?: number): boolean {
     const dt = this.lastNow ? Math.min(100, Math.max(0, now - this.lastNow)) : 0;
     this.lastNow = now;
     this.driftPhase = stepDriftPhase(this.driftPhase, driftWanted(battleCam.combat, hold, runPulling, excluded), dt);
@@ -45,7 +45,7 @@ export class BattleCamRig {
     const drift = driftPost(now, smooth01(this.driftPhase), W);
     const e = toScreen(battleCam.showX, battleCam.showY);
     const pl = toScreen(player.x, player.y);
-    const build = (t: number) => buildCamPost({ W, H, drift, show, enemyX: e.x, enemyY: e.y, theta, t, slackX });
+    const build = (t: number) => buildCamPost({ W, H, drift, show, enemyX: e.x, enemyY: e.y, theta, t, slackX, horizonY });
     // 守る点: 自機・(見せ場の間は)相手と、相手→自機の先(予告は大抵この線の上に出る)。
     const pts = show > 0.001
       ? [pl, e, { x: pl.x + (pl.x - e.x) * 0.25, y: pl.y + (pl.y - e.y) * 0.25 }]
