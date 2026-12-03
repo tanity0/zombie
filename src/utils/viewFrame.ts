@@ -15,17 +15,22 @@ export const VF_BASE_REAL_W = 393;
 export const VF_BASE_REAL_H = 852;
 /** 今の式の 393×852 の倍率(= 393/405)。viewport.VIEW_CORE_W=405 の contain がそのまま効く(高さ側は 852/720 で余裕)。 */
 const BASE_SCALE = VF_BASE_REAL_W / 405;
-/** 窓の幅(論理px)。社長裁定2026-12-03「窓360で進めて」(旧 405=393×852 の今の見え方そのまま。主流の小さめのスマホでキャラ・敵が約1.1倍に見える)。 */
-export const VF_DEFAULT_WIN_W = 360;
+/** 窓の幅(論理px)= 393×852 の今の見え方そのまま。社長裁定2026-12-03「ズームで見せるべきだな」で 360 から 405 へ戻した
+ *  (窓を小さくして大きく見せるのは見える範囲を削るだけ=本末転倒。大きく見せたい分はカメラのズームで足す)。 */
+export const VF_DEFAULT_WIN_W = 405;
 /** 窓の高さ(遠景の帯+奥行き・論理px)= 852 / (393/405)。 */
 export const VF_DEFAULT_WIN_TOTAL_H = VF_BASE_REAL_H / BASE_SCALE;
 /** 今の屋外の遠景の帯の式(pixiScene の FAR_BACKDROP_* の写し)。 */
 export const farBandOfScreenH = (h: number): number => Math.min(h * 0.38, Math.max(168, h * 0.26));
 /** 帯の高さ(論理px)の既定 = 今の式を基準の高さに当てた値。 */
 export const VF_DEFAULT_BAND_H = farBandOfScreenH(VF_DEFAULT_WIN_TOTAL_H);
-/** 窓の奥行き(帯の下〜窓の下端・論理px)の既定。社長裁定2026-12-03 窓360: 帯の高さ(≈228)はそのまま、手前の奥行きを 650→552(窓 360×≈780)。
- *  旧(窓405)は VF_DEFAULT_WIN_TOTAL_H − 帯 ≈ 650。 */
-export const VF_DEFAULT_DEPTH_H = 552;
+/** 窓の奥行き(帯の下〜窓の下端・論理px)の既定(≈650)。 */
+export const VF_DEFAULT_DEPTH_H = VF_DEFAULT_WIN_TOTAL_H - VF_DEFAULT_BAND_H;
+/**
+ * 縦の窓で必ず見せる高さ(論理px)= 今の縦持ちの式の VIEW_CORE_H(720)。縦の短い画面(SE 375×667 等)は窓を丸ごと収めて縮めず、
+ * 横幅に合わせて手前(窓の下)を削る=キャラの大きさは今のまま(社長 2026-12-03「はい」=縦の窓 405・短い画面は横幅合わせ)。
+ */
+export const VF_CORE_H = 720;
 
 export interface ViewFrameParams {
   /** 窓の幅(論理px)。 */
@@ -69,10 +74,15 @@ export const viewFrameWinH = (p: ViewFrameParams): number => p.bandH + p.depthH;
 export const computeViewFrame = (realW: number, realH: number, p: ViewFrameParams = VF_DEFAULT_PARAMS): ViewFrame => {
   const w = Math.max(1, realW);
   const h = Math.max(1, realH);
-  const winH = viewFrameWinH(p);
-  const scale = Math.min(w / p.winW, h / winH);
+  const winFullH = viewFrameWinH(p);
+  // 縦の窓: 横幅 と「必ず見せる高さ(VF_CORE_H・窓より低ければ窓の高さ)」の収まる方。縦の短い画面は窓の下が削れる。
+  // 横の窓: 窓が丸ごと収まる方(今のまま)。
+  const portraitWin = p.winW < winFullH;
+  const needH = portraitWin ? Math.min(winFullH, VF_CORE_H) : winFullH;
+  const scale = Math.min(w / p.winW, h / needH);
   const logicalW = w / scale;
   const logicalH = h / scale;
+  const winH = Math.min(winFullH, logicalH);
   const win: Rect = { x: (logicalW - p.winW) / 2, y: 0, w: p.winW, h: winH };
   const outside: Rect[] = [];
   const EPS = 0.5; // 丸めの端数(0.5論理px未満)は外側と呼ばない

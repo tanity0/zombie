@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6073', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6072', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6071', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6070', items: ['英雄が技の合間に近くで構えている時、絵が走る姿と佇む姿の間でちらついていたのが直った']},
