@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6067', items: ['体力が減って心音が鳴り始めると、画面の縁が心音と同じ瞬間に赤く脈打つ。体力が減るほど赤が濃くなる']},
   { version: '0.25.6066', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6065', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6064', items: ['読み込みの間は曲を止め、読み込みが終わってから流すようにした。出撃の時も、タイトルから入る時も同じ']},

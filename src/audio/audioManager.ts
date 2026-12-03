@@ -2274,6 +2274,31 @@ const startHeartbeatSource = () => {
   heartbeatSource = source;
   heartbeatGain = gain;
   source.playbackRate.value = heartbeatRate; // 始動時点の段の速さで鳴り始める
+  heartbeatAnchor = { t: now, pos: 0, rFrom: heartbeatRate, rTo: heartbeatRate };
+};
+
+// ---- 心音の再生位置(画面の赤い縁を音の「ドクン」に合わせる・社長指示2026-12-03「心拍に合わせて赤く脈打たせて」) ----
+// 再生速度は applyHeartbeatRate が setTargetAtTime(時定数 HEARTBEAT_RATE_TAU_S)で寄せるので、位置はその指数の寄り方を積分して出す。
+const HEARTBEAT_RATE_TAU_S = 0.25;
+let heartbeatAnchor: { t: number; pos: number; rFrom: number; rTo: number } | null = null;
+const heartbeatPosAt = (a: { t: number; pos: number; rFrom: number; rTo: number }, t: number): number => {
+  const dt = Math.max(0, t - a.t);
+  return a.pos + a.rTo * dt + (a.rFrom - a.rTo) * HEARTBEAT_RATE_TAU_S * (1 - Math.exp(-dt / HEARTBEAT_RATE_TAU_S));
+};
+const heartbeatRateAt = (a: { t: number; rFrom: number; rTo: number }, t: number): number =>
+  a.rTo + (a.rFrom - a.rTo) * Math.exp(-Math.max(0, t - a.t) / HEARTBEAT_RATE_TAU_S);
+/**
+ * 心音ループの「今、耳に届いている」位置(素材の頭からの ms・0..素材の長さ)。鳴っていなければ null。
+ * 出力の遅れ(outputLatency+baseLatency)を引く=画面の脈が音より先走らない。
+ */
+export const getHeartbeatSampleMs = (): number | null => {
+  const context = sfxContext;
+  const a = heartbeatAnchor;
+  const buf = heartbeatSource?.buffer;
+  if (!context || !a || !heartbeatSource || !buf || !(buf.duration > 0)) return null;
+  const lat = (context.outputLatency || 0) + (context.baseLatency || 0);
+  const pos = heartbeatPosAt(a, context.currentTime - lat);
+  return ((pos % buf.duration) + buf.duration) % buf.duration * 1000;
 };
 
 const stopHeartbeatNode = () => {
@@ -2283,6 +2308,7 @@ const stopHeartbeatNode = () => {
   const gain = heartbeatGain;
   heartbeatSource = null;
   heartbeatGain = null;
+  heartbeatAnchor = null;
   if (!source) return;
   if (context && gain) {
     const now = context.currentTime;
@@ -2302,7 +2328,9 @@ let heartbeatRate = 1;
 const applyHeartbeatRate = () => {
   const context = ensureSfxContext();
   if (!context || !heartbeatSource) return;
-  try { heartbeatSource.playbackRate.setTargetAtTime(heartbeatRate, context.currentTime, 0.25); } catch { heartbeatSource.playbackRate.value = heartbeatRate; }
+  const now = context.currentTime;
+  if (heartbeatAnchor) heartbeatAnchor = { t: now, pos: heartbeatPosAt(heartbeatAnchor, now), rFrom: heartbeatRateAt(heartbeatAnchor, now), rTo: heartbeatRate };
+  try { heartbeatSource.playbackRate.setTargetAtTime(heartbeatRate, now, HEARTBEAT_RATE_TAU_S); } catch { heartbeatSource.playbackRate.value = heartbeatRate; if (heartbeatAnchor) heartbeatAnchor.rFrom = heartbeatRate; }
 };
 export const setHeartbeatLoop = (active: boolean, rate = 1) => {
   if (HEARTBEAT_DISABLED) return; // ?heartbeat=0 診断: 心音ループを一切鳴らさない(連続バッファ地雷の切り分け)
