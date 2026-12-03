@@ -1,8 +1,13 @@
 // ★ボスのフレーミング入力の組み立て(社長指示2026-10-01「ボスが見切れてる。画面にできるだけ収めたい」)。
 // `cameraZoom.ts` に置くと renderSpec(ZOOM_MIN_ABS を読む)と循環するので別ファイル。
-import { BOSS_SPRITE_FIT, bossArtCenter, enemyFootBox } from '../pixi/renderSpec';
+import { BOSS_SPRITE_FIT, bossArtCenter, enemyFootBox, horizonActorFadePx } from '../pixi/renderSpec';
 import type { Enemy } from '../types/game';
-import type { BossFramingInput } from './cameraZoom';
+import { bossCameraLeadY, zoomCameraDownFrac, BOSS_FRAME_PLAYER_H, type BossFramingInput, type BossVertFrame, type BossVertScreen } from './cameraZoom';
+import { projFrameBase, projGameZoomPlacement, projGroundPersp, projGameAlphaAt, PROJ_GAME_OVERSCAN, type ProjFrameBaseParams } from './projGameView';
+import { makeProjFrame, makeProjPoint, projectInto, type ProjTable } from './perspectiveProjection';
+import { PROJ_ON, PROJ_NEAR, PROJ_ZREF, PROJ_FAR_START, PROJ_FAR_END } from './projFlag';
+import { farBackdropHeightFor } from './spawnRefill';
+import { horizonForestFootLocalY } from './horizonForestLine';
 import { lakeLordCameraFrame, LAKE_LORD_TYPE, type LakeLordFields } from './lakeLordScript';
 import { WRAITH_SCREAM_RADIUS } from './wraithScript';
 
@@ -21,6 +26,7 @@ export const bossCameraBox = (e: CamSubject): { x: number; y: number; width: num
 export const bossFramingFor = (
   e: CamSubject,
   pcx: number, pcy: number, viewport: { width: number; height: number },
+  vert?: BossVertFrame | null,
 ): BossFramingInput => {
   if (e.type === LAKE_LORD_TYPE) {
     // 湖の主(2026-12-01): 本体の箱と絵の寸法(潜行=泳ぐ姿・水上=立ち絵)。
@@ -45,6 +51,8 @@ export const bossFramingFor = (
     artTopUp: fit
       ? fit.cy * (e.width / fit.w) * fit.aspect
       : enemyFootBox(e as Enemy).boxH - e.height / 2,
+    feetDown: e.height / 2,
+    ...(vert ? { vert } : {}),
   };
   // 亡霊の叫び(2026-12-01・社長「亡霊とアイドルも入れて」): 溜め〜余韻の間は被写体を「紫の円」(体の判定の中心・半径 WRAITH_SCREAM_RADIUS)
   // まで広げる=円の全体とプレイヤーが画面に収まる所まで引く(横の遠い側も切らない・下端も測る)。絵がはみ出す分は絵の端を採る。
@@ -58,4 +66,69 @@ export const bossFramingFor = (
     };
   }
   return base;
+};
+
+/**
+ * 屋外の本編の縦の写し方(2026-12-03・cameraZoom.bossVerticalFitZoom の入力)。描画(pixiScene)とカメラの推定(useGameLoop)が同じ1本で作る。
+ * 遠景の帯は屋外の式(farBackdropHeightFor)・地平線フェードの境目は horizonForestLine の1本。屋内・研究所・洋館・チュートリアルは呼ばない(null=従来の式)。
+ */
+export const bossVertFrameFor = (
+  viewport: { width: number; height: number }, downBase: number, farKey: string, upPx: number,
+  proj: boolean = PROJ_ON, playerH = BOSS_VERT_PLAYER_H,
+): BossVertFrame => {
+  const farH = farBackdropHeightFor(viewport.height);
+  const v: BossVertFrame = {
+    pivotY: farH,
+    downBase,
+    footLocal: horizonForestFootLocalY({ screenH: viewport.height, farH, farKey, stage5: farKey === 'stage5', lab: false, upPx }),
+    fadePx: horizonActorFadePx(viewport.height, viewport.width),
+  };
+  if (proj) v.screenAt = projVertScreenAt(viewport.width, viewport.height, v, playerH);
+  return v;
+};
+
+/** 主人公の判定の高さ(縦の写し方の基準行。描画は s.player.height=この値)。 */
+export const BOSS_VERT_PLAYER_H = BOSS_FRAME_PLAYER_H;
+
+// 縦の解法専用の作り置きの表(updateProjTable は渡した表を書き換える=描画・ゲームの画面の表とは別に持つ)。
+let vertTable: ProjTable | null = null;
+const vertPt = makeProjPoint();
+const vertPt2 = makeProjPoint();
+
+/**
+ * ★投影(?proj=1・既定)の画面の縦(2026-12-03)。描画(pixiScene.updateProjFrame)・ゲームの画面(projGameView)と同じ1本
+ * (projFrameBase → makeProjFrame → projectInto → projGameAlphaAt)で、プレイヤーの中心を原点にした world で組む。
+ * カメラ = プレイヤーの中心 − 画面高/2 − (画面高×zoomCameraDownFrac + 縦の先読み)。ズームの写し = projGameZoomPlacement。
+ * 足元の濃さ = 描く距離のフェード × 投影後の Y の地平線フェード(描画の projLooseFade と同じ項)。絵の高さは足元の行の倍率 s で縮む。
+ */
+const projVertScreenAt = (W: number, H: number, v: BossVertFrame, playerH: number) =>
+  (dyCenter: number, artTopUp: number, feetDown: number, z: number): BossVertScreen => {
+    const lead = bossCameraLeadY(dyCenter, H, z);
+    const camY = -H / 2 - (H * zoomCameraDownFrac(v.downBase, z) + lead);
+    const params: ProjFrameBaseParams = {
+      persp: projGroundPersp(), camX: -W / 2, camY, screenW: W, screenH: H, farH: v.pivotY, viewH: H,
+      playerH, playerFootY: playerH / 2, camZoom: z, camDown: v.downBase, zref: PROJ_ZREF,
+      near: PROJ_ON ? PROJ_NEAR : true, // 投影を外から立てた時(テスト・計算)は ?projnear の既定(true)
+      att: null, farStart: PROJ_FAR_START, farEnd: PROJ_FAR_END, overscan: PROJ_GAME_OVERSCAN,
+    };
+    const base = projFrameBase(vertTable, params);
+    vertTable = base.table;
+    const wg = projGameZoomPlacement(z, W, H, v.pivotY);
+    const f = makeProjFrame({ ...base.input, ...wg, shakeX: 0, shakeY: 0 });
+    const toScreen = (dy: number): number => wg.wgY + wg.wgScale * (dy - camY);
+    const feetP = projectInto(f, 0, dyCenter + feetDown, vertPt); // 列はプレイヤーの中心(=画面中央の列・縦だけ読む)
+    const feet = toScreen(feetP.y);
+    const feetAlpha = projGameAlphaAt({ f, horizonLocal: v.footLocal, fadePx: v.fadePx }, feetP);
+    const playerP = projectInto(f, 0, playerH / 2, vertPt2);
+    const playerFoot = toScreen(playerP.y);
+    return { player: playerFoot - (playerH / 2) * playerP.s * z, playerFoot, top: feet - (artTopUp + feetDown) * feetP.s * z, feet, feetAlpha };
+  };
+
+/** 場面つきの入口: 屋外の本編だけ縦の写し方を返す(屋内・洋館の通路・研究所・チュートリアル=null=従来の式)。描画と推定が同じこれを呼ぶ。 */
+export const bossVertFrameForScene = (sc: {
+  viewport: { width: number; height: number }; downBase: number; farKey: string; upPx: number;
+  indoor: boolean; corridor: boolean; lab: boolean; playerH: number;
+}): BossVertFrame | null => {
+  if (sc.indoor || sc.corridor || sc.lab || sc.farKey === 'tutorial' || sc.farKey === 'lab') return null;
+  return bossVertFrameFor(sc.viewport, sc.downBase, sc.farKey, sc.upPx, PROJ_ON, sc.playerH);
 };

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   bossCameraLeadX, BOSS_LEAD_X_TARGET_SCREEN_FRAC, BOSS_LEAD_X_PLAYER_EDGE_FRAC,
-  aabbGapDistance, bossDistanceZoomTarget, bossZoomClassFor, contextZoomTarget, isLargeForZoom,
+  aabbGapDistance, bossDistanceZoomTarget, bossDistanceZoomTarget as bossDistanceZoomTargetReal, bossZoomClassFor, contextZoomTarget, isLargeForZoom,
   isPointInZoomedViewport, zoomCompensatedWorldDistance, zoomedViewportBounds,
   BOSS_DISTANCE_ZOOM_FAR_PX, BOSS_DISTANCE_ZOOM_MID_PX, BOSS_DISTANCE_ZOOM_MIN, BOSS_DISTANCE_ZOOM_NEAR_PX,
   BOSS_ZOOM_PROFILES, BOSS_ZOOM_NEAR, BOSS_ZOOM_MID, CONTEXT_ZOOM_MIN, BOSS_ZOOM_MIN, ZOOM_MIN_ABS,
@@ -67,7 +67,12 @@ describe('cameraZoom — context zoom target', () => {
   });
 
   it('足元=等倍、そこから最深まで距離に比例した一直線(v0.25.3013・社長指示「常に一定に離れていく」)', () => {
+    // 2026-12-03: 距離の曲線そのもの(引きの床・縦の収まりを外した合成)を見る。今の式は、向きの分からない呼び方(framing 無し)では
+    // 横扱い=引きの床(BOSS_FRAME_PULL_FLOOR)で止まる(下の最後の行)。
     const profile = BOSS_ZOOM_PROFILES.giant;
+    const T = { ...BOSS_FRAMING_TUNING, pullFloor: 0, vertFit: false };
+    const bossDistanceZoomTarget = (t: 'jormungand', d: number) => bossDistanceZoomTargetReal(t, d, false, undefined, T);
+    expect(bossDistanceZoomTargetReal('jormungand', 99999)).toBeCloseTo(BOSS_FRAME_PULL_FLOOR, 6);
     const lin = (d: number) => BOSS_ZOOM_NEAR + (profile.far - BOSS_ZOOM_NEAR)
       * Math.min(1, (d - BOSS_DISTANCE_ZOOM_NEAR_PX) / (BOSS_DISTANCE_ZOOM_FAR_PX - BOSS_DISTANCE_ZOOM_NEAR_PX));
     expect(bossDistanceZoomTarget('jormungand', 0)).toBe(BOSS_ZOOM_NEAR);
@@ -125,7 +130,7 @@ describe('cameraZoom — context zoom target', () => {
 // v0.25.2954: フレーミング項(社長指示「早めに引き判定に入り、できるだけ被写体を捉え続ける」)。
 import {
   bossFramingZoom, bossVisibilityZoomX, BOSS_FRAME_EDGE_MARGIN_PX, BOSS_FRAME_EDGE_MARGIN_X_PX, BOSS_FRAME_BAND_H_FRAC,
-  BOSS_FRAME_FAR_HALF_FRAC, BOSS_FRAME_FULL_HALF_PX, bossFramedHalfW, BOSS_FRAMING_TUNING, BOSS_LEGACY_FRAMING_TUNING, BOSS_ZOOM_PROFILES as PROFILES2,
+  BOSS_FRAME_FAR_HALF_FRAC, BOSS_FRAME_FULL_HALF_PX, bossFramedHalfW, BOSS_FRAME_PULL_FLOOR, BOSS_FRAMING_TUNING, BOSS_LEGACY_FRAMING_TUNING, BOSS_ZOOM_PROFILES as PROFILES2,
   bossFitZoom, BOSS_ZOOM_IN_MAX, BOSS_FRAME_TOP_AVAIL_FRAC,
 } from './cameraZoom';
 
@@ -169,12 +174,14 @@ describe('bossFramingZoom (被写体を画面内に保つ要求ズーム)', () =
     // 今の式=収まる所まで寄る(この入力は絵の寸法を持たない=横の上限だけ)。
     expect(bossDistanceZoomTarget('mimir', 100, false, fr)).toBe(BOSS_ZOOM_IN_MAX);
   });
-  it('横に離れたボスも縦と同じ深さ(profile.far)まで引いて捉える(v0.25.3066回帰)', () => {
-    // 縦持ち実機相当(390×844)・横800px離れ: 旧MID床(0.588)ではボスが画面外だった。
-    // 新式では要求(≈0.30)が床farでクランプされ、far=0.40まで引く(=縦と同じ深さ)。
+  it('横に遠く離れたボスは引きの床(BOSS_FRAME_PULL_FLOOR)で止まる=それ以上は画面の外へ出てよい(2026-12-03・社長「結構離れても捉えようとするので広大」)', () => {
+    // 縦持ち実機相当(390×844)・横800px離れ: 収めるには約0.3まで引く必要があるが、床で止まる(縦と同じ深さ)。
+    // 事実: v0.25.3066〜2026-12-02 は体格の床(far=0.40)まで引いて捉えていた。従来の式(帰巣・射程)は今も 0.40 まで。
     const phone = { width: 390, height: 844 };
     const deep = bossDistanceZoomTarget('mimir', 700, false, { dxCenter: 800, dyCenter: 0, viewport: phone });
-    expect(deep).toBeCloseTo(PROFILES2.giant.far, 6);
+    expect(deep).toBeCloseTo(BOSS_FRAME_PULL_FLOOR, 6);
+    const legacy = bossDistanceZoomTarget('mimir', 700, false, { dxCenter: 800, dyCenter: 0, viewport: phone }, BOSS_LEGACY_FRAMING_TUNING);
+    expect(legacy).toBeCloseTo(PROFILES2.giant.far, 6);
   });
   it('近距離(足元の等倍帯)ではフレーミング項で引かない(寄りは収まる所まで)', () => {
     // 直接のbossFramingZoomは帯基準で1未満になり得るが、bossDistanceZoomTargetのNEAR帯+ブレンドが守る
@@ -183,14 +190,14 @@ describe('bossFramingZoom (被写体を画面内に保つ要求ズーム)', () =
     expect(bossDistanceZoomTarget('mimir', 100, false, fr)).toBeCloseTo(Math.max(1, Math.min(BOSS_ZOOM_IN_MAX, bossFitZoom(fr))), 9);
   });
   it('bossDistanceZoomTargetはフレーミング要求とアンカーの引きが強い方を採り、床(far)を割らない', () => {
-    const far = PROFILES2.giant.far;
+    const far = PROFILES2.giant.far; // 2026-12-03: 縦の要求は引きの床(横だけ)より深く引いてよい=床は体格の床のまま
     // 縦600離れ(gap500相当・w=1): 帯基準の全量要求((135-40)/600? → (270-40)/600=0.383)が
     // アンカー(mid=0.588)より強い→そちら(床farでクランプ)
     const bandHalf2 = (vp.height * BOSS_FRAME_BAND_H_FRAC) / 2;
     const pulled = bossDistanceZoomTarget('mimir', 500, false, { dxCenter: 0, dyCenter: 600, viewport: vp });
     expect(pulled).toBeCloseTo(Math.max(far, (bandHalf2 - BOSS_FRAME_EDGE_MARGIN_PX) / 600), 6);
     // 横600離れ: 横の要求(予算536/600≈0.89)はアンカーより弱い→アンカー(直線カーブ・v0.25.3013)のまま
-    const linMid = 1 + (PROFILES2.giant.far - 1)
+    const linMid = 1 + (far - 1)
       * ((500 - BOSS_DISTANCE_ZOOM_NEAR_PX) / (BOSS_DISTANCE_ZOOM_FAR_PX - BOSS_DISTANCE_ZOOM_NEAR_PX));
     // (2026-12-01〜 収まる所までの寄り=fitIn は外して、従来の合成だけを見る。fitIn の時は max(これ, 収まる所))
     const noFit = { ...BOSS_FRAMING_TUNING, fitIn: false };
@@ -511,7 +518,11 @@ describe('★収まる所まで寄る(2026-12-01)', () => {
     expect(bossDistanceZoomTarget('rafi', 60, false, rafi(104, 0))).toBe(BOSS_ZOOM_IN_MAX);
     const zt = bossDistanceZoomTarget('thor', 60, false, thor(138, 0));
     expect(zt).toBeGreaterThan(1);
-    expect(zt).toBeLessThan(BOSS_ZOOM_IN_MAX);
+    // 2026-12-03(横の余白をすれすれへ): トールの足元(隙間60)は上限まで寄れるようになった。少し離すと絵が収まる所で止まる。
+    expect(zt).toBeLessThanOrEqual(BOSS_ZOOM_IN_MAX);
+    const zt2 = bossDistanceZoomTarget('thor', 100, false, thor(200, 0));
+    expect(zt2).toBeGreaterThan(1);
+    expect(zt2).toBeLessThan(BOSS_ZOOM_IN_MAX);
     // ミーミルは絵の上端が先に画面を出る=従来どおり等倍
     expect(bossDistanceZoomTarget('mimir', 60, false, mimir(194, 0))).toBe(1);
   });
@@ -658,6 +669,114 @@ describe('★亡霊とアイドルもボス戦のカメラへ(2026-12-01)', () =
         expect(cx + 160 * z).toBeLessThanOrEqual(vp.width - m + 1e-6);
         expect(cx - 160 * z).toBeGreaterThanOrEqual(m - 1e-6);
       }
+    }
+  });
+});
+
+// ★2026-12-03(社長「カメラワーク時 縦でも横でも、ボスと上部に余裕がありすぎる」「まず縦に離れた時、広大すぎる」
+// 「横に離れた時、お互いカメラすれすれでいい」・近接の段=社長合意)。
+import {
+  bossVerticalFitZoom, bossVerticalScreen, BOSS_FRAME_TOP_SAFE_PX, BOSS_FRAME_FEET_ALPHA_MIN, BOSS_FRAME_PLAYER_FOOT_MAX_FRAC,
+  bossNearTier, BOSS_NEAR_TIER_ENTER_PX, BOSS_NEAR_TIER_EXIT_PX, type BossVertFrame,
+} from './cameraZoom';
+describe('★縦の収まり・引きの床・近接の段(2026-12-03)', () => {
+  // スマホ(論理 405×878)の屋外(ステージ1)の写し方: farH=0.26H・地平線フェードの境目と帯の幅は描画と同じ式の値。
+  const H = 878, W = 405;
+  const vert: BossVertFrame = { pivotY: 0.26 * H, downBase: 0.08, footLocal: 295.8, fadePx: 120 };
+  const castle = (dy: number) => ({ dxCenter: 0, dyCenter: dy, viewport: { width: W, height: H }, halfW: 30, artHalfW: 69, artTopUp: 109, feetDown: 30, vert });
+
+  it('つまみ: 引きの床は 0.62・今の式だけに掛かる(従来の式=帰巣・射程は床なし)・横の余白はすれすれ', () => {
+    expect(BOSS_FRAME_PULL_FLOOR).toBe(0.62);
+    expect(BOSS_FRAMING_TUNING.pullFloor).toBe(BOSS_FRAME_PULL_FLOOR);
+    expect(BOSS_FRAMING_TUNING.vertFit).toBe(true);
+    expect(BOSS_LEGACY_FRAMING_TUNING.pullFloor).toBe(0);
+    expect(BOSS_LEGACY_FRAMING_TUNING.vertFit).toBe(false);
+    expect(BOSS_FRAMING_TUNING.marginXPx).toBe(BOSS_FRAME_EDGE_MARGIN_X_PX);
+    expect(BOSS_FRAME_EDGE_MARGIN_X_PX).toBe(8);
+  });
+
+  it('上のボス: 解いたズームで絵の上端・足元の濃さ・プレイヤーの位置を全部守り、少し寄るとどれかが破れる', () => {
+    for (const dy of [-200, -300, -400, -500, -550]) {
+      const z = bossVerticalFitZoom(castle(dy), 1.5);
+      const sc = bossVerticalScreen(dy, 109, 30, H, vert, z);
+      expect(sc.top, `dy=${dy}`).toBeGreaterThanOrEqual(BOSS_FRAME_TOP_SAFE_PX - 1e-6);
+      expect(sc.feetAlpha, `dy=${dy}`).toBeGreaterThanOrEqual(BOSS_FRAME_FEET_ALPHA_MIN - 1e-6);
+      const footMax = Math.max(H * BOSS_FRAME_PLAYER_FOOT_MAX_FRAC, bossVerticalScreen(dy, 109, 30, H, vert, 1).playerFoot + 0.5);
+      if (z > 1) expect(sc.playerFoot, `dy=${dy}`).toBeLessThanOrEqual(footMax);
+      if (z < 1.5) {
+        const z2 = z + 0.01;
+        const s2 = bossVerticalScreen(dy, 109, 30, H, vert, z2);
+        const ok2 = s2.top >= BOSS_FRAME_TOP_SAFE_PX && s2.feetAlpha >= BOSS_FRAME_FEET_ALPHA_MIN && (z2 <= 1 || s2.playerFoot <= footMax);
+        expect(ok2, `dy=${dy}`).toBe(false);
+      }
+    }
+  });
+
+  it('上に500離れた城ボス: 旧式(見える帯の式)より寄る', () => {
+    const now = bossDistanceZoomTarget('giantbat', 442, false, castle(-500));
+    const { vert: _v, ...noVert } = castle(-500);
+    void _v;
+    const before = bossDistanceZoomTarget('giantbat', 442, false, noVert, { ...BOSS_FRAMING_TUNING, pullFloor: 0, vertFit: false });
+    expect(now).toBeGreaterThan(before + 0.1);
+  });
+
+  it('引きの床は横の離れだけ: 横に遠いと床で止まる・縦は足元が見える所まで床より深く引いてよい。技の範囲(fullHalfW)は床なし', () => {
+    for (const dx of [900, 1200, -1500]) {
+      const z = bossDistanceZoomTarget('giantbat', Math.abs(dx), false, { ...castle(0), dxCenter: dx });
+      expect(z).toBeCloseTo(BOSS_FRAME_PULL_FLOOR, 6);
+    }
+    const far = BOSS_ZOOM_PROFILES[bossZoomClassFor('giantbat')].far;
+    for (const [dx, dy] of [[0, -700], [0, -900], [-500, -500], [-900, -900]]) {
+      const z = bossDistanceZoomTarget('giantbat', Math.hypot(dx, dy), false, { ...castle(dy), dxCenter: dx });
+      expect(z, `${dx},${dy}`).toBeGreaterThanOrEqual(far - 1e-9);
+      // 床まで引いても足元が沈むなら床より深く引く(体格の床に当たるまで)=画面の中で消えない
+      const sc = bossVerticalScreen(dy, 109, 30, H, vert, z);
+      if (z > far + 1e-6) expect(sc.feetAlpha, `${dx},${dy}`).toBeGreaterThanOrEqual(BOSS_FRAME_FEET_ALPHA_MIN - 1e-6);
+    }
+    expect(bossDistanceZoomTarget('giantbat', 650, false, castle(-700))).toBeLessThan(BOSS_FRAME_PULL_FLOOR);
+    const wide = bossDistanceZoomTarget('giantbat', 1200, false, { ...castle(0), dxCenter: 1200, fullHalfW: true });
+    expect(wide).toBeLessThan(BOSS_FRAME_PULL_FLOOR);
+  });
+
+  it('近接の段: 履歴つき(入る200・抜ける260)', () => {
+    expect(bossNearTier(BOSS_NEAR_TIER_ENTER_PX, false)).toBe(true);
+    expect(bossNearTier(BOSS_NEAR_TIER_ENTER_PX + 1, false)).toBe(false);
+    expect(bossNearTier(BOSS_NEAR_TIER_EXIT_PX - 1, true)).toBe(true);
+    expect(bossNearTier(BOSS_NEAR_TIER_EXIT_PX + 1, true)).toBe(false);
+  });
+
+  it('近接の段: 大きいボスでも等倍より引かない(絵は切れてよい)・小さいボスの寄り(>1)はそのまま・従来の式は読まない', () => {
+    const mimir = { dxCenter: 330, dyCenter: 0, viewport: { width: W, height: H }, halfW: 203, artHalfW: 203, artTopUp: 480, feetDown: 62, vert };
+    const off = bossDistanceZoomTarget('mimir', 200, false, mimir);
+    expect(off).toBeLessThan(1);
+    expect(bossDistanceZoomTarget('mimir', 200, false, mimir, undefined, true)).toBe(1);
+    const rafi = { dxCenter: 104, dyCenter: 0, viewport: { width: W, height: H }, halfW: 60, artHalfW: 60, artTopUp: 140, vert };
+    expect(bossDistanceZoomTarget('rafi', 60, false, rafi, undefined, true)).toBe(bossDistanceZoomTarget('rafi', 60, false, rafi));
+    expect(bossDistanceZoomTarget('mimir', 200, false, mimir, BOSS_LEGACY_FRAMING_TUNING, true))
+      .toBe(bossDistanceZoomTarget('mimir', 200, false, mimir, BOSS_LEGACY_FRAMING_TUNING));
+  });
+});
+
+// ★投影(既定)の縦の写し方(2026-12-03・設計チャット「縦は描画と同じ投影で解く。従来より引かない」)。
+import { bossVertFrameFor, bossFramingFor } from './bossFraming';
+describe('★縦の収まり(投影の写し方・描画と同じ1本)', () => {
+  const rows: [number, number, number, number, number][] = [
+    // [論理W, 論理H, dx, dy, 従来の z(2026-12-02 の式・実測の表)]
+    [405, 877.8, 0, -300, 0.948], [405, 877.8, 0, -500, 0.447], [405, 877.8, 0, -700, 0.44], [405, 877.8, 0, -900, 0.44], [405, 877.8, -354, -354, 0.619],
+    [956.3, 540, 0, -300, 0.918], [956.3, 540, 0, -500, 0.44], [956.3, 540, 0, -700, 0.44], [956.3, 540, 0, -900, 0.44], [956.3, 540, -354, -354, 0.44],
+  ];
+  it('城ボス: 従来より引かない・足元の濃さと絵の上端を守る(投影の画面位置で)', () => {
+    for (const [W, H, dx, dy, old] of rows) {
+      const vp = { width: W, height: H };
+      const vert = bossVertFrameFor(vp, 0.08, 'forest', 60, true);
+      const e = { type: 'giantbat', x: dx - 30, y: dy - 30, width: 60, height: 60 };
+      const fr = bossFramingFor(e, 0, 0, vp, vert);
+      const gap = aabbGapDistance({ x: -20, y: -28, width: 40, height: 56 }, e);
+      const z = bossDistanceZoomTarget('giantbat', gap, false, fr);
+      expect(z, `${W}x${H} ${dx},${dy}`).toBeGreaterThanOrEqual(old - 1e-3);
+      const sc = vert.screenAt!(fr.dyCenter, fr.artTopUp ?? 0, 30, z);
+      expect(sc.feetAlpha, `${W}x${H} ${dx},${dy}`).toBeGreaterThanOrEqual(BOSS_FRAME_FEET_ALPHA_MIN - 1e-6);
+      expect(sc.top, `${W}x${H} ${dx},${dy}`).toBeGreaterThanOrEqual(BOSS_FRAME_TOP_SAFE_PX - 1e-6);
     }
   });
 });

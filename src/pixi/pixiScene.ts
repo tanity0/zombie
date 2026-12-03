@@ -29,7 +29,7 @@ import {
 import { labFlickerLevel, smoothFlicker, easeToward } from '../utils/labFlicker'; // ステージ2の切れかけの蛍光灯
 import { LAB_LAMP_SPACING_PX, labLampLevel, labLampScale } from '../world/labLamps'; // 非常灯の並び(塊の置き場所と同じ1本)
 import { labPitchLights, labEaseReveals, stepLabFlash, labFlashLevel, LAB_ALWAYS_REVEAL_TYPES, type LabLight, type LabFlashState } from '../utils/labDarkness'; // ステージ2の闇と懐中電灯(research/LAB_DARKNESS.md)
-import { bossFramingFor, bossCameraBox } from '../utils/bossFraming';
+import { bossFramingFor, bossCameraBox, bossVertFrameForScene } from '../utils/bossFraming';
 import { BlurFilter, ColorMatrixFilter, Container, Graphics, MeshSimple, PerspectiveMesh, Sprite, Text, BitmapText, BitmapFont, Texture, Rectangle, Filter, GlProgram, UniformGroup, TilingSprite, RenderTexture, MeshRope, Point, Matrix } from 'pixi.js';
 import type { ColorMatrix, StrokeStyle, FillInput } from 'pixi.js';
 import { heliRotorFrame, HELI_ROTOR_FRAMES } from '../utils/heliRotor';
@@ -400,7 +400,7 @@ import { NAMED_TINT, normalizeNamedName } from '../utils/namedEnemy';
 import { hasFullWarlordSet, emptyEquipLoadout } from '../data/equipment';
 import { attentionUnityZoom, attentionUnityKeep, attentionZoomEnvelope, findAttentionSubject } from '../utils/attentionZoom';
 import {
-  aabbGapDistance, bossDistanceZoomTarget, bossCameraLabExcluded, labBossZoomFloor, contextZoomTarget, isLargeForZoom, runZoomTarget, RUN_ZOOM_MIN, RUN_ZOOM_OUT_S, RUN_ZOOM_IN_S, RUN_ZOOM_HOLD_S,
+  aabbGapDistance, bossDistanceZoomTarget, bossNearTier, bossCameraLabExcluded, labBossZoomFloor, contextZoomTarget, isLargeForZoom, runZoomTarget, RUN_ZOOM_MIN, RUN_ZOOM_OUT_S, RUN_ZOOM_IN_S, RUN_ZOOM_HOLD_S,
   BOSS_DISTANCE_ZOOM_RETURN_TAU, springSmoothZoom, ZOOM_MIN_ABS,
 } from '../utils/cameraZoom';
 import { airHopHeight01 } from '../utils/airHop';
@@ -6912,6 +6912,7 @@ export class PixiScene {
   private runZoomClear = 0;    // 敵が視界に居ない時間(秒)。RUN_ZOOM_HOLD_S を越えてから引き始める
   private contextZoomVel = 0;  // v0.25.3019: 交戦中の距離ズームはバネ追従(慣性)。その速度(1/s)。
   private bossCameraEngaged = false; // 距離ヒステリシス込みのボス交戦カメラ状態
+  private bossNearTierIds = new Set<string>(); // 近接の段に居るボス(cameraZoom.bossNearTier の履歴・useGameLoop の推定と同じ式)
   private bossCameraReturning = false; // 敵視解除後だけ、通常画角へゆっくり戻す
   // v0.25.2965(社長報告「横は悪くないけど、上下がボス見えない」): 交戦中のボス方向カメラ寄せ(world px)。
   // 縦の画面半径(≈195px)は横(≈420px)の半分以下で、最大2.5倍引きでも縦±487pxまでしか映せない。
@@ -13997,6 +13998,13 @@ export class PixiScene {
     this.tickHeroLeftFog(now); // research/MUTANT_HERO.md §2: 去った英雄の霧を3秒残す
     let bossDistanceTarget: number | null = null;
     let bossBiasDx = 0, bossBiasDy = 0, bossBiasD2 = Infinity; // 最も近い交戦ボスへの中心差(カメラ寄せ用)
+    // 2026-12-03: 縦の写し方(屋外の本編だけ・useGameLoop の推定と同じ1本)。
+    const bossVert = bossVertFrameForScene({
+      viewport: s.gameBounds, downBase: CAMERA_DOWN_OFFSET_FRAC, farKey: s.farBackdrop ?? '', upPx: HORIZON_FOREST_UP_BY_STAGE[getSelectedStageId()] ?? 0,
+      indoor: s.indoorMode, corridor: s.corridorMode, lab: s.stageTheme === 'lab', playerH: s.player.height,
+    });
+    const bossNearPrev = this.bossNearTierIds;
+    this.bossNearTierIds = new Set<string>();
     for (const e of s.enemies) {
       // 指摘12: 帰巣中(bossState==='return')のボスは交戦していないので除外する。dormantしか見ていないと
       // 「離脱してるっぽいのにズームが戻らない」(帰巣中も交戦画角を保持し続ける)。視点バイアス
@@ -14017,8 +14025,10 @@ export class PixiScene {
       const bodyDistance = aabbGapDistance(s.player, cb);
       // v0.25.2954: フレーミング項(被写体が画面端に迫ったら早めに引く)。dx/dyは上の交戦判定と同じ中心差。
       // ★横は絵の端で測る(2026-10-01「ボスが見切れてる」)。store側の推定・先読みと同じ1本(bossFramingFor)。
+      const nearNow = bossNearTier(bodyDistance, bossNearPrev.has(e.id));
+      if (nearNow) this.bossNearTierIds.add(e.id);
       const distTarget = bossDistanceZoomTarget(e.type, bodyDistance, e.isStoryBoss === true,
-        bossFramingFor(e, zpx, zpy, s.gameBounds));
+        bossFramingFor(e, zpx, zpy, s.gameBounds, bossVert), undefined, nearNow);
       // v0.25.3081(社長指示): 刃を撒く技の間は**距離に関わらず引く**(飛んでくる刃を画面内に収める)。
       // 湖の主: メイルシュトローム(湖全体の紫)の間だけ湖の横幅へ引く(useGameLoop の推定と同じ式)。
       // 亡霊: 指差し・召喚の間は等倍まで引く(wraithWideZoom・useGameLoop の推定と同じ式)。

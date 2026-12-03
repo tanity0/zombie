@@ -647,14 +647,14 @@ import { recordHeartbeat, readHeapMB } from '../utils/crashDiagnostics';
 // 帯(判定)中心から**絵の中心**へ。表はrenderSpec(描画と同じBOSS_SPRITE_FIT)=絵とカメラが一致。
 import { bossArtCenter, BOSS_SPRITE_FIT } from '../pixi/renderSpec';
 import {
-  aabbGapDistance, bossDistanceZoomTarget, bossCameraLabExcluded, labBossZoomFloor, contextZoomTarget, isLargeForZoom, runZoomTarget,
+  aabbGapDistance, bossDistanceZoomTarget, bossNearTier, bossCameraLabExcluded, labBossZoomFloor, contextZoomTarget, isLargeForZoom, runZoomTarget,
   ZOOM_MIN_ABS,
   springSmoothZoom, BOSS_DISTANCE_ZOOM_RETURN_TAU, zoomCameraDownFrac, bossCameraLeadY,
   bossWideShotZoom, BOSS_LEGACY_FRAMING_TUNING, bossFramedHalfW,
   bossCameraLeadX, // v0.25.3063: 横のボス先読み(社長裁定「2をまず揃える」)
   isPointInZoomedViewport, zoomedViewportBounds, // research/LIBERTY_HORDE.md: 旗手が画面に入った最初のフレーム(カットイン)
 } from '../utils/cameraZoom';
-import { bossFramingFor, bossCameraBox } from '../utils/bossFraming';
+import { bossFramingFor, bossCameraBox, bossVertFrameForScene } from '../utils/bossFraming';
 import {
   advanceBossDisengageGrace, bossEngagementDistancePx, isEngageableBoss, isBossCameraSubject, bossRetreatKeepRadiusPx,
   facilitiesLocked, // v0.25.3054: ボス戦中の施設ロック(発火ゲート)
@@ -2157,6 +2157,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
   // (bossDistanceZoomTarget/交戦半径)+同じバネ/時定数で追従した推定値。描画はstoreを読むだけ=逆流なし。
   // engaged はヒステリシス用(交戦中は離脱半径で判定=pixiの bossCameraEngaged と同じ作法)。
   const camBossZoomRef = useRef<{ z: number; v: number; engaged: boolean }>({ z: 1, v: 0, engaged: false });
+  const camBossNearIdsRef = useRef<Set<string>>(new Set()); // 2026-12-03: 近接の段の履歴(cameraZoom.bossNearTier・描画 pixiScene と同じ式)
   // 2026-11-26: 銃の射程用に、**詰める前の画角の式**(BOSS_LEGACY_FRAMING_TUNING)で同じ推定を並走させる(カメラには使わない)。
   const gunRangeZoomRef = useRef<{ z: number; v: number }>({ z: 1, v: 0 });
   // §6.37 v7: ボス方向への縦カメラ先読み(世界px・正=北)。イージング済みの現在値をフレーム間で保持。
@@ -11841,8 +11842,15 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           let bossNearDx = 0; // v0.25.3063: 横中心差(横カメラ先読み用・社長裁定「2をまず揃える」)
           let bossNearHalfW = 0; // ★2026-10-01: 最近接ボスの絵の半幅(横の先読みが絵の端まで収める)
           // ★2026-12-01(社長「亡霊とアイドルも入れて」): 研究所はアイドルだけ入れる(cameraZoom.bossCameraLabExcluded・描画 pixiScene と同じ1本)。
+          const nearPrev = camBossNearIdsRef.current;
+          camBossNearIdsRef.current = new Set<string>();
           if (!indoor && !useGameStore.getState().corridorMode) {
             const stageThemeNow = useGameStore.getState().stageTheme;
+            // 2026-12-03: 縦の写し方(屋外の本編だけ・描画 pixiScene と同じ1本)。
+            const vertNow = bossVertFrameForScene({
+              viewport: gameBounds, downBase: CAMERA_DOWN_OFFSET_FRAC, farKey: useGameStore.getState().farBackdrop ?? '',
+              upPx: HORIZON_FOREST_UP_BY_STAGE[getSelectedStageId()] ?? 0, indoor, corridor: false, lab: stageThemeNow === 'lab', playerH: player.height,
+            });
             for (const e of enemies) {
               // 湖の主(2026-12-01): 気づいている間はほかのボスと同じカメラ(描画 pixiScene と同じ条件・同じ箱)。
               const lakeSubject = lakeLordCameraSubject(e);
@@ -11857,13 +11865,15 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 if (d2 > limit * limit) continue;
               }
               // ★横は**絵の中心と半幅**(2026-10-01「ボスが見切れてる」)。縦は従来どおり判定の帯の中心。
-              const fr = bossFramingFor(e, pcCamX, pcCamY, gameBounds);
+              const fr = bossFramingFor(e, pcCamX, pcCamY, gameBounds, vertNow);
+              const nearNow = bossNearTier(aabbGapDistance(player, cb), nearPrev.has(e.id));
+              if (nearNow) camBossNearIdsRef.current.add(e.id);
               if (d2 < bossNearD2) { bossNearD2 = d2; bossNearDy = dy; bossNearDx = fr.dxCenter; bossNearHalfW = bossFramedHalfW(fr); } // 2026-11-26: 収める幅=引きの要求と同じ1本
               // v0.25.3021(社長スクショ「ボスが上に居るのにプレイヤー中心・下の余白が無駄」の真因):
               // 描画(pixiScene)と同じく**フレーミング項込み**で目標ズームを出す。ボスが画面端の外に
               // 遠い時は距離カーブでなくフレーミング項が実ズームを決めるため、ここに無いと推定だけ
               // 浅くなり、カメラ下げ(均衡)も北先読みも実画角に対して大幅に不足していた。
-              const tDist = bossDistanceZoomTarget(e.type, aabbGapDistance(player, cb), e.isStoryBoss === true, fr);
+              const tDist = bossDistanceZoomTarget(e.type, aabbGapDistance(player, cb), e.isStoryBoss === true, fr, undefined, nearNow);
               // v0.25.3081: 描画側(pixiScene)と**同じ式**で技ドリブンの引きを掛ける(推定と実画角を割らない)。
               const lakeNow = useGameStore.getState().lake;
               const tWide = lakeSubject

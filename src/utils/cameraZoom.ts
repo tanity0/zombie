@@ -142,7 +142,8 @@ const smooth01 = (raw: number): number => {
 export const BOSS_FRAME_EDGE_MARGIN_PX = 40; // 縦: 被写体中心を可視窓(帯)の端からこの画面px内側に保つ
 // ★2026-11-26(社長指示「目一杯の画角」): 横の端の余白は縦と分けて 40→24。横は絵の端(下の BOSS_FRAME_FAR_HALF_FRAC)で
 // 測るので、端に残す余白は少しでよい。縦(帯・地平線・霧の都合)は従来の40のまま。
-export const BOSS_FRAME_EDGE_MARGIN_X_PX = 24;
+// ★2026-12-03(社長「横に離れた時、お互いカメラすれすれでいい」): 24→8。プレイヤーも絵の端も画面の端すれすれまで使う。
+export const BOSS_FRAME_EDGE_MARGIN_X_PX = 8;
 // ★2026-11-26(社長指示「ボスをある程度捉えつつ、プレイヤーの周辺は少し捉えてるくらい」): 横で画面に収める絵の範囲。
 // 中心からプレイヤーと反対側へ「半幅×この割合」まで(1=絵の遠い端まで全部=2026-10-01「ボスが見切れてる。できるだけ収めたい」の値)。
 // 0.5=プレイヤー側の半身+反対側の半分=絵の幅の約3/4。巨大ボス(ミーミル=絵の幅405px≒スマホの画面幅)を
@@ -172,6 +173,10 @@ export const BOSS_FRAME_BAND_H_FRAC = 0.55;
  */
 export interface BossFramingTuning {
   farPx: number;        // 距離アンカーが床(profile.far)に届く隙間距離
+  /** 2人を収めるための引きの床(BOSS_FRAME_PULL_FLOOR)。0=床は profile.far だけ(従来)。 */
+  pullFloor: number;
+  /** 縦を「絵の上端・足元・プレイヤー」の実際の画面位置で解く(bossVerticalFitZoom)。false=見える帯の式(従来)。 */
+  vertFit: boolean;
   edgeFrac: number;     // 横: プレイヤーを画面端からこの幅比より内側に置く(=横の寄せの上限)
   marginXPx: number;    // 横: 収める範囲の端を画面端からこの画面px内側に
   bandFrac: number;     // 縦: 見える帯の画面高比
@@ -185,7 +190,9 @@ export interface BossFramingTuning {
 }
 export const BOSS_FRAMING_TUNING: BossFramingTuning = {
   farPx: BOSS_DISTANCE_ZOOM_FAR_PX,
-  edgeFrac: 0.20, // = BOSS_LEAD_X_PLAYER_EDGE_FRAC(下で定義・同値をテストで固定)
+  pullFloor: 0.62, // = BOSS_FRAME_PULL_FLOOR(下で定義・同値をテストで固定)
+  vertFit: true,
+  edgeFrac: 0.10, // = BOSS_LEAD_X_PLAYER_EDGE_FRAC(下で定義・同値をテストで固定)
   marginXPx: BOSS_FRAME_EDGE_MARGIN_X_PX,
   bandFrac: BOSS_FRAME_BAND_H_FRAC,
   farHalfFrac: BOSS_FRAME_FAR_HALF_FRAC,
@@ -201,7 +208,7 @@ export const BOSS_FRAMING_TUNING: BossFramingTuning = {
 };
 // 詰める前(2026-11-26 以前)の画角の式。カメラの見え方には使わない=ゲームの判定(帰巣・銃の射程)だけが読む。
 export const BOSS_LEGACY_FRAMING_TUNING: BossFramingTuning = {
-  farPx: 1200, edgeFrac: 0.28, marginXPx: 40, bandFrac: 0.45, farHalfFrac: 1, fullHalfPx: 0, useArtHalfW: false,
+  farPx: 1200, pullFloor: 0, vertFit: false, edgeFrac: 0.28, marginXPx: 40, bandFrac: 0.45, farHalfFrac: 1, fullHalfPx: 0, useArtHalfW: false,
   fitIn: false, maxIn: 1,
 };
 
@@ -212,6 +219,23 @@ export const BOSS_ZOOM_IN_MAX = 1.5;
 // 縦: プレイヤーの中心から絵の上端までに使ってよい高さ(画面高の比)。寄った時(プレイヤーは画面の高さ6割前後)に、
 // 絵の上端が画面の上の端の少し内側に来る値。引いている時の縦の構図(帯・先読み)には触らない。
 export const BOSS_FRAME_TOP_AVAIL_FRAC = 0.5;
+// ★2026-12-03(社長「カメラワーク時 縦でも横でも、ボスと上部に余裕がありすぎる」「無駄に映してる範囲が広大」「結構離れても捉えようとするので広大」):
+// 2人(プレイヤーとボス)を画面に収めるための引きは、ここより深く引かない。これ以上離れたら、ボスは画面の外へ出てよい
+// (画面端のボスの方角マークが受け持つ)。技で決まる引き(bossWideShotZoom・湖の主の渦・亡霊の指差し/叫び・隕石)はこの床の外。
+export const BOSS_FRAME_PULL_FLOOR = 0.62;
+// ★2026-12-03(社長合意「近い時は大きいボスの全身を入れに引かない。見切れてよい=大きさを見せる」): 近接の段。
+// プレイヤーとボスの体の隙間がここ以内に入ったら近接(抜けるのは EXIT を超えた時=境目でばたつかない)。
+// 近接の間は等倍より引かない(小さいボスの寄り=bossFitZoom が 1 を超えるならそちら)。絵は画面の端で切れてよい。
+// 技で決まる引き(bossWideShotZoom 等・呼び手が後から min で掛ける)と、技の範囲を被写体にする間(fullHalfW)は近接より優先。
+export const BOSS_NEAR_TIER_ENTER_PX = 200;
+export const BOSS_NEAR_TIER_EXIT_PX = 260;
+/** 近接の段か(履歴つき)。wasNear=前のフレームで近接だったか。 */
+export const bossNearTier = (gapPx: number, wasNear: boolean): boolean =>
+  gapPx <= (wasNear ? BOSS_NEAR_TIER_EXIT_PX : BOSS_NEAR_TIER_ENTER_PX);
+// 縦(上にボス): 絵の上端を画面の上端からこの画面px より下に置く(上の HUD の列の下)。絵が遠景(空)に重なるのは構わない。
+export const BOSS_FRAME_TOP_SAFE_PX = 56;
+// 縦(上にボス): 足元の地平線フェードの濃さをこれ以上に保つ(足元が森の奥へ溶けない)。
+export const BOSS_FRAME_FEET_ALPHA_MIN = 0.9;
 
 /** 横で画面に収める「絵の中心からプレイヤーと反対側への幅」(world px)。引きの要求と横の先読みが同じ値を使う。 */
 export const bossFramedHalfW = (
@@ -270,7 +294,96 @@ export const bossVisibilityZoomX = (
 export interface BossFramingInput {
   dxCenter: number; dyCenter: number; viewport: { width: number; height: number };
   halfW?: number; artHalfW?: number; artTopUp?: number; fullHalfW?: boolean; artBottomDown?: number;
+  /** 判定の帯の中心から足元(判定の下端)まで(world px・下=正)。縦の足元の条件(bossVerticalFitZoom)が読む。 */
+  feetDown?: number;
+  /** 画面の縦の写し方(屋外の本編だけ渡す)。省略=縦は見える帯の式(従来)。 */
+  vert?: BossVertFrame;
 }
+/**
+ * 画面の縦の写し方(2026-12-03)。描画(pixiScene)の引きは縦の支点=地平線(farH)・寄りは画面中央、カメラは
+ * プレイヤーの中心から「画面高×zoomCameraDownFrac(downBase, z)+縦の先読み(bossCameraLeadY)」だけ北に置かれる。
+ * 地平線フェードは「足元のローカルY − footLocal」を z 倍した画面px が fadePx の幅で 0→1(pixiScene.horizonActorAlpha)。
+ */
+export interface BossVertFrame {
+  /** 引きの縦の支点(遠景の帯の高さ farH・画面px)。 */
+  pivotY: number;
+  /** カメラの下げ量の基準(store の CAMERA_DOWN_OFFSET_FRAC)。 */
+  downBase: number;
+  /** 地平線フェードの境目のローカルY(utils/horizonForestLine.horizonForestFootLocalY)。 */
+  footLocal: number;
+  /** 地平線フェードの帯の幅(画面px・renderSpec.horizonActorFadePx)。 */
+  fadePx: number;
+  /** 投影(?proj=1・既定)の時の画面の縦(bossFraming.bossVertFrameFor が描画と同じ投影の1本で作る)。省略=平らな写し方(bossVerticalScreen)。 */
+  screenAt?: (dyCenter: number, artTopUp: number, feetDown: number, z: number) => BossVertScreen;
+}
+/** 縦の画面位置(画面px)と足元の濃さ。player=プレイヤーの中心・playerFoot=プレイヤーの足元。 */
+export interface BossVertScreen { player: number; playerFoot: number; top: number; feet: number; feetAlpha: number }
+/** 縦の解法のプレイヤーの判定の高さの既定(world px・store の PLAYER_HITBOX=player.height と同じ値。呼び手は実値を渡す)。 */
+export const BOSS_FRAME_PLAYER_H = 28;
+/**
+ * プレイヤーの足元を置いてよい一番下(画面高の比・2026-12-03)。実写(投影・既定)で、従来のボス戦の構図でもプレイヤーの足元は
+ * 画面高の 0.81〜0.83 に来ていた(縦の先読みでカメラを北へ寄せると、主人公は基準行より南=手前で大きく描かれる)。
+ * その従来の一番下の少し下まで=手前の霧(画面の下 1 割)に掛からない線。
+ */
+export const BOSS_FRAME_PLAYER_FOOT_MAX_FRAC = 0.85;
+
+/** 縦の画面位置(画面px)。z = カメラのズーム。描画の写し方そのもの(投影 ?proj は北を縮めるので、これより下=安全側に出る)。 */
+export const bossVerticalScreen = (
+  dyCenter: number, artTopUp: number, feetDown: number, H: number, v: BossVertFrame, z: number,
+): BossVertScreen & { center: number; horizon: number } => {
+  const piv = z < 1 ? v.pivotY : H / 2;
+  const shift = bossCameraLeadY(dyCenter, H, z) * z; // 縦の先読み(カメラを北へ=全員が画面の下へ)
+  const player = piv + (H / 2 + H * zoomCameraDownFrac(v.downBase, z) - piv) * z + shift;
+  const center = player + dyCenter * z;
+  const feet = center + feetDown * z;
+  const horizon = piv + (v.footLocal - piv) * z;
+  const feetAlpha = v.fadePx <= 0 ? (feet >= horizon ? 1 : 0) : Math.max(0, Math.min(1, (feet - horizon) / v.fadePx));
+  return { player, playerFoot: player + (BOSS_FRAME_PLAYER_H / 2) * z, center, top: center - artTopUp * z, feet, horizon, feetAlpha };
+};
+
+/**
+ * ★縦の収まり(2026-12-03・社長「まず縦に離れた時、広大すぎる」)。旧式は「判定の帯の中心が画面高×0.55の帯の内側(余白40px)」で
+ * 測っていたため、上のボスに対して空と地面を大きく余らせて引いていた。今は実際の画面位置で次の2つを満たす一番寄ったズームを解く:
+ *  ・絵の上端が画面の上端から BOSS_FRAME_TOP_SAFE_PX 以上下(遠景の空に重なってよい)。
+ *  ・足元の地平線フェードの濃さが BOSS_FRAME_FEET_ALPHA_MIN 以上。
+ *  ・寄り(>1)の時だけ: プレイヤーの足元が画面高×BOSS_FRAME_PLAYER_FOOT_MAX_FRAC(等倍の構図の方が低ければそこ)より上。上から順に 0.01 刻みで探し、境目は二分で詰める。
+ */
+// 解の作り置き(描画・推定・同じ呼び出しの中の2回目が同じ答えを引く)。縦の差は 2px 刻みに丸めて引く(解の揺れ ≤ 2px の差)。
+const vertFitMemo = new Map<string, number>();
+export const bossVerticalFitZoom = (framing: BossFramingInput, maxIn: number): number => {
+  const v = framing.vert;
+  if (!v) return Infinity;
+  const H = framing.viewport.height;
+  const top = Math.max(0, framing.artTopUp ?? 0), feet = Math.max(0, framing.feetDown ?? 0);
+  const key = `${Math.round(framing.dyCenter / 2)}|${top.toFixed(1)}|${feet.toFixed(1)}|${framing.viewport.width.toFixed(1)}|${H.toFixed(1)}|${v.pivotY.toFixed(1)}|${v.footLocal.toFixed(1)}|${v.fadePx}|${v.downBase}|${v.screenAt ? 1 : 0}|${maxIn}`;
+  const hit = vertFitMemo.get(key);
+  if (hit !== undefined) return hit;
+  const res = bossVerticalFitZoomSolve(framing, v, H, top, feet, maxIn);
+  if (vertFitMemo.size > 256) vertFitMemo.clear();
+  vertFitMemo.set(key, res);
+  return res;
+};
+const bossVerticalFitZoomSolve = (framing: BossFramingInput, v: BossVertFrame, H: number, top: number, feet: number, maxIn: number): number => {
+  const at = (z: number): BossVertScreen => (v.screenAt ? v.screenAt(framing.dyCenter, top, feet, z) : bossVerticalScreen(framing.dyCenter, top, feet, H, v, z));
+  // プレイヤーの足元の下限(寄り>1 の時だけ): 画面高×BOSS_FRAME_PLAYER_FOOT_MAX_FRAC か、等倍の時の構図の低い方まで。
+  // 引き(≤1)のプレイヤーの高さは従来の構図(縦の先読みの上限 BOSS_LEAD_PLAYER_MAX_FRAC)のまま=ここでは縛らない
+  // (先読みの上限は画面pxで一定=引いても足元の高さはほぼ変わらない)。寄りでは先読みが z 倍に効いて沈むのを止める。
+  const footMax = Math.max(H * BOSS_FRAME_PLAYER_FOOT_MAX_FRAC, at(1).playerFoot + 0.5);
+  const ok = (z: number): boolean => {
+    const s = at(z);
+    // プレイヤーの足元は手前の森・霧に沈む高さより上(寄り>1 では先読みが画面pxで z 倍に効くため、ここで止める)。
+    return s.top >= BOSS_FRAME_TOP_SAFE_PX && s.feetAlpha >= BOSS_FRAME_FEET_ALPHA_MIN && (z <= 1 || s.playerFoot <= footMax);
+  };
+  if (ok(maxIn)) return maxIn;
+  // 粗く 0.05 刻みで上から探し、境目を二分で 0.05/64 まで詰める(投影の枠を組むので回数を抑える=1回の解で約30回)。
+  const MIN = ZOOM_MIN_ABS, STEP = 0.05;
+  let z = maxIn - STEP;
+  while (z > MIN && !ok(z)) z -= STEP;
+  if (z <= MIN) return MIN;
+  let lo = z, hi = Math.min(maxIn, z + STEP); // lo=満たす・hi=満たさない
+  for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; }
+  return lo;
+};
 // 縦: プレイヤーの中心から被写体の下端までに使ってよい高さ(画面高の比)。均衡構図のプレイヤーの画面比(≈0.63)の下の余り。
 export const BOSS_FRAME_BOTTOM_AVAIL_FRAC = 1 - (1 + 0.26) / 2; // = 1 − (1+CAMERA_HORIZON_FRAC)/2(下で定義・同値をテストで固定)
 
@@ -286,7 +399,7 @@ export const BOSS_FRAME_BOTTOM_AVAIL_FRAC = 1 - (1 + 0.26) / 2; // = 1 − (1+CA
  * bossDistanceZoomTarget は「従来の式」とこれの**寄る方**を採る=従来より引くことは無い(見切れる方向には動かない)。
  */
 export const bossFitZoom = (framing: BossFramingInput, tuning: BossFramingTuning = BOSS_FRAMING_TUNING): number => {
-  const W = framing.viewport.width, H = framing.viewport.height;
+  const W = framing.viewport.width;
   const adx = Math.abs(framing.dxCenter);
   const hFar = bossFramedHalfW(framing, tuning);
   const hNear = Math.max(0, (tuning.useArtHalfW ? (framing.artHalfW ?? framing.halfW) : framing.halfW) ?? 0);
@@ -294,12 +407,23 @@ export const bossFitZoom = (framing: BossFramingInput, tuning: BossFramingTuning
   const x1 = bossVisibilityZoomX(adx + hFar, W, tuning);
   const x2 = Math.max(0.01, W - 2 * m) / Math.max(1, hNear + hFar);
   const x3 = hNear > adx ? Math.max(0.01, 0.5 * W - m) / (hNear - adx) : Infinity;
-  const y1 = Math.max(0.01, (H * tuning.bandFrac) / 2 - BOSS_FRAME_EDGE_MARGIN_PX) / Math.max(1, Math.abs(framing.dyCenter));
+  return Math.min(x1, x2, x3, bossVerticalNeedZoom(framing, tuning));
+};
+
+/** bossFitZoom の縦の条件だけ(2026-12-03)。引きの床(pullFloor)を横にだけ掛けるため、縦の要求を切り出す。 */
+export const bossVerticalNeedZoom = (framing: BossFramingInput, tuning: BossFramingTuning = BOSS_FRAMING_TUNING): number => {
+  const H = framing.viewport.height;
+  const y1raw = Math.max(0.01, (H * tuning.bandFrac) / 2 - BOSS_FRAME_EDGE_MARGIN_PX) / Math.max(1, Math.abs(framing.dyCenter));
   const topUp = -framing.dyCenter + Math.max(0, framing.artTopUp ?? 0); // プレイヤーの中心から絵の上端まで(上=正)
-  const y2 = topUp > 1 ? (H * BOSS_FRAME_TOP_AVAIL_FRAC) / topUp : Infinity;
+  const y2raw = topUp > 1 ? (H * BOSS_FRAME_TOP_AVAIL_FRAC) / topUp : Infinity;
+  // ★2026-12-03: 縦の写し方が渡された時は、上側(絵の上端・足元)を実際の画面位置で解く(bossVerticalFitZoom)。
+  // 下にボスが居る時の下側は見える帯の式(y1)のまま。
+  const vertFit = tuning.vertFit && framing.vert != null;
+  const y1 = vertFit && framing.dyCenter < 0 ? Infinity : y1raw;
+  const y2 = vertFit ? bossVerticalFitZoom(framing, tuning.maxIn) : y2raw;
   const downB = framing.artBottomDown == null ? 0 : framing.dyCenter + Math.max(0, framing.artBottomDown); // プレイヤーの中心から被写体の下端まで(下=正)
   const y3 = downB > 1 ? Math.max(0.01, H * BOSS_FRAME_BOTTOM_AVAIL_FRAC - BOSS_FRAME_EDGE_MARGIN_PX) / downB : Infinity;
-  return Math.min(x1, x2, x3, y1, y2, y3);
+  return Math.min(y1, y2, y3);
 };
 
 // 入力の組み立て(絵の寸法を引く)は `bossFraming.ts` の `bossFramingFor`(renderSpec→cameraZoom の循環を避けて別ファイル)。
@@ -308,12 +432,34 @@ export const bossDistanceZoomTarget = (
   type: EnemyType, bodyDistancePx: number, isStoryBoss = false,
   framing?: BossFramingInput,
   tuning: BossFramingTuning = BOSS_FRAMING_TUNING, // 帰巣の判定・銃の射程は BOSS_LEGACY_FRAMING_TUNING(上の説明)
+  near = false, // ★近接の段(bossNearTier・呼び手が履歴を持つ)。今の式(fitIn)の時だけ効く=従来の式(帰巣・射程)は読まない
 ): number => {
   if (BOSS_ZOOM_OVERRIDE != null) return BOSS_ZOOM_OVERRIDE;
+  if (near && tuning.fitIn && framing && framing.fullHalfW !== true && !FIT_ONLY_BOSS_TYPES.has(type)) {
+    return Math.max(1, bossDistanceZoomTarget(type, bodyDistancePx, isStoryBoss, framing, tuning, false));
+  }
   const profile = BOSS_ZOOM_PROFILES[bossZoomClassFor(type, isStoryBoss)];
   if (framing && tuning.fitIn && FIT_ONLY_BOSS_TYPES.has(type)) {
     return Math.max(profile.far, Math.min(tuning.maxIn, bossFitZoom(framing, tuning)));
   }
+  const core = bossDistanceZoomCore(profile, bodyDistancePx, framing, tuning);
+  if (tuning.pullFloor <= 0 && !tuning.vertFit) return core; // 従来の式(帰巣・射程)
+  // ★2026-12-03(設計チャット裁定「ボスは画面の中で見えなくなってはいけない」): 引きの床(BOSS_FRAME_PULL_FLOOR)は**横の離れ**にだけ掛ける。
+  // 縦の要求(bossVerticalNeedZoom=絵の上端・足元の地平線フェード・プレイヤー)は床より深く引いてよい(下限は profile.far)。
+  // = min(縦の要求, max(横の要求, 床)) と同じ。距離の曲線・横の可視条件が床より引こうとしても、縦が要らなければ床で止まる
+  // (ボスは画面の外へ出てよい=方角マークの受け持ち)。技の範囲を被写体にしている間(fullHalfW=亡霊の叫び)は床を掛けない。
+  const zV = framing ? Math.min(tuning.maxIn, bossVerticalNeedZoom(framing, tuning)) : Infinity;
+  const floorH = framing?.fullHalfW === true ? 0 : tuning.pullFloor;
+  let z = Math.max(core, Math.min(floorH, zV));
+  // 縦の写し方がある時は、縦の要求より寄らない(足元が地平線フェードに沈んだまま画面に残らない)。
+  if (tuning.vertFit && framing?.vert) z = Math.min(z, zV);
+  return Math.max(profile.far, z);
+};
+
+/** 従来の合成(距離の曲線+横の可視条件+縦の帯+収まる所までの寄り)。床は profile.far。 */
+const bossDistanceZoomCore = (
+  profile: BossZoomProfile, bodyDistancePx: number, framing: BossFramingInput | undefined, tuning: BossFramingTuning,
+): number => {
   // v0.25.3013(社長指示「一定の距離を越えると一気にグイッとカーブがかかる。そうではなく常に一定に
   // 離れていくように」): 旧「2段スムーズステップ(足元→中1.7倍引き→遠)」は、足元の平坦帯を抜けた
   // 直後の区間(NEAR→MID)だけ勾配が急=「グイッ」の正体だった。**足元(NEAR以内)=等倍(v2947不変)、
@@ -536,7 +682,8 @@ export const BOSS_LEAD_PLAYER_MAX_FRAC = 0.78;        // 北側: プレイヤー
 export const BOSS_LEAD_X_TARGET_SCREEN_FRAC = 0.76; // ボス側の目標ライン(縦の南0.76と同値)
 // ★2026-11-26(社長指示「プレイヤーの周辺は少し捉えてる」): 0.28→0.20。プレイヤーの外側に画面幅の2割(スマホで約80画面px)を残し、
 // その分ボス側へ寄せて寄れるようにする(横の引きの要求 bossVisibilityZoomX もこの値を読む)。
-export const BOSS_LEAD_X_PLAYER_EDGE_FRAC = 0.20;   // プレイヤーを画面端からこの幅比より外に出さない
+// ★2026-12-03(社長「お互いカメラすれすれでいい」): 0.20→0.10。
+export const BOSS_LEAD_X_PLAYER_EDGE_FRAC = 0.10;   // プレイヤーを画面端からこの幅比より外に出さない
 export const bossCameraLeadX = (dxCenter: number, viewW: number, zoom: number, halfW = 0): number => {
   // 横の支点は引きでも寄りでも画面中央(pixiScene)=式は1を超えても同じ。2026-12-01: ボス戦の寄り(>1)を通す。
   const z = Math.max(ZOOM_MIN_ABS, Math.min(BOSS_ZOOM_IN_MAX, zoom));
