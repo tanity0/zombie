@@ -19,7 +19,7 @@ import { bossHintsFor } from '../data/bossHints';
 import { loadEncounteredBosses } from '../utils/bossEncounter';
 import { GHOST_DOSSIER_CATEGORY_LABEL, type GhostDossierCategory } from '../utils/ghostDossier';
 import { GHOST_DOSSIER_SLOTS } from '../utils/ghostDossier';
-import { PRACTICE_CATEGORY_ORDER, PRACTICE_SLOTS, PHANTOM_BRAWLER_SLOT_KEY, practiceBossHealth, practiceSlotUnlocked, type PracticeSlot } from '../utils/bossPractice';
+import { PRACTICE_CATEGORY_ORDER, PRACTICE_SLOTS, PHANTOM_BRAWLER_SLOT_KEY, FEEL_LAB_SLOT_KEY /* FEEL_LAB */, practiceBossHealth, practiceSlotUnlocked, type PracticeSlot } from '../utils/bossPractice';
 import { PHANTOM_BRAWLER_ICON_SPRITE } from '../utils/sortieBossRoster';
 import { spritePath } from '../utils/spriteLoader';
 import { isBountyType } from '../utils/enemyUtils';
@@ -113,7 +113,7 @@ export const BossRush: React.FC<Props> = ({ clearedSlotKeys, onStartPractice }) 
               </div>
               <div className="truncate text-[17px] font-semibold text-white">{bossName(open)}</div>
               <div className="mt-0.5 text-[10px] text-white/40">
-                {open.bossType === 'scarecrow' ? '練習用の的' /* 倒れない=討伐の記録が無い */ : clearedSlotKeys.has(open.encounterSlotKey) ? '討伐記録あり' : '未討伐'}
+                {open.slotKey === FEEL_LAB_SLOT_KEY ? '試験用' /* FEEL_LAB */ : open.bossType === 'scarecrow' ? '練習用の的' /* 倒れない=討伐の記録が無い */ : clearedSlotKeys.has(open.encounterSlotKey) ? '討伐記録あり' : '未討伐'}
               </div>
             </div>
           </div>
@@ -255,7 +255,7 @@ export const BossRush: React.FC<Props> = ({ clearedSlotKeys, onStartPractice }) 
                       {unlocked ? bossName(slot) : '?'}
                     </div>
                     <div className="truncate text-[9px] text-white/30">
-                      {unlocked ? (getStage(slot.stageId)?.locationTitle ?? '') : '未遭遇'}
+                      {unlocked ? (slot.slotKey === FEEL_LAB_SLOT_KEY ? '試験用' /* FEEL_LAB */ : getStage(slot.stageId)?.locationTitle ?? '') : '未遭遇'}
                     </div>
                   </button>
                 );

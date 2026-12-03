@@ -164,6 +164,9 @@ import { GATE2_BOSS_TYPE_BY_STAGE } from '../config/gateBoss';
 // BOSS_MAKER.md §20-7-b「ラッシュは1体」: 練習は ?nospawn=1 で全部止め、城ボス/ストーリーボスを
 // 狙っている時だけこの判定が nospawn を上書きする。
 import { practiceWantsCastleBoss, practiceForces, isPracticeRun, practiceWantsGlenForm2, practiceBossType } from '../utils/bossPractice';
+import { feelLabTick } from '../utils/feelLabTick'; // FEEL_LAB
+import { isFeelLabRun, feelLabPickupRate } from '../utils/feelLabRuntime'; // FEEL_LAB
+import { feelHeartRate } from '../utils/feelLab'; // FEEL_LAB
 import { shouldBeginFinaleReturnPhase } from '../utils/finaleReturnPhase';
 import { practiceBossAttnDelayMs, practiceSpawnWaitMs, practiceEdgeInsideDistance } from '../utils/practiceAttention'; // 変異体対策室だけ出現のアテンションを開始直後に(社長指示2026-11-23)
 import { loadKenkiLevel, kenkiSpawnLevel, kenkiLevelHealth, kenkiLevelLook, kenkiLevelLine, type KenkiLevel } from '../utils/kenkiLevel'; // 孫悟空のレベル(research/BRAWLER.md §36)
@@ -3351,7 +3354,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         const gs = useGameStore.getState();
         const hpFrac = gs.player.maxHealth > 0 ? gs.player.health / gs.player.maxHealth : 0;
         const critical = gs.player.health > 0 && hpFrac <= HEARTBEAT_HP_FRAC && !gs.isPaused;
-        setHeartbeatLoop(critical, LOW_HP_HEART_RATE[lowHpTier(gs.player.health)]); // 鼓動の速さは縁取りと同じ段(C3)
+        setHeartbeatLoop(critical, isFeelLabRun() ? feelHeartRate(hpFrac) /* FEEL_LAB: 体力の割合で連続に速まる */ : LOW_HP_HEART_RATE[lowHpTier(gs.player.health)]); // 鼓動の速さは縁取りと同じ段(C3)
         // PEAK重ねSE+BGMダッキング: トリガーは「多数の変異体を検知」バナーと同じ源=台本に統一
         // (社長指示。反応型macroのPEAKでは鳴らさない=macro基準だとRELAX表示中に鳴る、が起きる)。
         // PACING_PUZZLE.md M6(§4-C): パズル方式ON時の演出コマは**ピーク**(通常コマでは鳴らさない・
@@ -12093,6 +12096,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         autoSwitchIfDry();
         // 変異体対策室(練習ラン)だけ: 弾切れの種類の弾を画面内のランダムな位置へ落とす(判定は store/utils・§21-4 弾ゼロでは止める)。
         if (isPracticeRun() && !NO_AMMO_RUN) useGameStore.getState().practiceAmmoResupplyTick();
+        feelLabTick(newGameTime); // FEEL_LAB 手触り実験室(外では即 return・utils/feelLabTick)
         const postReloadPlayer = useGameStore.getState().player;
         if (!reloadBeforeAutoSwitch && postReloadPlayer.reloadingWeaponId) {
           // リロードSEは武器のリロード時間ぶんだけ鳴らし、完了と同時に止める(社長指示。音源は長尺約7.6s)。
@@ -18838,7 +18842,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             pk.type !== 'health' &&
             pk.type !== 'bomb'
           );
-          if (hasOtherPickup) playSfx('pickup');
+          if (hasOtherPickup) playSfx('pickup', 1, undefined, feelLabPickupRate(Date.now())); // FEEL_LAB: 実験室だけ音程の梯子(外では常に1)
           if (hasAmmoPickup) playSfx('ammo-pickup');
           if (hasWeaponPickup) playSfx('weapon-pickup');
           if (hasHealthPickup) playSfx('eat');   // meat / health

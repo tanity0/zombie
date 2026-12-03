@@ -24,6 +24,7 @@
 // no-op(何もしない関数)を渡す=ヘッドレスでは判定条件はそのまま評価されるが、見た目/音/
 // gameOver遷移だけが起きない。
 
+import { feelLabHurtPlayer } from './feelLabRuntime'; // FEEL_LAB 手触り実験室
 import { isUriFireRingNoContactState } from './uriFireRing';
 import { biteFxRect, playerArtRect, rectsOverlap } from './biteFxHit';
 import { biteTelegraphLine } from './biteTelegraph';
@@ -1899,8 +1900,9 @@ export const applyContactDamage = (
       // ★エフェクトの絵とキャラの絵が重なったら当たり(焼いた点がある時)。無ければ従来の体の重なり。
       const fxRect = fxTarget && e.biteTgtAt === e.biteAt && e.biteTgtX !== undefined && e.biteTgtY !== undefined
         ? biteFxRect(e.chaffMove, e.biteTgtX, e.biteTgtY, (e.biteDirX ?? 1) >= 0) : null;
-      const fxHit = fxRect ? rectsOverlap(fxRect, playerArtRect(collPlayer)) : null;
-      if (e.chaffMove === 'lich-blink' ? lichBlinkHit : (fxHit ?? biteBodyOverlapsPlayer(eb, collPlayer))) {
+      const hurtP = feelLabHurtPlayer(collPlayer); // FEEL_LAB: 実験室だけ受ける体を足元据え置きで80%(外では collPlayer そのもの)
+      const fxHit = fxRect ? rectsOverlap(fxRect, playerArtRect(hurtP)) : null;
+      if (e.chaffMove === 'lich-blink' ? lichBlinkHit : (fxHit ?? biteBodyOverlapsPlayer(eb, hurtP))) {
         // 接触ダメージと同じ倍率の掛け方(紅き夜×2 / 叫喚の強化窓)。
         const rn = redNightActive ? 2 : 1;
         const sc = (screamerBuffUntil > gameTime && e.type !== 'screamer') ? SCREAMER_BUFF_MULT : 1;

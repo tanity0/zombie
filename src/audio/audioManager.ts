@@ -618,6 +618,11 @@ const SFX_SOURCES: Partial<Record<SfxKey, SfxConfig>> = {
 };
 
 let bgm: HTMLAudioElement | null = null;
+// FEEL_LAB 手触り実験室(utils/feelLab*.ts)の間だけ作る音の経路: 曲=bgmGain→labBgmDuck→labLp→出口 / 効果音=→labLp→出口。
+// 実験室の外では null=全員が今までどおり context.destination へ直に繋ぐ(1bitも変わらない)。
+let labLp: BiquadFilterNode | null = null;
+let labBgmDuck: GainNode | null = null;
+const labOut = (context: AudioContext): AudioNode => labLp ?? context.destination;
 let bgmGain: GainNode | null = null; // BGM routed through WebAudio so its volume
 let bgmRouted = false;               // is controllable on iOS (element.volume isn't)
 let bgmAnalyser: AnalyserNode | null = null; // 確認用(経路に通した曲の信号の大きさ)
@@ -889,7 +894,7 @@ const ensureBgmRouting = () => {
     bgmGain = ctx.createGain();
     bgmGain.gain.value = effectiveBgmVolume();
     source.connect(bgmGain);
-    bgmGain.connect(ctx.destination);
+    bgmGain.connect(labBgmDuck ?? ctx.destination); // FEEL_LAB: 実験室の間だけダック→ローパスを通す
     // 確認用: 曲が実際に経路へ流れているか(差し替え後の無音=v0.25.265 の事故が今も起きるか)を数値で見る。
     try { bgmAnalyser = ctx.createAnalyser(); bgmAnalyser.fftSize = 512; source.connect(bgmAnalyser); } catch { bgmAnalyser = null; }
     bgmRouted = true;
@@ -2002,7 +2007,7 @@ export const playSfx = (key: SfxKey, gainMult = 1, durationMsOverride?: number, 
   source.playbackRate.value = (config.playbackRate ?? 1) * rateMult;
   gain.gain.value = (config.volume ?? 1) * sfxVolume * gainMult;
   source.connect(gain);
-  gain.connect(context.destination);
+  gain.connect(labOut(context)); // FEEL_LAB: 実験室の間だけローパスを通す(外では context.destination そのもの)
 
   const offset = Math.min(config.startAt ?? 0, Math.max(0, buffer.duration - 0.001));
   const capMs = durationMsOverride ?? config.maxDurationMs;
@@ -2068,7 +2073,7 @@ export const playSfxLayers = (
     source.playbackRate.value = (config.playbackRate ?? 1) * l.rate;
     gain.gain.value = (config.volume ?? 1) * sfxVolume * l.gain;
     source.connect(gain);
-    gain.connect(context.destination);
+    gain.connect(labOut(context)); // FEEL_LAB
     const at = context.currentTime + Math.max(0, l.delayMs) / 1000;
     // 層ごとに長さを切る(重ねの2層目以降は頭の当たりだけ)。切る所は短くフェードしてプツッと鳴らさない。
     const len = l.maxMs ? Math.min(l.maxMs / 1000, duration ?? Math.max(0.001, buffer.duration - offset)) : duration;
@@ -2248,7 +2253,7 @@ const startHeartbeatSource = () => {
   source.buffer = buffer;
   source.loop = true; // 1本だけをネイティブループ(重ね無し=拍が二重にならない)
   source.connect(gain);
-  gain.connect(context.destination);
+  gain.connect(labOut(context)); // FEEL_LAB
   const now = context.currentTime;
   gain.gain.setValueAtTime(0, now);
   gain.gain.linearRampToValueAtTime(HEARTBEAT_VOLUME * sfxVolume, now + HEARTBEAT_FADE_S);
@@ -2667,7 +2672,7 @@ export const playDistantSfx = (baseKey: SfxKey, cue?: { gain: number; pan: numbe
     gain.connect(pan);
     last = pan;
   }
-  last.connect(context.destination);
+  last.connect(labOut(context)); // FEEL_LAB
   try { source.start(0); } catch { /* ignore */ }
 };
 
@@ -2695,3 +2700,56 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
     deep: deepActive, deepVol: deepBgm?.volume ?? null, deepPaused: deepBgm?.paused ?? null, radio: radioMix,
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// FEEL_LAB 手触り実験室(utils/feelLab.ts の値)。消す時はこの節と labOut/labLp/labBgmDuck の行を消す。
+// ---------------------------------------------------------------------------------------------
+/** 実験室の音の経路を作る/外す(idempotent)。外す時は曲を出口へ直に繋ぎ直す。 */
+export const setFeelLabAudio = (on: boolean): void => {
+  const ctx = on ? ensureSfxContext() : sfxContext;
+  if (!ctx) return;
+  if (on) {
+    if (labLp) return;
+    labLp = ctx.createBiquadFilter();
+    labLp.type = 'lowpass';
+    labLp.frequency.value = 20000;
+    labLp.Q.value = 0.7;
+    labLp.connect(ctx.destination);
+    labBgmDuck = ctx.createGain();
+    labBgmDuck.gain.value = 1;
+    labBgmDuck.connect(labLp);
+    if (bgmGain) { try { bgmGain.disconnect(); } catch { /* ignore */ } bgmGain.connect(labBgmDuck); }
+  } else {
+    if (!labLp) return;
+    if (bgmGain) { try { bgmGain.disconnect(); } catch { /* ignore */ } bgmGain.connect(ctx.destination); }
+    try { labBgmDuck?.disconnect(); labLp.disconnect(); } catch { /* ignore */ }
+    labLp = null;
+    labBgmDuck = null;
+  }
+};
+/** 先行ダック: 曲を depth まで一瞬で下げ、保持して、慣性つきで戻す(秒ではなく ms)。 */
+export const feelLabDuckBgm = (depth: number, attackMs: number, holdMs: number, releaseMs: number): void => {
+  const ctx = sfxContext;
+  if (!ctx || !labBgmDuck) return;
+  const g = labBgmDuck.gain, t = ctx.currentTime;
+  try {
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(depth, t + attackMs / 1000);
+    g.setValueAtTime(depth, t + (attackMs + holdMs) / 1000);
+    g.setTargetAtTime(1, t + (attackMs + holdMs) / 1000, releaseMs / 3000); // 指数で戻る(約 releaseMs で戻り切る)
+  } catch { /* ignore */ }
+};
+/** 被弾のこもり: 全部の音を hz のローパスへ落とし、保持して、慣性つきで開く。 */
+export const feelLabHurtLowpass = (hz: number, holdMs: number, releaseMs: number, openHz: number): void => {
+  const ctx = sfxContext;
+  if (!ctx || !labLp) return;
+  const f = labLp.frequency, t = ctx.currentTime;
+  try {
+    f.cancelScheduledValues(t);
+    f.setValueAtTime(f.value, t);
+    f.exponentialRampToValueAtTime(hz, t + 0.02);
+    f.setValueAtTime(hz, t + 0.02 + holdMs / 1000);
+    f.exponentialRampToValueAtTime(openHz, t + 0.02 + (holdMs + releaseMs) / 1000);
+  } catch { /* ignore */ }
+};

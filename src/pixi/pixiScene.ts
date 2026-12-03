@@ -453,6 +453,9 @@ import {
   isReaperFamily, isHangedman, getEnemyFireProfile, // (getEnemyFireProfile=E21 凝視の射線の半幅) PACING_PUZZLE.md §14-4(新死神): 型名ベタ書きの集約述語
 } from '../utils/enemyUtils';
 import { recoilKickOffset, killChainEdgeEnvelope } from '../utils/combatFeel';
+import { FeelLabOverlay } from './feelLabOverlay'; // FEEL_LAB
+import { isFeelLabRun } from '../utils/feelLabRuntime'; // FEEL_LAB
+import { feelHitFlash } from '../utils/feelLab'; // FEEL_LAB
 import { isEnemyBreathHeld, BREATH_HELD_WAVE } from '../utils/enemyBreathHold';
 import { multiHitMilestoneTier, comboMilestoneAmp, milestoneSpring, milestoneTintMix, milestoneAlpha } from '../utils/comboMilestone';
 // research/CREATIVE_AUDIT_2026-09-11.md #25(b): 赤予告の「呼吸」を敵の区分で3種に。純関数1本
@@ -6384,6 +6387,7 @@ export class PixiScene {
   private nearBlurZoomFade: { layer: Container; filter: BlurFilter; base: number }[] = [];
   // 深層域グレーディング(退色セピア・描画のみ)。stageルートに ColorMatrixFilter を1枚、alpha でフェード。
   private deepGradeFilter: ColorMatrixFilter | null = null;
+  private feelLabOverlay: FeelLabOverlay | null = null; // FEEL_LAB 手触り実験室の画面の重ね(pixi/feelLabOverlay)
   private deepGradeAmount = 0;       // 0..1 現在のかかり具合(1秒フェード)
   private deepGradeOn = false;       // ヒステリシス: 深層域内か(enter=D / exit=D-200)
   private deepGradeIsRedNight = false; // 紅き夜中は血赤マトリクス / 通常は深層域セピア
@@ -15314,6 +15318,11 @@ export class PixiScene {
       deepSepiaMult(s.secretPois.length ? this.secretSepia : 1,
         uraBossFightNow(s.enemies, s.player.x + s.player.width / 2, s.player.y + s.player.height / 2, s.bossFightNow)),
     );
+    // FEEL_LAB 手触り実験室(赤い縁・低体力の色抜け・連続ヒットの数字)。実験室の外は一度も作らない(作った後は隠すだけ)。
+    if (isFeelLabRun()) {
+      (this.feelLabOverlay ??= new FeelLabOverlay(this.L.uiLayer)).sync(realNow, this.screenW, this.screenH,
+        s.player.maxHealth > 0 ? s.player.health / s.player.maxHealth : 1, s.player.health > 0, this.L.stage);
+    } else if (this.feelLabOverlay) this.feelLabOverlay.hide(this.L.stage);
     this.drawRescueSurvivors(s.rescueSurvivors, now);
     this.syncDecoys(s.projectiles, now);
     this.syncFireKnives(s.projectiles, now);
@@ -32844,7 +32853,8 @@ export class PixiScene {
       const flashT = view.sprite.visible && view.sprite.texture && view.sprite.texture.width > 1
         // ★量と連動(2026-09-17)。小さいダメージほど薄く光る(旧は量によらず満額だった)。
         // 点滅(社長指示2026-10-16・ゾンビで試し): 白→消える→もう一度光る→減衰(utils/hitBlink)。他の型は従来の線形減衰。
-        ? (HIT_BLINK_TYPES.has(e.type) ? hitBlinkStrength(now - e.lastHit) : Math.max(0, 1 - (now - e.lastHit) / ENEMY_HIT_FLASH_MS)) * flashMul(enemyHitReaction(e))
+        ? (isFeelLabRun() ? feelHitFlash(now - e.lastHit) /* FEEL_LAB: 実験室だけ2コマの満の白 */
+          : (HIT_BLINK_TYPES.has(e.type) ? hitBlinkStrength(now - e.lastHit) : Math.max(0, 1 - (now - e.lastHit) / ENEMY_HIT_FLASH_MS)) * flashMul(enemyHitReaction(e)))
           // research/MUTANT_HERO.md: 英雄は三つ巴で常に誰かに殴られる巨体=全身白で構え(技の見分け)が消えないよう薄く。
           * (e.type === 'mutant-hero' ? 0.35 : 1)
           // ステージ2のアイドル(社長承認2026-10-20): 撃たれて押される体の絵が白で塗り潰れて灰色の切り絵に見えないよう、
