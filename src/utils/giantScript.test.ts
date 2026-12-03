@@ -17,6 +17,7 @@ import {
   glenScriptApplies, glenMoveEligible, pickGiantMoveWithGlen, GLEN_MOVE_RANGE, GLEN_NIHIL_CHANT_COUNT,
   isGlenMoveId,
   type GlenMoveId,
+  giantDashTarget, giantDashMaxTravelPx, giantChargeMaxMs, GIANT_DASH_OVERSHOOT_MULT, GIANT_DASH_REACH_MULT,
 } from './giantScript';
 
 const ALL_MOVES: GiantMove[] = ['stomp', 'sweep', 'jump', 'dash', 'bolt'];
@@ -781,5 +782,33 @@ describe('glenTriJumpPoints — 連続ジャンプの着地点', () => {
   it('間合い: 密着では出さない(近接技の領分)', () => {
     expect(glenMoveEligible('trijump', 100)).toBe(false);
     expect(glenMoveEligible('trijump', 600)).toBe(true);
+  });
+});
+
+describe('城ボスの突進/三連突進の狙い点(社長指示2026-12-03「ボス系の突進もっと距離ほしい」= 距離1.5倍)', () => {
+  const SPEED = 308; // 犬の基準(70)× GIANT_CHARGE_SPEED_MULT(4.4)
+  const BASE = 2800; // WEREWOLF_CHARGE_MAX_MS
+  const oldLen = (d: number) => Math.min(2 * d, SPEED * BASE / 1000); // 旧: 2·狙い−中心 を旧の打ち切りで止める
+  it('値: 全長=距離×3・最大距離×1.5', () => {
+    expect(GIANT_DASH_OVERSHOOT_MULT).toBe(3);
+    expect(GIANT_DASH_REACH_MULT).toBe(1.5);
+  });
+  it('どの間合いでも走る距離はちょうど旧の1.5倍(近い=距離×3 / 遠い=最大距離×1.5)', () => {
+    const maxL = giantDashMaxTravelPx(SPEED, BASE);
+    for (const d of [100, 300, 431, 600, 900, 1500]) {
+      const t = giantDashTarget(0, 0, d, 0, maxL);
+      expect(t.y).toBeCloseTo(0);
+      expect(t.x).toBeCloseTo(oldLen(d) * 1.5, 6);
+    }
+  });
+  it('向きは狙いの方向・中心と狙いが重なったら動かない', () => {
+    const t = giantDashTarget(10, 20, 13, 24, 10000); // 距離5 → 全長15
+    expect(t.x).toBeCloseTo(10 + 9); expect(t.y).toBeCloseTo(20 + 12);
+    expect(giantDashTarget(5, 5, 5, 5, 1000)).toEqual({ x: 5, y: 5 });
+  });
+  it('城ボス専用の打ち切りは最大距離を全速で走る時間より長い(打ち切りで手前に止まらない)', () => {
+    const maxL = giantDashMaxTravelPx(SPEED, BASE);
+    expect(giantChargeMaxMs(BASE)).toBeGreaterThan(maxL / SPEED * 1000);
+    expect(giantChargeMaxMs(BASE)).toBe(5000);
   });
 });

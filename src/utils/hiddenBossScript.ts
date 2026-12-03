@@ -77,6 +77,14 @@ export interface HiddenCommonTuning {
 export const HIDDEN_DASH_BOOST = 1.3;
 
 /**
+ * ★ボス系の突進の距離を1.5倍(社長指示2026-12-03「ボス系の突進もっと距離ほしい」)。速さは据え置き=走る時間も1.5倍。
+ *  - 裏ボス3体の突進: dash.ms(全速の時間)× これ → 射程(hiddenDashTravelPx・赤い線の終点)も自動で × これ。
+ *  - トールの突進: 終点=起点 + (溜めの頭の狙い − 起点)× これ(狙いの先へ駆け抜ける)・moveMs × これ。
+ *  - トールの一閃: issen.range × これ・issen.dashMs × これ。
+ */
+export const BOSS_CHARGE_REACH_MULT = 1.5;
+
+/**
  * ★突進の止まり際(クリエイティブ監査2026-11-30): 最後の HIDDEN_DASH_STOP_MS だけ速さを 1.0→0.25 へ ease-out で落とす。
  * 落とした分の距離(= 150ms × 平均0.5 → 75ms ぶん)は走る時間を HIDDEN_DASH_STOP_EXTRA_MS 足して取り戻す
  * =射程(赤い線の終点=速さ×倍率×dash.ms)は変わらない。`dash.ms` は「全速で走った時の時間」のまま読む。
@@ -146,7 +154,7 @@ export const HIDDEN_COMMON_TUNING: HiddenCommonTuning = {
   radialCount: 16,     // = 旧 BOSS_RADIAL_COUNT
   dash: {
     windup: 1000,      // = 旧 BOSS_DASH_WINDUP_MS(読める溜めは残すが待たせ過ぎない)
-    ms: 700,           // = 旧 BOSS_DASH_MS(実行は短く爆発的)
+    ms: Math.round(700 * BOSS_CHARGE_REACH_MULT), // 旧 BOSS_DASH_MS 700 × 1.5 = 1050(2026-12-03・速さはそのまま距離1.5倍)
     speedMult: 4.4 * HIDDEN_DASH_BOOST, // 旧 BOSS_DASH_SPEED_MULT 4.4 × 1.3(2026-11-30・射程と速さを1.3倍)。実際の速さ=歩行×これ×MOVE_SPEED_MULT
     homing: 0.05,      // = 旧 BOSS_DASH_HOMING(基本は直進・少しだけ寄せる)
     backstepMult: 0.6, // 旧 BOSS_DASH_BACKSTEP_MULT 0.4 → 0.6(2026-11-30・溜めの後ずさりを大きく・クリエイティブ監査)
@@ -372,7 +380,8 @@ export const HIDDEN_THOR_TUNING: HiddenThorTuning = {
   //   = 読み時間 2500ms。半径200pxは**叩き台**(§8-5「そのままで一旦様子見」)。
   //   事実として: 台帳の旧コメントには「半幅80+自機14=94px → 必要900ms」という見積もりがある(v0.25.3461の根拠)。
   //   500msでは帯の外へ走って逃げるのはほぼ不可能=「カウンターで返す技」に寄る、という前提での指定(§8-1裁定済み)。
-  issen: { nihilMs: 2000, nihilRadius: 200, windup: 500, dashMs: 280, range: 310, halfWidth: 80, recover: withRecoverFloor(900) },
+  // dashMs 280→420・range 310→465(2026-12-03・BOSS_CHARGE_REACH_MULT=距離1.5倍・速さはそのまま)。
+  issen: { nihilMs: 2000, nihilRadius: 200, windup: 500, dashMs: Math.round(280 * BOSS_CHARGE_REACH_MULT), range: Math.round(310 * BOSS_CHARGE_REACH_MULT), halfWidth: 80, recover: withRecoverFloor(900) },
   // trackFrac 0.5→0.8(v0.25.4086・社長指示2026-08-30「突きの追従0.8で」)。
   tsuki: { windup: 1100, ms: 180, range: 300, halfWidth: 15, trackFrac: 0.8, recover: withRecoverFloor(600) },
   harai: { windup: 600, active: 220, range: 310, halfWidth: 40, recover: withRecoverFloor(700) },
@@ -380,7 +389,8 @@ export const HIDDEN_THOR_TUNING: HiddenThorTuning = {
   // 突進(新技・§4)。既定は**ミゲルの踏み込みと同値**(ANGEL_MIGUEL_TUNING.dash)=新しい数字を発明しない。
   // 体格も間合いも違うので実機で詰める前提の叩き台。
   // moveMs: 230 ÷ 1.3 ≒ 177(2026-11-30・速さ1.3倍。終点は相手の位置で決まる=距離はそのまま)。
-  dash: { windup: 700, moveMs: Math.round(230 / HIDDEN_DASH_BOOST), strikeMs: 110, recover: withRecoverFloor(800), cdMs: 6000 },
+  // ★2026-12-03: 距離1.5倍(終点=起点+(狙い−起点)×BOSS_CHARGE_REACH_MULT=thorDashTarget)に合わせて × 1.5 = 265(速さはそのまま)。
+  dash: { windup: 700, moveMs: Math.round(230 / HIDDEN_DASH_BOOST * BOSS_CHARGE_REACH_MULT), strikeMs: 110, recover: withRecoverFloor(800), cdMs: 6000 },
   counterLeapMs: 260,
 };
 

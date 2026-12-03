@@ -165,7 +165,7 @@ describe('既定値が移設前の実装値と完全一致(値を1つも変え�
       actionMinMs: 2600, actionMaxMs: 4600,
       aimBurstMs: 1000, burstShots: 3, burstGapMs: 500,
       aimRadialMs: 2000, radialCount: 16,
-      dash: { windup: 1000, ms: 700, speedMult: 4.4 * 1.3, homing: 0.05, backstepMult: 0.6, recover: Math.max(BOSS_RECOVER_FLOOR_MS, 800) },
+      dash: { windup: 1000, ms: 1050 /* 700×1.5(2026-12-03・突進の距離1.5倍) */, speedMult: 4.4 * 1.3, homing: 0.05, backstepMult: 0.6, recover: Math.max(BOSS_RECOVER_FLOOR_MS, 800) },
       turnResponse: 3.2,
     });
   });
@@ -188,11 +188,11 @@ describe('既定値が移設前の実装値と完全一致(値を1つも変え�
   //  払いのactive/range/halfWidth/recover は1つも動かしていない**(不変の宣言をここで機械検査する)。
   it('トール(社長が実機で決めた値は1つも動かない)', () => {
     // nihilMs 300→2000(社長指示2026-08-27「構えを2秒に変更で」)。
-    expect(HIDDEN_THOR_TUNING_DEFAULTS.issen).toEqual({ nihilMs: 2000, nihilRadius: 200, windup: 500, dashMs: 280, range: 310, halfWidth: 80, recover: Math.max(BOSS_RECOVER_FLOOR_MS, 900) });
+    expect(HIDDEN_THOR_TUNING_DEFAULTS.issen).toEqual({ nihilMs: 2000, nihilRadius: 200, windup: 500, dashMs: 420, range: 465, halfWidth: 80, /* 280/310 × 1.5(2026-12-03) */ recover: Math.max(BOSS_RECOVER_FLOOR_MS, 900) });
     expect(HIDDEN_THOR_TUNING_DEFAULTS.tsuki).toEqual({ windup: 1100, ms: 180, range: 300, halfWidth: 15, trackFrac: 0.8, recover: Math.max(BOSS_RECOVER_FLOOR_MS, 600) });
     expect(HIDDEN_THOR_TUNING_DEFAULTS.harai).toEqual({ windup: 600, active: 220, range: 310, halfWidth: 40, recover: Math.max(BOSS_RECOVER_FLOOR_MS, 700) });
     // 新技「突進」(§4)。既定は**ミゲルの踏み込みと同値**=新しい数字を発明していないことの記録。
-    expect(HIDDEN_THOR_TUNING_DEFAULTS.dash).toEqual({ windup: 700, moveMs: 177, strikeMs: 110, recover: Math.max(BOSS_RECOVER_FLOOR_MS, 800), cdMs: 6000 });
+    expect(HIDDEN_THOR_TUNING_DEFAULTS.dash).toEqual({ windup: 700, moveMs: 265 /* 177×1.5(2026-12-03) */, strikeMs: 110, recover: Math.max(BOSS_RECOVER_FLOOR_MS, 800), cdMs: 6000 });
     // 2026-11-30(社長指示「裏ボス全体的に…突進の速度を上げて」): トールだけ走る時間を ÷1.3(ミゲルは天使=対象外のまま)。
     expect({ ...HIDDEN_THOR_TUNING_DEFAULTS.dash, moveMs: ANGEL_MIGUEL_TUNING.dash.moveMs }).toEqual(ANGEL_MIGUEL_TUNING.dash);
     expect(HIDDEN_THOR_TUNING_DEFAULTS.jump).toEqual({ triggerHits: 3, triggerWindowMs: 6000, windup: 700, ms: 360, radius: 70, recover: Math.max(BOSS_RECOVER_FLOOR_MS, 900) });

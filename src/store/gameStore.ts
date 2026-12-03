@@ -326,6 +326,7 @@ import {
   // M67(PACING_PUZZLE.md §6.26-12): グレン(stage-7)専用の新技4つの純関数。
   pickGiantMoveWithGlen, glenScriptApplies, isGlenMoveId, type GlenMoveId, GLEN_NIHIL_CHANT_COUNT, giantStageMoveOfPhase, glenMoveOfPhase,
   GIANT_PHASE_HP_THRESHOLD, glenTriJumpPoints, GLEN_TRIJUMP_COUNT,
+  giantDashTarget, giantDashMaxTravelPx, giantChargeMaxMs,
 } from '../utils/giantScript';
 // v0.25.3027: グレン第二形態の胴体弾(連結パーツからのV字斉射・社長裁定)。台帳と式は描画と共有。
 import {
@@ -23452,13 +23453,17 @@ export const useGameStore = create<GameState>((set, get) => ({
                 };
               }
               case 'dash': {
-                // 狙い点=固定ヘイト対象を挟んだ反対側(距離×2)。距離式は現行不変(6.26-6)。
+                // 狙い点=固定ヘイト対象の先(旧: 挟んだ反対側=距離×2)。
+                // ★2026-12-03(社長指示「ボス系の突進もっと距離ほしい」): 走る距離1.5倍=全長 min(距離×3, 旧の最大距離×1.5)
+                // (giantDashTarget)。速さ(下の g-dash-charge の cs と同じ式)はそのまま。赤い線は aiTarget を読むので自動で追う。
                 // BOT_AND_GHOST.md §2.8 G2.5: 狙い点はpcx/pcyの代わりにヘイト対象の中心を読む。
                 const aim = resolveBossHateAim(enemy, { x: pcx, y: pcy }, summons, gameTime);
+                const gdEnd = giantDashTarget(ecx, ecy, aim.x, aim.y,
+                  giantDashMaxTravelPx(getEnemyBaseSpeed('werewolf') * GIANT_CHARGE_SPEED_MULT * stageMult, WEREWOLF_CHARGE_MAX_MS));
                 return {
                   aiPhase: 'g-dash-windup', aiPhaseUntil: atkUntil(GIANT_DASH_WINDUP_MS),
                   aiFromX: enemy.x, aiFromY: enemy.y,
-                  aiTargetX: 2 * aim.x - ecx, aiTargetY: 2 * aim.y - ecy, aiStartedAt: gameTime,
+                  aiTargetX: gdEnd.x, aiTargetY: gdEnd.y, aiStartedAt: gameTime,
                   hateTarget: aim.side,
                 };
               }
@@ -23488,10 +23493,13 @@ export const useGameStore = create<GameState>((set, get) => ({
           // legごとにヘイト対象を評価し直す(毎フレーム追尾ではなく、legの切り替わり=windup開始点のみ)。
           const beginQuadDash = (index: number): Partial<Enemy> => {
             const aim = resolveBossHateAim(enemy, { x: pcx, y: pcy }, summons, gameTime);
+            // ★2026-12-03: 走る距離1.5倍(giantDashTarget・g-dash と同じ)。三連は M65 の倍率を掛けない速さ(g-quad-charge の cs)で最大距離を出す。
+            const gqEnd = giantDashTarget(ecx, ecy, aim.x, aim.y,
+              giantDashMaxTravelPx(getEnemyBaseSpeed('werewolf') * GIANT_CHARGE_SPEED_MULT, WEREWOLF_CHARGE_MAX_MS));
             return {
               aiPhase: 'g-quad-windup', aiPhaseUntil: atkUntil(GIANT_QUAD_DASH_WINDUP_MS),
               aiFromX: enemy.x, aiFromY: enemy.y,
-              aiTargetX: 2 * aim.x - ecx, aiTargetY: 2 * aim.y - ecy, aiStartedAt: gameTime,
+              aiTargetX: gqEnd.x, aiTargetY: gqEnd.y, aiStartedAt: gameTime,
               gQuadIndex: index, hateTarget: aim.side,
             };
           };
@@ -23814,7 +23822,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             }
             case 'g-dash-windup': {
               if (gameTime >= (enemy.aiPhaseUntil ?? 0)) {
-                return { ...enemy, ...phaseFields, vx: 0, vy: 0, aiPhase: 'g-dash-charge', aiPhaseUntil: atkUntil(WEREWOLF_CHARGE_MAX_MS) };
+                return { ...enemy, ...phaseFields, vx: 0, vy: 0, aiPhase: 'g-dash-charge', aiPhaseUntil: atkUntil(giantChargeMaxMs(WEREWOLF_CHARGE_MAX_MS)) }; // 城ボス専用の打ち切り(2026-12-03・共有定数は不変)
               }
               // 後退り(T8・既存と同じ式)。
               const aim = lockedHateAim();
@@ -24191,7 +24199,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             // ==== M66: stage-4 三連突進→氷の横薙ぎ(quaddash・独自技) ====
             case 'g-quad-windup': {
               if (gameTime >= (enemy.aiPhaseUntil ?? 0)) {
-                return { ...enemy, ...phaseFields, vx: 0, vy: 0, aiPhase: 'g-quad-charge', aiPhaseUntil: atkUntil(WEREWOLF_CHARGE_MAX_MS) };
+                return { ...enemy, ...phaseFields, vx: 0, vy: 0, aiPhase: 'g-quad-charge', aiPhaseUntil: atkUntil(giantChargeMaxMs(WEREWOLF_CHARGE_MAX_MS)) }; // 城ボス専用の打ち切り(2026-12-03・共有定数は不変)
               }
               // 後退り(T8・既存ダッシュと同じ式)。
               // v0.25.3073: ここも一次遅れにする。前の突進の勢いが残ったまま溜めへ入るので、

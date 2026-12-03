@@ -158,6 +158,16 @@ export const thorDashRunCenter = (
   return { x: placed.x + box.width / 2, y: placed.y + box.height / 2 };
 };
 
+/**
+ * トールの突進の終点(溜めの頭でロック・aiTargetX/Y へ入れる)。起点 + (狙い − 起点)× reachMult
+ * =狙いの先まで駆け抜ける(社長指示2026-12-03「ボス系の突進もっと距離ほしい」= 1.5倍)。
+ * 判定(thorDashRunCenter)も赤い線(thorDashArrival / dashStrikeBandEnd)もこの aiTarget から引くので、両方が同じ終点を読む。
+ */
+export const thorDashTarget = (from: Pt, aim: Pt, reachMult: number): Pt => ({
+  x: from.x + (aim.x - from.x) * reachMult,
+  y: from.y + (aim.y - from.y) * reachMult,
+});
+
 /** トールの突進の到達点=斬り抜けの帯の始点(クランプ後の目標の中心)。 */
 export const thorDashArrival = (
   from: Pt, target: Pt, box: { width: number; height: number }, opts: PlayableAreaCtx,

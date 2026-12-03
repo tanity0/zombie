@@ -181,9 +181,10 @@ export const HERO_MOVES: Readonly<Record<HeroMoveKey, HeroMoveSpec>> = {
     steps: [{ shape: { kind: 'circle', radius: 180, atTarget: 360 }, windupMs: 1350, motion: 'leap', motionMs: 450, motionPx: 360, damage: 28, kb: { distPx: 200, ms: 360 } }],
   },
   // 7. 突進: 前脚を掻いていななき → 一直線に駆け抜け、終点で斬る(当たるのは終点の扇だけ)。
+  //    走る距離 520→780・走る時間 450→675(社長指示2026-12-03「ボス系の突進もっと距離ほしい」= 1.5倍・速さはそのまま)。
   charge: {
     key: 'charge', recoverMs: 700,
-    steps: [{ shape: { kind: 'fan', radius: 200, arcDeg: 120, atEnd: true }, windupMs: 900, motion: 'run', motionMs: 450, motionPx: 520, damage: 22 }],
+    steps: [{ shape: { kind: 'fan', radius: 200, arcDeg: 120, atEnd: true }, windupMs: 900, motion: 'run', motionMs: 675, motionPx: 780, damage: 22 }],
   },
   // 8. タックル(一番速い技): 体を沈めて、短く踏み込み、止まった瞬間に正面の帯へ。大きく吹き飛ばす。
   tackle: {

@@ -51,6 +51,36 @@ export const giantZoneForDistance = (distance: number): GiantZone =>
   : distance <= GIANT_RANGE.MID_MAX ? 'mid'
   : 'far';
 
+// ==== 城ボスの突進/三連突進の狙い点(社長指示2026-12-03「ボス系の突進もっと距離ほしい」= 距離1.5倍) ====
+// 旧: 狙い点 = 2·狙い − 中心(狙いを挟んだ反対側・全長=狙いまでの距離×2)。走りは WEREWOLF_CHARGE_MAX_MS(2800・
+// 犬/ハンター/ラボ2型と共有)で打ち切られ、遠い間合いでは**打ち切りの方が先に効いていた**(全速×2.8秒で止まる=
+// 赤い線の終点より手前で止まる)。だから「全長×1.5」と「最大距離×1.5」の両方を掛けて、どの間合いでも走る距離を
+// ちょうど1.5倍にする: 全長 = min(狙いまで×3, 全速×2.8秒×1.5)。最大距離で線を切るので、**赤い線の終点=止まる点**になる。
+/** 全長=狙いまでの距離のこれ倍(旧2)。 */
+export const GIANT_DASH_OVERSHOOT_MULT = 3;
+/** 最大距離(旧の打ち切りで全速で走れた距離)に掛ける倍率。 */
+export const GIANT_DASH_REACH_MULT = 1.5;
+/**
+ * 城ボス専用の打ち切り(生ms・atkUntil に渡す)。旧の打ち切り × 1.5 に、追尾の曲がりと三連の慣性(出だしの乗り・
+ * 折り返し)で遅れる分の余裕を足す=最大距離で切った狙い点まで打ち切りより先に届く。共有の WEREWOLF_CHARGE_MAX_MS は変えない。
+ */
+export const GIANT_CHARGE_MAX_SLACK_MS = 800;
+export const giantChargeMaxMs = (baseMaxMs: number): number =>
+  Math.round(baseMaxMs * GIANT_DASH_REACH_MULT) + GIANT_CHARGE_MAX_SLACK_MS;
+/** 最大距離(px)= 全速(px/s)× 旧の打ち切り(生ms)× 1.5。生msと移動の時計は同じゲームスピードで縮むので打ち消し合う。 */
+export const giantDashMaxTravelPx = (chargeSpeedPxPerS: number, baseMaxMs: number): number =>
+  chargeSpeedPxPerS * (baseMaxMs / 1000) * GIANT_DASH_REACH_MULT;
+/** 狙い点(aiTargetX/Y): 中心 + (狙い − 中心)× 3、ただし長さは maxTravelPx まで。 */
+export const giantDashTarget = (
+  cx: number, cy: number, ax: number, ay: number, maxTravelPx: number,
+): { x: number; y: number } => {
+  const dx = ax - cx, dy = ay - cy;
+  const d = Math.hypot(dx, dy);
+  if (d < 0.001) return { x: cx, y: cy };
+  const len = Math.min(d * GIANT_DASH_OVERSHOOT_MULT, Math.max(0, maxTravelPx));
+  return { x: cx + (dx / d) * len, y: cy + (dy / d) * len };
+};
+
 // フェーズ移行のHP閾値(社長裁定6.26-9 #4で60%のまま据え置き)。
 export const GIANT_PHASE_HP_THRESHOLD = 0.6;
 

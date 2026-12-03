@@ -103,10 +103,20 @@ describe('当たりの形', () => {
   it('突進の当たりは終点の扇だけ(道筋は形に入らない)', () => {
     const r = heroStepShape(HERO_MOVES.charge.steps[0], 0, 0, 1000, 0, 1);
     expect(r.shape.kind).toBe('fan');
-    if (r.shape.kind === 'fan') expect(r.shape.cx).toBeCloseTo(520);
-    // 道の途中(260px)に立っていても当たらない
-    expect(circleHitsHeroShape(260, 0, 20, r.shape)).toBe(false);
-    expect(circleHitsHeroShape(600, 0, 20, r.shape)).toBe(true);
+    if (r.shape.kind === 'fan') expect(r.shape.cx).toBeCloseTo(780);
+    expect(r.endX).toBeCloseTo(780);
+    // 道の途中(390px)に立っていても当たらない
+    expect(circleHitsHeroShape(390, 0, 20, r.shape)).toBe(false);
+    expect(circleHitsHeroShape(900, 0, 20, r.shape)).toBe(true);
+  });
+  it('突進は距離1.5倍・速さは据え置き(社長指示2026-12-03: 旧 520px/450ms)', () => {
+    const c = HERO_MOVES.charge.steps[0];
+    expect(c.motionPx).toBe(520 * 1.5);
+    expect(c.motionMs).toBe(450 * 1.5);
+    expect(c.motionPx / c.motionMs).toBeCloseTo(520 / 450);
+    // タックル・後半の突進は対象外(変えていない)
+    expect(HERO_MOVES.tackle.steps[0].motionPx).toBe(140);
+    expect(HERO_MOVES.leapcharge.steps[1].motionPx).toBe(600);
   });
   it('扇: 縁の外・角度の外は当たらない', () => {
     const a = 0, half = Math.PI / 4;

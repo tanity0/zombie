@@ -1,5 +1,13 @@
 # Development Log
 
+## v0.25.6047 — ボス系の突進の距離を1.5倍(速さは据え置き)【2026-12-03 09:14 JST】
+- 社長: 「ボス系の突進もっと距離ほしい」→ 推薦(6本を1.5倍)に「はい」。実装: Opus 5.5 サブエージェント(worktree・v0.25.6045 基準)、設計チャットが取り込み。
+- ①トールの突進: 狙いの点で止まる → 狙いまでの距離×1.5 まで抜ける(`thorDashTarget`・dashTelegraph.ts)。moveMs 177 → 265。斬り抜けの帯も新しい到達点から。②トールの一閃: range 310 → 465・dashMs 280 → 420。③ミーミル/ヨルムンガンド/スカジ: dash.ms 700 → 1050(止まり際の減速は不変)。④馬乗り(賞金首・近接): reach 420 → 630・maxMs 2800 → 4200。**突進を選ぶ間合いは `pickReach: 420` に分けて据え置き**(reach が選ぶ間合いを兼ねていたため、そのまま伸ばすと遠距離の懲罰狙撃がほぼ出なくなる)。⑤城のボス(突進・三連突進): 全長 = min(距離×3, 旧の最大距離×1.5)(`giantDashTarget`/`giantDashMaxTravelPx`)。城専用の打ち切り 5000ms(共有の `WEREWOLF_CHARGE_MAX_MS` は不変)。**旧来、遠い間合いでは打ち切り(2800ms)が先に効いて赤い線の終点より手前で止まっていた=赤いのに当たらない区間があった**。線を実際に走れる距離で切るので、それも同時に直った(遠い間合いの赤い線は前より短く見える)。⑥変異英雄の突進(charge のみ): motionPx 520 → 780・motionMs 450 → 675。
+- 赤い予告: どれも走る道と同じ aiFrom/aiTarget・定数から引いており、終点と消え切る時刻が追従することをコードとテストで確認(画面は未撮影)。
+- 注意(残る): 一閃・ミーミル系・城の走りには元々「行ける帯」の制限が無い。走りが伸びた分、帯の外や地平線の近くへ出やすくなる(制限を足すと赤い帯と体がずれるので足していない)。実機で気になれば別案件。
+- 検証: typecheck OK / lint エラー0 / 関連テスト 244件緑(固定値テスト `hiddenBossTuning.test.ts`、台帳 `thorNihil.test.ts` を更新)。`thorNihil.test.ts` の台帳の9件の失敗は変更前の HEAD でも同じ(既存)。
+- Files: src/hooks/useGameLoop.ts, src/store/gameStore.ts, src/utils/{dashTelegraph,giantScript,heroScript,hiddenBossScript,bountyScript,bountyTick}.ts(+tests), src/tools/bossmaker/{bountyTuning.ts,hiddenBossTuning.test.ts}, src/utils/{hiddenDashStop,thorNihil}.test.ts, package.json, changelog.ts, DEVELOPMENT_LOG.md
+
 ## v0.25.6046 — 湖の主: カウンター・引きずり出しの後の立ち尽くしを延長/メイルシュトロームは湖の真ん中【2026-12-03 09:05 JST】
 - 社長: 「主、カウンター食らったり引きずり出されたらもう少し立ち尽くして」「メイルシュトロームの時は、湖の真ん中に留まるようにして」。
 - 立ち尽くし(水上の気絶=本体を叩ける間): 突進を弾かれた時 1500 → **2500ms**(`LAKE_LORD_DASH_COUNTER_STUN_MS`)/突き上げを弾かれた時 2000 → **3000ms**(`LAKE_LORD_UPPER_COUNTER_STUN_MS`)/触手を近接で5回叩いて引きずり出した時 5000 → **6500ms**(`LAKE_LORD_TENT_MELEE_SURFACE_MS`・浮上の立ち尽くし `LAKE_LORD_STAND_MS` との連動を切った)。体勢を崩した時(体勢値)の長さは共通の仕組みなので触っていない。

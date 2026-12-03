@@ -174,7 +174,7 @@ import { reportSuppressedError, reportSoftNotice } from '../utils/errorBeacon';
 import { bossCutinPayload, glenForm2CutinPayload } from '../utils/attentionCutin'; // §6.36 ボス出現カットイン(オプトイン呼び出しのみ)
 import { resolveDeferredAttentionFocus, findAttentionTarget, attentionFocusOf, followAttentionFocus, type AttentionTarget } from '../utils/attentionTarget'; // 遅れて出す寄り=控えるのは相手(座標ではない)
 import { clampRectToPlayableArea, type PlayableAreaCtx } from '../world/playableArea';
-import { thorDashRunCenter } from '../utils/dashTelegraph';
+import { thorDashRunCenter, thorDashTarget } from '../utils/dashTelegraph';
 import { TURRET_EXPLOSION_RADIUS, phantomTurretBlastRadius } from '../utils/turretSpec';
 import { clampRectInsideCircle } from '../world/arena'; // v0.25.2589: 囲いの拘束を守護霊にも掛ける(プレイヤーと同じ純関数)
 import { computeWireHopLanding, targetHalfDiagonal } from '../utils/wireHop';
@@ -552,7 +552,7 @@ import {
 // ★入れ子オブジェクトを参照で持つ=画面で動かした値がそのまま毎フレーム効く(スカラーの再exportは不可)。
 import {
   HIDDEN_COMMON_TUNING as HB_C,
-  HIDDEN_DASH_STOP_EXTRA_MS, hiddenDashTravelPx, hiddenDashFullSpeed, hiddenDashRunStep, hiddenDashBackstep,
+  HIDDEN_DASH_STOP_EXTRA_MS, BOSS_CHARGE_REACH_MULT, hiddenDashTravelPx, hiddenDashFullSpeed, hiddenDashRunStep, hiddenDashBackstep,
   HIDDEN_MIMIR_TUNING as HB_MI,
   HIDDEN_JORMUNGAND_TUNING as HB_JO,
   HIDDEN_SKADI_TUNING as HB_SK,
@@ -8582,10 +8582,13 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 } else if (move === 'dash') {
                   // ★新技「突進」(§4・ミゲル型)。溜め→直進→斬り抜け→硬直。予告=赤の流星ライン。
                   // 終点=狙い対象の位置を**溜め開始でロック**(掟W4。ミゲルの beginMiguelDash と同じ)。
+                  // ★2026-12-03(社長指示「ボス系の突進もっと距離ほしい」): 終点は狙いの先まで × BOSS_CHARGE_REACH_MULT(1.5)
+                  // =狙いを駆け抜ける(走る時間 moveMs も × 1.5=速さはそのまま)。赤い線・斬り抜けの帯は aiTarget から引くので自動で追う。
                   patch.bossState = 'thor-dash-windup';
                   patch.bossStateUntil = newGameTime + HB_TH.dash.windup;
                   patch.aiFromX = bcx; patch.aiFromY = bcy;
-                  patch.aiTargetX = aim.x; patch.aiTargetY = aim.y;
+                  const dEnd = thorDashTarget({ x: bcx, y: bcy }, aim, BOSS_CHARGE_REACH_MULT);
+                  patch.aiTargetX = dEnd.x; patch.aiTargetY = dEnd.y;
                 } else if (move === 'tsuki') {
                   patch.bossState = 'tsuki-windup';
                   patch.bossStateUntil = newGameTime + HB_TH.tsuki.windup;

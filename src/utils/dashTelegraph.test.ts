@@ -4,12 +4,12 @@
 import { describe, it, expect } from 'vitest';
 import {
   dashTelegraphPhase, dashRunSpecOf, DASH_RUN_TABLE, dashRunnerFrac, thorDashArrival, thorDashRunCenter,
-  dashStrikeBandEnd, type DashTelegraphInput,
+  dashStrikeBandEnd, thorDashTarget, type DashTelegraphInput,
 } from './dashTelegraph';
 import { meteorPhase } from './telegraphStyle';
 import { airHopEase01 } from './airHop';
 import { dashLineEraseRescale, dashLineStrikeEnd } from './geometry';
-import { HIDDEN_THOR_TUNING as HB_TH } from './hiddenBossScript';
+import { HIDDEN_THOR_TUNING as HB_TH, BOSS_CHARGE_REACH_MULT, HIDDEN_DASH_BOOST } from './hiddenBossScript';
 import { ANGEL_MIGUEL_TUNING as MG_T, ANGEL_URI_TUNING as UR_T } from './angelScript';
 import { isBodySlamNow } from './enemyBite';
 import { TELEGRAPH_DRAW_SOURCES } from './telegraphDrawSources';
@@ -215,5 +215,26 @@ describe('N01 体当たりのみの突進(線だけ)', () => {
   it('走りの州を抜けたら線は無い(中断の型は描画側の灰の残光)', () => {
     expect(dashTelegraphPhase(base({ state: 'other', hasStrike: false })).line).toBeNull();
     expect(dashTelegraphPhase(base({ state: 'other', hasStrike: true })).band).toEqual({ prog: 1, windupOn: false });
+  });
+});
+
+describe('トールの突進・一閃の距離1.5倍(社長指示2026-12-03「ボス系の突進もっと距離ほしい」)', () => {
+  it('終点=起点+(狙い−起点)×1.5(狙いの先まで駆け抜ける)', () => {
+    expect(BOSS_CHARGE_REACH_MULT).toBe(1.5);
+    const from = { x: 100, y: 200 }, aim = { x: 500, y: 260 };
+    const end = thorDashTarget(from, aim, BOSS_CHARGE_REACH_MULT);
+    expect(end.x).toBeCloseTo(700); expect(end.y).toBeCloseTo(290);
+    // 到達点(判定)と赤い線(帯の始点)は同じ終点から引く=狙いの先(クランプが無い広場では終点そのもの)
+    const arr = thorDashArrival(from, end, BOX, OPEN_CTX);
+    expect(arr.x).toBeCloseTo(700); expect(arr.y).toBeCloseTo(290);
+    expect(thorDashRunCenter(from, end, 1, BOX, OPEN_CTX)).toEqual(arr);
+  });
+  it('速さは据え置き(走る時間も1.5倍)', () => {
+    expect(HB_TH.dash.moveMs).toBe(Math.round(230 / HIDDEN_DASH_BOOST * 1.5));
+    // 旧 177ms で d、今 265ms で 1.5d → 速さの差は 1% 未満(丸め)
+    expect(Math.abs((1.5 / HB_TH.dash.moveMs) / (1 / Math.round(230 / HIDDEN_DASH_BOOST)) - 1)).toBeLessThan(0.01);
+    expect(HB_TH.issen.range).toBe(465);
+    expect(HB_TH.issen.dashMs).toBe(420);
+    expect(HB_TH.issen.range / HB_TH.issen.dashMs).toBeCloseTo(310 / 280);
   });
 });

@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   hiddenDashSpeedFactor, hiddenDashRemainFullSpeedMs, HIDDEN_DASH_STOP_MS, HIDDEN_DASH_STOP_EXTRA_MS,
-  HIDDEN_DASH_STOP_END_FACTOR, HIDDEN_COMMON_TUNING, HIDDEN_DASH_BOOST,
+  HIDDEN_DASH_STOP_END_FACTOR, HIDDEN_COMMON_TUNING, HIDDEN_DASH_BOOST, BOSS_CHARGE_REACH_MULT,
   hiddenDashTravelPx, hiddenDashFullSpeed, hiddenDashRunStep, hiddenDashBackstep,
 } from './hiddenBossScript';
 
@@ -19,6 +19,10 @@ describe('突進の止まり際(値と式)', () => {
     expect(HIDDEN_DASH_STOP_EXTRA_MS).toBe(75);
     expect(D.backstepMult).toBe(0.6);
     expect(D.speedMult).toBeCloseTo(4.4 * HIDDEN_DASH_BOOST, 10);
+  });
+  it('距離1.5倍(2026-12-03): 全速の時間 700→1050・速さ倍率はそのまま=射程(赤い線の長さ)も1.5倍', () => {
+    expect(D.ms).toBe(700 * BOSS_CHARGE_REACH_MULT);
+    expect(hiddenDashTravelPx(100, MOVE_SPEED_MULT)).toBeCloseTo(hiddenDashTravelPx(100, MOVE_SPEED_MULT, D.speedMult, 700) * 1.5, 6);
   });
   it('速さの倍率: 残り150ms以上は1・止まる瞬間は0.25・その間は単調に下がる', () => {
     expect(hiddenDashSpeedFactor(500)).toBe(1);

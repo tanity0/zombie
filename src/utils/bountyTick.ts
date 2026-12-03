@@ -1312,9 +1312,9 @@ const tickMelee = (
       beginBmCombo(bctx);
       return;
     }
-    // 突進は「中距離を詰める」役(BM_CHARGE_REACH圏内だけ)。真の遠距離はここで割り込ませず
+    // 突進は「中距離を詰める」役(charge.pickReach 圏内だけ。走る距離 charge.reach とは別=2026-12-03)。真の遠距離はここで割り込ませず
     // farMsを積ませ続ける(=懲罰狙撃が必ず発火する。突進が毎tick先取りしてfarMsの窓を潰さないため)。
-    if (dist <= BM_T.charge.reach && newGameTime >= (bounty.bossNextActionAt ?? 0)) {
+    if (dist <= BM_T.charge.pickReach && newGameTime >= (bounty.bossNextActionAt ?? 0)) {
       Object.assign(patch, HES_TECHNIQUE_PATCH);
       beginBmCharge(bctx);
       return;

@@ -82,7 +82,11 @@ export interface BountyMeleeTuning {
   /** 遠距離にこれだけ居ると懲罰狙撃(§4③「近寄らざるを得ない」)。 */
   farMs: number;
   /** 突進(輸入=werewolf の windup→charge)。 */
-  charge: { windup: number; maxMs: number; speedMult: number; reach: number; recover: number };
+  /**
+   * 突進(輸入=werewolf の windup→charge)。reach=走る距離(狙いの点までの長さ)・pickReach=突進を選ぶ間合い
+   * (2026-12-03 に分けた。reach を1.5倍にしても、突進を選ぶ間合い=懲罰狙撃との棲み分けは変えないため)。
+   */
+  charge: { windup: number; maxMs: number; speedMult: number; reach: number; pickReach: number; recover: number };
   /** ダッシュ後の360度ムチ振り。判定=自分中心の円(鞭の長さ)。 */
   whip360: { windup: number; active: number; radius: number; damage: number };
   /** 3段コンボ(速→速→遅・終端パニッシュ窓)。 */
@@ -110,9 +114,14 @@ export const BOUNTY_MELEE_TUNING: BountyMeleeTuning = {
     // ★gameStore の WEREWOLF_* の複製(このファイルは store を import しない葉)。
     // 一致は bountyScript.test.ts が実体を import して機械検査する。
     windup: 600,      // = WEREWOLF_WINDUP_MS
-    maxMs: 2800,      // = WEREWOLF_CHARGE_MAX_MS
+    maxMs: 4200,      // = WEREWOLF_CHARGE_MAX_MS(2800)× 1.5(2026-12-03・走る距離1.5倍に合わせて打ち切りも1.5倍=減速中でも旧と同じ割合で届く)
     speedMult: 9,     // = WEREWOLF_CHARGE_SPEED_MULT(3) × 3(社長指示v0.25.3473)
-    reach: 420,
+    // 走る距離 420→630(社長指示2026-12-03「ボス系の突進もっと距離ほしい」= 1.5倍・速さはそのまま)。
+    // 走る速さ=歩行(50×2/3)×9×ゲームスピード1.2 ≒ 360px/s → 630px は約1.75秒。移動半減(クリ/重力/氷)の間は約3.5秒かかり
+    // 旧打ち切り2800では届かなくなるので、maxMs も × 1.5(4200)にした(旧420が半減で届いていた条件では今も届く)。
+    reach: 630,
+    // 突進を選ぶ間合いは旧 reach の 420 のまま(これを630へ広げると遠距離の長居=懲罰狙撃の窓を突進が先取りしてしまう)。
+    pickReach: 420,
     recover: withRecoverFloor(700),
   },
   // 社長指示v0.25.3473「ダッシュ後に360度、ムチ振り攻撃。(慣性入れてね)」。判定=自分中心の円(鞭の長さ)。

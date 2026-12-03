@@ -39,7 +39,7 @@ describe('既定値=移設前の実装値(テーブル化で挙動が1つも変�
     const d = BOUNTY_MELEE_TUNING_DEFAULTS;
     expect(d.meleeMax).toBe(130);
     expect(d.farMs).toBe(2000);
-    expect(d.charge).toEqual({ windup: 600, maxMs: 2800, speedMult: 9, reach: 420, recover: 900 });
+    expect(d.charge).toEqual({ windup: 600, maxMs: 4200, speedMult: 9, reach: 630, pickReach: 420, recover: 900 });
     expect(d.whip360).toEqual({ windup: 750, active: 420, radius: 170, damage: 12 });
     expect(d.combo).toEqual({
       range: 130, halfWidth: 28, windup: [900, 500, 900], damage: [14, 14, 20], // 社長指示2026-08-26「900、500、900で」
@@ -88,7 +88,7 @@ describe('輸入技の複製値が本家とズレていない(このファイル
   it('突進=werewolf(gameStore)', () => {
     const c = BOUNTY_MELEE_TUNING_DEFAULTS.charge;
     expect(c.windup).toBe(WEREWOLF_WINDUP_MS);
-    expect(c.maxMs).toBe(WEREWOLF_CHARGE_MAX_MS);
+    expect(c.maxMs).toBe(WEREWOLF_CHARGE_MAX_MS * 1.5); // 2026-12-03: 走る距離1.5倍に合わせて打ち切りも1.5倍
     // 社長指示v0.25.3473「三倍くらいでいいかも」=狼の突進倍率のさらに3倍。
     expect(c.speedMult).toBe(WEREWOLF_CHARGE_SPEED_MULT * 3);
   });
