@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6051', items: ['湖の主の登場の見せ場は、水面を割って全身が現れた瞬間に入る']},
   { version: '0.25.6050', items: ['手触り実験室で、カメラの動きの試しができるようになった。一時停止から城のボスを呼んで試せる。本編には影響しない']},
   { version: '0.25.6049', items: [
     '攻撃を受けると、来た側の画面の縁が赤く染まる',

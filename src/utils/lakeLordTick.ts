@@ -63,6 +63,8 @@ export interface LakeLordTickState {
   upperBlast: PumpkinBlast | null; upperReal: number;
   /** 本体が初めて見えたか(出会いの記録)・カットインを待っているか(待ちの場面の間は出さない・品質監査 A7)。 */
   surfacedOnce: boolean; cutinPending: boolean;
+  /** カットインを出したか(浮上し切った最初の1回だけ)。 */
+  cutinShown: boolean;
   /** 水の演出の時計(gameTime): 次の波紋・突進の粒/航跡・突き上げの泡・メイルシュトロームの泡/湯気/揺れ。 */
   nextRippleAt: number; tentRippleAt: number; dashFxAt: number; dashWakeAt: number; upperFxAt: number; maelFxAcc: number; maelShakeAt: number; maelBubbleAt: number;
   /** 水の柱(splash の縦の粒の列・ms で立ち上げる・段の高さ step・幅 w・1段の粒 n)。 */
@@ -83,11 +85,13 @@ export interface LakeLordTickState {
 export const createLakeLordTickState = (): LakeLordTickState => ({
   activeId: null, nextSurfaceAt: 0, nextSkillAt: 0, surfaceRearm: false, lastSub: null, lastSurf: null, maelReadyAt: 0, pendingSurf: null,
   swimTarget: null, swimCruise: LAKE_LORD_SWIM_CRUISE[0], segRunReal: 0, segDone: false, prevDir: null, prevBody: null,
-  upperBlast: null, upperReal: 0, surfacedOnce: false, cutinPending: false, lastGt: null, surfSeek: false, surfSpot: null, surfSpotFrom: null,
+  upperBlast: null, upperReal: 0, surfacedOnce: false, cutinPending: false, cutinShown: false, lastGt: null, surfSeek: false, surfSpot: null, surfSpotFrom: null,
   nextRippleAt: 0, tentRippleAt: 0, dashFxAt: 0, dashWakeAt: 0, upperFxAt: 0, maelFxAcc: 0, maelShakeAt: 0, maelBubbleAt: 0, columns: [], jetFxAt: 0,
   tentMelee: createLakeTentMelee(), surfDone: Infinity,
 });
 
+/** カットインを出す浮上の量(1=浮上し切った)。 */
+const LAKE_LORD_CUTIN_SURF = 0.97;
 const rand = (lo: number, hi: number): number => lo + Math.random() * (hi - lo);
 /** 体の足元を置いてよい範囲: 地平線から下へ(絵の背丈ぶん=地平線の薄れにかからない・本体を2倍にした時に 280 → 540、8割にした時に 540 → 432)・画面の下端から上へ(画面 px・手前の薄れ110px+余白)。 */
 const LAKE_LORD_VIEW_TOP_PX = 432;
@@ -648,7 +652,10 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
   }
 
   // ---- 本体が初めて見えた(濃さが初めて0を超えた・stun を含む・品質監査 A7)。カットインは待ちの場面の外まで待つ ----
-  if (!s.surfacedOnce && lakeTweenAt(ll.surf, gt) >= 0.05) { s.surfacedOnce = true; s.cutinPending = true; res.firstSeen = true; }
+  if (!s.surfacedOnce && lakeTweenAt(ll.surf, gt) >= 0.05) { s.surfacedOnce = true; res.firstSeen = true; }
+  // カットイン(アテンション)は浮上し切って全身が見えた瞬間(社長指示2026-12-03「水面にどか！っと出てきて全体像が見えた瞬間の方が迫力が出る」)。
+  //   出会いの記録(firstSeen)は従来どおり見え始めた時。浮上し切らずに潜った場合は次に浮上し切った時まで待つ。
+  if (s.surfacedOnce && !s.cutinShown && lakeLordBodyExposed(ll.phase) && lakeTweenAt(ll.surf, gt) >= LAKE_LORD_CUTIN_SURF) { s.cutinShown = true; s.cutinPending = true; }
   if (s.cutinPending && !blocked) { s.cutinPending = false; res.cutin = true; }
 
   // ---- 立っている間の足元の波紋(650〜900msのばらつき) ----
