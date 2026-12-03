@@ -324,13 +324,16 @@ function App({ playingOverlay, bare = false, onExternalStart }: AppProps = {}) {
       // 聴取記録オーバーレイ中はステージBGMを鳴らさない(BGMはEndingScreenのエンディング曲のみ
       // =社長指示2026-08-29「BGMはエンディングのやつで」)。
       if (endingOverlay) { setBgmScene('off'); return; }
+      // 出撃のローディング(LOADING… %)が明けるまでは鳴らさない(社長指示2026-12-03「ローディング全般、終わるまでBGM流さないで」)。
+      // 条件は下の SortieLoadingOverlay を出す条件と同じ。
+      if (isPixiRenderer() && !rendererReady && !loadOverlayTimedOut) { setBgmScene('off'); return; }
       const st = getStage(getSelectedStageId());
       const bgmKey = st?.bgm ?? (st?.theme === 'lab' ? 'lab' : 'default');
       setBgmScene('game', bgmKey);
     }
     else if (gameState === 'menu') setBgmScene('menu');
     else setBgmScene('off');
-  }, [gameState, endingOverlay]);
+  }, [gameState, endingOverlay, rendererReady, loadOverlayTimedOut]);
   
   // retry=ゲームオーバー画面「もう一度プレイ」からの再出撃(社長指示v0.25.2462:
   // リトライは開始時の会話を飛ばす。M7はヘリ演出も無し=咆哮→即ボス)。
@@ -743,7 +746,7 @@ function App({ playingOverlay, bare = false, onExternalStart }: AppProps = {}) {
             if (!shouldPlayOpeningOnLaunch(loadOpeningSeen())) { unlockDanceAudio(); setBgmScene('menu'); return; }
             setBgmScene('off'); unlockDanceAudio(); primeMenuBgm(); setShowOpening(true);
           }}
-          waitForAssets={ensurePreload}                                // 同意後の本物ローディング(完了待ち)
+          waitForAssets={() => { setBgmScene('off'); return ensurePreload(); }} // 同意後の本物ローディング(完了待ち)。読み込みの間は曲を止める(社長指示2026-12-03「ローディング全般、終わるまでBGM流さないで」)=明けてメニューの曲
           onDone={() => setGameState('menu')}                          // 暗転し切ったらセレクトへ
           // タイトル曲は色が乗った直後から(社長指示2026-10-27)。ブラウザがタップ前の音を止めている時は、最初に触れた瞬間に鳴る
           // (attachAudioGestureRecovery)。更新情報の OK でいったん止まり、オープニングの後に流れ直すのは従来どおり。

@@ -1,5 +1,14 @@
 # Development Log
 
+## v0.25.6064 — ローディング中はBGMを流さない【2026-12-03 21:26 JST】
+- 社長指示「ローディング全般、終わるまでBGM流さないで」。
+- 出撃: App の BGM の effect が gameState==='playing' で即ステージ曲を鳴らしていた=出撃の LOADING… %(SortieLoadingOverlay)の間も鳴っていた → オーバーレイを出す条件(Pixi かつ !rendererReady かつ !loadOverlayTimedOut)の間は 'off'。明けたら 'game'。
+- タイトル: START 後の本物ローディング(waitForAssets=ensurePreload)の間もタイトル曲が鳴っていた → 読み込みの開始で 'off'、明けてメニューに入った時に 'menu'(曲は pause なので続きから)。
+- 起動時のローディング(gameState='loading')は元から 'off'。
+- 注: 出撃中にレンダラを作り直す時(rendererReady が一度 false に戻る)も、その間は曲が止まり、明けると続きから鳴る。
+- 変更: src/App.tsx / package.json / changelog.ts
+- 検証: typecheck・lint(既存の警告2件のみ)。曲は pause/再開で位置を保つ(applyBgm)ことをコードで確認。音なので画の確認は無し=実機で確認をお願いする。
+
 ## v0.25.6063 — 見える範囲の固定の試作を縦持ちだけにする【2026-12-03 20:59 JST】
 - 社長報告「duo で横にしてるけど、明らかにカメラ引き過ぎてる」→ アドレスに試作の `?viewframe=1` が残っていた(外したら直った=社長確認)。試作は縦の窓(縦878)を横画面の高さに収めるので、横長では見える縦が 540→878(1.6倍)に広がる。
 - 修正: `getViewFrameParams` は横長(innerWidth > innerHeight)で開いたページでは null=試作を効かせない(横画面の窓の幅は未決のため)。開いた時の向きで1回だけ決める。
