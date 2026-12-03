@@ -10464,7 +10464,7 @@ const applyVampireKillHeal = (get: () => GameState, at: { x: number; y: number }
     kind: 'drain', id: `vamp-drain-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     fromX: at.x, fromY: at.y, createdAt: Date.now(), duration: 620,
   });
-  get().spawnCallout(p.x + p.width / 2, p.y - 20, `+${heal}`, '#f87171');
+  get().spawnCallout(p.x + p.width / 2, p.y - 20, `+${Math.max(1, Math.round(heal))}`, '#f87171');
 };
 
 const applyVampireMeleeHeal = (
@@ -32925,7 +32925,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       id: `fx-callout-${now}-${Math.random().toString(36).slice(2, 6)}`,
       x, y,
       value: 0,
-      text,
+      // 割り切れない数(9.99999999 等)が混じった文言は整数に丸めて出す(社長報告2026-12-03「回復の数字が小数点以下まで出る」の網)。
+      text: text.replace(/\d+\.\d{3,}/g, m => String(Math.round(Number(m)))),
       color,
       scale: opts?.scale ?? 1.9,
       serif: opts?.serif,

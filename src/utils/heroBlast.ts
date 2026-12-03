@@ -152,7 +152,7 @@ export const healHeroForHits = (heroId: string, hits: number, kills: number): vo
   const healed = heroHealAfterHits(cur.health, cur.maxHealth, hits, kills);
   if (healed <= cur.health) return;
   useGameStore.setState(s2 => ({ enemies: s2.enemies.map(en => en.id === heroId ? { ...en, health: healed } : en) }));
-  useGameStore.getState().spawnCallout(cur.x + cur.width / 2, cur.y - 18, `+${healed - cur.health}`, '#e7dccb'); // 英雄の色(骨色)=プレイヤーの回復の緑と分ける
+  useGameStore.getState().spawnCallout(cur.x + cur.width / 2, cur.y - 18, `+${Math.max(1, Math.round(healed - cur.health))}`, '#e7dccb'); // 英雄の色(骨色)=プレイヤーの回復の緑と分ける
 };
 
 /** 英雄の今の技で、だれかに当たったことを英雄に書く(つなぎと休みの判定)。 */

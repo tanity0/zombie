@@ -785,7 +785,10 @@ export class WeatherWetLayer {
     const pf = h.projGrid ?? null, v = h.view;
     const out = pf ? projShapeOutside(pf, p.x, p.y, Math.max(p.rx, p.ry) + 40, 0)
       : (p.x + p.rx < v.left - 40 || p.x - p.rx > v.right + 40 || p.y + p.ry < v.top - 40 || p.y - p.ry > v.bottom + 40);
-    const ha = (pf && h.projFade ? h.projFade(p.x, p.y) : h.horizonAlpha(p.y)) * lk.a;
+    // 濃さは「湖の一番手前(南の端)」と中心の濃い方(2026-12-03 社長報告「主について下へ行くと湖が消える」:
+    // 中心1点で測ると、カメラが南へ下がって中心が地平線の奥へ入った時に、手前は画面に映っているのに湖ごと透明になっていた)。
+    const fadeAt = (yy: number) => (pf && h.projFade ? h.projFade(p.x, yy) : h.horizonAlpha(yy));
+    const ha = Math.max(fadeAt(p.y), fadeAt(p.y + p.ry)) * lk.a;
     if (!out && ha > 0.001) {
       const pv = this.viewFor(p);
       if (pv) {

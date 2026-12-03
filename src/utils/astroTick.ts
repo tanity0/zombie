@@ -420,7 +420,7 @@ const landBouquet = (t: AstroThrowEntry): boolean => {
   const healed = Math.min(p.maxHealth, p.health + heal) - p.health;
   useGameStore.setState(s2 => ({ player: { ...s2.player, health: Math.min(s2.player.maxHealth, s2.player.health + heal) } }));
   // 怪物から花を受け取る=この敵でいちばん奇妙な瞬間。回復アイテムの緑ではなく弔いの花の白、音も低く(クリエイティブ監査#27)。
-  if (healed > 0) st.spawnCallout(pcx, p.y - 14, `+${healed}`, '#f2ece2');
+  if (healed > 0) st.spawnCallout(pcx, p.y - 14, `+${Math.max(1, Math.round(healed))}`, '#f2ece2');
   st.spawnBurst(pcx, pcy - 10, '#f2ece2', 12);
   st.spawnBurst(pcx, pcy - 10, '#7f1d1d', 8);
   playSfx('pickup', 0.9, undefined, 0.6);
