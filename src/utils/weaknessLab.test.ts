@@ -5,7 +5,9 @@ import { GUN_WEAKNESS, GIANTBAT_WEAKNESS_BY_STAGE, gunWeaknessesOf, isGunWeaknes
 import {
   weakHitOf, weakHit, NO_WEAK_HIT, gunWeakKindOfKey, projectileWeakKind, withWeakKind, currentWeakKind, weaknessLabPostureChip,
   WEAK_CHAFF_CRIT_MULT, WEAK_CHAFF_NON_WEAK_DAMAGE_MULT, NON_WEAK_BLOOD_SCALE, WEAK_GHOST_GUN_KEY,
+  isWeaknessActiveFor, isWeaknessActive, WEAKNESS_OFF_STAGE_ID, weakNumberOpts, NON_WEAK_NUMBER_COLOR,
 } from './weaknessLab';
+import { STAGES } from '../data/campaign';
 import { beginPracticeRun, endPracticeRun, practiceSlotByKey, WEAKNESS_LAB_SLOT_KEY, FEEL_LAB_SLOT_KEY, isWeaknessLabRun } from './bossPractice';
 import { CATALOG_GUN_KEYS, catalogCategoryTier, GHOST_GUN_WEAPON_KEY } from './weaponUtils';
 import { attackChip, weaknessPostureChip, POSTURE_ATTACK_PCT } from './postureChip';
@@ -76,14 +78,14 @@ describe('効き目(weakHitOf・純関数)', () => {
     expect(weakHitOf(false, enemy('zombie'), 'stage-1', 'handgun')).toBe(NO_WEAK_HIT);
     expect(weakHitOf(true, enemy('zombie'), 'stage-1', null)).toBe(NO_WEAK_HIT);
   });
-  it('雑魚: 弱点=今のダメージ(×1)・会心の率×1.5・血は今のまま / 弱点でない=ダメージ÷1.5・血は7割', () => {
+  it('雑魚: 弱点=今のダメージ(×1)・会心の率×1.5・血は今のまま / 弱点でない=ダメージ÷1.5・血は5割(§6)', () => {
     const w = weakHitOf(true, enemy('zombie'), 'stage-1', 'handgun');
     expect(w).toMatchObject({ inLab: true, weak: true, posture: false, dmgMult: 1, critMult: WEAK_CHAFF_CRIT_MULT, bloodScale: 1 });
     const n = weakHitOf(true, enemy('zombie'), 'stage-1', 'shotgun');
     expect(n).toMatchObject({ inLab: true, weak: false, dmgMult: WEAK_CHAFF_NON_WEAK_DAMAGE_MULT, critMult: 1, bloodScale: NON_WEAK_BLOOD_SCALE });
     expect(WEAK_CHAFF_CRIT_MULT).toBe(1.5);
     expect(WEAK_CHAFF_NON_WEAK_DAMAGE_MULT).toBeCloseTo(1 / 1.5);
-    expect(NON_WEAK_BLOOD_SCALE).toBe(0.7);
+    expect(NON_WEAK_BLOOD_SCALE).toBe(0.5);
   });
   it('体勢値持ち: ダメージ・会心は変えない(弱点でも弱点でなくても)・血の規則は同じ', () => {
     const w = weakHitOf(true, enemy('pumpkin'), 'stage-1', 'glauncher');
@@ -94,24 +96,39 @@ describe('効き目(weakHitOf・純関数)', () => {
   });
 });
 
-describe('部屋の判定(isWeaknessLabRun 1本)', () => {
-  it('弱点実験室の枠でだけ効く(手触り実験室・枠なしでは今のまま)', () => {
+describe('効く出撃の判定(§6 本編採用=訓練以外の全出撃・isWeaknessActive 1本)', () => {
+  it('訓練(M0)だけ止める・ほかのステージ(本編・EX・枠の出撃先)は効く', () => {
+    expect(STAGES.some(st => st.id === WEAKNESS_OFF_STAGE_ID && st.farBackdrop === 'tutorial')).toBe(true);
+    expect(isWeaknessActiveFor(WEAKNESS_OFF_STAGE_ID)).toBe(false);
+    for (const st of STAGES) if (st.id !== WEAKNESS_OFF_STAGE_ID) expect(isWeaknessActiveFor(st.id), st.id).toBe(true);
+    expect(isWeaknessActiveFor('')).toBe(true);
+  });
+  it('枠なし(本編)・手触り実験室・弱点実験室のどれでも効く。弱点実験室の判定は部屋のまま残る', () => {
     expect(isWeaknessLabRun()).toBe(false);
-    expect(weakHit(enemy('zombie'), 'handgun')).toBe(NO_WEAK_HIT);
+    expect(isWeaknessActive()).toBe(true);
+    expect(weakHit(enemy('zombie'), 'handgun').weak).toBe(true);
+    expect(weakHit(enemy('zombie'), 'shotgun')).toMatchObject({ inLab: true, weak: false, bloodScale: NON_WEAK_BLOOD_SCALE });
+    expect(weakHit(enemy('zombie'), null)).toBe(NO_WEAK_HIT); // 銃・延焼でない当たり(近接・サブ等)は今のまま
     beginPracticeRun(practiceSlotByKey(FEEL_LAB_SLOT_KEY)!, { stageId: 'stage-1', mission: 'revisit', free: false });
     expect(isWeaknessLabRun()).toBe(false);
-    expect(weakHit(enemy('zombie'), 'handgun')).toBe(NO_WEAK_HIT);
+    expect(weakHit(enemy('zombie'), 'handgun').weak).toBe(true);
     endPracticeRun();
     beginPracticeRun(practiceSlotByKey(WEAKNESS_LAB_SLOT_KEY)!, { stageId: 'stage-1', mission: 'revisit', free: false });
     expect(isWeaknessLabRun()).toBe(true);
     expect(practiceSlotByKey(WEAKNESS_LAB_SLOT_KEY)!.stageId).toBe('stage-1');
     expect(weakHit(enemy('zombie'), 'handgun').weak).toBe(true);
   });
-  it('体勢の削り: 部屋の中・包まれた弱点の当たり・体勢値持ちだけ。既存の削りと大きい方', () => {
+  it('数字の印: 弱点=跳ねる・弱点でない=グレー寄り・対象外=何も付けない', () => {
+    expect(weakNumberOpts({ inLab: true, weak: true })).toEqual({ weak: true });
+    expect(weakNumberOpts({ inLab: true, weak: false })).toEqual({ nonWeak: true });
+    expect(weakNumberOpts(NO_WEAK_HIT)).toEqual({});
+    expect(NON_WEAK_NUMBER_COLOR).not.toBe('#fef9c3'); // 普段の数字の色とは別
+  });
+  it('体勢の削り: 包まれた弱点の当たり・体勢値持ちだけ。既存の削りと大きい方', () => {
     const pumpkin = enemy('pumpkin');
     const blast = attackChip('blast');
-    // 部屋の外
-    expect(withWeakKind('glauncher', () => weaknessLabPostureChip(pumpkin, blast, false))).toBe(blast);
+    // 本編(枠なし)でも効く(§6)
+    expect(withWeakKind('glauncher', () => weaknessLabPostureChip(pumpkin, blast, false))).toMatchObject({ pct: 7, noCd: true });
     beginPracticeRun(practiceSlotByKey(WEAKNESS_LAB_SLOT_KEY)!, { stageId: 'stage-1', mission: 'revisit', free: false });
     expect(weaknessLabPostureChip(pumpkin, blast, false)).toBe(blast); // 包まれていない
     expect(withWeakKind('glauncher', () => weaknessLabPostureChip(pumpkin, blast, false))).toMatchObject({ pct: 7, noCd: true, src: 'gun-weakness-glauncher' });

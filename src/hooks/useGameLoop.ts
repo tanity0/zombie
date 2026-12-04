@@ -167,7 +167,7 @@ import { GATE2_BOSS_TYPE_BY_STAGE } from '../config/gateBoss';
 // 狙っている時だけこの判定が nospawn を上書きする。
 import { practiceWantsCastleBoss, practiceForces, isPracticeRun, practiceWantsGlenForm2, practiceBossType } from '../utils/bossPractice';
 import { feelLabTick } from '../utils/feelLabTick'; // FEEL_LAB
-import { weakHit, withWeakKind, projectileWeakKind, gunWeakKindOfKey, isWeaknessLabRun } from '../utils/weaknessLab'; // WEAKNESS_LAB 弱点実験室(research/GUN_WEAKNESS.md §5)
+import { weakHit, withWeakKind, projectileWeakKind, gunWeakKindOfKey, isWeaknessActive, weakNumberOpts } from '../utils/weaknessLab'; // WEAKNESS_LAB 弱点(research/GUN_WEAKNESS.md §5・§6 本編採用=訓練以外の全出撃)
 import { weaknessLabTick } from '../utils/weaknessLabTick'; // WEAKNESS_LAB
 import { battleCameraTick } from '../utils/battleCameraTick'; // 戦闘カメラの合図(漂い/見せ場/ピント送り・描画だけ)
 import { hitFeelTick } from '../utils/hitFeelTick'; // 手触りの本編採用分(全体停止・先行ダック)
@@ -16297,12 +16297,12 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             if (dist > exRadius) continue;
             if (glWalls.length > 0 && segmentBlocked(sx, sy, ex, ey, glWalls)) continue; // 壁越し不可
             const falloff = 1 - dist / exRadius;
-            const shellWeakKind = isWeaknessLabRun() ? projectileWeakKind(shell) : null; // WEAKNESS_LAB: 転がり弾の爆風=グレネードガンの当たり
+            const shellWeakKind = isWeaknessActive() ? projectileWeakKind(shell) : null; // WEAKNESS_LAB: 転がり弾の爆風=グレネードガンの当たり
             const shellWeak = weakHit(splashEnemy, shellWeakKind);
             const splashDamage = Math.max(1, Math.round(splashBase * (0.55 + falloff * 0.45) * shellWeak.dmgMult * wsSplashMult(shellGunKey, splashEnemy)));
             const splashKilled = withWeakKind(shellWeak.inLab ? shellWeakKind : null, () => withMastery(shellMk, () => damageEnemy(splashEnemy.id, splashDamage, true), { mult: shellMm })); // 爆発=ボス系には非致死
             glHitCount += 1;
-            spawnDamageNumber(ex, splashEnemy.y, splashDamage, false, { enemyId: splashEnemy.id, ...(shellWeak.weak ? { weak: true } : {}) });
+            spawnDamageNumber(ex, splashEnemy.y, splashDamage, false, { enemyId: splashEnemy.id, ...weakNumberOpts(shellWeak) });
             spawnBurst(ex, ey, '#b91c1c', 4);
             if (splashKilled) {
               playEnemyDeath();
@@ -16694,7 +16694,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // 倍率: 守護霊=主語(疑似Player)の記録の値を mk で引く(主語が消えて本人へ落ちたら1)・本人=焼き値。貯めるのは beamMk。
           const beamMm = ownerGhostId !== undefined ? guardianMasteryMult(hitActor, mk) : masteryMultOf(hitActor, beamMk);
           // WEAKNESS_LAB(research/GUN_WEAKNESS.md §4-4): 銃の光線の脈(アイレーザー=ライフル・火炎放射器=ショットガン・氷槍の床=ライフル。守護霊の分も mk は銃のキー)。金環(サブ)は対象外。
-          const beamWeakKind = isGunBeam && isWeaknessLabRun() ? gunWeakKindOfKey(mk) : null;
+          const beamWeakKind = isGunBeam && isWeaknessActive() ? gunWeakKindOfKey(mk) : null;
           // 武器の熟練度スキル(research/WEAPON_SKILLS.md §3): 本人の銃の光線/扇(アイレーザー・火炎放射器・氷槍の床)だけ。威力アップは pulseDamage(gunShotBaseDamage)に入り済み。
           const beamGunKey = ownerGhostId === undefined && isGunBeam ? gunMasteryKeyOfWeaponKey(mk) : undefined;
           for (const e of hits) {
@@ -16719,7 +16719,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 addShotHit(pulseRecoil, e.id, ex - recoilFrom.x, ey - recoilFrom.y, cur.lastHitDmg, true);
               }
             }
-            spawnDamageNumber(ex, e.y, dmg, false, { enemyId: e.id, ...(bWeak.weak ? { weak: true } : {}) });
+            spawnDamageNumber(ex, e.y, dmg, false, { enemyId: e.id, ...weakNumberOpts(bWeak) });
             spawnBurst(ex, ey, burstColor, 3);
             if (killed) {
               playEnemyDeath();
@@ -16857,11 +16857,11 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 if (rDist > exRadius) continue;
                 if (rWalls.length > 0 && segmentBlocked(rcx, rcy, rex, rey, rWalls)) continue;
                 const rFalloff = 1 - rDist / exRadius;
-                const rWeakKind = isWeaknessLabRun() ? projectileWeakKind(rp) : null; // WEAKNESS_LAB: ロケットの壁での爆風=グレネードガンの当たり
+                const rWeakKind = isWeaknessActive() ? projectileWeakKind(rp) : null; // WEAKNESS_LAB: ロケットの壁での爆風=グレネードガンの当たり
                 const rWeak = weakHit(rEnemy, rWeakKind);
                 const rDmg = Math.max(1, Math.round(splashBase * (0.55 + rFalloff * 0.45) * rWeak.dmgMult * wsSplashMult(gunMasteryKeyOfWeaponKey(rMk), rEnemy)));
                 const rKilled = withWeakKind(rWeak.inLab ? rWeakKind : null, () => withMastery(rMk, () => damageEnemy(rEnemy.id, rDmg, true), { mult: rMm }));
-                spawnDamageNumber(rex, rEnemy.y, rDmg, false, { enemyId: rEnemy.id, ...(rWeak.weak ? { weak: true } : {}) });
+                spawnDamageNumber(rex, rEnemy.y, rDmg, false, { enemyId: rEnemy.id, ...weakNumberOpts(rWeak) });
                 spawnBurst(rex, rey, '#b91c1c', 4);
                 if (rKilled) {
                   playEnemyDeath();
@@ -16975,7 +16975,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                     // ★体勢(research/dps-sim/POSTURE_SPEC.md §3): シグナルランチャーは台帳の10%(爆発の一律1ではなく)。クリティカル中は最低1=10のまま。
                     const sKilled = withWeakKind(sWeak.inLab ? 'glauncher' : null, () => withMastery(SIGNAL_WEAPON_KEY, () => damageEnemy(sgEnemy.id, sDmg, true, false, false, 'other', 'player', 'heavy', SIGNAL_POSTURE_MULT, null, undefined, undefined,
                       { chip: attackChip('signal-launcher') }))); // 熟練度: シグナルランチャー(武器ごと。倍率は撃った時の strike.damage に掛け済み)
-                    spawnDamageNumber(sex, sgEnemy.y, sDmg, false, { enemyId: sgEnemy.id, ...(sWeak.weak ? { weak: true } : {}) });
+                    spawnDamageNumber(sex, sgEnemy.y, sDmg, false, { enemyId: sgEnemy.id, ...weakNumberOpts(sWeak) });
                     spawnBurst(sex, sey, '#b91c1c', 4);
                     if (sKilled) {
                       playEnemyDeath();
@@ -17701,7 +17701,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             : critEffective;
           // WEAKNESS_LAB 弱点実験室(research/GUN_WEAKNESS.md §4-3/§4-4): この弾の銃の種類(本人の銃=熟練度のキー・PHILL・守護霊の銃=ghostFiredGunKey)と効き目。
           // 部屋の外は projWeak=NO_WEAK_HIT(倍率1)=今のまま。雑魚の弱点は会心の率×1.5(抽選のここで)・弱点でない雑魚はダメージ÷1.5(下の dmg)。
-          const projWeakKind = isWeaknessLabRun()
+          const projWeakKind = isWeaknessActive()
             ? projectileWeakKind(projectile, projectile?.weaponKey === GHOST_GUN_WEAPON_KEY
               ? ghostFiredGunKey(ghostBuildFor(collisionState.summons.find(s => s.kind === 'ghost-ally'), collisionState.player)?.gun?.key)
               : undefined)
@@ -18002,7 +18002,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             useGameStore.getState().spawnGlow(ox, oy, 20, 'rgba(251,146,60,', 150); // 根元の小グロー(プール済み=安い)
             // 血飛沫(OP射撃シーンと同素材・3コマ100msずつ)。火の破裂と完全に同じ出口点(ox,oy)・
             // 同じ角度で噴く(社長指示v0.25.2024)。サイズは敵幅×4.0(最低96px・v0.25.2025でさらに2倍)。
-            useGameStore.getState().spawnBlood(ox, oy, ang, Math.max(96, (hitIsCrawler ? 165 : enemyForFx.width) * 4.0), { flash: HIT_BLINK_TYPES.has(enemyForFx.type), ...(projWeak.bloodScale !== 1 ? { scale: projWeak.bloodScale } : {}) }); // 点滅(ゾンビの試し・2026-10-16)。WEAKNESS_LAB: 弱点でない銃の当たり=量も飛ぶ距離も7割
+            useGameStore.getState().spawnBlood(ox, oy, ang, Math.max(96, (hitIsCrawler ? 165 : enemyForFx.width) * 4.0), { flash: HIT_BLINK_TYPES.has(enemyForFx.type), ...(projWeak.bloodScale !== 1 ? { scale: projWeak.bloodScale } : {}) }); // 点滅(ゾンビの試し・2026-10-16)。WEAKNESS_LAB: 弱点でない銃の当たり=量も飛ぶ距離も5割(§6)
           }
           // NPCセリフ9: 護衛弾(weaponKey='escort')が敵を倒したら、撃破地点に最も近い護衛が反応(低頻度・CD)。
           if (enemyKilled && projectile?.weaponKey === 'escort' && enemyForFx) {
@@ -18088,7 +18088,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               const acWeak = weakHit(acEnemy, projWeakKind); // WEAKNESS_LAB: 爆風も同じ銃の当たり(倍率は直撃の dmg を割り戻してから敵ごとに)
               const acDmg = Math.max(1, Math.round(dmg / projWeak.dmgMult / wsHitMult * acWeak.dmgMult * wsSplashMult(wsGunKey, acEnemy))); // 武器の熟練度スキル: 直撃の相手の倍率は割り戻し、敵ごとに掛け直す
               const acKilled = withWeakKind(acWeak.inLab ? projWeakKind : null, () => withMastery(shotMk, () => damageEnemy(acEnemy.id, acDmg, true, false, false, 'other', 'player', null, 1, null, undefined, undefined, isEscortShot ? { skip: true } : undefined), { mult: shotMm })); // ★体勢: 護衛の弾の爆風=0(守護霊の弾の爆風は本人と同じ1%) // 熟練度: 直撃と同じ弾のキー(倍率は dmg に掛け済み)
-              spawnDamageNumber(ax, acEnemy.y, acDmg, false, { enemyId: acEnemy.id, ...(acWeak.weak ? { weak: true } : {}) });
+              spawnDamageNumber(ax, acEnemy.y, acDmg, false, { enemyId: acEnemy.id, ...weakNumberOpts(acWeak) });
               spawnBurst(ax, ay, '#b91c1c', 4);
               if (acKilled) {
                 playEnemyDeath();
@@ -18151,7 +18151,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               const splashDamage = Math.max(1, Math.round(splashBase * (0.55 + falloff * 0.45) * glWeak.dmgMult * wsSplashMult(wsGunKey, splashEnemy)));
               const splashKilled = withWeakKind(glWeak.inLab ? projWeakKind : null, () => withMastery(shotMk, () => damageEnemy(splashEnemy.id, splashDamage, true, false, false, 'other', 'player', null, 1, null, undefined, undefined, isEscortShot ? { skip: true } : undefined), { mult: shotMm })); // 爆発=ボス系には非致死。熟練度: 同じ弾のキー(倍率は dmg に掛け済み)。★体勢: 護衛の弾の爆風=0(守護霊の弾の爆風は本人と同じ1%)
               glHitCount += 1;
-              spawnDamageNumber(sx, splashEnemy.y, splashDamage, hitCrit, { enemyId: splashEnemy.id, ...(glWeak.weak ? { weak: true } : {}) });
+              spawnDamageNumber(sx, splashEnemy.y, splashDamage, hitCrit, { enemyId: splashEnemy.id, ...weakNumberOpts(glWeak) });
               spawnBurst(sx, sy, '#b91c1c', hitCrit ? 7 : 4);
               if (splashKilled) {
                 playEnemyDeath();
@@ -18216,7 +18216,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               const splashDamage = Math.max(1, Math.round(splashBase * (0.55 + falloff * 0.45) * exWeak.dmgMult));
               const splashKilled = withWeakKind(exWeak.inLab ? projWeakKind : null, () => withMastery(shotMk, () => damageEnemy(splashEnemy.id, splashDamage, true, false, false, 'other', 'player', null, 1, null, undefined, undefined, isEscortShot ? { skip: true } : undefined), { mult: shotMm })); // 爆発=ボス系には非致死。熟練度: 同じ弾のキー(倍率は dmg に掛け済み)。★体勢: 護衛の弾の爆風=0(守護霊の弾の爆風は本人と同じ1%)
               exHitCount += 1;
-              spawnDamageNumber(sx, splashEnemy.y, splashDamage, false, { enemyId: splashEnemy.id, ...(exWeak.weak ? { weak: true } : {}) });
+              spawnDamageNumber(sx, splashEnemy.y, splashDamage, false, { enemyId: splashEnemy.id, ...weakNumberOpts(exWeak) });
               if (splashKilled) {
                 playEnemyDeath();
                 useGameStore.getState().dropEnemyCurrency(splashEnemy, sx, sy);
@@ -18443,7 +18443,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               hitIsCrawler ? hitPt.x : enemyForFx.x + enemyForFx.width / 2,
               hitIsCrawler ? hitPt.y : enemyForFx.y, // 変異塊は当たった高さ(数字の置き場所は store が縁の内側へ寄せる)
               dmg,
-              !!projectile?.reflected || hitCrit, { enemyId: enemyForFx.id, ...(projWeak.weak ? { weak: true } : {}) }); // WEAKNESS_LAB: 弱点の数字=跳ねる
+              !!projectile?.reflected || hitCrit, { enemyId: enemyForFx.id, ...weakNumberOpts(projWeak) }); // WEAKNESS_LAB: 弱点の数字=跳ねる
           }
           // Light knockback on every connecting bullet — staggers normal
           // enemies along the shot line. Heavies/bosses are immovable so they

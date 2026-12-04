@@ -621,7 +621,7 @@ import { stunnedMeleeOutcome, usesBossStunnedMelee, ELITE_MELEE_STUN_MULT, resol
 // 案山子(変異体対策室の練習枠): 体力を減らす合流点はこの1本を通す=案山子だけ倒れない(utils/scarecrow.ts)。
 import { enemyHealthAfterHit, isScarecrow, survivesEnemySweeps } from '../utils/scarecrow';
 import { feelLabIncomingDamage, feelLabNoteHurt, feelLabMeleeMul, isFeelLabRun } from '../utils/feelLabRuntime'; // FEEL_LAB 手触り実験室
-import { weakHit, withWeakKind, weaknessLabPostureChip, WEAK_NUMBER_OUTLINE } from '../utils/weaknessLab'; // WEAKNESS_LAB 弱点実験室(research/GUN_WEAKNESS.md §5)
+import { weakHit, withWeakKind, weaknessLabPostureChip, weakNumberOpts, WEAK_NUMBER_OUTLINE, NON_WEAK_NUMBER_COLOR } from '../utils/weaknessLab'; // WEAKNESS_LAB 弱点実験室(research/GUN_WEAKNESS.md §5)
 import { WEAK_NUMBER_BOUNCE, weakNumberScale, weakNumberJitter, weakNumberStaggerY } from '../utils/weakNumberBounce'; // WEAKNESS_LAB
 // WEAKNESS_LAB: 同じ敵に続けて出た弱点の数字を縦にずらすための数え(敵のid → 何番目・最後に出た時刻)。見た目だけ。
 const weakNumberStaggerByEnemy = new Map<string | number, { n: number; at: number }>();
@@ -13605,7 +13605,7 @@ interface GameState {
   spawnBlood: (x: number, y: number, angle: number, len: number, opts?: { flash?: boolean; scale?: number }) => void; // opts.scale=量と飛ぶ距離の割合(WEAKNESS_LAB の弱点でない銃の当たり=0.7・未指定=1) // 銃弾ヒット時、背中側へ血飛沫。opts.flash=点滅(ゾンビの試し・2026-10-16)
   spawnMeleeBlood: (ex: number, ey: number, size?: number, opts?: { flash?: boolean }) => void; // 近接ヒット時、敵からプレイヤーへ向かって飛ぶ血飛沫。opts.flash=点滅(ゾンビの試し)
   spawnBloodDrip: (body: DripBody, bodyVx: number, bodyVy: number, moveFrac: number) => void; // B10 血の覚醒: 体から滴る血の粒(1〜2個・血粒子のキャップを共有。出どころ/初速は utils/bloodDrip・足の線で止まる)
-  spawnDamageNumber: (x: number, y: number, value: number, crit?: boolean, opts?: { scanMarked?: boolean; enemyId?: string; swingRamp?: number; weak?: boolean }) => void; // weak=WEAKNESS_LAB 弱点で当たった数字(色・大きさ・跳ねる動き。値は呼び手が掛け済み) // swingRamp=大車輪の上がりの倍率(数字の色・大きさだけ・値は呼び手が掛け済み) // research/NEW_GUNS.md §4: opts.scanMarked=呼び手が印の倍率を掛け済み(true)/掛からない(false)と明示。opts.enemyId=直前の damageEnemy のその敵への印の倍率を数字に掛ける
+  spawnDamageNumber: (x: number, y: number, value: number, crit?: boolean, opts?: { scanMarked?: boolean; enemyId?: string; swingRamp?: number; weak?: boolean; nonWeak?: boolean }) => void; // weak=WEAKNESS_LAB 弱点で当たった数字(色・大きさ・跳ねる動き。値は呼び手が掛け済み) // nonWeak=弱点の対象の当たりで弱点でない数字(色を少しグレー寄り・research/GUN_WEAKNESS.md §6) // swingRamp=大車輪の上がりの倍率(数字の色・大きさだけ・値は呼び手が掛け済み) // research/NEW_GUNS.md §4: opts.scanMarked=呼び手が印の倍率を掛け済み(true)/掛からない(false)と明示。opts.enemyId=直前の damageEnemy のその敵への印の倍率を数字に掛ける
   spawnAmmoNumber: (x: number, y: number, amount: number) => void;
   spawnCallout: (x: number, y: number, text: string, color: string, opts?: { scale?: number; serif?: boolean; bg?: number; holdMs?: number; duration?: number }) => void;
   // カウンター成立のガラスの砕け(社長支給2026-10-01)。x/y=カウンターした地点(counterClashPoint)。
@@ -17821,7 +17821,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       const burnWeak = weakHit(burnTarget, 'burn');
       const burnDmg = h.dmg * burnWeak.dmgMult;
       withWeakKind(burnWeak.inLab ? 'burn' : null, () => withMastery(h.mk, () => get().damageEnemy(h.id, burnDmg, false, false, false, 'dot', h.byGhost ? 'ghost' : undefined, null, 1, null, undefined, undefined, burnChip ? { chip: burnChip } : undefined), h.mm !== undefined ? { mult: h.mm } : undefined)); // 持続ダメージ=シェイク対象外(社長指示2026-09-13)
-      get().spawnDamageNumber(h.x, h.y, burnDmg, false, { enemyId: h.id, ...(burnWeak.weak ? { weak: true } : {}) });
+      get().spawnDamageNumber(h.x, h.y, burnDmg, false, { enemyId: h.id, ...weakNumberOpts(burnWeak) });
     }
   },
 
@@ -33144,7 +33144,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       ...(hitE ? { footX: hitE.x + hitE.width / 2, footY: hitE.y + hitE.height } : {}), // 描画の付け根だけ(?proj=1・§3-7e)
       value: Math.max(1, Math.ceil(value)), // 表示ダメージは切り上げ(社長指示・最低1)。内部の実ダメージは丸めない
       // 印: 白い芯(会心なら金のまま)+燐光の縁取り・1.5倍・出だし80msで1.8倍から縮む(research/NEW_GUNS.md §4)。
-      color: crit ? '#fbbf24' : (flash ? '#fde68a' : (scanMarked ? '#ffffff' : '#fef9c3')),
+      // 弱点でない銃・延焼の当たり(opts.nonWeak・research/GUN_WEAKNESS.md §6)は普段の白を少しグレー寄りに。会心の金・光る1発・印はそのまま。
+      color: crit ? '#fbbf24' : (flash ? '#fde68a' : (scanMarked ? '#ffffff' : (opts?.nonWeak === true ? NON_WEAK_NUMBER_COLOR : '#fef9c3'))),
       ...(flash ? { scale: 1.4, flash: true } : (scanMarked ? { scale: 1.5, outline: SCAN_MARK_NUMBER_OUTLINE, popFrom: 1.8 / 1.5, popMs: 80 } : {})),
       // ★大車輪の上がり: 倍率に合わせて色と大きさを段々強く(上限は橙の芯+淡い金の縁)。印の数字はそのまま(印の読みを優先)。会心の金は上限まで残す。
       ...(rampFx && !scanMarked ? {

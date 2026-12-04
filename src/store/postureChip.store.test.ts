@@ -151,7 +151,8 @@ describe('指摘1: 継続ダメージの1%は燃焼の口だけ', () => {
 });
 
 describe('指摘2: 新しい銃(衛星弾の接触)はプレイヤー本人の銃弾と同じ', () => {
-  const runSatellite = async (crit: boolean): Promise<number> => {
+  // 的は衛星弾(ショットガン)が弱点でない体勢値持ち(ミーミル=ライフルだけ)。弱点の削り(research/GUN_WEAKNESS.md §6=本編でも効く)と混ぜないため。
+  const runSatellite = async (crit: boolean, target: EnemyType = 'mimir'): Promise<number> => {
     const { createWeapon } = await import('../utils/weaponUtils');
     const { SATELLITE_WEAPON_KEY, SAT_ORBIT_RADIUS_PX } = await import('../utils/satelliteOrbit');
     const { tickNewGuns, resetNewGunsTick } = await import('../utils/newGunsTick');
@@ -160,7 +161,7 @@ describe('指摘2: 新しい銃(衛星弾の接触)はプレイヤー本人の�
     useGameStore.setState(st => ({ player: { ...st.player, weapons: [sat, ...st.player.weapons.filter(w => w.isMelee)], activeWeaponId: sat.id } }));
     const p = useGameStore.getState().player;
     // 衛星の軌道(足元を中心に半径 SAT_ORBIT_RADIUS_PX の楕円)にかかる位置へ大きい的を置く。
-    const e = put('thor', {}, 0);
+    const e = put(target, {}, 0);
     e.x = p.x + p.width / 2 - e.width / 2 + SAT_ORBIT_RADIUS_PX; e.y = p.y + p.height - e.height / 2;
     e.width = 80; e.height = 80;
     useGameStore.setState({ enemies: [{ ...e, ...(crit ? { bossSlowUntil: useGameStore.getState().gameTime + 1e9 } : {}) }] });
@@ -176,6 +177,7 @@ describe('指摘2: 新しい銃(衛星弾の接触)はプレイヤー本人の�
   };
   it('普段は0', async () => { expect(await runSatellite(false)).toBe(0); });
   it('クリティカル中は1', async () => { expect(await runSatellite(true)).toBe(1); });
+  it('弱点(トール=ショットガン)なら普段でも弱点の削り1(§6 本編採用)', async () => { expect(await runSatellite(false, 'thor')).toBe(1); });
 });
 
 describe('指摘3: parryLocal の弾き(矢の雨・宇宙飛行士の投げ物・墓石)は持ち主の体勢を削る', () => {

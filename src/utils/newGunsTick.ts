@@ -12,7 +12,7 @@
 import { isEnemyBurningForSkill, isEnemySlowedForSkill, weaponSkillOf, wsHitDamageMult, wsWeakHit } from './weaponSkills'; // 武器の熟練度スキル
 import { isBossPostureBroken } from './bossPosture';
 import { brawlerAirborne } from './brawlerCombo';
-import { weakHit, withWeakKind, gunWeakKindOfKey, isWeaknessLabRun } from './weaknessLab'; // WEAKNESS_LAB 弱点実験室
+import { weakHit, withWeakKind, gunWeakKindOfKey, isWeaknessActive, weakNumberOpts } from './weaknessLab'; // WEAKNESS_LAB 弱点実験室
 import type { Enemy, Player, Projectile } from '../types/game';
 import type { MasteryKey } from '../data/mastery';
 import { masteryMultOf } from './mastery';
@@ -177,10 +177,10 @@ let killCtx: NewGunsKillCtx | null = null;
  * killChainSlowOk=false で連続撃破10体スローを出さない(塊弾の一定間隔の当たり=品質監査#12)。戻り値=数字に出す量。
  */
 // mk = 熟練度のキー(呼び口が持つ=塊弾=glauncher・衛星の接触=shotgun。倍率は呼び口の式で掛け済み=ここでは包むだけ)。
-const hitEnemy = (e: Enemy, dmgIn: number, killChainSlowOk: boolean | undefined, mk: MasteryKey, dirX?: number, dirY?: number, stream = false): { killed: boolean; shown: number; weak: boolean } => {
+const hitEnemy = (e: Enemy, dmgIn: number, killChainSlowOk: boolean | undefined, mk: MasteryKey, dirX?: number, dirY?: number, stream = false): { killed: boolean; shown: number; weak: boolean; inLab: boolean } => {
   const st = useGameStore.getState();
   // WEAKNESS_LAB(research/GUN_WEAKNESS.md §4-4): 塊銃=グレネードガン・呪銃の衛星=ショットガン(銃のキーの頭)。部屋の外は倍率1・包みは null=今のまま。
-  const wKind = isWeaknessLabRun() ? gunWeakKindOfKey(mk) : null;
+  const wKind = isWeaknessActive() ? gunWeakKindOfKey(mk) : null;
   // 武器の熟練度スキル(research/WEAPON_SKILLS.md §3): 弱点特化(グラヴィティガン)は弱点の当たりの返りを上書き、
   // 当たった時の倍率(崩れ狙い・火に油・凍砕・撃ち落とし)はその銃(mk)のスキルだけ。
   const w = wsWeakHit(weakHit(e, wKind), weaponSkillOf(st.player, mk, 'weak-spot'));
@@ -215,7 +215,7 @@ const hitEnemy = (e: Enemy, dmgIn: number, killChainSlowOk: boolean | undefined,
     const k = killCtx ?? { indoor: st.indoorMode, ammoSmart: true, ammoDirector: true, noAmmoRun: false };
     dropGunKillLoot(e, { ...k, player: useGameStore.getState().player, gameTime: st.gameTime, dirX, dirY });
   }
-  return { killed, shown: dmg, weak: w.weak };
+  return { killed, shown: dmg, weak: w.weak, inLab: w.inLab };
 };
 
 export interface NewGunsTickInput {
@@ -331,12 +331,12 @@ const tickBlob = (gameTime: number, dtSec: number, canFire: boolean): void => {
         const e = useGameStore.getState().enemies.find(x => x.id === id);
         if (!e || isCorpse(e)) continue;
         const dmg = Math.max(1, h.blob.tickDamage * outgoingGunMult(p, e, gameTime) * masteryMultOf(p, BLOB_WEAPON_KEY)); // 小数のまま(9.5)。数字はまとめで丸める。熟練度: 塊銃(武器ごと)
-        const { shown, weak } = hitEnemy(e, dmg, false, BLOB_WEAPON_KEY, h.blob.dirX, h.blob.dirY, true);
+        const blobHit = hitEnemy(e, dmg, false, BLOB_WEAPON_KEY, h.blob.dirX, h.blob.dirY, true);
         // 空中の敵への倍率(§16): この数字は敵を名指ししないので、damageEnemy が掛けた倍率をここで読んでまとめに足す(案A)。
-        const v = accumulateBlobNumber(blobNumbers, id, shown * takeAirNumberMult(id), gameTime);
+        const v = accumulateBlobNumber(blobNumbers, id, blobHit.shown * takeAirNumberMult(id), gameTime);
         if (v !== null) {
           const marked = isScanMarked(e, gameTime);
-          useGameStore.getState().spawnDamageNumber(e.x + e.width / 2, e.y, v, false, { scanMarked: marked, ...(weak ? { weak: true } : {}) }); // WEAKNESS_LAB: 弱点の数字=跳ねる
+          useGameStore.getState().spawnDamageNumber(e.x + e.width / 2, e.y, v, false, { scanMarked: marked, ...weakNumberOpts(blobHit) }); // WEAKNESS_LAB: 弱点の数字=跳ねる
         }
       }
     }
@@ -455,7 +455,7 @@ const tickSatellite = (
     if (!live || isCorpse(live)) continue;
     const dmg = Math.max(1, Math.round(contactBase * outgoingGunMult(p, live, gameTime) * masteryMultOf(p, SATELLITE_WEAPON_KEY))); // 熟練度: 衛星の接触=呪銃(武器ごと)
     const satHit = hitEnemy(live, dmg, undefined, SATELLITE_WEAPON_KEY, touching.tx, touching.ty);
-    useGameStore.getState().spawnDamageNumber(ecx, live.y, satHit.shown, false, { enemyId: live.id, ...(satHit.weak ? { weak: true } : {}) }); // WEAKNESS_LAB: 数字は弱点の倍率の後(部屋の外は dmg そのまま)
+    useGameStore.getState().spawnDamageNumber(ecx, live.y, satHit.shown, false, { enemyId: live.id, ...weakNumberOpts(satHit) }); // WEAKNESS_LAB: 数字は弱点の倍率の後(訓練は dmg そのまま)・弱点でない=グレー寄り
     useGameStore.getState().spawnBurst(touching.x, touching.y, '#e8b25a', 4, touching.tx, touching.ty);
   }
   if (satContactAt.size > 64) {
