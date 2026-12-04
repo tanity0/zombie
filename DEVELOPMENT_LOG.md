@@ -1,5 +1,10 @@
 # Development Log
 
+## v0.25.6087 — リザルトの死因: 宿敵化の隣に命名した名前【2026-12-04 15:13 JST】
+- 社長「リザルトの宿敵化について、死因のところ、宿敵化の文字の隣空いてると思うので命名した名前を表示」→ GameOverScreen の KillerLine で「→ 宿敵化」の後に namedFoePromotion.name を出す(この死で宿敵が決まった時だけ・既存の表示の規則は不変)。
+- 確認: typecheck・lint・画(430×932・死因「ビルダー → 宿敵化 Achilles」)。
+- 変更: src/components/GameOverScreen.tsx / package.json / changelog.ts
+
 ## v0.25.6086 — 敵の弱点の銃種: 雑魚のダメージは今の値が弱点の値【2026-12-04 15:01 JST】
 - 社長「いまあるダメージ値を弱点値にしてほしいかも」→ research/GUN_WEAKNESS.md §5-7(弱点=今のダメージ・弱点でない=今の÷1.5・比は定数1つ)。作業中の実装サブエージェントへ伝達済み。
 - 変更: research/GUN_WEAKNESS.md / package.json / changelog.ts(文書のみ)

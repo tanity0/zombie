@@ -234,7 +234,8 @@ const KillerLine: React.FC<{ deathCause: string }> = ({ deathCause }) => {
           <p className="text-[16px] font-semibold leading-tight text-rose-200">
             {type ? name : deathCause}
             {type && promoted && (
-              <span className="type-world ml-1.5 text-amber-300">→ 宿敵化</span>
+              // 宿敵化の隣に、この死で命名した名前(次の出撃から名乗る名)を出す(社長指示2026-12-04)。
+              <span className="type-world ml-1.5 text-amber-300">→ 宿敵化{promo?.name ? <span className="ml-1.5 text-amber-200">{promo.name}</span> : null}</span>
             )}
           </p>
           {type && sub && <p className="mt-0.5 text-[11px] text-rose-200/70">{sub}</p>}
