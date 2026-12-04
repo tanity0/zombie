@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6100', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6099', items: [
     '一時停止で武器スキルの名前を押すと説明が開く',
     '持っているだけで効く武器スキルには小さな輪の印が付く',
