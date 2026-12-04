@@ -6,7 +6,7 @@
 import { useGameStore } from '../store/gameStore';
 import { duckBgmForHit } from '../audio/audioManager';
 import {
-  classifyMainHit, mainHitRank, mainHitstopMs, mainWantsDuck, hitFeelClassOf,
+  classifyMainHit, mainHitRank, mainHitstopMs, mainStopKind, mainWantsDuck, hitFeelClassOf,
   HIT_FEEL_FINISH_PUNCH, HIT_FEEL_DUCK, type MainHitKind, type HitFeelClass,
 } from './hitFeel';
 import { primaryHitMarks } from './hitFeelRuntime';
@@ -35,6 +35,8 @@ export const hitFeelTick = (gameTime: number): void => {
   const now = Date.now();
   const st = useGameStore.getState();
   let best: { kind: MainHitKind; x: number; y: number } | null = null;
+  // 全体停止に使う段(銃の重い当たりは外す=mainStopKind)。ダック・ズームは best のまま。
+  let stopKind: MainHitKind = 'none';
   let counter = false;
   present.clear();
   for (const e of st.enemies) {
@@ -51,6 +53,8 @@ export const hitFeelTick = (gameTime: number): void => {
         if (mark.counter) counter = true;
         const kind = classifyMainHit({ dmg: e.lastHitDmg ?? 0, maxHp: e.maxHealth, killed, cls: prev.cls, counter: mark.counter });
         if (kind !== 'none' && (!best || mainHitRank(kind) > mainHitRank(best.kind))) best = { kind, x: ex, y: ey };
+        const sk = mainStopKind(kind, mark.gun);
+        if (mainHitRank(sk) > mainHitRank(stopKind)) stopKind = sk;
       }
     }
     seen.set(e.id, { lastHit: e.lastHit, dead, maxHp: e.maxHealth, cls: prev?.cls ?? hitFeelClassOf(e), x: ex, y: ey });
@@ -64,6 +68,8 @@ export const hitFeelTick = (gameTime: number): void => {
         if (mark.counter) counter = true;
         const kind = classifyMainHit({ dmg: 0, maxHp: s.maxHp, killed: true, cls: s.cls, counter: mark.counter });
         if (kind !== 'none' && (!best || mainHitRank(kind) > mainHitRank(best.kind))) best = { kind, x: s.x, y: s.y };
+        const sk = mainStopKind(kind, mark.gun);
+        if (mainHitRank(sk) > mainHitRank(stopKind)) stopKind = sk;
       }
       seen.delete(id);
       primaryHitMarks.delete(id);
@@ -71,12 +77,14 @@ export const hitFeelTick = (gameTime: number): void => {
   }
   if (primaryHitMarks.size) for (const [id, m] of primaryHitMarks) if (now - m.at > MARK_TTL_MS) primaryHitMarks.delete(id);
 
-  if (best) {
-    const stopMs = mainHitstopMs(best.kind, now, lastHeavyStopAt);
+  {
+    const stopMs = mainHitstopMs(stopKind, now, lastHeavyStopAt);
     if (stopMs > 0) {
       st.triggerHitstop(stopMs); // 既存の止めと重なったら長い方(triggerHitstop が max を取る)
-      if (best.kind === 'heavy') lastHeavyStopAt = now;
+      if (stopKind === 'heavy') lastHeavyStopAt = now;
     }
+  }
+  if (best) {
     if (best.kind === 'finisher') st.triggerZoom(HIT_FEEL_FINISH_PUNCH.mag, HIT_FEEL_FINISH_PUNCH.ms, HIT_FEEL_FINISH_PUNCH.holdMs, best.x, best.y);
   }
   if (mainWantsDuck(best?.kind ?? 'none', counter, now, lastDuckAt)) {

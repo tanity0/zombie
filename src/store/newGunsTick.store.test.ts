@@ -5,7 +5,7 @@ import { spawnEnemyAt } from '../utils/enemyUtils';
 import { createWeapon } from '../utils/weaponUtils';
 import { tickNewGuns, getNewGunsView, resetNewGunsTick } from '../utils/newGunsTick';
 import { BLOB_WEAPON_KEY, BLOB_TICK_MS, BLOB_LIFE_MS } from '../utils/blobShot';
-import { SATELLITE_WEAPON_KEY, SAT_ADD_MS, SAT_RELEASE_IDLE_MS } from '../utils/satelliteOrbit';
+import { SATELLITE_WEAPON_KEY, SAT_ADD_MS } from '../utils/satelliteOrbit';
 import { SCAN_WEAPON_KEY, SCAN_BEAT_MS, SCAN_SWEEP_MS } from '../utils/scanSensor';
 import type { Enemy } from '../types/game';
 
@@ -89,7 +89,7 @@ describe('§7-1 塊弾', () => {
 });
 
 describe('§7-2 衛星弾', () => {
-  it('動くと溜まり、回っている弾が触れた敵に当たり、止まると近い敵へ誘導つきの弾を放つ', () => {
+  it('動くと溜まり、回っている弾が触れた敵に当たり、指を離すと近い敵へ誘導つきの弾を放つ', () => {
     setupWith(SATELLITE_WEAPON_KEY);
     useGameStore.setState({ enemies: [zombieAt(64, 0, 'touch'), zombieAt(180, 0, 'far')] });
     const hp0 = hpOf('touch');
@@ -97,11 +97,45 @@ describe('§7-2 衛星弾', () => {
     expect(getNewGunsView().orbit?.slots.length).toBe(4);
     expect(hpOf('touch')).toBeLessThan(hp0); // 回っている間も当たる
     expect(useGameStore.getState().projectiles.filter(p => p.weaponKey === SATELLITE_WEAPON_KEY).length).toBe(0);
-    advance(SAT_RELEASE_IDLE_MS + 20, false);
+    advance(16, false); // 離した step で即座に放つ(待ち時間なし)
     const shots = useGameStore.getState().projectiles.filter(p => p.weaponKey === SATELLITE_WEAPON_KEY);
     expect(shots.length).toBe(4);
     expect(shots.every(p => p.homingPellet && p.targetEnemyId !== undefined)).toBe(true);
     expect(getNewGunsView().orbit?.slots.length).toBe(0);
+  });
+  const satCount = () => useGameStore.getState().projectiles.filter(p => p.weaponKey === SATELLITE_WEAPON_KEY).length;
+  const tick = (ms: number, inp: { move: boolean; touch: boolean; click?: boolean }) => {
+    for (let t = 0; t < ms; t += 16) {
+      gt += 16; now += 16;
+      useGameStore.setState({ gameTime: gt });
+      tickNewGuns({ gameTime: gt, dtSec: 0.016, moveInput: inp.move, touchHeld: inp.touch, clickHeld: inp.click ?? false });
+    }
+  };
+  it('スマホ: 指を置いたまま止まっている間は放たず(増えもしない)、指を離した瞬間に放つ(社長指示2026-12-04)', () => {
+    setupWith(SATELLITE_WEAPON_KEY);
+    tick(SAT_ADD_MS * 3 + 20, { move: true, touch: true });
+    expect(getNewGunsView().orbit?.slots.length).toBe(3);
+    tick(1500, { move: false, touch: true }); // 指を置いたまま止まる
+    expect(satCount()).toBe(0);
+    expect(getNewGunsView().orbit?.slots.length).toBe(3);
+    tick(16, { move: false, touch: false }); // 離した
+    expect(satCount()).toBe(3);
+  });
+  it('PC・コントローラー: 移動キーを離しても放たず、主ボタンを押した瞬間に放つ(動きながらでも・押しっぱなしで2度は放たない)', () => {
+    setupWith(SATELLITE_WEAPON_KEY);
+    tick(SAT_ADD_MS * 3 + 20, { move: true, touch: false });
+    tick(1000, { move: false, touch: false }); // キーを離して止まる
+    expect(satCount()).toBe(0);
+    tick(SAT_ADD_MS * 2 + 20, { move: true, touch: false });
+    expect(getNewGunsView().orbit?.slots.length).toBe(5);
+    tick(16, { move: true, touch: false, click: true }); // 歩きながらクリック
+    expect(satCount()).toBe(5);
+    tick(SAT_ADD_MS * 2 + 20, { move: true, touch: false, click: true }); // 押しっぱなしで溜め直し
+    expect(satCount()).toBe(5);
+    tick(16, { move: true, touch: false, click: false });
+    expect(satCount()).toBe(5); // 離しでは放たない
+    tick(16, { move: true, touch: false, click: true });
+    expect(satCount()).toBe(7);
   });
 });
 
@@ -115,7 +149,7 @@ describe('社長決定2026-10-18: 衛星弾は持ち替えても回り続ける'
     const hg = createWeapon('handgun-t1');
     useGameStore.setState(st => ({ player: { ...st.player, weapons: [...st.player.weapons, hg] } }));
   };
-  it('持ち替えている間: 消えない・増えない・触れた敵に当たり続ける・止まっても放たない', () => {
+  it('持ち替えている間: 消えない・増えない・触れた敵に当たり続ける・指を離しても放たない', () => {
     setupTwo();
     advance(SAT_ADD_MS * 3 + 20, true);
     expect(getNewGunsView().orbit?.slots.length).toBe(3);
@@ -125,14 +159,14 @@ describe('社長決定2026-10-18: 衛星弾は持ち替えても回り続ける'
     advance(1500, true); // 動き続けても増えない
     expect(getNewGunsView().orbit?.slots.length).toBe(3);
     expect(hpOf('touch')).toBeLessThan(hp0); // 回っている弾は当たり続ける
-    advance(1000, false); // 持ち替えている間に止まっても放たない
+    advance(1000, false); // 持ち替えている間に指を離しても放たない
     expect(satShots()).toBe(0);
     expect(getNewGunsView().orbit?.slots.length).toBe(3);
     hold(SATELLITE_WEAPON_KEY);
-    advance(SAT_RELEASE_IDLE_MS * 4, false); // 持ち直して止まったまま=「止まった瞬間」ではないので放たない
+    advance(600, false); // 持ち直して離したまま=「離した瞬間」ではないので放たない
     expect(satShots()).toBe(0);
     advance(48, true); // 衛星弾を持って動いて
-    advance(SAT_RELEASE_IDLE_MS + 20, false); // 止まった瞬間に全部放つ
+    advance(16, false); // 離した瞬間に全部放つ
     expect(satShots()).toBe(3);
     expect(getNewGunsView().orbit?.slots.length ?? 0).toBe(0);
   });

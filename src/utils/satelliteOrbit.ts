@@ -1,7 +1,8 @@
 // research/NEW_GUNS.md §3(第4版): 衛星弾(shotgun-t2-satellite)。
 // 動いている間(移動の入力がある時)、350msごとに1つ増えて自分の周り(半径64)を回る。最大8個。
 // 回る速さは毎秒1周から、溜まるほど速くなり最大で毎秒1.6周。回っている弾も触れた敵に当たる
-// (5・敵ごとに400msに1回・弾は消えない)。移動の入力が無くなって0.15秒で全部を放つ:
+// (5・敵ごとに400msに1回・弾は消えない)。スマホは指を離した瞬間、PC・コントローラーは主ボタンを押した瞬間に全部を放つ
+// (社長指示2026-12-04「指を離すと発射に変更」「PCはクリックで発射 コントローラーも」。旧: 移動の入力が無くなって0.15秒):
 // 外向きに飛び出し、すぐ近い敵へ散って向かう(ゆるい誘導・秒速380・射程200・1発6・銃の扱い・会心あり)。
 // 「動いている」に押されて動いている間・近接を振っている間は数えない。弾倉・リロードは無い。
 //
@@ -24,7 +25,6 @@ export const satelliteOrbitPoint = (cx: number, cy: number, a: number, r: number
 });
 export const SAT_REV_PER_SEC_MIN = 1;
 export const SAT_REV_PER_SEC_MAX = 1.6;
-export const SAT_RELEASE_IDLE_MS = 150;
 export const SAT_CONTACT_DAMAGE = 5;
 export const SAT_CONTACT_CD_MS = 400;
 export const SAT_SHOT_DAMAGE = 6;
@@ -59,11 +59,9 @@ export interface SatelliteOrbit {
   angVel: number;
   /** 次の1つまでに溜まった「動いている」時間(ms)。 */
   accumMs: number;
-  /** 移動の入力が無くなってからの時間(ms)。 */
-  idleMs: number;
 }
 
-export const emptySatelliteOrbit = (): SatelliteOrbit => ({ slots: [], angle: 0, angVel: 0, accumMs: 0, idleMs: 0 });
+export const emptySatelliteOrbit = (): SatelliteOrbit => ({ slots: [], angle: 0, angVel: 0, accumMs: 0 });
 
 /** 溜まっている数ごとの目標の回る速さ(周/秒)。1個=毎秒1周、8個=毎秒1.6周(線形)。 */
 export const satelliteTargetRevPerSec = (count: number): number => {
@@ -79,6 +77,11 @@ export interface SatelliteInput {
   held: boolean;
   /** 撃てない状態(刀・攻撃封印等)。溜めも放出もしない(回転だけ続ける)。 */
   locked: boolean;
+  /**
+   * 放つきっかけ(社長指示2026-12-04: スマホ=指を離した瞬間 / PC・コントローラー=主ボタンを押した瞬間)。
+   * true の step で held/locked でなければ即座に全部を放つ。きっかけの検出と、held/locked の間の分の持ち越しは呼び手(newGunsTick)。
+   */
+  released: boolean;
 }
 
 export interface SatelliteStepResult {
@@ -134,11 +137,9 @@ export const stepSatelliteOrbit = (
   const dt = Math.max(0, dtMs);
   let slots = orbit.slots;
   let accumMs = orbit.accumMs;
-  let idleMs = orbit.idleMs;
   let release: SatelliteBulletPose[] | null = null;
   if (!input.locked) {
     if (input.moving) {
-      idleMs = 0;
       if (slots.length < SAT_MAX) {
         accumMs += dt;
         while (accumMs >= SAT_ADD_MS && slots.length < SAT_MAX) {
@@ -150,12 +151,13 @@ export const stepSatelliteOrbit = (
         if (slots.length >= SAT_MAX) accumMs = 0;
       }
     } else if (!input.held) {
-      idleMs += dt;
       accumMs = 0;
-      if (slots.length > 0 && idleMs >= SAT_RELEASE_IDLE_MS) {
-        release = satelliteBulletPoses({ ...orbit, slots }, cx, cy, gameTime);
-        slots = [];
-      }
+    }
+    // 放つ(指を離した/クリックした step)。PC のクリックは動きながらでも放つ。押されている/振っている間(held)は放たない。
+    if (input.released && !input.held && slots.length > 0) {
+      release = satelliteBulletPoses({ ...orbit, slots }, cx, cy, gameTime);
+      slots = [];
+      accumMs = 0;
     }
   }
   // 並びを等間隔へ寄せる(時定数)。
@@ -172,7 +174,7 @@ export const stepSatelliteOrbit = (
   const kw = 1 - Math.exp(-dt / SAT_SPIN_TAU_MS);
   const angVel = orbit.angVel + (targetW - orbit.angVel) * kw;
   const angle = (orbit.angle + angVel * (dt / 1000)) % (Math.PI * 2);
-  return { orbit: { slots, angle, angVel, accumMs, idleMs }, release };
+  return { orbit: { slots, angle, angVel, accumMs }, release };
 };
 
 /**

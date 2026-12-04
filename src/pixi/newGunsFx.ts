@@ -14,7 +14,7 @@ import { getTexture } from './pixiTextures';
 import type { Enemy, Player, Projectile } from '../types/game';
 import { getNewGunsView, type NewGunsEvent } from '../utils/newGunsTick';
 import { BLOB_RADIUS_PX, BLOB_LIFE_MS, BLOB_FADE_MS, blobVisualScale, blobSpeedAt, BLOB_SPEED_PX_PER_SEC, BLOB_SHEET_FRAMES, blobSheetFrame, type BlobShot } from '../utils/blobShot';
-import { SAT_BULLET_RADIUS_PX, SAT_ORBIT_RADIUS_PX, SAT_SPAWN_EASE_MS, SAT_RELEASE_IDLE_MS, SATELLITE_WEAPON_KEY, satelliteOrbitPoint, type SatelliteOrbit } from '../utils/satelliteOrbit';
+import { SAT_BULLET_RADIUS_PX, SAT_ORBIT_RADIUS_PX, SAT_SPAWN_EASE_MS, SATELLITE_WEAPON_KEY, satelliteOrbitPoint, type SatelliteOrbit } from '../utils/satelliteOrbit';
 import {
   SCAN_FAN_HALF_ANGLE_RAD, SCAN_FAN_LENGTH_PX, SCAN_SWEEP_MS, scanFanSweepFrac, scanFanGroundAngle, scanFanScreenPoint, scanBeatPhase, SCAN_BEAT_MS, SCAN_WEAPON_KEY, SCAN_FAN_GROUND_Y_SCALE, isScanMarked, scanStackRemainFrac, scanStacksAt, SCAN_STACK_MAX,
   type ScanFan,
@@ -231,8 +231,6 @@ export class NewGunsFx {
       angVel = orbit.angVel * Math.exp(-ts / TAU_S);
     }
     const spin = Math.min(1, Math.abs(angVel) / (Math.PI * 2 * 1.6));
-    // 放つ直前(入力が無くなってから0.15秒): 芯が明るく、尾が縮む=張り詰めた間。
-    const tension = fadeMs === null && orbit.idleMs > 0 ? clamp01(orbit.idleMs / SAT_RELEASE_IDLE_MS) : 0;
     const dTheta = angVel * 0.024; // 尾の1点ぶんの角度(速く回るほど長い弧)
     const n = orbit.slots.length;
     for (let i = 0; i < n; i++) {
@@ -243,7 +241,7 @@ export class NewGunsFx {
       const a = angle + s.phase;
       const { x, y } = satelliteOrbitPoint(cx, cy, a, rad); // 地面に倒した楕円(判定と同じ関数)
       const tail: { x: number; y: number }[] = [];
-      const tailK = (0.3 + 0.7 * spin) * (1 - 0.65 * tension);
+      const tailK = 0.3 + 0.7 * spin;
       // 尾の弧の長さ: 一番長くても隣の玉までの弧の6割(団子に見えない)。
       const span = Math.sign(dTheta) * Math.min(Math.abs(dTheta * 4 * tailK), (0.6 * Math.PI * 2) / Math.max(1, n));
       for (let k = 1; k <= 6; k++) {
@@ -257,7 +255,7 @@ export class NewGunsFx {
       const pulse = 1 + 0.1 * Math.sin(gameTime / 170 + i * 0.83);
       const fresh = 1 + 0.6 * clamp01(1 - (gameTime - s.bornAt) / 300);
       const r = SAT_BULLET_RADIUS_PX * pulse * depthR * (fadeMs !== null ? life : (0.55 + 0.45 * spawn));
-      this.drawOrb(Math.sin(a) < 0 ? behind : f, x, y, tail, r, pulse * fresh * depthB * (1 + 0.3 * tension), fadeMs !== null ? life : 1);
+      this.drawOrb(Math.sin(a) < 0 ? behind : f, x, y, tail, r, pulse * fresh * depthB, fadeMs !== null ? life : 1);
     }
   }
 

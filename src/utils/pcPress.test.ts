@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('../audio/audioManager', () => ({ playSfx: vi.fn() }));
 import { useGameStore } from '../store/gameStore';
-import { pcPressDown, pcPressUp, resetPcPressForTest, isPcPressing, markPcFlick, pollBrawlerSkaterForTest } from './pcPress';
+import { pcPressDown, pcPressUp, resetPcPressForTest, isPcPressing, markPcFlick, pollSkaterMountForTest } from './pcPress';
 
 // research/PC_SUPPORT.md §11-1: PC の「指」(マウス左・Space/J・パッドA)。タッチの指置き/指離しと同じ行為を呼ぶ。
 describe('PC の指(pcPress)', () => {
@@ -9,13 +9,15 @@ describe('PC の指(pcPress)', () => {
   beforeEach(() => {
     resetPcPressForTest();
     swing = vi.fn(() => true); homing = vi.fn(); mount = vi.fn(); dismount = vi.fn();
-    useGameStore.setState({
+    useGameStore.setState(s => ({
+      player: { ...s.player, skills: ['skater'], skaterRiding: false },
       isPaused: false, touchActive: false, mouseAim: null,
       beginMeleeSwing: swing, fireHoming: homing, mountSkater: mount, dismountSkater: dismount,
       requestStoryReturnPrompt: () => false,
       fireSignalLauncher: vi.fn(), fireRailgunShot: vi.fn(), detonateAlchemyStones: vi.fn(), firePhillShot: vi.fn(),
-    } as never);
+    }) as never);
   });
+  afterEach(() => { resetPcPressForTest(); });
   it('押している間は指が置かれ(touchActive)、離すと近接とホーミングが出る', () => {
     pcPressDown('mouse');
     expect(useGameStore.getState().touchActive).toBe(true);
@@ -49,11 +51,12 @@ describe('PC の指(pcPress)', () => {
     pcPressDown('mouse');
     expect(mount).not.toHaveBeenCalled();
   });
-  it('短く押して離し、すぐもう一度押す=スケボーに乗る', () => {
+  it('短く押して離し、すぐもう一度押しただけではスケボーに乗らない(押したまま移動の入力で乗る=下の「スケボー」)', () => {
     pcPressDown('mouse');
     pcPressUp('mouse', true);
     pcPressDown('mouse');
-    expect(mount).toHaveBeenCalledTimes(1);
+    expect(mount).not.toHaveBeenCalled();
+    pcPressUp('mouse', true);
   });
   it('離した時の順はタッチの指離しと同じ(PHILL→シグナル→レールガン→錬金砲→ホーミング→近接→降車)', () => {
     const order: string[] = [];
@@ -72,12 +75,12 @@ describe('PC の指(pcPress)', () => {
     const base = { x: 100, y: 100, width: 20, height: 20, lastDirection: walked };
     // 近接だけ(銃を構えていない): カーソルが右にあっても向きを書き換えない
     useGameStore.setState({ mouseAim: { x: 400, y: 110 }, camera: { x: 0, y: 0 }, setLastDirection: setDir,
-      rhythm: { active: false }, player: { ...base, weapons: [{ id: 'k', key: 'knife-t1' }], activeWeaponId: 'k' } } as never);
+      rhythm: { active: false }, player: { ...base, skills: [], weapons: [{ id: 'k', key: 'knife-t1' }], activeWeaponId: 'k' } } as never);
     pcPressDown('mouse'); pcPressUp('mouse', true);
     expect(setDir).not.toHaveBeenCalled();
     expect(swing).toHaveBeenCalledTimes(1);
     // PHILL を構えている: カーソルの方へ向く
-    useGameStore.setState({ player: { ...base, weapons: [{ id: 'p', key: 'phill-revolver', category: 'gun' }], activeWeaponId: 'p' } } as never);
+    useGameStore.setState({ player: { ...base, skills: [], weapons: [{ id: 'p', key: 'phill-revolver', category: 'gun' }], activeWeaponId: 'p' } } as never);
     pcPressDown('mouse'); pcPressUp('mouse', true);
     expect(setDir).toHaveBeenCalledTimes(1);
     expect(setDir.mock.calls[0][0].x).toBeGreaterThan(0.99);
@@ -96,14 +99,20 @@ describe('PC の指(pcPress)', () => {
   });
   // 被弾反撃の窓(research/HIT_RETALIATION.md)の中の押し直しはスケボーに乗らない(タッチの VirtualJoystick と同じ・検収監査 A-1)。
   const openWindow = () => { const now = Date.now(); return { fromId: 'e', openedAt: now - 10, closesAt: now + 10_000, stopUntil: now, dirX: 1, dirY: 0 }; };
-  it('反撃の窓が開いている間の押し直しは、2度押しでもスケボーに乗らない', () => {
+  it('反撃の窓が開いている間の押し直しは、2度押しでもスケボーに乗らない(押したまま動かしても)', () => {
+    const t0 = performance.now();
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => t0);
     pcPressDown('mouse');
     pcPressUp('mouse', true);
     useGameStore.setState({ hitRetaliation: openWindow() } as never);
     pcPressDown('mouse');
+    spy.mockImplementation(() => t0 + 1000);
+    useGameStore.setState({ swipeDirection: { x: 1, y: 0 } } as never);
+    pollSkaterMountForTest();
     expect(mount).not.toHaveBeenCalled();
     pcPressUp('mouse', true);
-    useGameStore.setState({ hitRetaliation: null } as never);
+    useGameStore.setState({ hitRetaliation: null, swipeDirection: null } as never);
+    spy.mockRestore();
   });
   it('反撃の窓の間の短い押しは、次の押下の2度押しに数えない', () => {
     useGameStore.setState({ hitRetaliation: openWindow() } as never);
@@ -114,12 +123,20 @@ describe('PC の指(pcPress)', () => {
     expect(mount).not.toHaveBeenCalled();
     pcPressUp('key', true);
   });
-  it('窓が閉じていれば、従来どおり2度押しで乗る', () => {
+  it('窓が閉じていれば、2度押しの2回目を押したまま動かして乗る', () => {
+    const t0 = performance.now();
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => t0);
     useGameStore.setState({ hitRetaliation: null } as never);
     pcPressDown('pad');
     pcPressUp('pad', true);
     pcPressDown('pad');
+    expect(mount).not.toHaveBeenCalled();
+    spy.mockImplementation(() => t0 + 300);
+    useGameStore.setState({ swipeDirection: { x: 1, y: 0 } } as never);
     expect(mount).toHaveBeenCalledTimes(1);
+    pcPressUp('pad', true);
+    useGameStore.setState({ swipeDirection: null } as never);
+    spy.mockRestore();
   });
   // 洋館の再訪: 保存槽の［投与する］が出ている間、主ボタンの離し=投与(攻撃は出さない)。キー・パッドだけでも秘密任務を終えられる。
   it('［投与する］が出ている間は、離すと投与して攻撃は出さない(マウス・キー・パッド共通)', () => {
@@ -161,7 +178,8 @@ describe('PC の指: 錬金術の溜め中', () => {
       beginMeleeSwing: swing, fireHoming: vi.fn(), mountSkater: mount, dismountSkater: vi.fn(),
       requestStoryReturnPrompt: () => false,
       fireSignalLauncher: vi.fn(), fireRailgunShot: vi.fn(), detonateAlchemyStones: vi.fn(), firePhillShot: vi.fn(),
-      player: { ...s.player, alchemyChannelStartedAt: started, alchemyRhythm: newAlchemyRhythm(started) },
+      swipeDirection: null,
+      player: { ...s.player, skills: ['skater'], skaterRiding: false, alchemyChannelStartedAt: started, alchemyRhythm: newAlchemyRhythm(started) },
     }) as never);
   });
   it('到着に合わせた押下はリズムの成功になり、離せば近接も出る', () => {
@@ -171,16 +189,28 @@ describe('PC の指: 錬金術の溜め中', () => {
     pcPressUp('mouse', true);
     expect(swing).toHaveBeenCalledTimes(1);
   });
-  it('溜め中でもスケボーの2度押しは今までどおり数える', () => {
+  it('溜め中でもスケボーの2度押しは今までどおり数える(2回目を押したまま動かして乗る)', () => {
+    const t0 = performance.now();
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => t0);
     pcPressDown('mouse');
     pcPressUp('mouse', true);
     pcPressDown('mouse');
+    spy.mockImplementation(() => t0 + 300);
+    useGameStore.setState({ swipeDirection: { x: 1, y: 0 } } as never);
+    pollSkaterMountForTest();
     expect(mount).toHaveBeenCalledTimes(1);
+    pcPressUp('mouse', true);
+    useGameStore.setState({ swipeDirection: null } as never);
+    spy.mockRestore();
   });
 });
 
-// ★格闘中のスケボー(社長指示2026-11-28「2回目を押しながら移動したら、じゃない?」): 2回目を押した瞬間には乗らず、押したまま移動の入力で乗る。
-describe('PC の指: 格闘中のスケボー', () => {
+// ★スケボー(社長指示2026-11-28 格闘中 → 2026-12-04 全員「移動開始してから乗る」): 2回目を押した瞬間には乗らず、押したまま移動の入力で乗る。
+// 格闘でも、格闘でない(鞭などの近接)でも同じ。
+describe.each([
+  ['格闘', ['brawler']],
+  ['鞭など(格闘でない)', []],
+] as const)('PC の指: スケボー(%s)', (_label, subWeapons) => {
   let mount: ReturnType<typeof vi.fn>, clock = 0;
   const noMove = { up: false, down: false, left: false, right: false };
   beforeEach(() => {
@@ -195,7 +225,7 @@ describe('PC の指: 格闘中のスケボー', () => {
       brawlerGougePress: vi.fn(), brawlerGougeRelease: vi.fn(() => 'normal'), brawlerGougeClear: vi.fn(),
       requestStoryReturnPrompt: () => false,
       fireSignalLauncher: vi.fn(), fireRailgunShot: vi.fn(), detonateAlchemyStones: vi.fn(), firePhillShot: vi.fn(),
-      player: { ...s.player, subWeapons: ['brawler'], alchemyChannelStartedAt: undefined, alchemyRhythm: undefined },
+      player: { ...s.player, skills: ['skater'], skaterRiding: false, subWeapons: [...subWeapons], alchemyChannelStartedAt: undefined, alchemyRhythm: undefined },
     }) as never);
   });
   afterEach(() => { resetPcPressForTest(); vi.restoreAllMocks(); });
@@ -208,7 +238,7 @@ describe('PC の指: 格闘中のスケボー', () => {
   it('2回目を押したまま移動キーを押して、押下が短いタップを越えたら乗る', () => {
     doubleTap();
     useGameStore.setState(s => ({ inputState: { ...s.inputState, right: true } }) as never);
-    clock += 100; pollBrawlerSkaterForTest();
+    clock += 100; pollSkaterMountForTest();
     expect(mount).not.toHaveBeenCalled(); // まだ短い押下(連打の押下では乗らない)
     clock += 150; useGameStore.setState({ gameTime: 1 } as never); // store が動けば自動で判定する
     expect(mount).toHaveBeenCalledTimes(1);
@@ -223,7 +253,20 @@ describe('PC の指: 格闘中のスケボー', () => {
   });
   it('押したまま動かさない(抉り打ちの長押し)では乗らない', () => {
     doubleTap();
-    clock += 1000; pollBrawlerSkaterForTest();
+    clock += 1000; pollSkaterMountForTest();
+    expect(mount).not.toHaveBeenCalled();
+    pcPressUp('mouse', true);
+  });
+  it('移動キーを押しながらの連打(短い2度押しの繰り返し)では乗らない', () => {
+    useGameStore.setState(s => ({ inputState: { ...s.inputState, right: true } }) as never);
+    for (let k = 0; k < 6; k++) { pcPressDown('mouse'); clock += 90; pollSkaterMountForTest(); pcPressUp('mouse', true); clock += 90; }
+    expect(mount).not.toHaveBeenCalled();
+  });
+  it('スケーターを持っていなければ構えない(押したまま動かしても乗る呼び出しをしない)', () => {
+    useGameStore.setState(s => ({ player: { ...s.player, skills: [] } }) as never);
+    doubleTap();
+    useGameStore.setState(s => ({ inputState: { ...s.inputState, right: true } }) as never);
+    clock += 300; pollSkaterMountForTest();
     expect(mount).not.toHaveBeenCalled();
     pcPressUp('mouse', true);
   });
@@ -232,7 +275,7 @@ describe('PC の指: 格闘中のスケボー', () => {
     pcPressUp('mouse', true);
     clock += 300;
     useGameStore.setState(s => ({ inputState: { ...s.inputState, right: true } }) as never);
-    pollBrawlerSkaterForTest();
+    pollSkaterMountForTest();
     expect(mount).not.toHaveBeenCalled();
   });
 });

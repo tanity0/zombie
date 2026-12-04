@@ -1,7 +1,7 @@
 // 手触りの本編採用分(utils/hitFeel.ts・hitFeelRuntime.ts)。
 import { describe, it, expect, afterEach } from 'vitest';
 import {
-  classifyMainHit, mainHitstopMs, mainWantsDuck, mainHitRank, hitFeelClassOf,
+  classifyMainHit, mainHitstopMs, mainStopKind, mainWantsDuck, mainHitRank, hitFeelClassOf,
   HIT_FEEL_STOP_MS, HIT_FEEL_HEAVY_STOP_GAP_MS, HIT_FEEL_DUCK_COOLDOWN_MS,
   advancePitchLadder, PITCH_LADDER_INIT, PITCH_MAX_STEP, PITCH_WINDOW_MS,
   hitVignetteAlpha, hitVignetteSides, VIGNETTE_MS,
@@ -37,6 +37,15 @@ describe('1. 全体停止は重い/とどめだけ', () => {
     expect(mainHitstopMs('heavy', 1000, 1000 - HIT_FEEL_HEAVY_STOP_GAP_MS)).toBe(100);
     expect(mainHitstopMs('heavy', 1000, 1000 - HIT_FEEL_HEAVY_STOP_GAP_MS + 1)).toBe(0);
     expect(mainHitstopMs('none', 1000, -Infinity)).toBe(0);
+  });
+  it('銃の当たり: 重いは全体停止から外す/とどめは残す/銃以外は今のまま', () => {
+    expect(mainStopKind('heavy', true)).toBe('none');
+    expect(mainStopKind('finisher', true)).toBe('finisher');
+    expect(mainStopKind('heavy', false)).toBe('heavy');
+    expect(mainStopKind('none', true)).toBe('none');
+    // 重いの段そのもの(ダック・ズームの材料)は銃でも変わらない
+    expect(hit({ dmg: 40 })).toBe('heavy');
+    expect(mainWantsDuck('heavy', false, 1000, -Infinity)).toBe(true);
   });
   it('区分は brawlerEnemyClass と同じ(赤い個体は強個体)', () => {
     expect(hitFeelClassOf({ type: 'zombie' })).toBe('mob');
@@ -150,7 +159,25 @@ describe('当たりの印', () => {
     expect(primaryHitMarks.get('e1')?.counter).toBe(true);
     markPrimaryHit('e2', false, 1000);
     expect(primaryHitMarks.get('e2')?.counter).toBe(false);
+    expect(primaryHitMarks.get('e2')?.gun).toBe(false);
     resetHitFeelRuntime();
     expect(primaryHitMarks.size).toBe(0);
+  });
+});
+
+describe('当たりの印(銃)', () => {
+  it('銃の印は gun=true・同じフレームに銃以外が重なったら銃以外を残す', () => {
+    resetHitFeelRuntime();
+    markPrimaryHit('g1', false, 1000, true);
+    expect(primaryHitMarks.get('g1')?.gun).toBe(true);
+    markPrimaryHit('g1', false, 1060, true); // 間が空いた銃の当たり=銃のまま
+    expect(primaryHitMarks.get('g1')?.gun).toBe(true);
+    markPrimaryHit('g2', false, 1000, false);
+    markPrimaryHit('g2', false, 1010, true);
+    expect(primaryHitMarks.get('g2')?.gun).toBe(false);
+    markPrimaryHit('g3', false, 1000, true);
+    markPrimaryHit('g3', false, 1010, false);
+    expect(primaryHitMarks.get('g3')?.gun).toBe(false);
+    resetHitFeelRuntime();
   });
 });

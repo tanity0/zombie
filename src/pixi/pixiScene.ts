@@ -16,6 +16,7 @@
 import { EGG_DRAW_W, EGG_DRAW_H, EGG_BLAST_RADIUS } from '../world/mines';
 import type { RainArrow } from '../utils/arrowRain'; // research/ARROW_RAIN.md
 import { VIEW_CORE_W } from '../utils/viewport';
+import { skaterMountPose, skaterMountClock, skaterMountBoardX, SKATER_MOUNT_ANIM_MS, SKATER_MOUNT_HOP_H_K, SKATER_MOUNT_BOARD_DROP_K, SKATER_MOUNT_DUST_FRONT_DELAY_MS, SKATER_MOUNT_LOOP } from '../utils/skaterMountAnim'; // ★スケボーに乗る動き(描画のみ)
 import { setViewTransform, setViewProjection, getLastCursorScreen, projAimStats } from '../utils/viewTransform';
 import { getHudAvoidRects, slideOutOfRects } from '../utils/hudAvoidRects';
 import { getViewFrameParams } from '../utils/viewFrame';
@@ -4183,6 +4184,17 @@ const BOON_BOIL_SHRINK = 0.09;
 // 余韻/見せの時間を作ってほしい」)。**当たり判定の窓とは無関係**(砂埃は着弾後の余韻=判定ゼロ)なので
 // 伸ばしてもゲームには何の影響もない。
 const DUST_MS = 700;
+/** 照準サークル(PHILL/レールガン)の通常の輪の色: わずかに寒色寄りのオフホワイト(中心の点は一段明るい 0xffffff)。 */
+const AIM_RING_IDLE_COLOR = 0xe8eef6;
+/** 輪の外側の暗い縁(下敷き)の色と不透明度。 */
+const AIM_RING_RIM_COLOR = 0x0b1220;
+const AIM_RING_RIM_ALPHA = 0.5;
+/** 吸い付き(白⇄緑)の色の補間の長さ(ms)と、吸い付いた瞬間に輪が広がって戻る大きさ・長さ。 */
+const AIM_SNAP_BLEND_MS = 120;
+const AIM_SNAP_PULSE_SCALE = 1.15;
+const AIM_SNAP_PULSE_MS = 220;
+/** スケボーに乗る動きの着地で、板の後ろ側が沈む傾き(rad・約5度)。 */
+const SKATER_MOUNT_LAND_TILT_RAD = 0.09;
 /** 色 a を色 b へ k(0..1)だけ寄せる(0xRRGGBB)。 */
 const mixRgb = (a: number, b: number, k: number): number => {
   const ch = (sh: number) => Math.round(((a >> sh) & 0xff) * (1 - k) + ((b >> sh) & 0xff) * k) & 0xff;
@@ -6363,6 +6375,7 @@ export class PixiScene {
   private playerKatanaBackAttached = false;                // playerView.container へ親子付け済みか
   private playerKintoun = new Sprite();                   // 斗戦勝仏セットで乗車中: 板の代わりの筋斗雲(本体より前面=足に少しかぶる)
   private playerKintounAttached = false;
+  private skMountAnchor = { key: '', x: 0, y: 0 };            // スケボーに乗る動き: その回の板を置いた世界の点(描画のみ)
   private playerSkateboard = new Sprite();                 // スケボー乗車中に足元へ敷く板(プレイヤー背面=足の下)
   private playerSkateboardAttached = false;                // playerView.container へ親子付け済みか
   // アバターシステム(試験・第1弾): 台帳(src/data/avatars.ts)のパーツをレイヤー別にプール。
@@ -11397,6 +11410,7 @@ export class PixiScene {
   private projS6Pt = { x: 0, y: 0 };
   /** ?proj=1 段階6: 照準の円の空を指す度合い(k 0..1・慣性で寄せる)と、追いかけて描く位置(ui 座標)。 */
   private projReticleSm = { k: 0, x: 0, y: 0, at: 0, has: false };
+  private aimSnapSm = { snapped: false, at: 0 }; // 照準サークルの吸い付きの切り替わり(白⇄緑の色の補間・吸い付いた瞬間の広がり)
   projActorAudit = {
     leakMax: 0, leakName: '', unclassified: new Map<string, number>(), unclassifiedNow: 0,
     playerS: 1, playerDsMax: 0, spawnDaMax: 0, kinds: new Map<string, { dx: number; dy: number }>(),
@@ -29696,6 +29710,9 @@ export class PixiScene {
     // 銃発射=反動 / 近接=踏み込み振り抜き / カウンター=決めポーズ / リロード=手元作業の揺れ。
     let actSqX = 1, actSqY = 1, actLean = 0, actOffX = 0, actOffY = 0;
     const dsc = this.depthScale(fb.footY); // pxオフセットは遠近スケールに合わせる(bob と同じ)
+    // ★スケボーに乗る動き(utils/skaterMountAnim・下の「スケボーに乗る動き」と板の描画が使う)。乗っていない時は elapsed=-1(動きなし)。
+    const skClock = p.skaterRiding ? skaterMountClock(gameTime, p.skaterRideStartAt, SKATER_MOUNT_LOOP) : { elapsed: -1, cycle: 0 };
+    const skMount = skaterMountPose(skClock.elapsed);
     // ?proj=1(段階2・★#21=A「遠近のまま」): 主人公も後掛けで地面と同じ投影に通す。支点 F=足元・旧い倍率 d=depthScale(足元)・頭上UIの基準 H。
     if (this.projFrame) {
       view.projFx = fb.footX; view.projFy = fb.footY; view.projD = dsc; view.projPhill = false;
@@ -29839,6 +29856,12 @@ export class PixiScene {
       // 救急鞄発動: 本体を振り抜き絵(-swing)へ差し替え(社長指示v0.25.1656)。近接スイング中はそちら優先。
       const poseTex = getTexture(`${meleePosePrefix}-swing`);
       if (poseTex) { view.sprite.texture = poseTex; bodyTexName = `${meleePosePrefix}-swing`; }
+    }
+    // ★スケボーに乗る動きの間(溜めの沈み〜跳ね〜着地の沈み)はしゃがみの絵(`-ready`・被弾のしゃがみと同じコマ)にする(社長指示2026-12-04
+    // 「乗るとき、しゃがみの絵で」)。絵の差し替えだけ(伸縮・回転はしない)。乗り終わったら普段の乗車の絵(待機コマ)へ戻る。
+    if (skMount.active && meleePosePrefix && !warlordFull) {
+      const poseTex = getTexture(`${meleePosePrefix}-ready`);
+      if (poseTex) { view.sprite.texture = poseTex; bodyTexName = `${meleePosePrefix}-ready`; }
     }
     // ★実機FB6(v0.25.3613「切り出しの演出(しゃがみから立ち上がってナイフを振るあれ)」):
     // KILL処刑演出中の体の絵は専用に固定する——斬撃(BURST_AT)まで**しゃがみ絵(-ready)**で
@@ -30275,6 +30298,34 @@ export class PixiScene {
       const ht = Math.max(0, Math.min(1, 1 - (p.wireHopUntil - now) / WIRE_HOP_MS));
       hopOffY = -WIRE_HOP_JUMP_H * Math.sin(Math.PI * ht) * this.depthScale(fb.footY);
     }
+    // ★スケボーに乗る動き(社長指示2026-12-04・utils/skaterMountAnim): 板が前方の少し上から落ちて1回跳ね返って止まり(世界に置かれた物)、
+    // 体は溜めて沈み→跳ねて(上がって減速→下りて加速)板へ乗る。着地で体と板が沈んで戻る。描画だけ=判定・移動・操作は変えない。
+    // 体の動きは行動の二次モーション(actOffY)へ足す=耳などのパーツ・背中の刀も一緒に動く。足元の影は地面(footY)のまま。
+    // 板は下(スケボーの絵)で体の動きを打ち消し、置かれた世界の点から描く。着地の砂埃は既存の drawDust(α・寿命は既存の値のまま)。
+    const skFwd: 1 | -1 = (p.direction === 'left' || (p.lastDirection != null && p.lastDirection.x < 0)) ? -1 : 1;
+    const skSinkPx = 4 * dsc; // 溜めと着地の沈み(位置だけ・伸縮しない)
+    const skMountBodyOffY = skMount.active ? -skMount.hopK * fb.boxH * dsc * SKATER_MOUNT_HOP_H_K + skMount.bodySinkK * skSinkPx : 0;
+    actOffY += skMountBodyOffY;
+    if (skMount.active) {
+      // 板を置く世界の点は、その回の乗る動きの最初に1度だけ決める(以後は動かさない)。
+      const key = `${p.skaterRideStartAt}:${skClock.cycle}`;
+      if (this.skMountAnchor.key !== key) {
+        this.skMountAnchor.key = key;
+        this.skMountAnchor.x = skaterMountBoardX(fb.footX, skFwd, p.vx ?? 0, fb.boxW * dsc);
+        this.skMountAnchor.y = fb.footY;
+      }
+    }
+    {
+      // 着地の砂埃: 進む向きの後ろに大きく1つ、少し遅れて前に小さく1つ。
+      const e = skClock.elapsed;
+      const backOn = e >= SKATER_MOUNT_ANIM_MS && e < SKATER_MOUNT_ANIM_MS + 100;
+      const frontOn = e >= SKATER_MOUNT_ANIM_MS + SKATER_MOUNT_DUST_FRONT_DELAY_MS && e < SKATER_MOUNT_ANIM_MS + SKATER_MOUNT_DUST_FRONT_DELAY_MS + 100;
+      const bw = fb.boxW * dsc;
+      const back = this.latchFx('player:skatermountdust:back', backOn, DUST_MS, now, () => [fb.footX - skFwd * bw * 0.35, fb.footY]);
+      if (back) this.drawDust(back.d[0], back.d[1], bw * 0.62, back.t, this.dustTintForStage(), this.dustAlpha(back.t), back.t0);
+      const front = this.latchFx('player:skatermountdust:front', frontOn, DUST_MS, now, () => [fb.footX + skFwd * bw * 0.3, fb.footY]);
+      if (front) this.drawDust(front.d[0], front.d[1], bw * 0.3, front.t, this.dustTintForStage(), this.dustAlpha(front.t), front.t0);
+    }
     // ホップ着地の砂埃: 溜め(=ホップ移動そのもの)の立ち上がりで着地点と時刻を焼き付け、
     // 着弾から DUST_MS 再生(城ボス系ジャンプ着地の砂埃と同じ仕組み・latchFxで撮り直しを管理)。
     {
@@ -30397,6 +30448,7 @@ export class PixiScene {
       this.projLiftRec(view, bob, dsc, 'Z40'); // proj-lift: Z40(歩きの上下=δ=d)
       this.projLiftRec(view, pKbHop, 1, 'Z3'); // proj-lift: Z3
       this.projLiftRec(view, -(slamOffY + hopOffY), dsc, 'Z4'); // proj-lift: Z4(δ=d)
+      this.projLiftRec(view, -skMountBodyOffY, dsc, 'Z4'); // proj-lift: Z4(δ=d・スケボーに乗る跳ねと沈み=跳ねの組と同じ書き方。actOffY に入っている)
       if (brawlerJumpPx >= playerAirPx) this.projLiftRec(view, brawlerJumpPx, dsc, 'Z2'); // proj-lift: Z2(δ=d)
       else this.projLiftRec(view, playerAirPx, playerAirD, 'Z1'); // proj-lift: Z1(δ=勝った項の δ=監査 A2)
       // 体力の線(Z57)と浮きの筋(Z7)・付いて回る image は playerAirPx だけで上げている=その項だけで割り戻す(δ も同じ)。
@@ -30538,6 +30590,20 @@ export class PixiScene {
     // 斗戦勝仏セット: 板の代わりに筋斗雲(動き=足元への置き方・bob は板と同じ。板だけ差し替え・他の演出はそのまま)。
     const kt = this.playerKintoun;
     const ktTex = rsGet().avatarId === 'tosen-set' ? getTexture('avatar-tosen-kintoun') : null;
+    // ★乗る動きの間(上の skMount): 板(筋斗雲も)は置かれた世界の点(skMountAnchor)に、落ちて跳ね返る高さで描く。体の動き(actOffY に
+    // 足した skMountBodyOffY)と体基準のずれ(actOffX)は打ち消し、跳び乗る終わり(boardFollowK→1)で足元の普段の位置へ収める。
+    // 着地で板も沈み、後ろ側がわずかに沈む向きに傾いて戻る(回転は板だけ)。
+    let sbX = fb.footX, sbY = fb.footY - bob, sbOffX = actOffX, sbOffY = actOffY, sbMa = 1, sbRot = 0;
+    if (skMount.active) {
+      const k = skMount.boardFollowK;
+      sbX = this.skMountAnchor.x + (fb.footX - this.skMountAnchor.x) * k;
+      sbY = this.skMountAnchor.y + (fb.footY - bob - this.skMountAnchor.y) * k;
+      sbOffX = actOffX * k;
+      sbOffY = (actOffY - skMountBodyOffY) * k
+        - skMount.boardDropK * fb.boxH * dsc * SKATER_MOUNT_BOARD_DROP_K + skMount.landK * skSinkPx * 0.6;
+      sbMa = skMount.boardAlpha;
+      sbRot = -skFwd * skMount.landK * SKATER_MOUNT_LAND_TILT_RAD;
+    }
     if (p.skaterRiding && ktTex && ktTex.width > 0) {
       sb.visible = false;
       const d = this.depthScale(fb.footY);
@@ -30547,12 +30613,12 @@ export class PixiScene {
       kt.texture = ktTex;
       kt.visible = true;
       kt.scale.set((left ? 1 : -1) * sc, sc);
-      kt.rotation = 0;
+      kt.rotation = sbRot;
       kt.position.set(
-        this.snapToScreenPixel(fb.footX, this.L.world.position.x) + introOffX + actOffX,
-        this.snapToScreenPixel(fb.footY - bob, this.L.world.position.y) + introOffY + actOffY,
+        this.snapToScreenPixel(sbX, this.L.world.position.x) + introOffX + sbOffX,
+        this.snapToScreenPixel(sbY, this.L.world.position.y) + introOffY + sbOffY,
       );
-      kt.alpha = view.sprite.alpha;
+      kt.alpha = view.sprite.alpha * sbMa;
     } else if (p.skaterRiding && sbTex && sbTex.width > 0) {
       kt.visible = false;
       const d = this.depthScale(fb.footY);
@@ -30562,13 +30628,13 @@ export class PixiScene {
       sb.texture = sbTex;
       sb.visible = true;
       sb.scale.set((flip ? -1 : 1) * sc, sc);
-      sb.rotation = 0; // 板は地面に水平(体の傾きには追従させない)
+      sb.rotation = sbRot; // 板は地面に水平(体の傾きには追従させない)。乗る動きの着地だけ後ろ側がわずかに沈む
       // デッキ中央の黒線(アンカーY=0.43)を足元(footY)に合わせる=余分な縦オフセットは無し(bob には追従)。
       sb.position.set(
-        this.snapToScreenPixel(fb.footX, this.L.world.position.x) + introOffX + actOffX,
-        this.snapToScreenPixel(fb.footY - bob, this.L.world.position.y) + introOffY + actOffY,
+        this.snapToScreenPixel(sbX, this.L.world.position.x) + introOffX + sbOffX,
+        this.snapToScreenPixel(sbY, this.L.world.position.y) + introOffY + sbOffY,
       );
-      sb.alpha = view.sprite.alpha;
+      sb.alpha = view.sprite.alpha * sbMa;
     } else {
       sb.visible = false;
       kt.visible = false;
@@ -55275,16 +55341,16 @@ export class PixiScene {
     // PHILL銃/シグナルランチャー: 手動専用銃(isManualOnlyGunKey)がアクティブのとき、狙いサークルを
     // 前方に表示。射撃クールダウン中は薄く(=今は撃てないことを示す)。アンカー(青)と差別化。
     // UNIQUE_WEAPONS.md §16-2(バッチD): シグナルは「PHILL銃のターゲットサイトを流用」だが、
-    // 自分の攻撃の着弾予告であって敵の危険予告ではないため、PHILLの橙/緑(ヘッドショット文法)とは
+    // 自分の攻撃の着弾予告であって敵の危険予告ではないため、PHILLの白/緑(ヘッドショット文法)とは
     // 別の色(琥珀)にして紛らわしくならないようにする(社長発注文の色注意)。
     {
       const phill = player.weapons.find(w => w.id === player.activeWeaponId);
       const isSignalGun = phill?.key === 'glauncher-t3-signal';
       // UNIQUE_WEAPONS.md §17-10(#U16裁定・レールガン): PHILLと同じ狙いサークル(頭スナップ含む)を
-      // 使うので、PHILLと同じ色分け(緑=ヘッドショット可/橙=通常)に乗せる(シグナルだけ別の琥珀色)。
+      // 使うので、PHILLと同じ色分け(緑=ヘッドショット可/白=通常)に乗せる(シグナルだけ別の琥珀色)。
       if (phill?.key === 'phill-revolver' || isSignalGun || phill?.key === RAILGUN_WEAPON_KEY) {
         // 照準サークルは movePlayer が算出した「吸い付き済み」オフセットに揃える(発砲と完全一致)。
-        // PHILL/レールガンは頭にスナップ中は緑＝即ヘッドショット可、未スナップは橙＝通常射撃。
+        // PHILL/レールガンは頭にスナップ中は緑＝即ヘッドショット可、未スナップは寒色寄りの白＝通常射撃。
         // シグナルにヘッドショット概念は無いので、スナップ状態に関わらず常に琥珀の1色。
         // ★画面上の位置は worldToUi で出す(カメラ・ズーム込み)。旧: world.position を足すだけ=ズーム中は
         //   絵だけが実際の狙い(発砲・吸い付きの world 座標)からずれていた(最大引きで100px超)。等倍では同じ位置。
@@ -55347,14 +55413,28 @@ export class PixiScene {
         const reloading = phill.id === player.reloadingWeaponId && now < player.reloadEndsAt;
         const a = (onCd || reloading) ? 0.2 : 0.9;
         const snapped = !isSignalGun && player.phillSnapEnemyId != null;
-        const ringColor = isSignalGun ? 0xfbbf24 : (snapped ? 0x34d399 : 0xf97316); // 琥珀=シグナル / 緑=ヘッドショット狙撃可 / 橙=通常
-        const dotColor = isSignalGun ? 0xfde68a : (snapped ? 0xa7f3d0 : 0xfca5a5);
+        // 吸い付き(白→緑)・外れ(緑→白)は AIM_SNAP_BLEND_MS で色と輪の大きさを補間し、吸い付いた瞬間は輪が一度広がって戻る(加減速つき)。
+        const sm = this.aimSnapSm;
+        if (sm.snapped !== snapped) { sm.snapped = snapped; sm.at = now; }
+        const sbT = Math.max(0, Math.min(1, (now - sm.at) / AIM_SNAP_BLEND_MS));
+        const sbE = sbT * sbT * (3 - 2 * sbT);
+        const snapK = snapped ? sbE : 1 - sbE; // 0=白(通常)・1=緑(吸い付き)
+        const pulse = snapped ? 1 + (AIM_SNAP_PULSE_SCALE - 1) * Math.sin(Math.PI * Math.max(0, Math.min(1, (now - sm.at) / AIM_SNAP_PULSE_MS))) : 1;
+        // 琥珀=シグナル / 緑=ヘッドショット狙撃可 / 寒色寄りのオフホワイト=通常(社長指示2026-12-04・中心の点は一段明るい白)
+        const ringColor = isSignalGun ? 0xfbbf24 : mixRgb(AIM_RING_IDLE_COLOR, 0x34d399, snapK);
+        const dotColor = isSignalGun ? 0xfde68a : mixRgb(0xffffff, 0xa7f3d0, snapK);
+        const ringR = (9 + 2 * snapK) * pulse;
+        const ringW = 2 + 0.5 * snapK;
+        // 輪の外側の暗い縁(輪より1px太い下敷き)=明るい霧の上でも沈まない。薄い(撃てない)時は一緒に薄く。
+        const rimA = AIM_RING_RIM_ALPHA * (a / 0.9);
         if (pf) {
           // ?proj=1: 地面に寝かせた楕円(上下左右対称)。空を指している間は薄く・欠けた円にし、カーソルへ細い線を引く。
-          const R = snapped ? 11 : 9;
-          const rxE = R * ringSx, ryE = R * ringSy;
+          const rxE = ringR * ringSx, ryE = ringR * ringSy;
           const aR = a * (1 - 0.55 * skyK);
-          if (skyK < 0.98) rg.ellipse(ax, ay, rxE, ryE).stroke({ width: snapped ? 2.5 : 2, color: ringColor, alpha: aR * (1 - skyK) });
+          if (skyK < 0.98) {
+            rg.ellipse(ax, ay, rxE, ryE).stroke({ width: ringW + 1, color: AIM_RING_RIM_COLOR, alpha: rimA * (1 - 0.55 * skyK) * (1 - skyK) });
+            rg.ellipse(ax, ay, rxE, ryE).stroke({ width: ringW, color: ringColor, alpha: aR * (1 - skyK) });
+          }
           if (skyK > 0.02) {
             // 欠けた円: 8本の弧のうち、上(空の側)の3本を抜く=地面の上にだけ残る。
             for (let i = 0; i < 8; i++) {
@@ -55381,7 +55461,8 @@ export class PixiScene {
             .moveTo(ax, ay - hy0).lineTo(ax, ay - hy1).moveTo(ax, ay + hy1).lineTo(ax, ay + hy0)
             .stroke({ width: 1.5, color: ringColor, alpha: aR * 0.8 });
         } else {
-        rg.circle(ax, ay, snapped ? 11 : 9).stroke({ width: snapped ? 2.5 : 2, color: ringColor, alpha: a });
+        rg.circle(ax, ay, ringR).stroke({ width: ringW + 1, color: AIM_RING_RIM_COLOR, alpha: rimA });
+        rg.circle(ax, ay, ringR).stroke({ width: ringW, color: ringColor, alpha: a });
         rg.circle(ax, ay, 3).fill({ color: dotColor, alpha: a });
         // 照準の十字(小)。
         rg.moveTo(ax - 13, ay).lineTo(ax - 6, ay).moveTo(ax + 6, ay).lineTo(ax + 13, ay)

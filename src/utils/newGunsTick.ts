@@ -94,6 +94,12 @@ let orbit: SatelliteOrbit | null = null;
 let orbitFade: { orbit: SatelliteOrbit; at: number } | null = null;
 /** 持ち替えている間に立った旗。衛星弾を持って一度動くまで、止まっても放たない(「止まった瞬間」だけ放つ)。 */
 let satNeedsMove = false;
+/** 衛星弾: 前の step で画面に指が触れていた(スマホ)。離した瞬間の検出用。 */
+let satPrevTouch = false;
+/** 衛星弾: 前の step で主ボタン(マウス左/キー/コントローラー)を押していた(PC)。押した瞬間の検出用。 */
+let satPrevClick = false;
+/** 衛星弾: 放つきっかけが来たが、まだ放っていない(押されている/振っている/撃てない間の分を、明けた step で放つ)。画面に指を置き直したら取り消し。 */
+let satReleasePending = false;
 const satContactAt = new Map<string, number>();
 let satShotSeq = 0;
 let scanLastBeat = -1;
@@ -122,7 +128,7 @@ export const getNewGunsView = (): NewGunsView => view;
 export const resetNewGunsTick = (): void => {
   lastGameTime = -1;
   blobs = []; blobSeq = 0; blobNumbers.clear();
-  orbit = null; orbitFade = null; satNeedsMove = false; satContactAt.clear(); satShotSeq = 0;
+  orbit = null; orbitFade = null; satNeedsMove = false; satPrevTouch = false; satPrevClick = false; satReleasePending = false; satContactAt.clear(); satShotSeq = 0;
   scanLastBeat = -1; scanFan = null; scanMarkedAt.clear();
   scanSweptIds = new Set(); scanSweptAt = -1e9; events = []; blobContacts = []; blobPushed = [];
   refreshView();
@@ -206,6 +212,13 @@ export interface NewGunsTickInput {
   dtSec: number;
   /** 移動の入力がある(キーボード or スティック)。 */
   moveInput: boolean;
+  /**
+   * 呪銃(衛星弾)の放つきっかけ(社長指示2026-12-04「指を離すと発射」「PCはクリックで発射 コントローラーも」)。
+   * touchHeld=スマホの画面に指が触れている(true→false の瞬間に放つ)。省略時は moveInput。
+   * clickHeld=PC の主ボタン(マウス左/キー/コントローラー=utils/pcPress)を押している(false→true の瞬間に放つ)。省略時は false。
+   */
+  touchHeld?: boolean;
+  clickHeld?: boolean;
   /** 弾で倒した時のドロップの設定(省略時は既定=通常のラン)。 */
   killCtx?: NewGunsKillCtx;
 }
@@ -225,7 +238,7 @@ export const tickNewGuns = (input: NewGunsTickInput): void => {
   const unequipped = !playerAutoFireAllowed(st0);
   const locked = unequipped || gunLocked(p0, gameTime, st0.gameWon);
   tickBlob(gameTime, dtSec, active?.key === BLOB_WEAPON_KEY && !locked);
-  tickSatellite(gameTime, dtSec, active?.key === SATELLITE_WEAPON_KEY, locked, input.moveInput);
+  tickSatellite(gameTime, dtSec, active?.key === SATELLITE_WEAPON_KEY, locked, input.moveInput, input.touchHeld ?? input.moveInput, input.clickHeld ?? false);
   tickScan(gameTime, active?.key === SCAN_WEAPON_KEY, unequipped || gunLocked(p0, gameTime, st0.gameWon, true));
   refreshView();
 };
@@ -356,7 +369,15 @@ const tryFireBlob = (gameTime: number): void => {
 
 // ─────────────────────────────────────────────────────────────────────────
 // 衛星弾
-const tickSatellite = (gameTime: number, dtSec: number, holding: boolean, locked: boolean, moveInput: boolean): void => {
+const tickSatellite = (
+  gameTime: number, dtSec: number, holding: boolean, locked: boolean, moveInput: boolean, touchHeld: boolean, clickHeld: boolean,
+): void => {
+  // 放つきっかけ: スマホ=画面から指を離した瞬間 / PC・コントローラー=主ボタンを押した瞬間(押下の他の用途はそのまま=ここは読むだけ)。
+  // 画面に指を置き直したら(離した分の持ち越しを)取り消す。
+  if ((satPrevTouch && !touchHeld) || (!satPrevClick && clickHeld)) satReleasePending = true;
+  else if (touchHeld && !satPrevTouch) satReleasePending = false;
+  satPrevTouch = touchHeld;
+  satPrevClick = clickHeld;
   const st = useGameStore.getState();
   const p = st.player;
   // 軌道の根元=足元(扇と同じ)。楕円の位置は satelliteOrbitPoint(絵と同じ関数)。
@@ -366,16 +387,15 @@ const tickSatellite = (gameTime: number, dtSec: number, holding: boolean, locked
   const ownsSat = p.weapons.some(w => w.key === SATELLITE_WEAPON_KEY);
   if (p.health <= 0 || st.gameWon || !ownsSat) {
     if (orbit && orbit.slots.length > 0) orbitFade = { orbit, at: gameTime };
-    orbit = null; satNeedsMove = false;
+    orbit = null; satNeedsMove = false; satReleasePending = false;
     return;
   }
   if (!holding && !orbit) return;
   if (!orbit) orbit = emptySatelliteOrbit();
-  // 持ち替えている間は増えない・放たない(止まっても放たない)。持ち直してから一度動き、止まった瞬間に放つ。
+  // 持ち替えている間は増えない・放たない(指を離しても/クリックしても放たない)。持ち直してから一度動き、指を離した(クリックした)瞬間に放つ。
   if (!holding) satNeedsMove = true;
   else if (moveInput) satNeedsMove = false;
-  // 放つまでの時計(と描画の「溜め」)は持ち替えている間・持ち直して動く前は数えない。
-  if ((!holding || satNeedsMove) && orbit.idleMs !== 0) orbit = { ...orbit, idleMs: 0 };
+  if (!holding || satNeedsMove || orbit.slots.length === 0) satReleasePending = false;
   const nowMs = Date.now();
   // 押されて動いている間・近接を振っている間は「動いている」と数えない(放出の時計も進めない=保留)。
   const forced = (p.knockbackUntil !== undefined && nowMs < p.knockbackUntil)
@@ -383,10 +403,10 @@ const tickSatellite = (gameTime: number, dtSec: number, holding: boolean, locked
     || nowMs < (p.lungeUntil ?? 0) || nowMs < p.shijinSlideUntil;
   const swinging = (p.meleeSwingAt || 0) > 0 && nowMs - p.meleeSwingAt >= 0 && nowMs - p.meleeSwingAt < PLAYER_MELEE_SWING_MS;
   const held = (moveInput && (forced || swinging)) || !holding || satNeedsMove;
-  const step = stepSatelliteOrbit(orbit, dtSec * 1000, { moving: holding && moveInput && !held, held, locked: holding && locked }, gameTime, pcx, pcy);
+  const step = stepSatelliteOrbit(orbit, dtSec * 1000, { moving: holding && moveInput && !held, held, locked: holding && locked, released: satReleasePending }, gameTime, pcx, pcy);
   const prevAngVel = orbit.angVel;
   orbit = step.orbit;
-  if (step.release) releaseSatellites(step.release, prevAngVel, gameTime);
+  if (step.release) { satReleasePending = false; releaseSatellites(step.release, prevAngVel, gameTime); }
   // 回っている弾も当たる(敵ごとに400msに1回・弾は消えない)。持ち替えていても当たる。
   // 銃を撃てない間(gunLocked=シーカー・掴まれ・紫/daze・被弾の復帰・刀モード・スケボー等)は、構えているかに
   // 関係なく当たりを止める(回り続けるのは構わない=品質監査2巡目#1)。

@@ -1,4 +1,5 @@
 import { uriRingFlamesBurning } from '../utils/uriFireRing';
+import { skaterMountClock, skaterMountLandSfxDue, SKATER_MOUNT_LOOP } from '../utils/skaterMountAnim'; // ★スケボーに乗る動き(着地の音)
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { counterMoveKeyOf } from '../utils/postureChip'; // ★体勢の削り: カウンターの技のキー(research/dps-sim/POSTURE_SPEC.md)
 import { playerAutoFireAllowed } from '../utils/autoFireToggle'; // 銃の装備を外している間は撃たない(装備中の銃の枠タップ)
@@ -708,6 +709,7 @@ import {
 import type { RhythmArrow, RhythmPending, ShijinGod } from '../types/game';
 import { hasFullWarlordSet } from '../data/equipment';
 import { decideLevelUpIntro } from '../utils/levelUpMenuOpen';
+import { isPcPressing } from '../utils/pcPress';
 
 // ゲームプレイ中の「プレイヤーの移動」と「敵の移動」だけを倍速にする係数。
 // movePlayer / updateEnemies に渡す deltaTime にのみ掛ける(弾・召喚・軍人・進行・演出・
@@ -722,6 +724,7 @@ const projSniperCorners = (px: number, py: number): [] | [{ x: number; y: number
   const gv = projViewPlayer();
   return gv ? [[projGameEdgePoint(gv, px, py, -1, -1), projGameEdgePoint(gv, px, py, 1, -1), projGameEdgePoint(gv, px, py, -1, 1), projGameEdgePoint(gv, px, py, 1, 1)]] : [];
 };
+let skaterLandSfxKey: string | null = null; // スケボーに乗る動きの着地の音: 鳴らした回(乗った時刻+繰り返しの回)
 let bloodDripNextAt = 0; // B10: 覚醒中の血の粒の次の発生 gameTime(覚醒が終われば0へ戻る)
 const MOVE_SPEED_MULT = GAME_SPEED; // ゲームスピード(?speed=で調整)。既定1.2。プレイヤー/敵の移動テンポ。
 
@@ -12171,6 +12174,12 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         const activeGun = getActiveGun(postReloadPlayer);
         // MOVEMENT_REWORK.md 仕様2: スケーター乗車中は銃の自動発砲も封印(?skaterlock=0で復帰)。
         const skaterLocked = SKATER_LOCK_ENABLED && postReloadPlayer.skaterRiding;
+        // ★スケボーに乗る動きの着地の音(社長指示2026-12-04「着地の音、流用で」・utils/skaterMountAnim)。描画の着地と同じ時計(乗った時刻からのゲーム時間)。
+        if (postReloadPlayer.skaterRiding) {
+          const skc = skaterMountClock(useGameStore.getState().gameTime, postReloadPlayer.skaterRideStartAt, SKATER_MOUNT_LOOP);
+          const skKey = `${postReloadPlayer.skaterRideStartAt}:${skc.cycle}`;
+          if (skaterMountLandSfxDue(skc.elapsed, skKey, skaterLandSfxKey)) { skaterLandSfxKey = skKey; playSfx('jump-land', 0.55, undefined, 1.25); }
+        }
         // v0.25.2589(社長指示): 死亡モーション中・アテンション演出中は攻撃しない(共通ゲート)。
         const attackLocked = isAttackLocked();
         // 社長指示v0.25.3300 シーカー仕様変更: 半透明中は攻撃できない(覚醒Lv3は半透明中も攻撃可)。
@@ -17202,11 +17211,16 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         // 3挺を持たず場に何も残っていなければ即 return(store へ書かない=既存の挙動は1bitも変えない)。
         {
           const ngSwipe = useGameStore.getState().swipeDirection;
+          const ngMove = inputState.up || inputState.down || inputState.left || inputState.right
+            || (!!ngSwipe && Math.hypot(ngSwipe.x, ngSwipe.y) > 0.01);
           tickNewGuns({
             gameTime, dtSec: deltaTime,
             killCtx: { indoor, ammoSmart: AMMO_SMART_ENABLED, ammoDirector: AMMO_DIRECTOR_ENABLED, noAmmoRun: NO_AMMO_RUN },
-            moveInput: inputState.up || inputState.down || inputState.left || inputState.right
-              || (!!ngSwipe && Math.hypot(ngSwipe.x, ngSwipe.y) > 0.01),
+            moveInput: ngMove,
+            // 呪銃の放つきっかけ(社長指示2026-12-04): スマホ=画面から指を離した瞬間 / PC・コントローラー=主ボタンを押した瞬間。
+            // PC の主ボタンも touchActive を立てる(utils/pcPress)ので、PC の押下中はタッチとして数えない。
+            touchHeld: useGameStore.getState().touchActive && !isPcPressing(),
+            clickHeld: isPcPressing(),
           });
         }
 

@@ -47,6 +47,13 @@ export const classifyMainHit = (o: HitFeelObservation): MainHitKind => {
 /** 段の強さの順(同じフレームに複数当たった時は一番強い段だけを出す)。 */
 export const mainHitRank = (k: MainHitKind): number => (k === 'finisher' ? 2 : k === 'heavy' ? 1 : 0);
 
+/**
+ * 全体停止に使う段。銃の当たりの「重い」は全体停止から外す(社長指示2026-11-14「近接、銃、格闘のヒットストップについて、
+ * 全体で止めるのではなく、個体の方に変更」)。とどめ(強個体/ボス級・カウンターで倒した)は銃でも残す。
+ * ダック・パンチズームは classifyMainHit の段のまま(ここは止めだけ)。
+ */
+export const mainStopKind = (kind: MainHitKind, gun: boolean): MainHitKind => (gun && kind === 'heavy' ? 'none' : kind);
+
 /** この当たりで入れる全体停止の長さ(ms)。0=入れない。 */
 export const mainHitstopMs = (kind: MainHitKind, now: number, lastHeavyStopAt: number): number => {
   if (kind === 'finisher') return HIT_FEEL_STOP_MS.finisher;

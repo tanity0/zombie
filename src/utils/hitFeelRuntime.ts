@@ -58,10 +58,16 @@ export const hitFeelIncomingDamage = (amount: number, hp: number, maxHp: number,
 // 本人の主武器(近接3経路・直接の銃)とカウンターの当たりだけに印を付ける。サブウェポン・爆発・持続・召喚・仲間の当たりには付けない
 // (CLAUDE.md スローモーション/サブウェポンの禁則。判定は連続撃破のスローの許可=registerPlayerKills の allowSlow と同じ線)。
 // hitFeelTick が敵の lastHit / 死の変化を見た時に、この印がある当たりだけを段へ分ける。
-export interface PrimaryHitMark { at: number; counter: boolean }
+// gun=銃の当たり(重い当たりの全体停止から外す。とどめ・ダックは残す=utils/hitFeel.mainStopKind)。
+export interface PrimaryHitMark { at: number; counter: boolean; gun: boolean }
 export const primaryHitMarks = new Map<string, PrimaryHitMark>();
-/** 当たりの印を付ける(同じ敵に同じフレームでカウンターと通常が重なったらカウンターを残す)。 */
-export const markPrimaryHit = (enemyId: string, counter = false, now = Date.now()): void => {
+/** 当たりの印を付ける(同じ敵に同じフレームでカウンターと通常が重なったらカウンターを残す。銃と銃以外が重なったら銃以外を残す)。 */
+export const markPrimaryHit = (enemyId: string, counter = false, now = Date.now(), gun = false): void => {
   const cur = primaryHitMarks.get(enemyId);
-  primaryHitMarks.set(enemyId, { at: now, counter: counter || (cur !== undefined && cur.counter && now - cur.at < 50) });
+  const same = cur !== undefined && now - cur.at < 50;
+  primaryHitMarks.set(enemyId, {
+    at: now,
+    counter: counter || (same && cur.counter),
+    gun: gun && (!same || cur.gun),
+  });
 };

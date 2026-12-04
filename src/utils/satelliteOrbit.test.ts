@@ -1,15 +1,17 @@
-// research/NEW_GUNS.md §3(衛星弾)の純関数。§7-2「動くと溜まり、回っている間も触れた敵に当たり、止まると近い敵へ散って飛ぶ」。
+// research/NEW_GUNS.md §3(衛星弾)の純関数。§7-2「動くと溜まり、回っている間も触れた敵に当たり、放つと近い敵へ散って飛ぶ」。
+// 放つきっかけ=指を離した瞬間/PC・パッドは主ボタンを押した瞬間(社長指示2026-12-04)。released はその step の印。
 import { describe, it, expect } from 'vitest';
 import { SCAN_FAN_GROUND_Y_SCALE } from './scanSensor';
 import {
-  SAT_ADD_MS, SAT_MAX, SAT_RELEASE_IDLE_MS, SAT_CONTACT_CD_MS, SAT_ORBIT_RADIUS_PX, SAT_SHOT_RANGE_PX, SAT_SHOT_SPEED_PX_PER_SEC,
+  SAT_ADD_MS, SAT_MAX, SAT_CONTACT_CD_MS, SAT_ORBIT_RADIUS_PX, SAT_SHOT_RANGE_PX, SAT_SHOT_SPEED_PX_PER_SEC,
   SAT_SHOT_DURATION_MS, emptySatelliteOrbit, stepSatelliteOrbit, satelliteTargetRevPerSec, satelliteBulletPoses,
   satelliteContactReady, assignSatelliteTargets, satelliteTouchesRect, type SatelliteOrbit,
   SAT_ORBIT_Y_SCALE, SAT_BULLET_RADIUS_PX, satelliteOrbitPoint, satelliteReleaseDir,
 } from './satelliteOrbit';
 
-const MOVE = { moving: true, held: false, locked: false };
-const STOP = { moving: false, held: false, locked: false };
+const MOVE = { moving: true, held: false, locked: false, released: false };
+const STOP = { moving: false, held: false, locked: false, released: false };
+const LIFT = { moving: false, held: false, locked: false, released: true };
 const step = (o: SatelliteOrbit, ms: number, input = MOVE, gt = 0) => stepSatelliteOrbit(o, ms, input, gt, 0, 0);
 
 describe('溜まり方', () => {
@@ -25,16 +27,14 @@ describe('溜まり方', () => {
     expect(o.slots.length).toBe(SAT_MAX);
   });
   it('押されて動いている/振っている間(held)は増えず、放ちもしない', () => {
-    let o = step(emptySatelliteOrbit(), SAT_ADD_MS * 2).orbit;
-    const r = step(o, 1000, { moving: false, held: true, locked: false });
+    const o = step(emptySatelliteOrbit(), SAT_ADD_MS * 2).orbit;
+    const r = step(o, 1000, { moving: false, held: true, locked: false, released: true });
     expect(r.release).toBeNull();
     expect(r.orbit.slots.length).toBe(2);
-    o = r.orbit;
-    expect(o.idleMs).toBe(0);
   });
   it('撃てない状態(locked)は溜めも放出もしない', () => {
     const o = step(emptySatelliteOrbit(), SAT_ADD_MS * 2).orbit;
-    const r = step(o, 1000, { moving: false, held: false, locked: true });
+    const r = step(o, 1000, { moving: false, held: false, locked: true, released: true });
     expect(r.release).toBeNull();
     expect(r.orbit.slots.length).toBe(2);
   });
@@ -64,16 +64,28 @@ describe('回る速さ', () => {
   });
 });
 
-describe('止まって放つ', () => {
-  it('移動の入力が無くなって0.15秒で全部を放ち、軌道は空になる', () => {
-    let o = step(emptySatelliteOrbit(), SAT_ADD_MS * 5).orbit;
-    let r = step(o, SAT_RELEASE_IDLE_MS - 1, STOP);
+describe('指を離して放つ(社長指示2026-12-04)', () => {
+  it('止まっているだけでは放たない(指を置いたまま止まっている間・待ち時間でも放たない)', () => {
+    const o = step(emptySatelliteOrbit(), SAT_ADD_MS * 5).orbit;
+    const r = step(o, 3000, STOP);
     expect(r.release).toBeNull();
-    o = r.orbit;
-    r = step(o, 1, STOP);
+    expect(r.orbit.slots.length).toBe(5);
+  });
+  it('離した step で即座に全部を放ち、軌道は空になる(待ち時間なし)', () => {
+    const o = step(emptySatelliteOrbit(), SAT_ADD_MS * 5).orbit;
+    const r = step(o, 1, LIFT);
     expect(r.release).not.toBeNull();
     expect(r.release!.length).toBe(5);
     expect(r.orbit.slots.length).toBe(0);
+  });
+  it('PC のクリックは動きながらでも放つ', () => {
+    const o = step(emptySatelliteOrbit(), SAT_ADD_MS * 3).orbit;
+    const r = step(o, 16, { ...MOVE, released: true });
+    expect(r.release!.length).toBe(3);
+    expect(r.orbit.slots.length).toBe(0);
+  });
+  it('弾が無い時に離しても何も出ない', () => {
+    expect(step(emptySatelliteOrbit(), 16, LIFT).release).toBeNull();
   });
   it('放った弾は射程200(秒速380×寿命)', () => {
     expect(SAT_SHOT_SPEED_PX_PER_SEC * SAT_SHOT_DURATION_MS / 1000).toBeCloseTo(SAT_SHOT_RANGE_PX, -1);
@@ -106,7 +118,7 @@ describe('回っている弾も当たる(敵ごとに400ms)', () => {
 // 社長承認2026-10-18: 回る輪を地面に倒した楕円にする(絵と当たり判定は同じ satelliteOrbitPoint で位置を作る)。
 describe('地面に倒した楕円の軌道', () => {
   const R = SAT_ORBIT_RADIUS_PX;
-  const orbitAt = (angle: number): SatelliteOrbit => ({ slots: [{ phase: 0, bornAt: -1e6 }], angle, angVel: Math.PI * 2, accumMs: 0, idleMs: 0 });
+  const orbitAt = (angle: number): SatelliteOrbit => ({ slots: [{ phase: 0, bornAt: -1e6 }], angle, angVel: Math.PI * 2, accumMs: 0 });
   it('縦の潰し率は扇・印と同じ', () => {
     expect(SAT_ORBIT_Y_SCALE).toBe(SCAN_FAN_GROUND_Y_SCALE);
   });

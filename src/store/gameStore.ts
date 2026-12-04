@@ -22232,7 +22232,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // 手触りの本編採用分(utils/hitFeel・hitFeelTick): 全体停止・ダックの対象になる当たりの印。本人の直接の当たり(連続撃破のスローと同じ許可線=
     // 直接の銃)とカウンターだけ。爆風・持続・召喚・仲間・サブウェポンの当たりには付けない(CLAUDE.md サブウェポン起因で止め/スローを出さない)。
     if (hateSourceIn === 'player' && damageChannel !== null && damageChannel !== 'dot' && appliedDamage > 0
-      && (postureImpact === 'counter' || (!blast && (killChainSlowOk ?? (damageChannel === 'gun'))))) markPrimaryHit(id, postureImpact === 'counter');
+      && (postureImpact === 'counter' || (!blast && (killChainSlowOk ?? (damageChannel === 'gun'))))) markPrimaryHit(id, postureImpact === 'counter', Date.now(), postureImpact !== 'counter'); // 銃の当たり=重い当たりの全体停止から外す(とどめ・カウンター・ダックは残す)
     if (critHitAt) { const ch = critHitAt as { x: number; y: number }; get().spawnCritImpact(ch.x, ch.y); }
     if (gunHitAt && Date.now() >= gravityShotNextRollAt) {
       const gravLv = skillLevel(get().player, 'gravity-shot');

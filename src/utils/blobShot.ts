@@ -1,6 +1,7 @@
 // research/NEW_GUNS.md §2(第4版): 塊弾(glauncher-t2-blob)。
-// 大きな塊(半径26)を狙った方へゆっくり(秒速110)撃つ。塊は敵を押しのけながら進み、
-// 壁・木・岩・ボス・強個体(押せない敵)に当たったらそこで止まり、残りの時間はその場で当たり続ける。
+// 大きな塊(半径26)を狙った方へゆっくり(秒速110)撃つ。塊は押せる敵を引き寄せながら進む。
+// 壁・木・岩・建物も、ボス・強個体(押せない敵)もすり抜けて、寿命まで止まらずに進む(社長指示2026-12-04
+// 「グラヴィティガンは貫通にして」)。すり抜ける間も触れている敵には当たる(押せない敵は引き寄せない)。
 // 寿命4秒・最後の0.4秒は縮みながら薄れて消える(この間はダメージ無し)。
 // 触れている敵に200msごとに10(銃の扱い 'gun'・銃のスキル倍率が乗る・会心なし。品質監査の実測で12→10)。
 // ダメージの数字は同じ敵には600msごとにまとめて出す。
@@ -59,7 +60,7 @@ export interface BlobShot {
   dirY: number;
   /** 撃った gameTime。 */
   bornAt: number;
-  /** 止まった gameTime(壁/押せない敵)。未定義=進んでいる。 */
+  /** 旧: 止まった gameTime。塊は貫通になり止まらない(社長指示2026-12-04)ので常に未定義(描画の経路が読むので型は残す)。 */
   stoppedAt?: number;
   /** 次のダメージの gameTime。 */
   nextTickAt: number;
@@ -161,45 +162,29 @@ export interface BlobStepResult {
   pushes: { id: string; dx: number; dy: number }[];
   /** この step でダメージを受ける敵(200msごと)。 */
   hitIds: string[];
-  /** この step で止まった。 */
+  /** この step で止まった。塊は貫通になり止まらない(社長指示2026-12-04)ので常に false。呼び手の経路の互換のため残す。 */
   stoppedNow: boolean;
 }
 
 /**
  * 塊を1 step 進める(純関数)。
- * @param isBlocked 塊の外接矩形が壁/木/岩/建物に食い込むか(呼び手の壁の定義をそのまま使う)
- * @param isPushable 押しのけられる敵か(区分のノックバック耐性。false=ボス・強個体=当たったら止まる)
+ * ★貫通(社長指示2026-12-04「グラヴィティガンは貫通にして。いまボスや障害物で停止してる」):
+ * 壁/木/岩/建物にも押せない敵(ボス・強個体・固定の敵)にも止まらず、寿命まで進み続ける。
+ * @param _isBlocked 旧: 壁で止める判定。貫通になったので使わない(呼び手の形を変えないため引数は残す)
+ * @param isPushable 引き寄せられる敵か(区分のノックバック耐性。false=ボス・強個体=引き寄せないが、触れていれば当たる)
  */
 export const stepBlobShot = (
   blob: BlobShot, dtSec: number, gameTime: number, enemies: readonly BlobStepEnemy[],
-  isBlocked: (r: BlobRect) => boolean, isPushable: (e: BlobStepEnemy) => boolean,
+  _isBlocked: (r: BlobRect) => boolean, isPushable: (e: BlobStepEnemy) => boolean,
 ): BlobStepResult => {
   let b = blob;
-  let stoppedNow = false;
   const pushes: { id: string; dx: number; dy: number }[] = [];
-  // ★当たりの大きさ=絵の大きさ(出る180ms・消える0.4秒の膨らみ/縮みと揃える)。消える間は押しのけ・止まる判定もしない。
+  // ★当たりの大きさ=絵の大きさ(出る180ms・消える0.4秒の膨らみ/縮みと揃える)。消える間は引き寄せない。
   const R = blobHitRadius(b, gameTime);
   const fading = isBlobFading(b, gameTime);
-  if (b.stoppedAt === undefined) {
+  {
     const speed = blobSpeedAt(gameTime - b.bornAt);
-    const nx = b.x + b.dirX * speed * dtSec;
-    const ny = b.y + b.dirY * speed * dtSec;
-    const collides = (x: number, y: number): boolean =>
-      isBlocked({ x: x - R, y: y - R, width: R * 2, height: R * 2 })
-      || enemies.some(e => !isPushable(e) && circleOverlapsRect(x, y, R, e));
-    if (!fading && collides(nx, ny)) {
-      // ★接する位置まで詰めて止まる(手前で止まって当たらない、を作らない)。今の位置から次の位置までを二分探索。
-      let lo = 0, hi = 1;
-      if (collides(b.x, b.y)) hi = 0; // 既に食い込んでいる(膨らみ途中など)=その場で止まる
-      for (let i = 0; i < 10 && hi > 0; i++) {
-        const mid = (lo + hi) / 2;
-        if (collides(b.x + (nx - b.x) * mid, b.y + (ny - b.y) * mid)) hi = mid; else lo = mid;
-      }
-      b = { ...b, x: b.x + (nx - b.x) * lo, y: b.y + (ny - b.y) * lo, stoppedAt: gameTime };
-      stoppedNow = true;
-    } else {
-      b = { ...b, x: nx, y: ny };
-    }
+    b = { ...b, x: b.x + b.dirX * speed * dtSec, y: b.y + b.dirY * speed * dtSec };
   }
   // 引き寄せ(社長指示2026-10-29「当たった敵を真ん中にジワジワ引き寄せる」=旧「押しのけ」を置き換え)。
   // 触れた押せる敵を捕まえ、塊の真ん中へ寄せる(進んでいる塊は連れて行く)。消える0.4秒は放す。
@@ -239,7 +224,7 @@ export const stepBlobShot = (
     const next = b.nextTickAt + BLOB_TICK_MS;
     b = { ...b, nextTickAt: next > gameTime ? next : gameTime + BLOB_TICK_MS };
   }
-  return { blob: b, pushes, hitIds, stoppedNow };
+  return { blob: b, pushes, hitIds, stoppedNow: false };
 };
 
 /** 新しい塊(撃った瞬間)。最初のダメージは触れた瞬間に入る(nextTickAt=今)。 */

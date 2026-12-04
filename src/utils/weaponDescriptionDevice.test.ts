@@ -24,6 +24,12 @@ describe('weaponDescription(機器ごとの説明)', () => {
     expect(weaponDescription('glauncher-t2-alchemy', 'pad', 'ps')).toContain('× を離すと、');
     expect(weaponDescription('glauncher-t3-signal', 'pad', 'nin')).toBe('自動では撃たない。スティックで狙いを定めて B を離すと、少し遅れてその地点へ空爆が落ちる。');
   });
+  it('呪銃: スマホは指を離すと、PC はクリック、パッドは主ボタンを押すと放つ(社長指示2026-12-04)', () => {
+    expect(weaponDescription('shotgun-t2-satellite')).toBe('歩くと弾が溜まって回り、指を離すと近くの敵へ散って飛ぶ。回る弾も当たる');
+    expect(weaponDescription('shotgun-t2-satellite', 'mouse')).toBe('歩くと弾が溜まって回り、クリックすると近くの敵へ散って飛ぶ。回る弾も当たる');
+    expect(weaponDescription('shotgun-t2-satellite', 'pad', 'xbox')).toBe('歩くと弾が溜まって回り、A を押すと近くの敵へ散って飛ぶ。回る弾も当たる');
+    expect(weaponDescription('shotgun-t2-satellite', 'pad')).not.toMatch(/指|クリック|ボタン|\{/);
+  });
   it('PC の文を持つ物は、パッドの文も必ず持つ', () => {
     expect(Object.keys(WEAPON_DESC_BY_DEVICE.pad).sort()).toEqual(Object.keys(WEAPON_DESC_BY_DEVICE.pc).sort());
   });

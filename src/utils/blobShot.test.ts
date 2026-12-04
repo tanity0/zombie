@@ -1,8 +1,9 @@
-// research/NEW_GUNS.md §2(塊弾)の純関数。§7-1「ゆっくり進んで触れている敵に当たり続け、壁・ボスで止まり、最後は縮んで消える」。
+// research/NEW_GUNS.md §2(塊弾)の純関数。§7-1「ゆっくり進んで触れている敵に当たり続け、最後は縮んで消える」。
+// 社長指示2026-12-04「グラヴィティガンは貫通にして」=壁・ボスで止まらず寿命まで進む。
 import { describe, it, expect } from 'vitest';
 import {
   BLOB_RADIUS_PX, BLOB_SPEED_PX_PER_SEC, BLOB_TICK_MS, BLOB_LIFE_MS, BLOB_FADE_MS, BLOB_NUMBER_BATCH_MS,
-  createBlobShot, stepBlobShot, isBlobExpired, isBlobFading, blobVisualScale, blobPushOut, circleOverlapsRect, blobPullStep, BLOB_PULL_RAMP_MS,
+  createBlobShot, stepBlobShot, isBlobExpired, isBlobFading, blobVisualScale, blobPushOut, blobPullStep, BLOB_PULL_RAMP_MS,
   accumulateBlobNumber, blobReachPx, BLOB_TICK_DAMAGE, type BlobNumberLedger, type BlobStepEnemy,
   blobSheetFrame, BLOB_SHEET_FRAMES, BLOB_INTRO_FRAMES, BLOB_INTRO_FRAME_MS, BLOB_LOOP_FRAME_MS,
 } from './blobShot';
@@ -23,26 +24,40 @@ describe('進み方', () => {
     expect(b.x).toBeLessThan(BLOB_SPEED_PX_PER_SEC + 15);
     expect(b.y).toBeCloseTo(0);
   });
-  it('壁に当たったらそこで止まり、以後は動かない', () => {
+  it('貫通: 壁/木/岩/建物に当たっても止まらず、寿命まで同じ道のりを進む(社長指示2026-12-04)', () => {
+    let free = createBlobShot('f', 0, 0, 1, 0, 0, 12);
     let b = createBlobShot('b', 0, 0, 1, 0, 0, 12);
-    const wallX = 60;
-    const blocked = (r: { x: number; width: number }): boolean => r.x + r.width > wallX;
+    const blocked = (r: { x: number; width: number }): boolean => r.x + r.width > 60;
     let stoppedSeen = 0;
-    run(2000, (gt, dt) => {
+    run(BLOB_LIFE_MS, (gt, dt) => {
       const r = stepBlobShot(b, dt, gt, [], blocked, all);
       if (r.stoppedNow) stoppedSeen++;
       b = r.blob;
+      free = stepBlobShot(free, dt, gt, [], never, all).blob;
     });
-    expect(stoppedSeen).toBe(1);
-    expect(b.stoppedAt).toBeDefined();
-    expect(b.x + BLOB_RADIUS_PX).toBeLessThanOrEqual(wallX);
+    expect(stoppedSeen).toBe(0);
+    expect(b.x).toBeCloseTo(free.x, 6);
+    expect(b.x).toBeGreaterThan(blobReachPx() - 1);
   });
-  it('押せない敵(ボス・強個体)に当たったら止まる', () => {
+  it('貫通: 押せない敵(ボス・強個体)もすり抜け、すり抜ける間も200msごとに当たる(引き寄せはしない)', () => {
     let b = createBlobShot('b', 0, 0, 1, 0, 0, 12);
-    const heavy = enemy('boss', 100, 0, 40, 40);
-    run(2000, (gt, dt) => { b = stepBlobShot(b, dt, gt, [heavy], never, () => false).blob; });
-    expect(b.stoppedAt).toBeDefined();
-    expect(circleOverlapsRect(b.x, b.y, BLOB_RADIUS_PX, heavy)).toBe(false);
+    const heavy = enemy('boss', 150, 0, 40, 60);
+    const hitTimes: number[] = [];
+    let pulled = false;
+    let stopped = false;
+    for (let gt = 16; gt <= BLOB_LIFE_MS; gt += 16) {
+      const r = stepBlobShot(b, 0.016, gt, [heavy], never, () => false);
+      b = r.blob;
+      if (r.stoppedNow) stopped = true;
+      if (r.pushes.length > 0) pulled = true;
+      if (r.hitIds.includes('boss')) hitTimes.push(gt);
+    }
+    expect(stopped).toBe(false);
+    expect(pulled).toBe(false);
+    expect(b.x).toBeGreaterThan(heavy.x + heavy.width + BLOB_RADIUS_PX); // 向こう側へ抜けた
+    // 触れている間(縁から縁まで約 26*2+40+余白 ≒ 96px ≒ 0.85秒)に 200msごとに当たり続ける。
+    expect(hitTimes.length).toBeGreaterThanOrEqual(4);
+    for (let i = 1; i < hitTimes.length; i++) expect(hitTimes[i] - hitTimes[i - 1]).toBeLessThanOrEqual(BLOB_TICK_MS + 16);
   });
   it('当たった押せる敵は捕まえて、塊と一緒に動かしながら真ん中へじわじわ寄せる(社長指示2026-10-29)', () => {
     let b = { ...createBlobShot('b', 0, 0, 1, 0, 0, 12), bornAt: -1000 }; // 膨らみ切った塊
@@ -55,7 +70,6 @@ describe('進み方', () => {
       const p = r.pushes.find(x => x.id === 'z');
       if (p) { zx += p.dx; zy += p.dy; }
     }
-    expect(b.stoppedAt).toBeUndefined();
     expect(b.captured?.z).toBeDefined();
     const d1 = Math.hypot(zx + 10 - b.x, zy + 10 - b.y);
     expect(d1).toBeLessThan(d0 * 0.3); // 真ん中まで寄った(塊は1.5秒で約170px進んでいる=連れて行かれた)
@@ -82,8 +96,7 @@ describe('進み方', () => {
 
 describe('ダメージの周期と寿命', () => {
   it('触れている敵に200msごと(最初は触れた瞬間)。寿命4秒の最後の0.4秒は当たらない', () => {
-    let b = createBlobShot('b', 0, 0, 1, 0, 0, 12);
-    b = { ...b, stoppedAt: 0 }; // その場に止まっている塊で数える
+    let b = createBlobShot('b', 0, 0, 0, 0, 0, 12); // 向き0=その場に居る塊で数える
     const e = enemy('z', 10, 0);
     let hits = 0;
     let lastHitAt = -1;
@@ -129,38 +142,14 @@ describe('ダメージの数字は同じ敵に600msごと', () => {
   });
 });
 
-describe('品質監査#1/#10: 接して止まる・当たりと絵の大きさを揃える', () => {
-  it('30fps(dt50ms)でも、押せない敵に接する位置まで詰めて止まり、止まった後も200msごとに必ず当たる', () => {
-    let b = createBlobShot('b', 0, 0, 1, 0, 0, 10);
-    const heavy = enemy('boss', 150, 0, 40, 60);
-    let gt = 0;
-    let stoppedAt = -1;
-    const hitTimes: number[] = [];
-    for (let i = 0; i < 70; i++) {
-      gt += 50;
-      const r = stepBlobShot(b, 0.05, gt, [heavy], never, () => false);
-      b = r.blob;
-      if (r.stoppedNow) stoppedAt = gt;
-      if (stoppedAt >= 0 && r.hitIds.includes('boss')) hitTimes.push(gt);
-    }
-    expect(stoppedAt).toBeGreaterThan(0);
-    // 接している: 円と矩形の隙間は「触れている」の余白より小さい。
-    const qx = Math.max(heavy.x, Math.min(b.x, heavy.x + heavy.width));
-    expect(qx - b.x).toBeLessThanOrEqual(BLOB_RADIUS_PX + 2);
-    expect(circleOverlapsRect(b.x, b.y, BLOB_RADIUS_PX, heavy)).toBe(false);
-    // 止まってから消え始めるまで、200msごと(=50msの4フレームごと)に途切れず当たる。
-    const activeEnd = BLOB_LIFE_MS - BLOB_FADE_MS;
-    const expected = Math.floor((activeEnd - stoppedAt) / BLOB_TICK_MS);
-    expect(hitTimes.length).toBeGreaterThanOrEqual(expected);
-    for (let i = 1; i < hitTimes.length; i++) expect(hitTimes[i] - hitTimes[i - 1]).toBeLessThanOrEqual(BLOB_TICK_MS + 50);
-  });
+describe('品質監査#10: 当たりと絵の大きさを揃える', () => {
   it('出てすぐ(180ms)は当たりも絵と同じく小さい', () => {
     const b = createBlobShot('b', 0, 0, 1, 0, 0, 10);
     // 半径26なら当たる距離だが、出た瞬間の小さい塊には当たらない。
     const r = stepBlobShot(b, 0, 0, [enemy('z', 30, 0, 10, 10)], never, all);
     expect(r.hitIds).toEqual([]);
   });
-  it('消える0.4秒は、押しのけも止まる判定もしない', () => {
+  it('消える0.4秒は、引き寄せない・止まらない', () => {
     const b = { ...createBlobShot('b', 0, 0, 1, 0, 0, 10), nextTickAt: 1e9 };
     const gt = BLOB_LIFE_MS - BLOB_FADE_MS + 50;
     const r = stepBlobShot(b, 0.016, gt, [enemy('z', 5, 0), enemy('boss', 8, 0)], () => true, e => e.id === 'z');
