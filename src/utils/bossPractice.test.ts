@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   PRACTICE_CATEGORY_ORDER, PRACTICE_SLOTS, practiceSlotByKey, practiceBossHealth, PRACTICE_HIDDEN_SLOT_KEYS,
   practiceSlotUnlocked, GUARDIAN_PHANTOM_SLOT_KEY, PHANTOM_BRAWLER_SLOT_KEY, MUTANT_HERO_SLOT_KEY, MUTANT_LIBERTY_SLOT_KEY, MUTANT_ASTRO_SLOT_KEY, MUTANT_WRAITH_SLOT_KEY, GUARDIAN_PHANTOM_LABEL, GUARDIAN_PHANTOM_PRACTICE_LABEL,
-  SCARECROW_SLOT_KEY, LAKE_LORD_SLOT_KEY, FEEL_LAB_SLOT_KEY, WEAKNESS_LAB_SLOT_KEY,
+  SCARECROW_SLOT_KEY, LAKE_LORD_SLOT_KEY, WEAKNESS_LAB_SLOT_KEY,
 } from './bossPractice';
 import { GHOST_DOSSIER_SLOTS } from './ghostDossier';
 import { GATE2_BOSS_TYPE_BY_STAGE } from '../config/gateBoss';
@@ -36,7 +36,7 @@ describe('ボスラッシュの台帳', () => {
     // research/BRAWLER_PHANTOM.md: 決闘に拳鬼(固有の幻影)の枠が1つ増えた=決闘2。
     expect(duelSlots()).toHaveLength(2);
     // 案山子(練習の的・社長指示2026-11-19)で +1。湖の主(裏ボスの区分・research/LAKE_LORD.md・2026-12-02)で +1。
-    expect(PRACTICE_SLOTS).toHaveLength(GHOST_DOSSIER_SLOTS.length - PRACTICE_HIDDEN_SLOT_KEYS.length + BOUNTY_ENEMY_TYPES.size + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1 /* FEEL_LAB 手触り実験室 */ + 1 /* WEAKNESS_LAB 弱点実験室 */);
+    expect(PRACTICE_SLOTS).toHaveLength(GHOST_DOSSIER_SLOTS.length - PRACTICE_HIDDEN_SLOT_KEYS.length + BOUNTY_ENEMY_TYPES.size + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1 /* WEAKNESS_LAB 弱点実験室 */);
   });
 
   // ★社長裁定v0.25.3600「第二形態は第一形態と合体させて。第一倒したら第二に移行」。
@@ -116,7 +116,7 @@ describe('ボスラッシュの台帳', () => {
     // 英雄(research/MUTANT_HERO.md §2-0)も本編のステージは社長検討中=対策室だけに置く(常時解放)。
     // 拳鬼(research/BRAWLER_PHANTOM.md)の枠も確認用=reachable:false(本編の並びは sortieBossRoster の③が出す)。
     // 案山子(練習の的)も本編に居ない=reachable:false。湖の主は本編では徘徊の枠(湖)で出る=ステージ固定ではない=reachable:false。
-    expect(unreachable).toEqual([GUARDIAN_PHANTOM_SLOT_KEY, PHANTOM_BRAWLER_SLOT_KEY, MUTANT_HERO_SLOT_KEY, MUTANT_LIBERTY_SLOT_KEY, MUTANT_ASTRO_SLOT_KEY, MUTANT_WRAITH_SLOT_KEY, SCARECROW_SLOT_KEY, LAKE_LORD_SLOT_KEY, FEEL_LAB_SLOT_KEY /* FEEL_LAB */, WEAKNESS_LAB_SLOT_KEY /* WEAKNESS_LAB */].sort());
+    expect(unreachable).toEqual([GUARDIAN_PHANTOM_SLOT_KEY, PHANTOM_BRAWLER_SLOT_KEY, MUTANT_HERO_SLOT_KEY, MUTANT_LIBERTY_SLOT_KEY, MUTANT_ASTRO_SLOT_KEY, MUTANT_WRAITH_SLOT_KEY, SCARECROW_SLOT_KEY, LAKE_LORD_SLOT_KEY, WEAKNESS_LAB_SLOT_KEY /* WEAKNESS_LAB */].sort());
     expect(ghostDerivedSlots()).toHaveLength(GHOST_DOSSIER_SLOTS.length - PRACTICE_HIDDEN_SLOT_KEYS.length); // 外したのは研究所跡だけ
   });
 });
@@ -241,7 +241,7 @@ describe('練習画面のHP表示', () => {
 describe('決闘(幻影)の掲載枠', () => {
   it('決闘の枠は汎用の幻影と拳鬼の2つ・案山子(練習)のすぐ上に置かれている', () => {
     expect(duelSlots().map(s => s.slotKey)).toEqual([GUARDIAN_PHANTOM_SLOT_KEY, PHANTOM_BRAWLER_SLOT_KEY]);
-    expect(PRACTICE_SLOTS.slice(-5).map(s => s.slotKey)).toEqual([GUARDIAN_PHANTOM_SLOT_KEY, PHANTOM_BRAWLER_SLOT_KEY, SCARECROW_SLOT_KEY, FEEL_LAB_SLOT_KEY /* FEEL_LAB */, WEAKNESS_LAB_SLOT_KEY /* WEAKNESS_LAB */]);
+    expect(PRACTICE_SLOTS.slice(-4).map(s => s.slotKey)).toEqual([GUARDIAN_PHANTOM_SLOT_KEY, PHANTOM_BRAWLER_SLOT_KEY, SCARECROW_SLOT_KEY, WEAKNESS_LAB_SLOT_KEY /* WEAKNESS_LAB */]);
   });
   it('拳鬼の枠: stage-1・強制出現は?brawlerphantomnow・遭遇キーは phantom-brawler・常時解放', () => {
     const slot = practiceSlotByKey(PHANTOM_BRAWLER_SLOT_KEY)!;
@@ -265,7 +265,7 @@ describe('決闘(幻影)の掲載枠', () => {
     expect(slot.alwaysUnlocked).toBe(true);
     expect(practiceSlotUnlocked(slot, new Set())).toBe(true);
     // 英雄の枠(research/MUTANT_HERO.md §2-0)も同じ入口で常時解放=除いて数える。
-    for (const other of PRACTICE_SLOTS.filter(s => s.slotKey !== GUARDIAN_PHANTOM_SLOT_KEY && s.slotKey !== PHANTOM_BRAWLER_SLOT_KEY && s.slotKey !== MUTANT_HERO_SLOT_KEY && s.slotKey !== MUTANT_LIBERTY_SLOT_KEY && s.slotKey !== MUTANT_ASTRO_SLOT_KEY && s.slotKey !== MUTANT_WRAITH_SLOT_KEY && s.slotKey !== SCARECROW_SLOT_KEY && s.slotKey !== FEEL_LAB_SLOT_KEY /* FEEL_LAB */ && s.slotKey !== WEAKNESS_LAB_SLOT_KEY /* WEAKNESS_LAB */)) {
+    for (const other of PRACTICE_SLOTS.filter(s => s.slotKey !== GUARDIAN_PHANTOM_SLOT_KEY && s.slotKey !== PHANTOM_BRAWLER_SLOT_KEY && s.slotKey !== MUTANT_HERO_SLOT_KEY && s.slotKey !== MUTANT_LIBERTY_SLOT_KEY && s.slotKey !== MUTANT_ASTRO_SLOT_KEY && s.slotKey !== MUTANT_WRAITH_SLOT_KEY && s.slotKey !== SCARECROW_SLOT_KEY && s.slotKey !== WEAKNESS_LAB_SLOT_KEY /* WEAKNESS_LAB */)) {
       expect(practiceSlotUnlocked(other, new Set()), other.slotKey).toBe(false);
     }
   });

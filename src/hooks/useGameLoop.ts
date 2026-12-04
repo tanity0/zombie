@@ -166,7 +166,6 @@ import { GATE2_BOSS_TYPE_BY_STAGE } from '../config/gateBoss';
 // BOSS_MAKER.md §20-7-b「ラッシュは1体」: 練習は ?nospawn=1 で全部止め、城ボス/ストーリーボスを
 // 狙っている時だけこの判定が nospawn を上書きする。
 import { practiceWantsCastleBoss, practiceForces, isPracticeRun, practiceWantsGlenForm2, practiceBossType } from '../utils/bossPractice';
-import { feelLabTick } from '../utils/feelLabTick'; // FEEL_LAB
 import { weakHit, withWeakKind, projectileWeakKind, gunWeakKindOfKey, isWeaknessActive, weakNumberOpts } from '../utils/weaknessLab'; // WEAKNESS_LAB 弱点(research/GUN_WEAKNESS.md §5・§6 本編採用=訓練以外の全出撃)
 import { weaknessLabTick } from '../utils/weaknessLabTick'; // WEAKNESS_LAB
 import { battleCameraTick } from '../utils/battleCameraTick'; // 戦闘カメラの合図(漂い/見せ場/ピント送り・描画だけ)
@@ -12164,9 +12163,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         // 変異体対策室(練習ラン)だけ: 弾切れの種類の弾を画面内のランダムな位置へ落とす(判定は store/utils・§21-4 弾ゼロでは止める)。
         if (isPracticeRun() && !NO_AMMO_RUN) useGameStore.getState().practiceAmmoResupplyTick();
         battleCameraTick(newGameTime); // 戦闘カメラの合図(敵の溜め/とどめ/寄り演目を観測するだけ・store には書かない・utils/battleCameraTick)
-        feelLabTick(newGameTime); // FEEL_LAB 手触り実験室(外では即 return・utils/feelLabTick)
         weaknessLabTick(newGameTime); // WEAKNESS_LAB 弱点実験室(外では即 return・utils/weaknessLabTick)
-        hitFeelTick(newGameTime); // 手触りの本編採用分: 重い一撃/とどめの全体停止・先行ダック(実験室の間は即 return・utils/hitFeelTick)
+        hitFeelTick(newGameTime); // 手触りの本編採用分: 重い一撃/とどめの全体停止・先行ダック(utils/hitFeelTick)
         const postReloadPlayer = useGameStore.getState().player;
         if (!reloadBeforeAutoSwitch && postReloadPlayer.reloadingWeaponId) {
           // リロードSEは武器のリロード時間ぶんだけ鳴らし、完了と同時に止める(社長指示。音源は長尺約7.6s)。

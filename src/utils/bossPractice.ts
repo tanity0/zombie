@@ -394,16 +394,6 @@ const SCARECROW_SLOT: PracticeSlot = {
   reachable: false, // 本編のどこにも置かれていない(sortieBossRoster・出撃の地図にも出ない)
   alwaysUnlocked: true,
 };
-// FEEL_LAB 手触り実験室(社長指示2026-12-03「ゲームの手触りのガイドの通り調整したテスト部屋を作ってみて。消すかもしれない前提で」)。
-// 案山子の枠の写し(出撃先・湧かせ方=scarecrownow は同じ)+この枠の間だけ utils/feelLab*.ts の調整が効く(判定は isFeelLabRun 1本)。
-export const FEEL_LAB_SLOT_KEY = 'feel-lab@practice';
-const FEEL_LAB_SLOT: PracticeSlot = {
-  ...SCARECROW_SLOT,
-  slotKey: FEEL_LAB_SLOT_KEY,
-  label: '手触り実験室',
-};
-/** FEEL_LAB: いま手触り実験室で出撃しているか。 */
-export const isFeelLabRun = (): boolean => activeSlot?.slotKey === FEEL_LAB_SLOT_KEY;
 // WEAKNESS_LAB 弱点実験室(research/GUN_WEAKNESS.md §5-5「変異体対策室に『弱点実験室』の枠を足し、その部屋の間だけ弱点の仕組みが全部効く」)。
 // 案山子の枠の写し(出撃先 stage-1・案山子も立つ=弱点なしの的)+この枠の間だけ utils/weaknessLab*.ts が効く(判定は isWeaknessLabRun 1本)。
 export const WEAKNESS_LAB_SLOT_KEY = 'weakness-lab@practice';
@@ -414,7 +404,7 @@ const WEAKNESS_LAB_SLOT: PracticeSlot = {
 };
 /** WEAKNESS_LAB: いま弱点実験室で出撃しているか。 */
 export const isWeaknessLabRun = (): boolean => activeSlot?.slotKey === WEAKNESS_LAB_SLOT_KEY;
-export const PRACTICE_SLOTS: readonly PracticeSlot[] = [...BOUNTY_PRACTICE_SLOTS, MUTANT_HERO_SLOT, MUTANT_LIBERTY_SLOT, MUTANT_ASTRO_SLOT, MUTANT_WRAITH_SLOT, ...GHOST_DERIVED_SLOTS, LAKE_LORD_SLOT, GUARDIAN_PHANTOM_SLOT, PHANTOM_BRAWLER_SLOT, SCARECROW_SLOT, FEEL_LAB_SLOT /* FEEL_LAB */, WEAKNESS_LAB_SLOT /* WEAKNESS_LAB */];
+export const PRACTICE_SLOTS: readonly PracticeSlot[] = [...BOUNTY_PRACTICE_SLOTS, MUTANT_HERO_SLOT, MUTANT_LIBERTY_SLOT, MUTANT_ASTRO_SLOT, MUTANT_WRAITH_SLOT, ...GHOST_DERIVED_SLOTS, LAKE_LORD_SLOT, GUARDIAN_PHANTOM_SLOT, PHANTOM_BRAWLER_SLOT, SCARECROW_SLOT, WEAKNESS_LAB_SLOT /* WEAKNESS_LAB */];
 
 // ★変異体対策室のカテゴリ表示順の正(社長指示v0.25.3444「小ボスは一番上だろ」)。
 // v3444では上の PRACTICE_SLOTS の並びだけを直したが、画面(BossRush.tsx)は**カテゴリごとに区切って

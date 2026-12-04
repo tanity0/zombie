@@ -458,12 +458,9 @@ import {
   isReaperFamily, isHangedman, getEnemyFireProfile, // (getEnemyFireProfile=E21 凝視の射線の半幅) PACING_PUZZLE.md §14-4(新死神): 型名ベタ書きの集約述語
 } from '../utils/enemyUtils';
 import { recoilKickOffset, killChainEdgeEnvelope } from '../utils/combatFeel';
-import { FeelLabOverlay, feelLabRollTheta } from './feelLabOverlay'; // FEEL_LAB
 import { BattleCamRig } from './battleCamRig'; // 戦闘カメラ(漂い/見せ場/ピント送り・本編)
 import { battleCamExcluded } from '../utils/battleCamera';
 import { HitFeelOverlay } from './hitFeelOverlay'; // 手触りの本編採用分(来た向きの赤い縁・低体力の色抜け)
-import { isFeelLabRun } from '../utils/feelLabRuntime'; // FEEL_LAB
-import { feelHitFlash } from '../utils/feelLab'; // FEEL_LAB
 import { weakNumberBounceOffset, weakNumberAlpha, weakNumberBounceSquash, weakNumberFadeLift } from '../utils/weakNumberBounce'; // WEAKNESS_LAB 弱点の数字の跳ね
 import { isEnemyBreathHeld, BREATH_HELD_WAVE } from '../utils/enemyBreathHold';
 import { multiHitMilestoneTier, comboMilestoneAmp, milestoneSpring, milestoneTintMix, milestoneAlpha } from '../utils/comboMilestone';
@@ -6456,7 +6453,6 @@ export class PixiScene {
   private nearBlurZoomFade: { layer: Container; filter: BlurFilter; base: number }[] = [];
   // 深層域グレーディング(退色セピア・描画のみ)。stageルートに ColorMatrixFilter を1枚、alpha でフェード。
   private deepGradeFilter: ColorMatrixFilter | null = null;
-  private feelLabOverlay: FeelLabOverlay | null = null; // FEEL_LAB 手触り実験室の画面の重ね(pixi/feelLabOverlay)
   private battleCamRig = new BattleCamRig(); // 戦闘カメラ(A 漂い/B 見せ場/D ピント送り・pixi/battleCamRig。実験室では C 傾きも受ける)
   private hitFeelOverlay: HitFeelOverlay | null = null; // 手触りの本編採用分の画面の重ね(pixi/hitFeelOverlay)
   private deepGradeAmount = 0;       // 0..1 現在のかかり具合(1秒フェード)
@@ -7833,15 +7829,10 @@ export class PixiScene {
     const z = this.L.worldGroup.scale.x || 1;
     const tx = this.L.worldGroup.position.x;
     const ty = this.L.worldGroup.position.y;
-    let rectX = -tx / z;
-    let rectY = -ty / z;
-    let rectW = this.screenW / z;
-    let rectH = this.screenH / z; // proj-lift: exempt(not-height)
-    // FEEL_LAB: 手触り実験室で世界を傾けている間(本編は回転しない)は、画面の4隅を回転込みで逆に写した外接矩形(Pixi は枠を画面へ写した外接矩形を画面で切る=枠は画面ぴったりのまま)。
-    if (this.L.worldGroup.rotation !== 0) {
-      const b = this.invRotatedScreenAabb();
-      rectX = b.l; rectY = b.t; rectW = b.r - b.l; rectH = b.b - b.t;
-    }
+    const rectX = -tx / z;
+    const rectY = -ty / z;
+    const rectW = this.screenW / z;
+    const rectH = this.screenH / z; // proj-lift: exempt(not-height)
     if (hasFilteredWorld) {
       const fa = this.L.filteredWorld.filterArea as Rectangle | undefined;
       const rect = fa ?? new Rectangle();
@@ -8689,8 +8680,6 @@ export class PixiScene {
    */
   private syncZoomWarp(vx: number, vy: number, now: number) {
     if (!ZWARP || !this.renderer || this.zwarpDisabled) return;
-    // FEEL_LAB: 手触り実験室で世界を傾けている間は台形の遠近を止める(フィルタ枠・立ち絵の逆変形が回転を前提にしていない・research/CINEMATIC_CAMERA.md §2-4)。
-    if (this.battleCamRig.post.theta !== 0) { this.zwarpK = 0; this.zwarpV = 0; this.setZwarpAttached(false); return; }
     const gapMs = this.zwarpLastNow ? now - this.zwarpLastNow : 0;
     const dt = this.zwarpLastNow ? Math.min(0.1, gapMs / 1000) : 0;
     this.zwarpLastNow = now;
@@ -9685,26 +9674,9 @@ export class PixiScene {
    * sync() の中ではズーム変換(worldGroup)を決めた後で呼ばれる。
    * 寄り(拡大>1)の間は可視域が画面より狭くなるが、**等倍の画面より狭くはしない**(旧と同じ。寄りの戻りで端が欠けない)。
    */
-  /** FEEL_LAB: 画面の4隅を worldGroup の変換(回転込み)で逆に写した、worldGroup ローカルの外接矩形。 */
-  private invRotatedScreenAabb(): { l: number; t: number; r: number; b: number } {
-    const wg = this.L.worldGroup;
-    const z = wg.scale.x || 1, c = Math.cos(-wg.rotation), sn = Math.sin(-wg.rotation);
-    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
-    for (const [gx, gy] of [[0, 0], [this.screenW, 0], [0, this.screenH], [this.screenW, this.screenH]]) {
-      const dx = gx - wg.position.x, dy = gy - wg.position.y;
-      const x = (c * dx - sn * dy) / z, y = (sn * dx + c * dy) / z;
-      if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y;
-    }
-    return { l, t, r, b };
-  }
-
   private visibleWorldRect(): { left: number; top: number; right: number; bottom: number } {
     if (PROJ_AUDIT && this.projFrame) this.projS6CullMark(); // 計器 s6 cull(段階6・作る物9): ?proj=1 で旧い矩形を引いた呼び出し元
     const wg = this.L.worldGroup;
-    if (wg.rotation !== 0) { // FEEL_LAB: 手触り実験室で傾けている間は回転込みの外接矩形(縁の間引きが角で欠けない)
-      const ab = this.invRotatedScreenAabb(), wx0 = this.L.world.position.x, wy0 = this.L.world.position.y;
-      return { left: Math.min(ab.l - wx0, -wx0), top: Math.min(ab.t - wy0, -wy0), right: Math.max(ab.r - wx0, -wx0 + this.screenW), bottom: Math.max(ab.b - wy0, -wy0 + this.screenH) };
-    }
     const sc = wg.scale.x > 0 ? wg.scale.x : 1;
     const wx = this.L.world.position.x, wy = this.L.world.position.y;
     // 等倍(拡大なし)の画面
@@ -14529,10 +14501,9 @@ export class PixiScene {
         farBackdrop: s.farBackdrop, corridorMode: s.corridorMode, exStage: isExStageRun(), stageTheme: s.stageTheme,
         rhythmActive: s.rhythm.active, dpsSim: dpsSimZoomHold() !== null, introActive: this.introActive,
       });
-      const rollTheta = isFeelLabRun() ? feelLabRollTheta(realNow) : 0; // FEEL_LAB: C 傾きは実験室だけ(本編は常に 0)
       if (this.battleCamRig.apply(this.L.worldGroup, realNow, this.screenW, this.screenH,
         this.L.world.position, toDisp, { x: zpx, y: zpy }, zoomDecay > 0 || !!s.attention, slackX,
-        this.runZoomT > 0, camExcluded, rollTheta, this.farBackdropHeight())) this.zoomApplied = true;
+        this.runZoomT > 0, camExcluded, this.farBackdropHeight())) this.zoomApplied = true;
     }
     // PC のマウス照準の変換用(utils/viewTransform・描画の情報=ゲームの状態ではない)。
     setViewTransform(this.L.worldGroup.scale.x, this.L.worldGroup.position.x, this.L.worldGroup.position.y, this.winX, this.winY); // 窓のずらし(§9-6 の3)
@@ -15523,9 +15494,6 @@ export class PixiScene {
     // 手触りの本編採用分(来た向きの赤い縁・低体力の色抜け)。stage.filters を触るので深層セピア(syncDeepZoneGrade)の直後に置く。
     (this.hitFeelOverlay ??= new HitFeelOverlay(this.L.uiLayer)).sync(realNow, this.screenW, this.screenH,
       s.player.maxHealth > 0 ? s.player.health / s.player.maxHealth : 1, s.player.health > 0, this.L.stage);
-    // FEEL_LAB 手触り実験室(連続ヒットの数字)。実験室の外は一度も作らない(作った後は隠すだけ)。
-    if (isFeelLabRun()) (this.feelLabOverlay ??= new FeelLabOverlay(this.L.uiLayer)).sync(realNow, this.screenH);
-    else if (this.feelLabOverlay) this.feelLabOverlay.hide();
     this.drawRescueSurvivors(s.rescueSurvivors, now);
     this.syncDecoys(s.projectiles, now);
     this.syncFireKnives(s.projectiles, now);
@@ -33185,8 +33153,7 @@ export class PixiScene {
       const flashT = view.sprite.visible && view.sprite.texture && view.sprite.texture.width > 1
         // ★量と連動(2026-09-17)。小さいダメージほど薄く光る(旧は量によらず満額だった)。
         // 点滅(社長指示2026-10-16・ゾンビで試し): 白→消える→もう一度光る→減衰(utils/hitBlink)。他の型は従来の線形減衰。
-        ? (isFeelLabRun() ? feelHitFlash(now - e.lastHit) /* FEEL_LAB: 実験室だけ2コマの満の白 */
-          : (HIT_BLINK_TYPES.has(e.type) ? hitBlinkStrength(now - e.lastHit) : Math.max(0, 1 - (now - e.lastHit) / ENEMY_HIT_FLASH_MS)) * flashMul(enemyHitReaction(e)))
+        ? (HIT_BLINK_TYPES.has(e.type) ? hitBlinkStrength(now - e.lastHit) : Math.max(0, 1 - (now - e.lastHit) / ENEMY_HIT_FLASH_MS)) * flashMul(enemyHitReaction(e))
           // research/MUTANT_HERO.md: 英雄は三つ巴で常に誰かに殴られる巨体=全身白で構え(技の見分け)が消えないよう薄く。
           * (e.type === 'mutant-hero' ? 0.35 : 1)
           // ステージ2のアイドル(社長承認2026-10-20): 撃たれて押される体の絵が白で塗り潰れて灰色の切り絵に見えないよう、

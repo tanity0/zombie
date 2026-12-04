@@ -2,7 +2,6 @@
 //  ・敵の当たり/とどめを「観測」し(敵の lastHit / 死の変化を前フレームと比べる)、印(hitFeelRuntime.markPrimaryHit)のある当たりだけを
 //    段へ分けて、全体停止(重い 100ms / とどめ 150ms+小さなパンチズーム)と先行ダックを出す。既存の止め・ズームは触らない(長い方/強い方が勝つ)。
 //  ・判定・ダメージ・押しの距離は1つも変えない(足すのは全体停止・ズーム・曲の音量だけ)。
-//  ・手触り実験室の間は何もしない(実験室は utils/feelLabTick が軽い当たりまで含めた自前の段を出す)。
 import { useGameStore } from '../store/gameStore';
 import { duckBgmForHit } from '../audio/audioManager';
 import {
@@ -10,7 +9,6 @@ import {
   HIT_FEEL_FINISH_PUNCH, HIT_FEEL_DUCK, type MainHitKind, type HitFeelClass,
 } from './hitFeel';
 import { primaryHitMarks } from './hitFeelRuntime';
-import { isFeelLabRun } from './bossPractice';
 
 interface Seen { lastHit: number; dead: boolean; maxHp: number; cls: HitFeelClass; x: number; y: number }
 const seen = new Map<string, Seen>();
@@ -28,7 +26,6 @@ const resetHitFeelTick = (): void => {
 };
 
 export const hitFeelTick = (gameTime: number): void => {
-  if (isFeelLabRun()) { if (seen.size) seen.clear(); primaryHitMarks.clear(); return; }
   // 新しいラン(ゲーム時計が巻き戻った)=前のランの観測を捨てる(敵の id が再利用されても前の lastHit と比べない)。
   if (gameTime < lastGameTime) resetHitFeelTick();
   lastGameTime = gameTime;

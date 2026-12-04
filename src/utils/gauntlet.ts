@@ -48,7 +48,7 @@ export const SOFTLOCK_EXCLUDED_STATES: ReadonlySet<string> = new Set([
  */
 // 研究所跡(giantbat@stage-2)は対策室の一覧そのものから外した(bossPractice.PRACTICE_HIDDEN_SLOT_KEYS・社長指示2026-10-29)=ここに書かない。
 // 案山子(scarecrow@practice)は倒れない的=勝ちが無いので、走らせるとタイムアウトを1本無駄にするだけ。恒久的に外す。
-export const GAUNTLET_SKIP_SLOT_KEYS: readonly string[] = ['guardian-phantom@practice', 'phantom-brawler@practice', 'scarecrow@practice', 'feel-lab@practice' /* FEEL_LAB: 案山子の写し=勝ちが無い */, 'weakness-lab@practice' /* WEAKNESS_LAB: 同じく案山子の写し */]; // 拳鬼(research/BRAWLER_PHANTOM.md)も安定するまで外す
+export const GAUNTLET_SKIP_SLOT_KEYS: readonly string[] = ['guardian-phantom@practice', 'phantom-brawler@practice', 'scarecrow@practice', 'weakness-lab@practice' /* WEAKNESS_LAB: 案山子の写し=勝ちが無い */]; // 拳鬼(research/BRAWLER_PHANTOM.md)も安定するまで外す
 
 export const gauntletSlots = (slots: readonly PracticeSlot[] = PRACTICE_SLOTS): readonly PracticeSlot[] =>
   slots.filter(s => !GAUNTLET_SKIP_SLOT_KEYS.includes(s.slotKey));

@@ -37,7 +37,7 @@ export const NON_WEAK_NUMBER_COLOR = '#d4d8de';
 export const WEAKNESS_OFF_STAGE_ID = 'stage-tutorial';
 /** 純関数: この出撃先で弱点の仕組みが効くか(§6=全ての出撃・訓練だけ止める)。 */
 export const isWeaknessActiveFor = (stageId: string): boolean => stageId !== WEAKNESS_OFF_STAGE_ID;
-/** 実行時: いまの出撃で弱点の仕組みが効くか(練習枠・弱点実験室・手触り実験室も枠の出撃先で決まる=訓練以外は効く)。 */
+/** 実行時: いまの出撃で弱点の仕組みが効くか(練習枠・弱点実験室も枠の出撃先で決まる=訓練以外は効く)。 */
 export const isWeaknessActive = (): boolean => isWeaknessActiveFor(getSelectedStageId());
 // 弱点の数字の色は普段の数字のまま(社長指示2026-12-04「弱点の数字の文字の色はいままで通りで」=専用の色 WEAK_NUMBER_COLOR は廃止)。
 /** 弱点の数字の大きさ(会心 1.35 より一回り大きい)。 */

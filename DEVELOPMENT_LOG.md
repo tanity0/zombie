@@ -1,5 +1,12 @@
 # Development Log
 
+## v0.25.6112 — 手触り実験室を部屋ごと削除(本編へ採用した6項目は残す)【2026-12-05 00:22 JST】
+- 社長決定。opusサブ。削除: utils/feelLab.ts(+test)・feelLabRuntime.ts・feelLabTick.ts・feelLabCamera.ts(+test)・pixi/feelLabOverlay.ts。既存: bossPractice(棚の枠)・BossRush・PauseMenu(城のボス1を呼ぶ)・useGameLoop・App・audioManager(実験室の音経路)・gameStore(近接倍率・被ダメ分岐)・combatTick(受ける体80%)・hitFeelTick(早期return)・pixiScene(N HITS・満の白・回転時の3経路)・battleCamRig(theta固定0)・gauntlet。テスト: bossPractice/scarecrow/weaknessLab。
+- 本編不変の根拠: 消した分岐は全て実験室の外では素通り(×1・元の値・destination直結・回転0)。hitFeel系の値と式は不変。battleCamera.ts の回転を受ける式は共有なので残した。
+- 検証: typecheck・lint 0エラー、関係テスト(hitFeel系/battleCamera/bossPractice/scarecrow/weaknessLab/gauntlet)緑。弱点実験室は残す。
+- 自己点検: 練習の部屋の削除のみ=初心者ゾーン・緩の場面に影響なし。
+- 状態変化: 手触り実験室 → 削除済み
+
 ## v0.25.6111 — 銃の弱点を本編へ採用(research/GUN_WEAKNESS.md §6)【2026-12-05 00:14 JST】
 - 社長「弱点じゃないときの、血の量と飛距離を5割に削減 文字の白を少しグレー寄りに この状態で実装」。opusサブ。門を isWeaknessActive 1本に(訓練 stage-tutorial だけ止める=§4-8)。NON_WEAK_BLOOD_SCALE 0.7→0.5、弱点でない銃・延焼の数字を #d4d8de(weakNumberOpts)。熟練度スキル「弱点特化」は門が開いて本編でも効く。
 - 変更: weaknessLab.ts(+test 26件)/ useGameLoop.ts / newGunsTick.ts / gameStore.ts(spawnDamageNumber opts.nonWeak)/ postureChip.store.test.ts(的をミーミルへ+トール1件)。

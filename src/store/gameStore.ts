@@ -620,7 +620,6 @@ import { GAME_SPEED } from '../config/gameSpeed';
 import { stunnedMeleeOutcome, usesBossStunnedMelee, ELITE_MELEE_STUN_MULT, resolveStunnedMeleeHit, MELEE_STUN_LIFT_MS, isEliteFatalStun, whipGrabStunnedMult } from '../utils/meleeExecute';
 // 案山子(変異体対策室の練習枠): 体力を減らす合流点はこの1本を通す=案山子だけ倒れない(utils/scarecrow.ts)。
 import { enemyHealthAfterHit, isScarecrow, survivesEnemySweeps } from '../utils/scarecrow';
-import { feelLabIncomingDamage, feelLabNoteHurt, feelLabMeleeMul, isFeelLabRun } from '../utils/feelLabRuntime'; // FEEL_LAB 手触り実験室
 import { weakHit, withWeakKind, weaknessLabPostureChip, weakNumberOpts, WEAK_NUMBER_OUTLINE, NON_WEAK_NUMBER_COLOR } from '../utils/weaknessLab'; // WEAKNESS_LAB 弱点実験室(research/GUN_WEAKNESS.md §5)
 import { WEAK_NUMBER_BOUNCE, weakNumberScale, weakNumberJitter, weakNumberStaggerY } from '../utils/weakNumberBounce'; // WEAKNESS_LAB
 // WEAKNESS_LAB: 同じ敵に続けて出た弱点の数字を縦にずらすための数え(敵のid → 何番目・最後に出た時刻)。見た目だけ。
@@ -2104,7 +2103,7 @@ export const huntingMeleeRadius = (player: Player): number => {
   // 参照Lv=ハンティング所持ならそのLv、未所持はLv1相当(subWeaponLevels未設定→1)。
   const level = Math.max(1, Math.min(3, player.subWeaponLevels['striker-hunting'] ?? 1));
   const kmBase = skillLevel(player, 'knife-master') >= 3 ? HUNTING_MELEE_RADIUS_BONUS_BY_LEVEL[level] : 0;
-  return (MELEE_RADIUS + kmBase + huntingReachBonus(player)) * feelLabMeleeMul(); // FEEL_LAB: 実験室だけ×1.2(外は×1)
+  return MELEE_RADIUS + kmBase + huntingReachBonus(player);
 };
 
 // 調査用: 一時的に爆弾(ボム)ピックアップを出さない(社長指示・後で true に戻す)。爆弾は画面内のボス以外を
@@ -2547,7 +2546,7 @@ export const MURASAME_RANGE_MULT = 1.2;
 export const katanaRange = (player: Player): number =>
   KATANA_RANGE_BY_LEVEL[katanaLevel(player)] * (hasMurasame(player) ? MURASAME_RANGE_MULT : 1);
 /** 刀の届く距離(オート斬撃の狙い・振りで物を壊す円)。ハンティングが溜まっていれば同じ量だけ伸びる(huntingReachBonus)。 */
-export const katanaReach = (player: Player): number => (katanaRange(player) + huntingReachBonus(player)) * feelLabMeleeMul(); // FEEL_LAB
+export const katanaReach = (player: Player): number => katanaRange(player) + huntingReachBonus(player);
 // 刀装備中に併用を許可するサブウェポン(許可制)。
 // ★ハンティングは刀でも溜まる(社長指示2026-11-22「どの近接武器にも適用」)。溜まりは刀の届く距離を伸ばす(katanaReach)。
 // TODO(刀): 併用を解禁する時はこの配列にキーを追加する。
@@ -2681,7 +2680,7 @@ export const whipLevel = (player: Player): number =>
 /** 鞭の素ダメージの土台(鞭のLvから・近接武器の damage は見ない)。今までの「近接武器の damage(既定6)」の1項の置き換え。 */
 export const whipBaseDamage = (player: Player): number => WHIP_BASE_DAMAGE_BY_LEVEL[whipLevel(player)];
 /** 鞭の届く長さ(振りの線の長さ)。ハンティングが溜まっていれば同じ量だけ伸びる(huntingReachBonus)。幅(WHIP_HIT_HALF_WIDTH)は変えない。 */
-export const whipReach = (player: Player): number => (WHIP_LENGTH_BY_LEVEL[whipLevel(player)] + huntingReachBonus(player)) * feelLabMeleeMul(); // FEEL_LAB
+export const whipReach = (player: Player): number => WHIP_LENGTH_BY_LEVEL[whipLevel(player)] + huntingReachBonus(player);
 /** 次の鞭の振りの長さ(=whipReach。鞭の一連は1振り=振るたびに溜まりを使い切る・絡め取った時は回す半径と投げの距離に乗る=research/WHIP_FOLLOWUP.md §8-7)。 */
 export const whipSwingReach = (player: Player): number => whipReach(player);
 /**
@@ -20227,13 +20226,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       : skilled;
     // 最後の一撃の保護(utils/hitFeel・社長採用2026-12-03「推薦の形」): 体力10%未満は×0.6・倒れる一撃は8秒に1度体力1で踏みとどまる。
     // 本編はストーリーの通常戦だけ(練習・開発の部屋・ガントレット・ボス級が居る戦闘では効かない=hitFeelLastHitAllowed)。
-    // FEEL_LAB 手触り実験室は今までどおり無条件(feelLabIncomingDamage)。持続ダメージには掛けない。
+    // 持続ダメージには掛けない。
     const amount = dot ? amount0
-      : isFeelLabRun() ? feelLabIncomingDamage(amount0, player.health, player.maxHealth, Date.now())
       : hitFeelIncomingDamage(amount0, player.health, player.maxHealth, Date.now(), amount0 > 0 && hitFeelLastHitAllowed(get().enemies, get().bossFightNow));
     if (amount > 0 && !dot) {
       hitFeelNoteHurt(player.x + player.width / 2, player.y + player.height / 2, fromX, fromY, Date.now()); // 来た向きの赤い縁(本編)
-      feelLabNoteHurt(player.x + player.width / 2, player.y + player.height / 2, fromX, fromY, Date.now()); // FEEL_LAB: こもり(実験室の外は何もしない)
     }
 
     // ★被弾の重さの段(社長裁定2026-09-16「一旦aでやってみよう」)。しゃがみの尺とストップの長さを

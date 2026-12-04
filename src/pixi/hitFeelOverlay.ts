@@ -2,7 +2,6 @@
 //  7. 来た向きの赤い縁(画面の4辺のうち、攻撃が来た側だけが赤く滲んで約0.4秒で引く。全画面の赤ではない)
 //  9. 低体力(25%未満)で画面の色が抜けていく(画面全体に ColorMatrixFilter 1枚・慣性つきで出入り)
 // 負荷: 4枚の絵(被弾の後0.4秒だけ見える・ほかの時は visible=false)+低体力の間だけ全画面フィルタ1パス。
-// 手触り実験室でもこれがそのまま効く(実験室の重ね=pixi/feelLabOverlay は連続ヒットの数字だけ)。
 import { ColorMatrixFilter, Container, Sprite, Texture, type Filter } from 'pixi.js';
 import { hitVignetteAlpha, hitVignetteSides, lowHpDesatAmount } from '../utils/hitFeel';
 import { hitFeel } from '../utils/hitFeelRuntime';

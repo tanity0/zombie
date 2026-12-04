@@ -8,7 +8,7 @@ import {
   isWeaknessActiveFor, isWeaknessActive, WEAKNESS_OFF_STAGE_ID, weakNumberOpts, NON_WEAK_NUMBER_COLOR,
 } from './weaknessLab';
 import { STAGES } from '../data/campaign';
-import { beginPracticeRun, endPracticeRun, practiceSlotByKey, WEAKNESS_LAB_SLOT_KEY, FEEL_LAB_SLOT_KEY, isWeaknessLabRun } from './bossPractice';
+import { beginPracticeRun, endPracticeRun, practiceSlotByKey, WEAKNESS_LAB_SLOT_KEY, SCARECROW_SLOT_KEY, isWeaknessLabRun } from './bossPractice';
 import { CATALOG_GUN_KEYS, catalogCategoryTier, GHOST_GUN_WEAPON_KEY } from './weaponUtils';
 import { attackChip, weaknessPostureChip, POSTURE_ATTACK_PCT } from './postureChip';
 import { weakNumberBounceOffset, weakNumberBounceCount, weakNumberAlpha, WEAK_NUMBER_BOUNCE, weakNumberBounceSquash, weakNumberFadeLift, weakNumberScale, weakNumberJitter, weakNumberStaggerY, WEAK_NUMBER_SCALE_MIN, WEAK_NUMBER_SCALE_MAX } from './weakNumberBounce';
@@ -103,13 +103,13 @@ describe('効く出撃の判定(§6 本編採用=訓練以外の全出撃・isWe
     for (const st of STAGES) if (st.id !== WEAKNESS_OFF_STAGE_ID) expect(isWeaknessActiveFor(st.id), st.id).toBe(true);
     expect(isWeaknessActiveFor('')).toBe(true);
   });
-  it('枠なし(本編)・手触り実験室・弱点実験室のどれでも効く。弱点実験室の判定は部屋のまま残る', () => {
+  it('枠なし(本編)・ほかの練習枠(案山子)・弱点実験室のどれでも効く。弱点実験室の判定は部屋のまま残る', () => {
     expect(isWeaknessLabRun()).toBe(false);
     expect(isWeaknessActive()).toBe(true);
     expect(weakHit(enemy('zombie'), 'handgun').weak).toBe(true);
     expect(weakHit(enemy('zombie'), 'shotgun')).toMatchObject({ inLab: true, weak: false, bloodScale: NON_WEAK_BLOOD_SCALE });
     expect(weakHit(enemy('zombie'), null)).toBe(NO_WEAK_HIT); // 銃・延焼でない当たり(近接・サブ等)は今のまま
-    beginPracticeRun(practiceSlotByKey(FEEL_LAB_SLOT_KEY)!, { stageId: 'stage-1', mission: 'revisit', free: false });
+    beginPracticeRun(practiceSlotByKey(SCARECROW_SLOT_KEY)!, { stageId: 'stage-1', mission: 'revisit', free: false });
     expect(isWeaknessLabRun()).toBe(false);
     expect(weakHit(enemy('zombie'), 'handgun').weak).toBe(true);
     endPracticeRun();

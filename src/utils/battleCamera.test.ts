@@ -1,4 +1,4 @@
-// 戦闘カメラ(A 漂い/B 見せ場/D ピント送り・本編)の純関数のテスト。回転(実験室の傾き)を受けた時の覆いもここで見る(式は共通)。
+// 戦闘カメラ(A 漂い/B 見せ場/D ピント送り・本編)の純関数のテスト。回転を受けた時の覆いもここで見る(式は回転も受ける・本編は 0)。
 import { describe, it, expect } from 'vitest';
 import {
   BATTLE_CAM, coverScale, mapPost, withCover, composeContainer, driftPost, driftWave, stepDriftPhase, smooth01,
@@ -9,7 +9,7 @@ import {
 import { ZOOM_MIN_ABS } from './cameraZoom';
 
 const degToRad = (d: number): number => d * Math.PI / 180;
-const ROLL_PEAK_RAD = degToRad(2.5); // 実験室の傾きの山(utils/feelLabCamera.FEEL_ROLL.rollPeakDeg と同じ)
+const ROLL_PEAK_RAD = degToRad(2.5); // 回転を受けた時の覆いを見る代表の傾き
 
 const SCREENS: [number, number][] = [[430, 932], [375, 667], [1280, 720], [1920, 1080]];
 /** 後掛け p の絵が元の画面の矩形を覆い切るか(画面の4隅の逆写像が元の矩形の中)。 */

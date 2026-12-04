@@ -1,7 +1,6 @@
 // 戦闘カメラの合図(A 漂い/B 見せ場/D ピント送り・値と式は utils/battleCamera)。useGameLoop から1行で毎フレーム呼ぶ。
 // 敵の州・死体化・自分の寄り演目(cineEvent)の変化を「観測」するだけ=store には何も書かない(判定・AI・湧きは不変)。
 // 読み手は pixi/battleCamRig(描画の後掛け)。時刻は Date.now(描画の時計と同じ)。
-// 手触り実験室でも同じものが動く(実験室だけの C 傾きは utils/feelLabTick が showAt の変化を見て合わせる)。
 import { useGameStore } from '../store/gameStore';
 import { brawlerEnemyClass } from './brawlerCombo';
 import { isExStageRun } from './exStage';

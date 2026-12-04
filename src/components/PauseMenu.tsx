@@ -16,7 +16,6 @@ import { currentRoute } from '../utils/runRoutes'; // §2-6 今回歩いた道
 import { getRunPois, isPoiRevealed } from '../world/pois';
 import { getSelectedStageId } from '../data/progress';
 import { isPracticeRun } from '../utils/bossPractice';
-import { isFeelLabRun, requestFeelLabBoss } from '../utils/feelLabRuntime'; // FEEL_LAB
 import { isWeaknessLabRun } from '../utils/bossPractice'; // WEAKNESS_LAB
 import { WEAK_LAB_GUN_KEYS, requestWeaknessLabGun, weakLabGunName } from '../utils/weaknessLabTick'; // WEAKNESS_LAB
 import { isGauntletRun } from '../utils/gauntletMode';
@@ -213,15 +212,6 @@ const PauseMenu: React.FC<PauseMenuProps> = ({ onResume, onQuit }) => {
             <Ff7rButton onClick={() => { playSfx('ui-select'); onQuit(); }} fade="both" paddingY="0.8rem">
               メニューに戻る
             </Ff7rButton>
-            {/* FEEL_LAB 手触り実験室だけ: 城のボス1を自機の横へ1体呼ぶ(カメラワークの見せ場/傾き/ピント送りを試すため)。出ている間は呼ばない。 */}
-            {isFeelLabRun() && (() => {
-              const out = useGameStore.getState().enemies.some(e => e.type === 'giantbat' && e.health > 0 && e.corpseUntil === undefined); // 開いた時の1回読み(購読しない)
-              return (
-                <Ff7rButton testId="feellab-boss" onClick={() => { playSfx(out ? 'ui-back' : 'ui-select'); if (!out) { requestFeelLabBoss(); onResume(); } }} fade="both" paddingY="0.8rem">
-                  {out ? '城のボス1は出ています' : '城のボス1を呼ぶ'}
-                </Ff7rButton>
-              );
-            })()}
             {/* WEAKNESS_LAB 弱点実験室だけ: 全部の銃から持ち替える(選ぶと再開。装備・入手の記録には書かない)。開発用の部屋=見た目は最小限。 */}
             {isWeaknessLabRun() && (() => {
               const cur = useGameStore.getState().player.weapons.find(w => !w.isMelee)?.key; // 開いた時の1回読み(購読しない)

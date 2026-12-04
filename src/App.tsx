@@ -44,7 +44,6 @@ import { getEventQuestConfig } from './utils/eventQuest';
 import { getStage } from './data/campaign';
 import { isPixiRenderer } from './config/renderer';
 import { isPracticeRun, beginPracticeRun, practiceSlotByKey, endPracticeRun, setNoProgressRun, type PracticeRestore, type PracticeSlot } from './utils/bossPractice';
-import { feelLabTeardown } from './utils/feelLabTick'; // FEEL_LAB
 import PracticeResult from './components/PracticeResult';
 import GauntletRunner from './components/GauntletRunner';
 import { isGauntletRun } from './utils/gauntletMode';
@@ -595,7 +594,6 @@ function App({ playingOverlay, bare = false, onExternalStart }: AppProps = {}) {
 
   /** 練習を抜けてボス一覧へ戻る。プレイヤーの選択状態を元に戻す。 */
   const leavePracticeToList = (): void => {
-    feelLabTeardown(); // FEEL_LAB 手触り実験室の音の経路を外す(実験室以外では何もしない)
     const restore = endPracticeRun();
     if (restore) {
       setSelectedStageId(restore.stageId);
