@@ -8,7 +8,8 @@ import { brawlerHeldNow, brawlerLiftHoldNow, brawlerAirborne } from '../utils/br
 import { isUntouchable } from '../utils/enemyUtils';
 import { setCameraZoomLink } from '../utils/cameraZoomLink';
 // ?proj=1(段階6・research/PERSPECTIVE_PROJECTION.md §3-9d): ゲーム側の「ゲームの画面」をカメラと同じフレームで作り直す。
-import { PROJ_GAME_VIEW, PROJ_GAME_SPAWN, PROJ_GAME_RECYCLE, PROJ_ZREF, PROJ_NEAR, PROJ_FAR_START, PROJ_FAR_END } from '../utils/projFlag';
+import { PROJ_GAME_VIEW, PROJ_GAME_SPAWN, PROJ_GAME_RECYCLE, PROJ_ZREF } from '../utils/projFlag';
+import { projCamTriple } from '../utils/projCamView'; // 本物のカメラ版(TRUE_CAMERA.md 段1-3)
 import { noteProjFadeZoom, projFadeInNewEnemies, flushProjGhosts, projFadeHidden, projLabSpawnOutsideX, projLabAimable } from '../utils/projSpawnFade'; // ?proj=1 段階6(★#36・★#37)
 import type { SpawnBoundsProj } from '../utils/enemyUtils';
 import { rebuildProjGameViews, setProjGameView, projGameSceneFor, projAttentionCarries, labFarBackdropHeightFor, projLabViewCam } from '../utils/projGameView';
@@ -12126,11 +12127,16 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               attv = { y: at.y, env: attentionZoomEnvelope(Date.now() - at.startReal, ATTENTION_IN_MS, outStart, ATTENTION_OUT_MS) * relK };
             }
             const fk = gsv.farBackdrop ?? '';
+            // 本物のカメラ版(TRUE_CAMERA.md 段1-3): 手前を抑える案・描く距離のフェードは描画・ボスの枠取りと同じ3関数から(`?cam` なし=今の値)。
+            const camTri = projCamTriple(gScene, {
+              viewW: gameBounds.width, viewH: gameBounds.height, playerH: player.height, camZoom: camBossZoomRef.current.z,
+              viewZoom: gsv.viewZoom, camDown: CAMERA_DOWN_OFFSET_FRAC, farKey: fk, upPx: HORIZON_FOREST_UP_BY_STAGE[getSelectedStageId()] ?? 0,
+            });
             rebuildProjGameViews({
               camX, camY, playerCamX: baseCamX, playerCamY: pcCamY - gameBounds.height / 2 - camDownBase, viewW: gameBounds.width, viewH: gameBounds.height, // gfPlayer はボス・隕石の先読みを含めない(構図の下げだけ)
               viewZoom: gsv.viewZoom, playerH: player.height, playerFootY: player.y + player.height,
-              camZoom: camBossZoomRef.current.z, camDown: CAMERA_DOWN_OFFSET_FRAC, zref: PROJ_ZREF, near: PROJ_NEAR,
-              farStart: PROJ_FAR_START, farEnd: PROJ_FAR_END, att: attv,
+              camZoom: camBossZoomRef.current.z, camDown: CAMERA_DOWN_OFFSET_FRAC, zref: PROJ_ZREF, near: camTri.near,
+              farStart: camTri.farStart, farEnd: camTri.farEnd, att: attv,
               horizonLocal: horizonForestFootLocalY({
                 screenH: gameBounds.height, farH: farHv, farKey: labView ? 'lab' : fk, stage5: !labView && fk === 'stage5', lab: labView,
                 upPx: HORIZON_FOREST_UP_BY_STAGE[getSelectedStageId()] ?? 0,

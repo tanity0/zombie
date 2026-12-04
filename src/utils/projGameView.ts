@@ -20,7 +20,7 @@ import { horizonFadeAlphaAt } from './horizonForestLine';
 import {
   GROUND_TILE_SCALE_X, GROUND_TILE_SCALE_Y_NEAR, GROUND_TILE_SCALE_Y_FAR, GROUND_PERSPECTIVE_CURVE,
   GROUND_TRAPEZOID, GROUND_TRAPEZOID_FAR, GROUND_TRAPEZOID_CURVE,
-  PROJ_GAME_VIEW,
+  PROJ_GAME_VIEW, CAM_R, CAM_FAR, PROJ_FAR_START, PROJ_FAR_END, projCamOn,
 } from './projFlag';
 
 /** 投影の枠の場面(段階8・§3-10c)。 */
@@ -106,11 +106,31 @@ export const projAttentionAnchorReleased = (
 export const PROJ_AIM_SCENE_OK: Readonly<Record<ProjScene, boolean>> = { outdoor: true, lab: true, corridor: true, indoor: false };
 export const projAimAllowed = (scene: ProjScene | null): boolean => scene !== null && PROJ_AIM_SCENE_OK[scene];
 
-/** 地面の曲線(pixiScene の地面と同じ定数)。 */
-export const projGroundPersp = (): GroundPerspectiveParams => ({
+/** 今の地面の曲線(pixiScene の地面と同じ定数)。新しい物を返す。 */
+const projTodayPersp = (): GroundPerspectiveParams => ({
   tileScaleX: GROUND_TILE_SCALE_X, trapFar: GROUND_TRAPEZOID_FAR, trapCurve: GROUND_TRAPEZOID_CURVE,
   trapezoid: GROUND_TRAPEZOID, farScale: GROUND_TILE_SCALE_Y_FAR, nearScale: GROUND_TILE_SCALE_Y_NEAR, curve: GROUND_PERSPECTIVE_CURVE,
 });
+
+/**
+ * 本物のカメラ版の地面の曲線(research/TRUE_CAMERA.md §3-1・C3): conv(t)=t(下駄0・直線)・scaleY(t) ∝ t²・縦の詰めを 1/r。
+ * 模様の密度は今の曲線(cloth)で測る。URL の旗に依らない純関数(テストは r を直接渡す)。
+ */
+export const projCamPersp = (r: number): GroundPerspectiveParams => ({
+  tileScaleX: GROUND_TILE_SCALE_X, trapFar: 0, trapCurve: 1, trapezoid: 1, farScale: 0, nearScale: GROUND_TILE_SCALE_Y_NEAR, curve: 2,
+  camR: r, cloth: projTodayPersp(),
+});
+
+/** 作り置き(URL のつまみは読み込み時に決まる=毎回同じ参照を返す。updateProjTable の sameParams が a===b で即決)。 */
+const PERSP_TODAY: GroundPerspectiveParams = projTodayPersp();
+const PERSP_CAM: GroundPerspectiveParams = projCamPersp(CAM_R);
+
+/**
+ * 地面の曲線(pixiScene の地面と同じ定数)。場面を渡すと、カメラの場面(projCamOn)ではピンホールの曲線を返す。
+ * 省略・null・カメラでない場面は今の曲線(屋外を既定にしない)。
+ */
+export const projGroundPersp = (scene?: ProjScene | null): GroundPerspectiveParams =>
+  (projCamOn(scene) ? PERSP_CAM : PERSP_TODAY);
 
 /** 濃さがこれ未満の所は「見えていない」(★#38・地平線フェードと描く距離のフェード・3-9o エ・叩き台)。 */
 export const PROJ_GAME_VISIBLE_ALPHA = 0.5;
@@ -159,10 +179,29 @@ export interface ProjFrameBaseParams {
 }
 
 /**
+ * 本物のカメラ版のアテンションの下限(TRUE_CAMERA.md §4-7・C8)の純関数。ℓ_refAtt・素の主人公の行 ℓ_raw・今の式の主人公の倍率 s_today・r から
+ * 押さえた基準行 ℓ' = max(ℓ_refAtt, ℓ_min, 帯1本) を返す。ℓ_min は「カメラ版の主人公の s(ℓ') = r·ℓ'/((r+1)·ℓ' − ℓ_raw) ≤ s_today」の最小の ℓ'。
+ */
+export const projCamAttentionFloor = (lRefAtt: number, lRaw: number, sToday: number, r: number, stripH: number): number => {
+  const den = sToday * (r + 1) - r;
+  const lMin = den > 0 ? (sToday * lRaw) / den : lRaw;
+  const l = Math.max(Number.isFinite(lRefAtt) ? lRefAtt : -Infinity, Number.isFinite(lMin) ? lMin : -Infinity, stripH);
+  return l;
+};
+
+/** 今の曲線の表で、組 (W_ref, ℓ_ref) から主人公の足元(world Y)を写した倍率 s(makeProjFrame → projScaleAtLocal と同じ値)。 */
+const projTodayPlayerScale = (tb: ProjTable, wRef: number, lRef: number, playerFootY: number): number => {
+  const f = makeProjFrame({ table: tb, camX: 0, camY: 0, farH: 0, screenW: 0, screenH: 0, wRef, lRef, tStd: 0 });
+  return projScaleAtLocal(f, projLocalYOfWorld(f, playerFootY));
+};
+
+/**
  * 組み立て(pixiScene.updateProjFrame と同じ式の1本・§3-9d)。表は prev を使い回す(updateProjTable は prev を書き換える=
  * 枠ごとに別の表を持つこと・ケ8)。返り値の input には wg と揺れを入れない(呼び手が上書きする)。
  */
-export const projFrameBase = (prev: ProjTable | null, p: ProjFrameBaseParams): { table: ProjTable; input: ProjFrameInput } => {
+export const projFrameBase = (
+  prev: ProjTable | null, p: ProjFrameBaseParams, prevToday: ProjTable | null = null,
+): { table: ProjTable; input: ProjFrameInput; todayTable: ProjTable | null } => {
   const band = computeGroundBandLayout(p.farH, p.shapeH ?? p.screenH, p.overscan);
   const camZ = p.zref === 2 ? p.camZoom : 1;
   const df = p.downFracAt ?? ((z: number) => zoomCameraDownFrac(p.camDown, z));
@@ -170,14 +209,26 @@ export const projFrameBase = (prev: ProjTable | null, p: ProjFrameBaseParams): {
   const lRef1 = projRefLocalY(p.viewH, df(1), p.playerH, p.farH) + vy;
   let lRef = p.zref === 2 ? projRefLocalY(p.viewH, df(camZ), p.playerH, p.farH) + vy : lRef1;
   let wRef = p.camY + p.farH + lRef;
+  let todayTable: ProjTable | null = prevToday;
   if (p.att) {
     const a = projAttentionRef(wRef, p.att.y, p.att.env, p.camY, p.farH);
     wRef = a.wRef; lRef = a.lRef;
+    // 本物のカメラ版(TRUE_CAMERA.md §4-7・C8): 基準行が浅い時に手前(主人公)が今より大きくならないよう、ℓ_refAtt を下から押さえる。
+    const camR = p.persp.camR;
+    if (camR !== undefined) {
+      const lNearToday = p.near ? lRef : NaN;
+      todayTable = updateProjTable(prevToday, p.persp.cloth ?? p.persp, band.stripH, band.stripCount, PROJ_REF_STRIP_COUNT, PROJ_TABLE_SUBDIV, lNearToday);
+      const lRaw = p.playerFootY - p.camY - p.farH;
+      const sToday = projTodayPlayerScale(todayTable, wRef, lRef, p.playerFootY);
+      const c = projCamAttentionFloor(lRef, lRaw, sToday, camR, band.stripH);
+      lRef = c; wRef = p.camY + p.farH + c; // 基準点と基準行は必ず組で出し直す
+    }
   }
   const lNear = p.near ? lRef : NaN;
   const table = updateProjTable(prev, p.persp, band.stripH, band.stripCount, PROJ_REF_STRIP_COUNT, PROJ_TABLE_SUBDIV, lNear);
   return {
     table,
+    todayTable,
     input: {
       table, camX: p.camX, camY: p.camY, farH: p.farH, screenW: p.screenW, screenH: p.screenH,
       wRef, lRef, tStd: projTOfL(lRef1, band.stripH, PROJ_REF_STRIP_COUNT),
@@ -271,6 +322,83 @@ export const projGameVisibleRows = (gv: ProjGameView): { lTop: number; lBot: num
   let lBot = (f.screenH - f.wgY) / sc - f.shakeY - f.farH;
   if (lBot < lTop) lBot = lTop;
   return { lTop, lBot };
+};
+
+// ---- 本物のカメラ版の描く距離のフェード(research/TRUE_CAMERA.md §3-6・C5) ----
+
+/** projCamFarFade の引数(これ以外は読まない・§3-6 の表)。 */
+export interface ProjCamFarFadeArgs {
+  /** 窓=gameBounds の大きさ。 */
+  viewW: number;
+  viewH: number;
+  /** 遠景の帯の高さ(屋外の farBackdropHeightFor(viewH))。 */
+  farH: number;
+  playerH: number;
+  /** 基準行の下げ量のズーム(★#20②)。 */
+  camZoom: number;
+  /** ゲームの画面のズーム(地平線フェードの幅と画面の上端)。 */
+  viewZoom: number;
+  camDown: number;
+  zref: 1 | 2;
+  /** 森の足元の行・地平線フェードの幅。 */
+  horizonLocal: number;
+  fadePx: number;
+  /** 'match'(★#2=A)または数(`?camfar=`)。 */
+  camFar: 'match' | number;
+  /** D_today を出す今の式の描く距離のフェード(`?projfar` が効くのはここだけ)。 */
+  todayFarStart: number;
+  todayFarEnd: number;
+}
+
+/** D_today 専用の今の曲線の表(作り直しは帯の引数=窓の大きさが変わった時だけ)。 */
+let camFarTable: ProjTable | null = null;
+let camFarTableBuildCount = 0;
+/** 計器: D_today 専用の表を作り直した回数(`?projaudit=1` の table builds とは別に数える)。 */
+export const camFarTableBuilds = (): number => camFarTableBuildCount;
+
+/**
+ * 今の式(`?proj=1`・カメラなし)の、主人公中心のゲームの画面の「見える北の距離」D_today(濃さ 0.5 の線・起点=主人公の足元)。
+ * projGameVisibleRows(gv).lTop → projWorldYOfLocal の距離。アテンションなし・手前を抑えない(lTop は主人公より北)。
+ */
+export const projTodayVisibleNorth = (a: Omit<ProjCamFarFadeArgs, 'camFar'>): number => {
+  const persp = PERSP_TODAY;
+  const df = (z: number) => zoomCameraDownFrac(a.camDown, z);
+  const camZ = a.zref === 2 ? a.camZoom : 1;
+  const lRef = projRefLocalY(a.viewH, df(camZ), a.playerH, a.farH);
+  const playerFootY = 0;
+  const camY = playerFootY - a.farH - lRef; // 主人公の足元が基準行に来るカメラ(距離は平行移動で変わらない)
+  const prev = camFarTable;
+  const gv = projGameFrame(prev, {
+    persp, camX: 0, camY, screenW: a.viewW, screenH: a.viewH, farH: a.farH, viewH: a.viewH, playerH: a.playerH, playerFootY,
+    camZoom: a.camZoom, camDown: a.camDown, zref: a.zref, near: false, att: null,
+    farStart: a.todayFarStart, farEnd: a.todayFarEnd, overscan: PROJ_GAME_OVERSCAN,
+  }, a.viewZoom, a.horizonLocal, a.fadePx);
+  camFarTable = gv.f.table;
+  if (camFarTable !== prev) camFarTableBuildCount++;
+  return playerFootY - projWorldYOfLocal(gv.f, projGameVisibleRows(gv).lTop);
+};
+
+/**
+ * カメラ版の描く距離のフェード {farStart, farEnd}(★#2)。camFar が数なら {0.8×数, 数}。'match' なら
+ * farEnd = D_today / 0.9・farStart = 0.8 × farEnd(=濃さ 0.5 の距離が D_today に来る)。分かれ道はこの関数の中だけ。
+ */
+export const projCamFarFade = (a: ProjCamFarFadeArgs): { farStart: number; farEnd: number } => {
+  if (a.camFar !== 'match') return { farStart: 0.8 * a.camFar, farEnd: a.camFar };
+  const d = projTodayVisibleNorth(a);
+  const farEnd = d / 0.9;
+  return { farStart: 0.8 * farEnd, farEnd };
+};
+
+const FAR_FADE_TODAY: Readonly<{ farStart: number; farEnd: number }> = { farStart: PROJ_FAR_START, farEnd: PROJ_FAR_END };
+
+/**
+ * 3か所(描画・ゲームの画面・ボスの枠取り)の入口: カメラの場面なら projCamFarFade(旗の値を渡す)、それ以外は今の定数。
+ */
+export const projFarFadeFor = (
+  scene: ProjScene | null | undefined, a: Omit<ProjCamFarFadeArgs, 'camFar' | 'todayFarStart' | 'todayFarEnd'>,
+): { farStart: number; farEnd: number } => {
+  if (!projCamOn(scene)) return FAR_FADE_TODAY;
+  return projCamFarFade({ ...a, camFar: CAM_FAR, todayFarStart: PROJ_FAR_START, todayFarEnd: PROJ_FAR_END });
 };
 
 /** 置く範囲(★#38・V38/V43/V47/V49): 見える行を n 本に切った world の帯(左右は帯の北の端の行の画面の縁+余白)。使った本数を返す。 */
@@ -522,6 +650,8 @@ const labDownFrac = (): number => 0;
 
 let tableCam: ProjTable | null = null;
 let tablePlayer: ProjTable | null = null;
+/** カメラ版のアテンションの下限(C8)が使う今の曲線の表(gfCam だけ・gfPlayer はアテンションを掛けない)。 */
+let tableCamToday: ProjTable | null = null;
 
 /**
  * ゲームの画面を2つ(gfCam・gfPlayer)作り直してモジュールに置く。表は枠ごとに別に持つ(updateProjTable が前の表を書き換えるため・ケ8)。
@@ -530,12 +660,13 @@ let tablePlayer: ProjTable | null = null;
 export const rebuildProjGameViews = (i: ProjGameViewsInput, farH: number): ProjGameViews => {
   const scene: ProjGameScene = i.scene ?? 'outdoor';
   const common = {
-    persp: projGroundPersp(), screenW: i.viewW, screenH: i.viewH, farH, viewH: i.viewH, playerH: i.playerH, playerFootY: i.playerFootY,
+    persp: projGroundPersp(scene), screenW: i.viewW, screenH: i.viewH, farH, viewH: i.viewH, playerH: i.playerH, playerFootY: i.playerFootY,
     camZoom: i.camZoom, camDown: i.camDown, zref: i.zref, near: i.near, farStart: i.farStart, farEnd: i.farEnd, overscan: PROJ_GAME_OVERSCAN,
     ...(scene === 'lab' ? { downFracAt: labDownFrac } : {}), // 研究所=字の 0(屋外は省略=今の式・1ビットも同じ)
   };
-  const bc = projFrameBase(tableCam, { ...common, camX: i.camX, camY: i.camY, att: i.att });
+  const bc = projFrameBase(tableCam, { ...common, camX: i.camX, camY: i.camY, att: i.att }, tableCamToday);
   tableCam = bc.table;
+  tableCamToday = bc.todayTable;
   const bp = projFrameBase(tablePlayer, { ...common, camX: i.playerCamX, camY: i.playerCamY, att: null });
   tablePlayer = bp.table;
   const wg = projGameZoomPlacement(i.viewZoom, i.viewW, i.viewH, farH);

@@ -20,11 +20,12 @@ import { skaterMountPose, skaterMountClock, skaterMountBoardX, SKATER_MOUNT_ANIM
 import { setViewTransform, setViewProjection, getLastCursorScreen, projAimStats } from '../utils/viewTransform';
 import { getHudAvoidRects, slideOutOfRects } from '../utils/hudAvoidRects';
 import { getViewFrameParams } from '../utils/viewFrame';
-import { projFrameBase, projGroundPersp, projAimAllowed, projCamDownFracFor, projAttentionAnchorReleased, LAB_FAR_BOUNDARY_YR, type ProjScene, getProjGameView, projGameViewContains, projPropRegionRect, projFadeInBrightness, type ProjFrameBaseParams } from '../utils/projGameView';
+import { projFrameBaseParamsFor } from '../utils/projCamView'; // 本物のカメラ版(TRUE_CAMERA.md 段1-3: 描画・ゲームの画面・ボスの枠取りが同じ3関数)
+import { projFrameBase, projAimAllowed, projCamDownFracFor, projAttentionAnchorReleased, LAB_FAR_BOUNDARY_YR, type ProjScene, getProjGameView, projGameViewContains, projPropRegionRect, projFadeInBrightness, type ProjFrameBaseParams } from '../utils/projGameView';
 import { projEnemyFadeAlpha, projGhostAlpha, projBulletGhostAlpha, projGhostOverflow, projGhostDrift, projRecycledNear, PROJ_GHOST_DRIFT_TAU_MS, PROJ_BULLET_GHOST_DRIFT_TAU_MS, type ProjRecycleGhost, type ProjBulletGhost } from '../utils/projSpawnFade'; // ?proj=1 段階6(★#36・★#37) // 投影の組み立て(§3-9d=ゲーム側と1本)
 import { HORIZON_FOREST_UP_BY_STAGE, HORIZON_ACTOR_HIDE_OFFSET_PX, horizonForestHeightFor, horizonForestYFor, type HorizonForestInput, HORIZON_FOREST_OPAQUE_BOTTOM_FRAC, STAGE1_NEAR_FOREST_OPAQUE_TOP_FRAC, FOREST_GROUND_CAP_TUCK_PX, forestGroundCapStage, groundCapTopFor } from '../utils/horizonForestLine'; // 森1の配置(§3-9d=ゲーム側と1本)
 import {
-  PROJ_ON, PROJ_NEAR, PROJ_ZREF, PROJ_FAR_END, PROJ_FAR_START, OBJ_DEPTH_MODE, PROJ_GAME_SPAWN, PROJ_GAME_RECYCLE,
+  PROJ_ON, PROJ_ZREF, OBJ_DEPTH_MODE, PROJ_GAME_SPAWN, PROJ_GAME_RECYCLE,
   GROUND_TILE_SCALE_X, GROUND_TILE_SCALE_Y_NEAR, GROUND_TILE_SCALE_Y_FAR, GROUND_PERSPECTIVE_CURVE,
   GROUND_TRAPEZOID, GROUND_TRAPEZOID_FAR, GROUND_TRAPEZOID_CURVE,
 } from '../utils/projFlag'; // 投影の旗・地面の曲線の定数(§3-9d「utils へ移す物」=値は1本)
@@ -10724,8 +10725,9 @@ export class PixiScene {
     if (scene === 'corridor') return corridorFloorFrame(this.projCorridorInput(s, realNow)); // 段階8 U01: 洋館は Mode-7 の枠(wg・揺れなし)
     const tb0 = this.projTable;
     const t0 = PROJ_AUDIT ? performance.now() : 0;
-    const base = projFrameBase(tb0, this.projFrameBaseParams(s, this.farBackdropHeight(), realNow));
+    const base = projFrameBase(tb0, this.projFrameBaseParams(s, this.farBackdropHeight(), realNow), this.projTodayTable);
     this.projTable = base.table; // updateProjTable は前の表を書き換えて使い回す=乗り換える(ケ8)
+    this.projTodayTable = base.todayTable;
     if (PROJ_AUDIT) {
       // 計器(段階5 の表の作り直し): ここが先に表を作り直すと updateProjFrame では「変わっていない」に見える=ここの分を持ち越して数える。
       this.projTablePre.ms += performance.now() - t0;
@@ -10763,6 +10765,8 @@ export class PixiScene {
   /** 段階8 U02: 縦の下げ量の1本(projCamDownFracFor)を場面ごとに作り置き(毎フレームの閉包を作らない)。 */
   private projDownFracOutdoor = (z: number): number => projCamDownFracFor('outdoor', z, CAMERA_DOWN_OFFSET_FRAC, CORRIDOR_CAMERA_DOWN_FRAC);
   private projDownFracLab = (z: number): number => projCamDownFracFor('lab', z, CAMERA_DOWN_OFFSET_FRAC, CORRIDOR_CAMERA_DOWN_FRAC);
+  /** 本物のカメラ版のアテンションの下限(TRUE_CAMERA.md C8)が使う今の曲線の表(projFrameBase が返す todayTable を次のフレームへ渡す)。 */
+  private projTodayTable: ProjTable | null = null;
   /** 計器: このフレームの updateProjFrame より前に projGroundFrameNow が作り直した表と時間(updateProjFrame が数えて空にする)。 */
   private projTablePre: { ms: number; built: ProjTable | null } = { ms: 0, built: null };
 
@@ -10783,17 +10787,22 @@ export class PixiScene {
       const an = projAttentionAnchorReleased(this.projSceneOf(s), !!a.zoomToUnity, a.y, env, this.projAttSubjectFootY(s), s.player.y + s.player.height, a.unityRelease ?? 0);
       att = an.ref; farRefY = an.farRefY;
     }
-    return {
-      persp: projGroundPersp(), camX: s.camera.x, camY: s.camera.y, screenW: this.screenW, screenH: this.screenH, farH,
+    // 中身は utils/projCamView.projFrameBaseParamsFor(本物のカメラ版 TRUE_CAMERA.md §5 段1-3: 地面の曲線・手前を抑える案・描く距離のフェードを
+    // ゲームの画面・ボスの枠取りと同じ3関数で出す。`?cam` が無い時は今の値=1ビットも同じ)。
+    return projFrameBaseParamsFor({
+      scene: this.projSceneOf(s), tutorial: s.farBackdrop === 'tutorial',
+      camX: s.camera.x, camY: s.camera.y, screenW: this.screenW, screenH: this.screenH, farH,
+      viewW: s.gameBounds.width,
       viewH: s.gameBounds.height, // カメラ(useGameLoop の baseCamY)と同じ高さで定位置を出す
       // §9-6 の1: 遠近の形=窓の下端まで(ゲーム側の projGameView と同じ行の高さ)・基準行は窓の上端(winY)だけずらす。描く範囲は実画面(screenW/H)。
       shapeH: this.winBottomY(), viewY: this.winY,
       playerH: s.player.height, playerFootY: s.player.y + s.player.height,
-      camZoom: getCameraZoomLink(), camDown: CAMERA_DOWN_OFFSET_FRAC, zref: PROJ_ZREF, near: PROJ_NEAR,
+      camZoom: getCameraZoomLink(), viewZoom: s.viewZoom, camDown: CAMERA_DOWN_OFFSET_FRAC,
       // 段階8 U02: 縦の下げ量は projCamDownFracFor の1本から(研究所=字の 0・屋外=今の zoomCameraDownFrac と同じ値)。
       downFracAt: s.stageTheme === 'lab' ? this.projDownFracLab : this.projDownFracOutdoor,
-      att, farRefY, farStart: PROJ_FAR_START, farEnd: PROJ_FAR_END, overscan: ZOOM_OVERSCAN,
-    };
+      att, farRefY, overscan: ZOOM_OVERSCAN,
+      farKey: s.farBackdrop ?? '', upPx: HORIZON_FOREST_UP_BY_STAGE[getSelectedStageId()] ?? 0,
+    });
   }
   /**
    * アテンションの写す相手(ボス級)の足元の world Y(projAttentionAnchor の基準点)。相手=attention.target(居なければ注目点のボス級・
@@ -10835,9 +10844,10 @@ export class PixiScene {
     // 曲線の値は地面と同じ定数(?gfar・?gcurve・?g3d・?g3dfar・?g3dc)を読む=ツマミで傾きを変えると地面と物が一緒に傾く。
     const tb0 = this.projTable;
     const tbT0 = PROJ_AUDIT ? performance.now() : 0;
-    const base = projFrameBase(tb0, this.projFrameBaseParams(s, farH, realNow));
+    const base = projFrameBase(tb0, this.projFrameBaseParams(s, farH, realNow), this.projTodayTable);
     const table = base.table;
     this.projTable = table;
+    this.projTodayTable = base.todayTable;
     if (PROJ_AUDIT) {
       const pre = this.projTablePre;
       const ms = performance.now() - tbT0 + pre.ms;

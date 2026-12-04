@@ -3,9 +3,9 @@
 import { BOSS_SPRITE_FIT, bossArtCenter, enemyFootBox, horizonActorFadePx } from '../pixi/renderSpec';
 import type { Enemy } from '../types/game';
 import { bossCameraLeadY, zoomCameraDownFrac, BOSS_FRAME_PLAYER_H, type BossFramingInput, type BossVertFrame, type BossVertScreen } from './cameraZoom';
-import { projFrameBase, projGameZoomPlacement, projGroundPersp, projGameAlphaAt, PROJ_GAME_OVERSCAN, type ProjFrameBaseParams } from './projGameView';
+import { projFrameBase, projGameZoomPlacement, projGroundPersp, projGameAlphaAt, projFarFadeFor, PROJ_GAME_OVERSCAN, type ProjFrameBaseParams } from './projGameView';
 import { makeProjFrame, makeProjPoint, projectInto, type ProjTable } from './perspectiveProjection';
-import { PROJ_ON, PROJ_NEAR, PROJ_ZREF, PROJ_FAR_START, PROJ_FAR_END } from './projFlag';
+import { PROJ_ON, PROJ_ZREF, projNearFor } from './projFlag';
 import { farBackdropHeightFor } from './spawnRefill';
 import { horizonForestFootLocalY } from './horizonForestLine';
 import { lakeLordCameraFrame, LAKE_LORD_TYPE, type LakeLordFields } from './lakeLordScript';
@@ -96,6 +96,26 @@ const vertPt = makeProjPoint();
 const vertPt2 = makeProjPoint();
 
 /**
+ * ボスの枠取りの投影の組み立ての入力(projVertScreenAt の中身・本物のカメラ版 TRUE_CAMERA.md 段1-3 のテストが読む)。
+ * 地面の曲線・手前を抑える案・描く距離のフェードは描画(projCamView.projFrameBaseParamsFor)・ゲームの画面と同じ3関数から('outdoor' 固定=
+ * ボスの枠取りは屋外の引きの計算)。`?cam` なしは今の値(今の曲線・PROJ_NEAR・PROJ_FAR_START/END)。
+ */
+export const projVertFrameParams = (W: number, H: number, v: BossVertFrame, playerH: number, dyCenter: number, z: number): ProjFrameBaseParams => {
+  const lead = bossCameraLeadY(dyCenter, H, z);
+  const camY = -H / 2 - (H * zoomCameraDownFrac(v.downBase, z) + lead);
+  const far = projFarFadeFor('outdoor', {
+    viewW: W, viewH: H, farH: v.pivotY, playerH, camZoom: z, viewZoom: z, camDown: v.downBase, zref: PROJ_ZREF,
+    horizonLocal: v.footLocal, fadePx: v.fadePx,
+  });
+  return {
+    persp: projGroundPersp('outdoor'), camX: -W / 2, camY, screenW: W, screenH: H, farH: v.pivotY, viewH: H,
+    playerH, playerFootY: playerH / 2, camZoom: z, camDown: v.downBase, zref: PROJ_ZREF,
+    near: PROJ_ON ? projNearFor('outdoor') : true, // 投影を外から立てた時(テスト・計算)は ?projnear の既定(true)
+    att: null, farStart: far.farStart, farEnd: far.farEnd, overscan: PROJ_GAME_OVERSCAN,
+  };
+};
+
+/**
  * ★投影(?proj=1・既定)の画面の縦(2026-12-03)。描画(pixiScene.updateProjFrame)・ゲームの画面(projGameView)と同じ1本
  * (projFrameBase → makeProjFrame → projectInto → projGameAlphaAt)で、プレイヤーの中心を原点にした world で組む。
  * カメラ = プレイヤーの中心 − 画面高/2 − (画面高×zoomCameraDownFrac + 縦の先読み)。ズームの写し = projGameZoomPlacement。
@@ -103,14 +123,8 @@ const vertPt2 = makeProjPoint();
  */
 const projVertScreenAt = (W: number, H: number, v: BossVertFrame, playerH: number) =>
   (dyCenter: number, artTopUp: number, feetDown: number, z: number): BossVertScreen => {
-    const lead = bossCameraLeadY(dyCenter, H, z);
-    const camY = -H / 2 - (H * zoomCameraDownFrac(v.downBase, z) + lead);
-    const params: ProjFrameBaseParams = {
-      persp: projGroundPersp(), camX: -W / 2, camY, screenW: W, screenH: H, farH: v.pivotY, viewH: H,
-      playerH, playerFootY: playerH / 2, camZoom: z, camDown: v.downBase, zref: PROJ_ZREF,
-      near: PROJ_ON ? PROJ_NEAR : true, // 投影を外から立てた時(テスト・計算)は ?projnear の既定(true)
-      att: null, farStart: PROJ_FAR_START, farEnd: PROJ_FAR_END, overscan: PROJ_GAME_OVERSCAN,
-    };
+    const params = projVertFrameParams(W, H, v, playerH, dyCenter, z);
+    const camY = params.camY;
     const base = projFrameBase(vertTable, params);
     vertTable = base.table;
     const wg = projGameZoomPlacement(z, W, H, v.pivotY);

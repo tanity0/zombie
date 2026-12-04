@@ -1,5 +1,11 @@
 # Development Log
 
+## v0.25.6119 — 本物のカメラ版 段1「式と判定を1本に」(`?cam=1&camfov=wide|std|tele`・既定は不変)【2026-12-05 02:48 JST】
+- research/TRUE_CAMERA.md 段1(C1〜C5・C8・C9)を opus サブで実装。projFlag(CAM_ON・CAM_R・CAM_FAR・projCamOn・projNearFor)/groundScroll(camR・cloth)/perspectiveProjection(sameParams の中身比較・projTableKey・makeProjFrame の r)/projGameView(projCamPersp・projGroundPersp(scene?)・projCamFarFade・projFarFadeFor・アテンション下限 projCamAttentionFloor)/新 projCamView.ts(pixiScene の projFrameBaseParams を純関数へ)/bossFraming(projVertFrameParams)/useGameLoop。新テスト trueCamera.test.ts 21件。
+- 受け入れ: `?cam` なしは既存テストを1件も書き換えず通過(既知の赤2件のみ)/ピンホールの式・3者(描画・ゲームの画面・ボスの枠)一致・北の見える距離=今のゲームの画面と0.5以内・表を作り直さない・アテンション下限の連続 すべて通過。typecheck・lint 0。
+- 画: 今/r1.0/1.5/2.2 とハンターの円(今=上が尖る→カメラ版は平たい楕円)・zoomlock0.4。r2.2 の地平線際の模様の粗さは段2(細かい帯と霞)で直す見込み。phone-guard/pc-guard は未実施(`?cam` なしは値・表とも不変)。研究所は段4。負荷1/10。
+- 自己点検: URLの切替時のみ=初心者ゾーン・緩の場面に影響なし。
+
 ## v0.25.6118 — 設計書: 本物のカメラ版 ★未決の裁定を記録【2026-12-05 02:25 JST】
 - 社長: ★#1〜#4 は推薦どおり「はい」。★#5「研究所を入れるか」は「角度を弱めれば？」→「奥の壁を決まった距離に立て直し+望遠」に「はい」=段4として後から入れる。段1(屋外)は opus サブで実装中。文書のみ。
 

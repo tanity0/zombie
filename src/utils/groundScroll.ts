@@ -28,6 +28,13 @@ export interface GroundPerspectiveParams {
   nearScale: number;
   /** 縦の遠近カーブ(curve)。 */
   curve: number;
+  /**
+   * 本物のカメラ版(`?cam=1`・research/TRUE_CAMERA.md C2): 画角のつまみ r(縦の詰めを 1/r にする)。省略=今と同じ。
+   * groundRow* の式は読まない(投影の枠 makeProjFrame だけが読む)。
+   */
+  camR?: number;
+  /** 本物のカメラ版: 模様の密度を測る今の曲線(主人公の行の模様の細かさを今と同じにする)。省略=自分自身。 */
+  cloth?: GroundPerspectiveParams;
 }
 
 /** 行位置 t(0=最奥・1=旧来の最下段・>1=延長)での横のタイル倍率(=tileScale.x)。pixiScene の床と同じ式。 */

@@ -92,7 +92,14 @@ export const projTableKey = (
   p: GroundPerspectiveParams, stripH: number, stripCount: number, refCount: number, subdiv: number, lNear: number = NaN,
 ): string =>
   `${p.tileScaleX}|${p.trapFar}|${p.trapCurve}|${p.trapezoid}|${p.farScale}|${p.nearScale}|${p.curve}|${stripH}|${stripCount}|${refCount}|${subdiv}` +
-  (Number.isFinite(lNear) ? `|near${lNear}` : '');
+  (Number.isFinite(lNear) ? `|near${lNear}` : '') + projCamKeyPart(p);
+
+/** 本物のカメラ版(TRUE_CAMERA.md C2b): camR と cloth の7項を鍵に足す。どちらも無い時(今)は空=鍵は今と1文字も同じ。 */
+const projCamKeyPart = (p: GroundPerspectiveParams): string => {
+  if (p.camR === undefined && p.cloth === undefined) return '';
+  const c = p.cloth;
+  return `|cam${p.camR ?? ''}` + (c ? `|cloth${c.tileScaleX}|${c.trapFar}|${c.trapCurve}|${c.trapezoid}|${c.farScale}|${c.nearScale}|${c.curve}` : '');
+};
 
 /** 表の行 ℓ の縦の詰め(手前を抑える案の時は scaleY'・§ projScaleYNearAt)。地面の帯・物・延長の傾きは全部これを引く。 */
 export const projTableScaleY = (tb: ProjTable, l: number): number =>
@@ -170,9 +177,21 @@ export const buildProjTable = (
   };
 };
 
-const sameParams = (a: GroundPerspectiveParams, b: GroundPerspectiveParams): boolean =>
-  a === b || (a.tileScaleX === b.tileScaleX && a.trapFar === b.trapFar && a.trapCurve === b.trapCurve && a.trapezoid === b.trapezoid
-    && a.farScale === b.farScale && a.nearScale === b.nearScale && a.curve === b.curve);
+/** 曲線の7項が同じか(camR・cloth は見ない)。 */
+const sameCurve = (a: GroundPerspectiveParams, b: GroundPerspectiveParams): boolean =>
+  a.tileScaleX === b.tileScaleX && a.trapFar === b.trapFar && a.trapCurve === b.trapCurve && a.trapezoid === b.trapezoid
+    && a.farScale === b.farScale && a.nearScale === b.nearScale && a.curve === b.curve;
+
+/**
+ * 表を作り直すかの比べ方(中身で比べる)。本物のカメラ版(TRUE_CAMERA.md C2b): camR の値と cloth の7項の値も比べる
+ * (照準の写し projAimFrameScalars は毎回新しい物を作るので、参照ではなく中身で同じ表と判定させる)。
+ */
+const sameParams = (a: GroundPerspectiveParams, b: GroundPerspectiveParams): boolean => {
+  if (a === b) return true;
+  if (!sameCurve(a, b) || a.camR !== b.camR) return false;
+  const ca = a.cloth, cb = b.cloth;
+  return ca === cb || (ca !== undefined && cb !== undefined && sameCurve(ca, cb));
+};
 
 /**
  * 毎フレームの表の更新(監査 B-1): 帯の引数も ℓ_near も同じなら prev をそのまま返す(作り直さない)。
@@ -329,10 +348,13 @@ export const makeProjFrame = (i: ProjFrameInput): ProjFrame => {
     kind: 'ground', m7: null, noHorizonFade: false,
     cxw: i.camX + i.screenW / 2,
     gRef: projG(i.table, i.lRef),
-    syRef: projTableScaleY(i.table, i.lRef), // 地面の帯・延長の傾きと同じ表の値(手前を抑える案でも ℓ_near===ℓ_ref なら抑えない値=監査 B-2)
+    // 地面の帯・延長の傾きと同じ表の値(手前を抑える案でも ℓ_near===ℓ_ref なら抑えない値=監査 B-2)。
+    // 本物のカメラ版(TRUE_CAMERA.md C4): 縦の詰めを r 倍(ΔW = r·syRef·(G − G_ref))。camR が無い時(今)は掛けない=1ビットも同じ。
+    syRef: p.camR === undefined ? projTableScaleY(i.table, i.lRef) : projTableScaleY(i.table, i.lRef) * p.camR,
     convRef: Math.max(1e-6, projConvAt(tRef, p)),
-    convStd: Math.max(1e-6, projConvAt(i.tStd, p)),
-    syStd: projScaleYAt(i.tStd, p),
+    // 模様の密度は今の曲線で測る(cloth・カメラ版だけ。無い時は p=今と同じ)。
+    convStd: Math.max(1e-6, projConvAt(i.tStd, p.cloth ?? p)),
+    syStd: projScaleYAt(i.tStd, p.cloth ?? p),
   };
 };
 

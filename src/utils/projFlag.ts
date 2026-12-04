@@ -41,6 +41,32 @@ export const PROJ_FAR_END = Math.max(0, projTsNum('projfar', 1500));
 /** フェードの始まり(叩き台 1,200→1,500 の比のまま ?projfar に付いて動く)。 */
 export const PROJ_FAR_START = PROJ_FAR_END * (1200 / 1500);
 
+// ---- 本物のカメラ版(`?cam=1`・research/TRUE_CAMERA.md §3-2 C1/C1b) ----
+/** 本物のカメラ版(ピンホール)。`?proj=1` の上でだけ立つ。省略=今の `?proj=1` のまま(1ビットも変えない)。 */
+export const CAM_ON = PROJ_ON && projTsBool('cam', false);
+/** 画角の3段(★#1・r = f / ℓ_ref)。 */
+export const CAM_FOV_R: Readonly<Record<'wide' | 'std' | 'tele', number>> = { wide: 1.0, std: 1.5, tele: 2.2 };
+/** `?camfov=wide|std|tele`(数でも可: 1.0 / 1.5 / 2.2)→ r。読めない値・省略=標準。 */
+export const parseCamFovR = (v: string | null): number => {
+  if (v === 'wide' || v === 'std' || v === 'tele') return CAM_FOV_R[v];
+  const n = v == null || v === '' ? NaN : Number(v);
+  return Number.isFinite(n) && n > 0 ? n : CAM_FOV_R.std;
+};
+/** 画角のつまみ r。`?camr=<数>` が `?camfov=` より勝つ(数値の上書き)。 */
+export const CAM_R: number = (() => {
+  const r = projTsNum('camr', NaN);
+  return Number.isFinite(r) && r > 0 ? r : parseCamFovR(typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('camfov'));
+})();
+/** ★#2: 'match'=今のゲームの画面の濃さ 0.5 の線に合わせる(A)/数=その数を farEnd・0.8 倍を farStart(B を試す `?camfar=<数>`)。 */
+export const CAM_FAR: 'match' | number = (() => {
+  const n = projTsNum('camfar', NaN);
+  return Number.isFinite(n) && n > 0 ? n : 'match';
+})();
+/** 場面の門(★#5=B: 屋外だけ)。カメラの扱いはすべてここを通す。 */
+export const projCamOn = (scene: string | null | undefined): boolean => CAM_ON && scene === 'outdoor';
+/** 手前を抑える案の旗の場面版(★#3=A: カメラの場面では抑えない)。カメラでない場面は今の PROJ_NEAR。 */
+export const projNearFor = (scene: string | null | undefined): boolean => (projCamOn(scene) ? false : PROJ_NEAR);
+
 // ---- 地面の曲線(pixiScene から移した・値と式は元のまま) ----
 /** ?objdepth=: ?proj=1 が勝つ(★#19・§3-1: objdepth=2 の地面の傾きも効かない)。 */
 export const OBJ_DEPTH_MODE = PROJ_ON ? 0 : parseObjDepthMode(projTsNum('objdepth', 0));
