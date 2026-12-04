@@ -25,8 +25,8 @@ import {
   sniperGunMult, skillComboMasterMult, bossCritStopPatch, takeAirNumberMult,
 } from '../store/gameStore';
 import { isPvpIncapacitated } from './pvpPosture';
-import { isGunTechHoldingFire, gunTechScanBoost, consumeGunTechCurse, gunTechReleaseConsumed, noteGunTechOrbitCount, setGunTechLockedFn, setGunTechBlackHoleFn, gunTechCurseBurstAt, gunTechCurseBurstSfx } from './gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
-import { scanBeatWithBoost } from './weaponTechniques';
+import { isGunTechHoldingFire, getGunTechView, gunTechScanBoost, consumeGunTechCurse, gunTechReleaseConsumed, noteGunTechOrbitCount, setGunTechLockedFn, setGunTechBlackHoleFn, gunTechCurseBurstAt, gunTechCurseBurstSfx } from './gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
+import { scanBeatWithBoost, gunTechHoldsFire } from './weaponTechniques';
 import { playerAutoFireAllowed } from './autoFireToggle';
 import { isHurtGunLocked } from './playerHurt';
 import { isPlayerGrabbed } from './chaffMoves';
@@ -50,7 +50,7 @@ import {
 } from './blobShot';
 import {
   SATELLITE_WEAPON_KEY, SAT_CONTACT_DAMAGE, SAT_SHOT_DAMAGE, SAT_SHOT_DURATION_MS, SAT_SHOT_SPEED_PX_PER_SEC, SAT_SHOT_TURN_RADIUS_PX,
-  SAT_SHOT_RANGE_PX, SAT_ORBIT_RADIUS_PX, emptySatelliteOrbit, stepSatelliteOrbit, satelliteBulletPoses, satelliteReleaseDir,
+  SAT_SHOT_RANGE_PX, SAT_ORBIT_RADIUS_PX, emptySatelliteOrbit, stepSatelliteOrbit, satelliteGrowInput, satelliteBulletPoses, satelliteReleaseDir,
   satelliteTouchesRect, satelliteContactReady, assignSatelliteTargets, SAT_BULLET_RADIUS_PX, type SatelliteOrbit, type SatelliteBulletPose,
 } from './satelliteOrbit';
 import {
@@ -455,8 +455,13 @@ const tickSatellite = (
     || dashModeAt(p, nowMs) !== null
     || nowMs < (p.lungeUntil ?? 0) || nowMs < p.shijinSlideUntil;
   const swinging = (p.meleeSwingAt || 0) > 0 && nowMs - p.meleeSwingAt >= 0 && nowMs - p.meleeSwingAt < PLAYER_MELEE_SWING_MS;
-  const held = (moveInput && (forced || swinging)) || !holding || satNeedsMove;
-  const step = stepSatelliteOrbit(orbit, dtSec * 1000, { moving: holding && moveInput && !held, held, locked: holding && locked, released: satReleasePending }, gameTime, pcx, pcy);
+  // 呪銃の技(呪い殺す)を長押しで溜めている間も「動いている」と数える(社長指示2026-12-04「呪銃、長押しため中も弾溜まるようにして」)。
+  // 溜めの読み口は武器の技と同じ(溜めが始まって 0.15秒=オート射撃を止めるのと同じ所から・消えた溜めは数えない)。
+  const tc = getGunTechView().charge;
+  const techCharging = !!tc && tc.gunKey === SATELLITE_WEAPON_KEY && gunTechHoldsFire(tc, nowMs);
+  const grow = satelliteGrowInput(moveInput, techCharging);
+  const held = (grow && (forced || swinging)) || !holding || satNeedsMove;
+  const step = stepSatelliteOrbit(orbit, dtSec * 1000, { moving: holding && grow && !held, held, locked: holding && locked, released: satReleasePending }, gameTime, pcx, pcy);
   const prevAngVel = orbit.angVel;
   orbit = step.orbit;
   if (step.release) { satReleasePending = false; releaseSatellites(step.release, prevAngVel, gameTime); }

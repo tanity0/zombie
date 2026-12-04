@@ -18,7 +18,7 @@ import {
   type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import {
-  gunTechUsable, gunTechCdReady, gunTechNextReadyAt, gunTechUsesAmmo, gunTechPress, gunTechTick, gunTechReleaseKind,
+  gunTechUsable, gunTechCdReady, gunTechNextReadyAt, gunTechUsesAmmo, gunTechPress, gunTechTick, gunTechReleaseKind, gunTechReleaseBlocked,
   gunTechHoldsFire, gunTechAimMoved, gunTechStanceDepth, headshotStage, headshotMult, burstFanOffsets, rotateDir,
   lobTarget, meteorRingPoints, meteorLandDelayMs, stepShotPlan, stepShotVelocity, stayGoldDir, stayGoldVelocity, stayGoldPose, stayGoldShotTimes, gazeBeamParams,
   type GunTechCharge, type GunTechChargeCtx, type GunTechRelease, type StepShotPlan,
@@ -225,6 +225,11 @@ export const gunTechReleaseUp = (): { kind: GunTechRelease; counter: boolean } =
   const now = Date.now();
   const kind = gunTechReleaseKind(c, now);
   if (kind === 'normal' || !c) return { kind: 'normal', counter: false };
+  // 溜めは装填中・弾倉0でも入れる。離した瞬間に撃てない(装填中・弾倉0)なら技は出さない=普通の離し(待ちも弾も使わない・社長指示2026-12-04)。
+  if (kind === 'tech') {
+    const g = st.player.weapons.find(w => w.id === c.gunId);
+    if (g && gunTechReleaseBlocked({ noAmmoGun: !!g.noAmmo, reloading: isReloading(st.player, g.id), magazine: g.magazine ?? 0 })) return { kind: 'normal', counter: false };
+  }
   releaseConsumedAt = now;
   if (kind === 'none') return { kind, counter: false };
   const fired = fireGunTech(c, now - c.pressAt);

@@ -71,14 +71,50 @@ describe('押す→離す', () => {
     const d8 = useGameStore.getState().projectiles.at(-1)!.damage;
     expect(d8 / d3).toBeCloseTo(8 / 3, 5);
   });
-  it('弾倉0・装填中では溜めない(押しても今まで通り)', () => {
+  it('弾倉0・装填中でも溜められる(溜め中はオート射撃を止める)', () => {
     setup('handgun-t1-crossbow', 'headshot', 0);
     gunTechPressDown(null);
-    expect(gunTechChargeForTest()).toBeNull();
+    expect(gunTechChargeForTest()).not.toBeNull();
     const p = setup('rifle-t2', 'finishing-shot', 3);
     useGameStore.setState({ player: { ...p, reloadingWeaponId: p.activeWeaponId, reloadEndsAt: now + 5000 } });
     gunTechPressDown(null);
-    expect(gunTechChargeForTest()).toBeNull();
+    expect(gunTechChargeForTest()).not.toBeNull();
+    now += 200; tickGunTech(useGameStore.getState().gameTime, false);
+    expect(gunTechChargeForTest()?.dead).toBe(false);
+    expect(isGunTechHoldingFire(now)).toBe(true);
+  });
+  it('装填中に溜め→装填中に離す=技は出ない・待ちも弾も使わない・普通の離し', () => {
+    const p = setup('rifle-t2', 'finishing-shot', 3);
+    useGameStore.setState({ player: { ...p, reloadingWeaponId: p.activeWeaponId, reloadEndsAt: now + 5000 } });
+    gunTechPressDown(null);
+    now += 200; tickGunTech(useGameStore.getState().gameTime, false);
+    now += 400;
+    const before = useGameStore.getState().projectiles.length;
+    expect(gunTechReleaseUp().kind).toBe('normal');
+    expect(useGameStore.getState().projectiles.length).toBe(before);
+    expect(useGameStore.getState().player.gunTechReadyAt?.['rifle-t2']).toBeUndefined();
+    expect(gun().magazine).toBe(3);
+    expect(gunTechReleaseConsumed(now)).toBe(false);
+  });
+  it('弾倉0で溜め→弾倉0のまま離す=技は出ない・待ちは使わない', () => {
+    setup('handgun-t1-crossbow', 'headshot', 0);
+    gunTechPressDown(null);
+    now += 600;
+    expect(gunTechReleaseUp().kind).toBe('normal');
+    expect(useGameStore.getState().player.gunTechReadyAt?.['handgun-t1-crossbow']).toBeUndefined();
+  });
+  it('装填中に溜め→装填が終わって弾がある時に離す=技が出る', () => {
+    const p = setup('rifle-t2', 'finishing-shot', 3);
+    useGameStore.setState({ player: { ...p, reloadingWeaponId: p.activeWeaponId, reloadEndsAt: now + 5000 } });
+    gunTechPressDown(null);
+    now += 200; tickGunTech(useGameStore.getState().gameTime, false);
+    useGameStore.setState(s => ({ player: { ...s.player, reloadingWeaponId: '', reloadEndsAt: 0 } }));
+    now += 400; tickGunTech(useGameStore.getState().gameTime, false);
+    const before = useGameStore.getState().projectiles.length;
+    expect(gunTechReleaseUp().kind).toBe('tech');
+    const st = useGameStore.getState();
+    expect(st.projectiles.length).toBe(before + 1);
+    expect(st.player.gunTechReadyAt?.['rifle-t2']).toBe(st.gameTime + WT_COOLDOWN_MS);
   });
   it('動いた押下は技にならない(移動の入力)', () => {
     setup('rifle-t2', 'finishing-shot', 3);

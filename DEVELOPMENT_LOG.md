@@ -1,5 +1,10 @@
 # Development Log
 
+## v0.25.6120 — 技: リロード中も溜められる+呪銃は溜め中も弾が増える【2026-12-05 02:54 JST】
+- 社長「呪銃、長押しため中も弾溜まるようにして」「全部リロード中も溜めれるようにして、発動しないだけ」。opusサブ。satelliteOrbit.satelliteGrowInput(移動 or 呪銃の溜め中=増える)/newGunsTick.tickSatellite/weaponTechniques(canChargeGunTech から装填中・弾倉0を外す・装填で溜めを消さない・gunTechReleaseBlocked)/gunTechRun.gunTechReleaseUp(離した瞬間に装填中・弾倉0なら 'normal'=発動・待ち・弾なし)。弾切れの自動リロードは溜め中も毎フレーム走る(useGameLoop の autoSwitchIfDry)ことを確認。
+- 検証: typecheck・lint 0、テスト102件緑(溜め中の増え/静止は増えない/装填中に溜め→装填中に離す=不発/装填後に離す=発動)。WEAPON_TECHNIQUES.md §1b に更新を追記。負荷1/10。
+- 自己点検: 熟練度10の技・呪銃のみ=初心者ゾーン・緩に影響なし。
+
 ## v0.25.6119 — 本物のカメラ版 段1「式と判定を1本に」(`?cam=1&camfov=wide|std|tele`・既定は不変)【2026-12-05 02:48 JST】
 - research/TRUE_CAMERA.md 段1(C1〜C5・C8・C9)を opus サブで実装。projFlag(CAM_ON・CAM_R・CAM_FAR・projCamOn・projNearFor)/groundScroll(camR・cloth)/perspectiveProjection(sameParams の中身比較・projTableKey・makeProjFrame の r)/projGameView(projCamPersp・projGroundPersp(scene?)・projCamFarFade・projFarFadeFor・アテンション下限 projCamAttentionFloor)/新 projCamView.ts(pixiScene の projFrameBaseParams を純関数へ)/bossFraming(projVertFrameParams)/useGameLoop。新テスト trueCamera.test.ts 21件。
 - 受け入れ: `?cam` なしは既存テストを1件も書き換えず通過(既知の赤2件のみ)/ピンホールの式・3者(描画・ゲームの画面・ボスの枠)一致・北の見える距離=今のゲームの画面と0.5以内・表を作り直さない・アテンション下限の連続 すべて通過。typecheck・lint 0。

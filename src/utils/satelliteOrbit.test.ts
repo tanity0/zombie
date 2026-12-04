@@ -6,7 +6,7 @@ import {
   SAT_ADD_MS, SAT_MAX, SAT_CONTACT_CD_MS, SAT_ORBIT_RADIUS_PX, SAT_SHOT_RANGE_PX, SAT_SHOT_SPEED_PX_PER_SEC,
   SAT_SHOT_DURATION_MS, emptySatelliteOrbit, stepSatelliteOrbit, satelliteTargetRevPerSec, satelliteBulletPoses,
   satelliteContactReady, assignSatelliteTargets, satelliteTouchesRect, type SatelliteOrbit,
-  SAT_ORBIT_Y_SCALE, SAT_BULLET_RADIUS_PX, satelliteOrbitPoint, satelliteReleaseDir,
+  SAT_ORBIT_Y_SCALE, SAT_BULLET_RADIUS_PX, satelliteOrbitPoint, satelliteReleaseDir, satelliteGrowInput,
 } from './satelliteOrbit';
 
 const MOVE = { moving: true, held: false, locked: false, released: false };
@@ -15,6 +15,15 @@ const LIFT = { moving: false, held: false, locked: false, released: true };
 const step = (o: SatelliteOrbit, ms: number, input = MOVE, gt = 0) => stepSatelliteOrbit(o, ms, input, gt, 0, 0);
 
 describe('溜まり方', () => {
+  it('呪い殺すの溜めの間(静止)は、動いている時と同じだけ増える/溜めていない静止は増えない', () => {
+    const run = (moveInput: boolean, techCharging: boolean) => {
+      const moving = satelliteGrowInput(moveInput, techCharging);
+      return step(emptySatelliteOrbit(), SAT_ADD_MS * 3 + 10, { moving, held: false, locked: false, released: false }).orbit.slots.length;
+    };
+    expect(run(false, true)).toBe(run(true, false));
+    expect(run(false, true)).toBe(3);
+    expect(run(false, false)).toBe(0);
+  });
   it('動いている間、350msごとに1つ増え、最大8個', () => {
     let o = emptySatelliteOrbit();
     o = step(o, SAT_ADD_MS - 1).orbit;

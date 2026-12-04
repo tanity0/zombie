@@ -11,7 +11,7 @@ import { POSTURE_ATTACK_PCT, POSTURE_ATTACK_NO_CD } from './postureChip';
 import {
   unlockedWeaponTechnique, weaponTechniquesForRun, weaponTechniquesAllUnlocked, weaponTechniqueOf, gunTechUsable,
   gunTechCdReady, gunTechNextReadyAt, gunTechUsesAmmo, canChargeGunTech, gunTechPress, gunTechTick, gunTechReleaseKind,
-  gunTechHoldsFire, gunTechGlow, gunTechAimMoved, headshotStage, headshotMult, headshotMeter, burstFanOffsets,
+  gunTechHoldsFire, gunTechReleaseBlocked, gunTechGlow, gunTechAimMoved, headshotStage, headshotMult, headshotMeter, burstFanOffsets,
   scanBeatWithBoost, fastScanBeatMs, gunTechBlastPlan, gunTechStanceDepth, scanBeatPhaseWithBoost, type GunTechChargeCtx, type GunTechCharge,
   bellSpeed, bellProgress, lobTarget, lobPoint, meteorRingPoints, meteorLandDelayMs, METEOR_LAND_STAGGER_MS, stepShotPlan, stepShotVelocity, stepShotOffset, stayGoldDir, stayGoldVelocity,
   stayGoldPose, stayGoldShotTimes, gazeBeamParams, insideCircle,
@@ -91,10 +91,11 @@ describe('再使用(§1・受け入れ3)', () => {
 });
 
 describe('出せるか(§1・受け入れ2)', () => {
-  it('弾倉0・装填中・待ち中・撃てない間・移動の入力・未解放では溜めない', () => {
+  it('待ち中・撃てない間・移動の入力・未解放では溜めない(弾倉0・装填中は溜められる)', () => {
     expect(canChargeGunTech(ctx())).toBe(true);
-    expect(canChargeGunTech(ctx({ magazine: 0 }))).toBe(false);
-    expect(canChargeGunTech(ctx({ reloading: true }))).toBe(false);
+    expect(canChargeGunTech(ctx({ magazine: 0 }))).toBe(true);
+    expect(canChargeGunTech(ctx({ reloading: true }))).toBe(true);
+    expect(canChargeGunTech(ctx({ magazine: 0, reloading: true }))).toBe(true);
     expect(canChargeGunTech(ctx({ cdReady: false }))).toBe(false);
     expect(canChargeGunTech(ctx({ locked: true }))).toBe(false);
     expect(canChargeGunTech(ctx({ moveInput: true }))).toBe(false);
@@ -122,9 +123,19 @@ describe('溜めと離し(§1・§1b・受け入れ1)', () => {
     expect(gunTechTick(c, N0 + 100, { ...tickCtx, aim: { x: 124, y: 100 } }).charge).toBeNull();
     expect(gunTechAimMoved(null, { x: 999, y: 999 })).toBe(false); // タッチ・パッドはカーソルを見ない
   });
-  it('被弾・持ち替え・撃てなくなった・装填が始まった=消える(0.5秒以上なら何も出さない)', () => {
+  it('装填が始まっても溜めは消えない・離した瞬間に装填中/弾倉0なら撃てない(弾を持たない銃は見ない)', () => {
     const c = press();
-    for (const bad of [{ health: 90 }, { activeGunId: 'g2' }, { locked: true }, { reloading: true }]) {
+    const r = gunTechTick(c, N0 + 100, { ...tickCtx, reloading: true });
+    expect(r.charge?.dead).toBe(false);
+    expect(gunTechHoldsFire(r.charge, N0 + 300)).toBe(true);
+    expect(gunTechReleaseBlocked({ noAmmoGun: false, reloading: true, magazine: 3 })).toBe(true);
+    expect(gunTechReleaseBlocked({ noAmmoGun: false, reloading: false, magazine: 0 })).toBe(true);
+    expect(gunTechReleaseBlocked({ noAmmoGun: false, reloading: false, magazine: 3 })).toBe(false);
+    expect(gunTechReleaseBlocked({ noAmmoGun: true, reloading: false, magazine: 0 })).toBe(false);
+  });
+  it('被弾・持ち替え・撃てなくなった=消える(0.5秒以上なら何も出さない)', () => {
+    const c = press();
+    for (const bad of [{ health: 90 }, { activeGunId: 'g2' }, { locked: true }]) {
       const r = gunTechTick(c, N0 + 100, { ...tickCtx, ...bad });
       expect(r.charge?.dead).toBe(true);
       expect(gunTechReleaseKind(r.charge, N0 + 200)).toBe('normal');

@@ -70,6 +70,13 @@ export const satelliteTargetRevPerSec = (count: number): number => {
   return SAT_REV_PER_SEC_MIN + (SAT_REV_PER_SEC_MAX - SAT_REV_PER_SEC_MIN) * f;
 };
 
+/**
+ * 「動いている」と数える入力(溜まる・押されて/振っていて保留になる、の判定の元)。
+ * 移動の入力がある時に加えて、呪銃の技(呪い殺す)を長押しで溜めている間も、動いている時と同じ速さで増える(社長指示2026-12-04)。
+ * 押された/ダッシュ/近接の振り/持ち替え中/locked で増えない条件は呼び手(newGunsTick)がこの値に重ねる=今のまま。
+ */
+export const satelliteGrowInput = (moveInput: boolean, techCharging: boolean): boolean => moveInput || techCharging;
+
 export interface SatelliteInput {
   /** 移動の入力がある(押されて動いている間・近接を振っている間は呼び手が false にする)。 */
   moving: boolean;

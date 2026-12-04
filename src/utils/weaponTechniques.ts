@@ -84,11 +84,13 @@ export interface GunTechChargeCtx {
   orbitBullets?: number;
 }
 
-/** 押した瞬間に溜めを始めてよいか。false なら溜めの光は出さない(押しても今まで通り)。 */
+/**
+ * 押した瞬間に溜めを始めてよいか。false なら溜めの光は出さない(押しても今まで通り)。
+ * 装填中・弾倉0でも溜めには入れる(社長指示2026-12-04「全部リロード中も溜めれるようにして、発動しないだけ」)。
+ * 撃てるかは離した瞬間に gunTechReleaseBlocked で見る。
+ */
 export const canChargeGunTech = (c: GunTechChargeCtx): boolean => {
   if (!c.tech || !c.cdReady || c.locked || c.moveInput || c.beamBusy) return false;
-  if (c.reloading) return false;
-  if (!c.noAmmoGun && !(c.magazine > 0)) return false;
   if (c.tech === 'curse-kill' && !((c.orbitBullets ?? 0) > 0)) return false;
   return true;
 };
@@ -135,13 +137,14 @@ export interface GunTechTickCtx {
 /**
  * 毎フレーム。ready=この瞬間に溜まった(合図を出す)。
  *  - 動いた(移動の入力・PC はカーソルを 24px 以上)= 溜めは消える(null=離せば今まで通り)。
- *  - 被弾・持ち替え・撃てなくなった・装填が始まった = 溜めは消える(dead・再使用は使わない)。
+ *  - 被弾・持ち替え・撃てなくなった = 溜めは消える(dead・再使用は使わない)。装填が始まっても消えない(撃てるかは離した瞬間に見る)。
  */
 export const gunTechTick = (c: GunTechCharge | null, now: number, t: GunTechTickCtx): { charge: GunTechCharge | null; ready: boolean } => {
   if (!c) return { charge: null, ready: false };
   if (t.moveInput || gunTechAimMoved(c.aim, t.aim)) return { charge: null, ready: false };
   if (c.dead) return { charge: c, ready: false };
-  if (t.activeGunId !== c.gunId || t.health < c.health || t.locked || t.reloading) return { charge: { ...c, dead: true }, ready: false };
+  // 装填が始まっても溜めは消えない(社長指示2026-12-04: 装填中も溜められる・離した瞬間に撃てなければ出ないだけ)。
+  if (t.activeGunId !== c.gunId || t.health < c.health || t.locked) return { charge: { ...c, dead: true }, ready: false };
   if (c.readyAt === undefined && now - c.pressAt >= WT_CHARGE_MS) return { charge: { ...c, readyAt: now }, ready: true };
   return { charge: c, ready: false };
 };
@@ -159,6 +162,13 @@ export const gunTechReleaseKind = (c: GunTechCharge | null, now: number): GunTec
   if (held < WT_CHARGE_MS) return 'normal';
   return c.dead ? 'none' : 'tech';
 };
+
+/**
+ * 離した瞬間に技を撃てない(装填中・弾倉0)か。true なら技は出さず、待ちも弾も使わず、普通の離しとして扱う(社長指示2026-12-04)。
+ * 弾を持たない銃(呪銃・スキャンセンサー=noAmmo)は弾倉・装填を見ない(今のまま)。
+ */
+export const gunTechReleaseBlocked = (c: Pick<GunTechChargeCtx, 'noAmmoGun' | 'reloading' | 'magazine'>): boolean =>
+  !c.noAmmoGun && (c.reloading || !(c.magazine > 0));
 
 /** 溜め中(光と構えが出ている間)=オート射撃を止める。0.15秒未満の押下(タップ)では止めない。 */
 export const gunTechHoldsFire = (c: GunTechCharge | null, now: number): boolean =>
