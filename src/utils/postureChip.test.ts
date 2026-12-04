@@ -50,6 +50,7 @@ describe('攻撃の削り(仕様 §3 の表・§6 A7・社長の追加)', () => 
       'whip-tip': 5, 'whip-body': 0, 'whip-swing-bump': 10, 'whip-wire': 5, 'whip-hurricane': 0,
       blast: 1, 'dot-crit': 1,
       piledriver: 5, 'gunblade-melee': 3, 'signal-launcher': 10, 'gun-crit-slow': 3, 'gun-crit': 1,
+      'gun-weakness-shotgun': 1, 'gun-weakness-handgun': 1, 'gun-weakness-rifle': 5, 'gun-weakness-glauncher': 7, 'gun-weakness-phill': 5, 'gun-weakness-burn': 1,
     };
     expect(POSTURE_ATTACK_PCT).toEqual(expected);
     for (const k of Object.keys(expected) as PostureAttackKey[]) expect(attackChip(k).family).toBe('attack');
@@ -166,9 +167,11 @@ describe('出口のキーが台帳に載っている(監査の指摘3・4)', () 
     expect(counterMoveRowOf(delayedHitPostureKeyOf({ moveKey: 'g-trishot' }))?.id).toBe('B15');
     expect(counterMoveRowOf(delayedHitPostureKeyOf({ ice: true }))?.id).toBe('B12');
   });
-  it('待ちを見ない攻撃: 殺陣・秘奥義の着地・投げ・振り回し・地割り・土竜だけ(クリティカル中の+5でも同じ)', () => {
+  it('待ちを見ない攻撃: 殺陣・秘奥義の着地・投げ・振り回し・地割り・土竜・弱点の銃種だけ(クリティカル中の+5でも同じ)', () => {
     const noCd = (Object.keys(POSTURE_ATTACK_PCT) as PostureAttackKey[]).filter(k => attackChip(k).noCd === true).sort();
-    expect(noCd).toEqual(['brawler-mogura', 'brawler-secret-land', 'brawler-stomp', 'brawler-throw', 'katana-satsujin', 'whip-swing-bump']);
+    expect(noCd).toEqual(['brawler-mogura', 'brawler-secret-land', 'brawler-stomp', 'brawler-throw',
+      'gun-weakness-burn', 'gun-weakness-glauncher', 'gun-weakness-handgun', 'gun-weakness-phill', 'gun-weakness-rifle', 'gun-weakness-shotgun',
+      'katana-satsujin', 'whip-swing-bump']);
     expect(attackChip('katana-satsujin', { meleeCrit: true })).toMatchObject({ pct: 15, noCd: true });
     expect(attackChip('gun-crit').noCd).toBeUndefined();
   });

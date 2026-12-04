@@ -460,6 +460,7 @@ import { battleCamExcluded } from '../utils/battleCamera';
 import { HitFeelOverlay } from './hitFeelOverlay'; // 手触りの本編採用分(来た向きの赤い縁・低体力の色抜け)
 import { isFeelLabRun } from '../utils/feelLabRuntime'; // FEEL_LAB
 import { feelHitFlash } from '../utils/feelLab'; // FEEL_LAB
+import { weakNumberBounceOffset, weakNumberAlpha, weakNumberBounceSquash, weakNumberFadeLift } from '../utils/weakNumberBounce'; // WEAKNESS_LAB 弱点の数字の跳ね
 import { isEnemyBreathHeld, BREATH_HELD_WAVE } from '../utils/enemyBreathHold';
 import { multiHitMilestoneTier, comboMilestoneAmp, milestoneSpring, milestoneTintMix, milestoneAlpha } from '../utils/comboMilestone';
 // research/CREATIVE_AUDIT_2026-09-11.md #25(b): 赤予告の「呼吸」を敵の区分で3種に。純関数1本
@@ -53554,8 +53555,15 @@ export class PixiScene {
     }
     txt.visible = true;
     const pop = 1 + Math.max(0, 1 - t * 5) * (bold ? 0.22 : 0.14);
-    txt.position.set(e.x, e.y - t * 12);
     txt.scale.set(pop);
+    if (e.bounce) { // WEAKNESS_LAB: 弱点の数字=飛び出して跳ねる(utils/weakNumberBounce)
+      const b = this.weakNumberPose(e, now, 15 * scale);
+      txt.scale.set(b.sx, b.sy);
+      txt.position.set(b.x, b.y);
+      txt.alpha = b.alpha;
+      return;
+    }
+    txt.position.set(e.x, e.y - t * 12);
     txt.alpha = Math.max(0, 1 - t);
   }
 
@@ -53629,10 +53637,35 @@ export class PixiScene {
     // 表示高さ(=従来 Text の 15*scale)に合わせてアトラスを縮小 + 出だしの pop。
     const pop = 1 + Math.max(0, 1 - t * 5) * (bold ? 0.22 : 0.14);
     bt.scale.set(((15 * scale) / PixiScene.DAMAGE_FONT_SIZE) * pop);
-    bt.position.set(e.x, e.y - t * 12);
     // flash(LEVEL_GROWTH.md §11 代替b): 最初の1発は白から金へ(最初の35%で補間・その後は金のまま)。
     bt.tint = e.flash ? lerpColor(0xffffff, e.color, Math.min(1, t / 0.35)) : e.color; // crit=金 / 通常=白 などを tint で
+    if (e.bounce) { // WEAKNESS_LAB(research/GUN_WEAKNESS.md §5-2): 弱点の数字=上へ飛び出し、重力で落ちて1〜2回跳ねて止まる(utils/weakNumberBounce)
+      const px = Math.round(15 * scale), base = px / PixiScene.DAMAGE_FONT_SIZE; // 字の高さを整数pxに揃える(にじみ止め)
+      const b = this.weakNumberPose(e, e.createdAt + t * e.duration, px);
+      bt.scale.set(base * b.sx, base * b.sy);
+      bt.position.set(b.x, b.y);
+      bt.alpha = b.alpha;
+      return;
+    }
+    bt.position.set(e.x, e.y - t * 12);
     bt.alpha = Math.max(0, 1 - t);
+  }
+
+  // WEAKNESS_LAB: 弱点の数字の姿勢(位置=整数px・伸び縮み・不透明度)。動きは utils/weakNumberBounce の純関数だけ(描画は読むだけ)。
+  // 伸び縮みは字の中心が基準なので、潰れた時に字の下端が床から浮かないよう、縦の縮みの半分だけ下へ寄せる(heightPx=字の高さ)。
+  private weakNumberPose(e: Extract<VisualEffect, { kind: 'damageNumber' }>, now: number, heightPx: number) {
+    const ms = Math.max(0, now - e.createdAt);
+    const t = Math.min(1, ms / Math.max(1, e.duration));
+    const launch = e.bounceLaunch ?? 1;
+    const o = weakNumberBounceOffset(ms, e.bounceVx ?? 0, launch);
+    const q = weakNumberBounceSquash(ms, launch);
+    const footFix = (1 - q.sy) * heightPx * 0.5;
+    return {
+      x: Math.round(e.x + o.dx),
+      y: Math.round(e.y + o.dy + weakNumberFadeLift(t) + footFix),
+      sx: q.sx, sy: q.sy,
+      alpha: weakNumberAlpha(t),
+    };
   }
 
   // research/NEW_GUNS.md §4: 縁取りつきの数字(印のついた敵へのダメージ)。BitmapText を縁の色で4方向にずらして
@@ -53653,6 +53686,23 @@ export class PixiScene {
       c = box;
     }
     const box = c as Container;
+    if (e.bounce) { // WEAKNESS_LAB: 弱点の数字=暗い縁(1.5px)つきで飛び出して跳ねる。伸び縮みは箱ごと(縁と芯が一緒に潰れる)。
+      const px = Math.round(15 * scale), s = px / PixiScene.DAMAGE_FONT_SIZE; // 字の高さを整数pxに揃える(にじみ止め)
+      const off = 1.5;
+      const offs = [[-off, 0], [off, 0], [0, -off], [0, off]] as const;
+      for (let i = 0; i < 4; i++) {
+        const bt = box.children[i] as BitmapText;
+        bt.scale.set(s); bt.position.set(offs[i][0], offs[i][1]); bt.tint = e.outline ?? 0x0b1220;
+      }
+      const core = box.children[4] as BitmapText;
+      core.scale.set(s); core.position.set(0, 0); core.tint = e.color;
+      const b = this.weakNumberPose(e, now, px);
+      box.scale.set(b.sx, b.sy);
+      box.position.set(b.x, b.y);
+      box.alpha = b.alpha;
+      box.visible = true;
+      return;
+    }
     const t = Math.max(0, (now - e.createdAt) / e.duration);
     const ms = now - e.createdAt;
     const popMs = Math.max(1, e.popMs ?? 80);

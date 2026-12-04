@@ -3610,6 +3610,12 @@ export type VisualEffect =
       // 同上: 出だしだけ大きく出て縮む。popFrom=最初の倍率(scale に対する比)・popMs=縮み切るまでのms。未指定=従来の pop。
       popFrom?: number;
       popMs?: number;
+      // WEAKNESS_LAB(research/GUN_WEAKNESS.md §5-2): 弱点で当たった数字=上へ飛び出し、重力で落ちて1〜2回跳ねて止まる(描画のみ・動きは utils/weakNumberBounce)。
+      // bounceVx=横の初速(px/s・作る所で乱数)。未指定=従来の上昇とフェード。
+      bounce?: boolean;
+      bounceVx?: number;
+      // 同上: 初速の倍率(大きい数字ほど速い×数字ごとの揺らぎ・作る所で1回だけ引く)。未指定=1。
+      bounceLaunch?: number;
     }
   | {
       // 一枚絵のマーク表示(例: 刀フィニッシュの習字「斬」)。pop-in→保持→フェード。

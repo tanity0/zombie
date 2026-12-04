@@ -617,6 +617,10 @@ import { stunnedMeleeOutcome, usesBossStunnedMelee, ELITE_MELEE_STUN_MULT, resol
 // 案山子(変異体対策室の練習枠): 体力を減らす合流点はこの1本を通す=案山子だけ倒れない(utils/scarecrow.ts)。
 import { enemyHealthAfterHit, isScarecrow, survivesEnemySweeps } from '../utils/scarecrow';
 import { feelLabIncomingDamage, feelLabNoteHurt, feelLabMeleeMul, isFeelLabRun } from '../utils/feelLabRuntime'; // FEEL_LAB 手触り実験室
+import { weakHit, withWeakKind, weaknessLabPostureChip, WEAK_NUMBER_COLOR, WEAK_NUMBER_OUTLINE } from '../utils/weaknessLab'; // WEAKNESS_LAB 弱点実験室(research/GUN_WEAKNESS.md §5)
+import { WEAK_NUMBER_BOUNCE, weakNumberScale, weakNumberJitter, weakNumberStaggerY } from '../utils/weakNumberBounce'; // WEAKNESS_LAB
+// WEAKNESS_LAB: 同じ敵に続けて出た弱点の数字を縦にずらすための数え(敵のid → 何番目・最後に出た時刻)。見た目だけ。
+const weakNumberStaggerByEnemy = new Map<string | number, { n: number; at: number }>();
 import { hitFeelIncomingDamage, hitFeelLastHitAllowed, hitFeelNoteHurt, markPrimaryHit, resetHitFeelRuntime } from '../utils/hitFeelRuntime'; // 手触りの本編採用分(utils/hitFeel.ts)
 import { planPracticeFacilities } from '../utils/practiceFacilities'; // 練習ランの開幕の大型武器庫+武器商人の置き場所
 import { punisherLiftPatch, punisherFlyerStopPatch } from '../utils/punisherImpact'; // パニッシャーの衝突の止め+小さな浮き
@@ -744,12 +748,12 @@ const countBloodParticles = (effects: VisualEffect[]): number => {
 };
 // (x,y)から方向angleへ円錐±20°で粒子を噴くバースト。塊感の大粒(約3割)+赤の小粒。中心ほど速く、
 // 少し上向きバイアスで噴き上げてから重力で落ちる。銃/近接どちらの血飛沫もこの1関数から作る(見た目統一)。
-const buildBloodBurst = (x: number, y: number, angle: number, count: number, now: number, flash = false): VisualEffect[] => {
+const buildBloodBurst = (x: number, y: number, angle: number, count: number, now: number, flash = false, speedScale = 1): VisualEffect[] => {
   const fresh: VisualEffect[] = [];
   for (let i = 0; i < count; i++) {
     const spread = Math.random() * 2 - 1;                 // [-1,1]=コーン内の左右位置
     const a = angle + spread * BLOOD_CONE;
-    const speed = 190 + (1 - Math.abs(spread)) * 270 + Math.random() * 170; // 中心ほど速い(190〜630px/s・v0.25.2030で勢い増)
+    const speed = (190 + (1 - Math.abs(spread)) * 270 + Math.random() * 170) * speedScale; // 中心ほど速い(190〜630px/s・v0.25.2030で勢い増)。speedScale=飛ぶ距離の割合(既定1)
     const big = Math.random() < 0.3;                      // 約3割は塊感のある大粒
     const size = big ? 4.5 + Math.random() * 3 : 2.2 + Math.random() * 1.8; // +約30%(v0.25.2045目立ち増強)
     const color = big ? BLOOD_BIG_COLOR : BLOOD_SMALL_COLORS[(Math.random() * BLOOD_SMALL_COLORS.length) | 0];
@@ -13487,10 +13491,10 @@ interface GameState {
   // 指定方向(dirX,dirY)へ円錐状に粒子を噴く(被弾の出口=背中側の破裂演出など)。色はランダムに使い分け。
   spawnSpray: (x: number, y: number, dirX: number, dirY: number, count: number, colors: string[]) => void;
   spawnFireJet: (x: number, y: number, angle: number, len: number) => void; // 銃弾ヒット時、背中側へ火の破裂(2コマ立ち絵)
-  spawnBlood: (x: number, y: number, angle: number, len: number, opts?: { flash?: boolean }) => void; // 銃弾ヒット時、背中側へ血飛沫。opts.flash=点滅(ゾンビの試し・2026-10-16)
+  spawnBlood: (x: number, y: number, angle: number, len: number, opts?: { flash?: boolean; scale?: number }) => void; // opts.scale=量と飛ぶ距離の割合(WEAKNESS_LAB の弱点でない銃の当たり=0.7・未指定=1) // 銃弾ヒット時、背中側へ血飛沫。opts.flash=点滅(ゾンビの試し・2026-10-16)
   spawnMeleeBlood: (ex: number, ey: number, size?: number, opts?: { flash?: boolean }) => void; // 近接ヒット時、敵からプレイヤーへ向かって飛ぶ血飛沫。opts.flash=点滅(ゾンビの試し)
   spawnBloodDrip: (body: DripBody, bodyVx: number, bodyVy: number, moveFrac: number) => void; // B10 血の覚醒: 体から滴る血の粒(1〜2個・血粒子のキャップを共有。出どころ/初速は utils/bloodDrip・足の線で止まる)
-  spawnDamageNumber: (x: number, y: number, value: number, crit?: boolean, opts?: { scanMarked?: boolean; enemyId?: string; swingRamp?: number }) => void; // swingRamp=大車輪の上がりの倍率(数字の色・大きさだけ・値は呼び手が掛け済み) // research/NEW_GUNS.md §4: opts.scanMarked=呼び手が印の倍率を掛け済み(true)/掛からない(false)と明示。opts.enemyId=直前の damageEnemy のその敵への印の倍率を数字に掛ける
+  spawnDamageNumber: (x: number, y: number, value: number, crit?: boolean, opts?: { scanMarked?: boolean; enemyId?: string; swingRamp?: number; weak?: boolean }) => void; // weak=WEAKNESS_LAB 弱点で当たった数字(色・大きさ・跳ねる動き。値は呼び手が掛け済み) // swingRamp=大車輪の上がりの倍率(数字の色・大きさだけ・値は呼び手が掛け済み) // research/NEW_GUNS.md §4: opts.scanMarked=呼び手が印の倍率を掛け済み(true)/掛からない(false)と明示。opts.enemyId=直前の damageEnemy のその敵への印の倍率を数字に掛ける
   spawnAmmoNumber: (x: number, y: number, amount: number) => void;
   spawnCallout: (x: number, y: number, text: string, color: string, opts?: { scale?: number; serif?: boolean; bg?: number; holdMs?: number; duration?: number }) => void;
   // カウンター成立のガラスの砕け(社長支給2026-10-01)。x/y=カウンターした地点(counterClashPoint)。
@@ -17621,8 +17625,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       const burnTarget = get().enemies.find(e => e.id === h.id);
       const burnChip = burnTarget && isEnemyInCritState(burnTarget, get().gameTime) ? attackChip('dot-crit') : null;
       // 守護霊の炎で燃えている分はヘイト・撃破を守護霊へ(UNIQUE_WEAPONS.md §17-6b G5)。
-      withMastery(h.mk, () => get().damageEnemy(h.id, h.dmg, false, false, false, 'dot', h.byGhost ? 'ghost' : undefined, null, 1, null, undefined, undefined, burnChip ? { chip: burnChip } : undefined), h.mm !== undefined ? { mult: h.mm } : undefined); // 持続ダメージ=シェイク対象外(社長指示2026-09-13)
-      get().spawnDamageNumber(h.x, h.y, h.dmg, false, { enemyId: h.id });
+      // WEAKNESS_LAB(research/GUN_WEAKNESS.md §4-5): 延焼(プレイヤー側の燃焼すべて)の刻み1回ごと。雑魚は弱点でない時だけ÷1.5(今の値=弱点の値)・体勢値持ちの弱点=1%(damageEnemy の中)。部屋の外は今のまま。
+      const burnWeak = weakHit(burnTarget, 'burn');
+      const burnDmg = h.dmg * burnWeak.dmgMult;
+      withWeakKind(burnWeak.inLab ? 'burn' : null, () => withMastery(h.mk, () => get().damageEnemy(h.id, burnDmg, false, false, false, 'dot', h.byGhost ? 'ghost' : undefined, null, 1, null, undefined, undefined, burnChip ? { chip: burnChip } : undefined), h.mm !== undefined ? { mult: h.mm } : undefined)); // 持続ダメージ=シェイク対象外(社長指示2026-09-13)
+      get().spawnDamageNumber(h.x, h.y, burnDmg, false, { enemyId: h.id, ...(burnWeak.weak ? { weak: true } : {}) });
     }
   },
 
@@ -21906,7 +21913,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       // 'dot' は「揺らさない」目印(タレット・援軍・召喚・犬・味方の射撃・生存者・光線の脈・鞭のハリケーン等)なので受け皿では削らない。
       // 継続ダメージ(燃焼・延焼・火炎瓶)のクリティカル中の1%は、燃焼の口(tickBurningEnemies 等)が chip を明示して渡す(監査の指摘1)。
       // 光線の脈(クリティカル中の1%)・鞭のハリケーン(クリティカル中の5%)も、呼び口が chip を明示して渡す(監査2巡目の指摘1・4)。
-      const postureChipNow: PostureChip | null = postureSpec?.skip ? null
+      const postureChipBase: PostureChip | null = postureSpec?.skip ? null
         : postureSpec?.chip ? postureSpec.chip
         : postureImpact === 'counter'
           ? counterChipFor(enemy, { key: postureSpec?.moveKey, mult: hateSource === 'player' ? playerCounterGuardMult(state.player, state.gameTime) : 1 })
@@ -21915,6 +21922,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         : blast ? attackChip('blast')
         : (crit && damageChannel === 'gun') ? attackChip('gun-crit')
         : null;
+      // WEAKNESS_LAB(research/GUN_WEAKNESS.md §4-1/§4-2): 弱点実験室の中で、呼び手が withWeakKind で包んだ銃・延焼の当たりが体勢値持ちの弱点なら、
+      // 弱点の削り(待ちなし)と既存の削りの大きい方。部屋の外・包まれていない当たりは postureChipBase のまま。
+      const postureChipNow = weaknessLabPostureChip(enemy, postureChipBase, postureSpec?.skip === true);
       const critBump = (postureChipNow && newHealth > 0)
         ? applyBossPostureDamage(enemy, postureChipNow, state.gameTime)
         : null;
@@ -32625,8 +32635,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     const alive = countBloodParticles(get().effects);
     const room = BLOOD_PARTICLE_CAP - alive;
     if (room <= 0) return; // 既に上限=1粒も足さない(setも呼ばない=無駄な購読者起こしを避ける)
-    const desired = Math.max(22, Math.min(56, Math.round(len / 4))); // 粒数+25%(社長指示v0.25.2058もう少し増量)
-    const fresh = buildBloodBurst(x, y, angle, Math.min(desired, room), now, opts?.flash === true);
+    const bScale = opts?.scale ?? 1; // WEAKNESS_LAB: 弱点でない銃の当たり=量も飛ぶ距離も7割(未指定=今のまま)
+    const desired = Math.max(1, Math.round(Math.max(22, Math.min(56, Math.round(len / 4))) * bScale)); // 粒数+25%(社長指示v0.25.2058もう少し増量)
+    const fresh = buildBloodBurst(x, y, angle, Math.min(desired, room), now, opts?.flash === true, bScale);
     set(state => {
       const next = [...state.effects, ...fresh];
       if (next.length > 400) next.splice(0, next.length - 400);
@@ -32874,7 +32885,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // LEVEL_GROWTH.md §11 代替b: 攻撃が変わるカードの後の**最初の1発**(非クリ)だけ白→金に光る。消費したら窓を閉じる。
     const flash = !crit && get().levelUpFlashArmed && get().gameTime < get().levelUpEmphasisUntil;
     if (flash) set({ levelUpFlashArmed: false });
-    const effect: VisualEffect = {
+    const weakNum = opts?.weak === true; // WEAKNESS_LAB: 弱点の数字(色は会心・印・大車輪より優先・大きさは大きい方・跳ねる)
+    const effect0: VisualEffect = {
       kind: 'damageNumber',
       id: `fx-dmg-${now}-${Math.random().toString(36).slice(2, 6)}`,
       x: x + (Math.random() - 0.5) * 18,
@@ -32893,6 +32905,31 @@ export const useGameStore = create<GameState>((set, get) => ({
       duration: 720,
       crit
     };
+    let effect: VisualEffect = effect0;
+    if (weakNum && effect0.kind === 'damageNumber') {
+      // 大きさ=値で 1.4〜1.8(会心は一段大きい)・初速/寿命/横は数字ごとに揺らす・同じ敵の続きは縦に段をずらす・頭より少し上から出す。
+      const shown = effect0.value ?? 1;
+      const jit = weakNumberJitter(shown, Math.random(), Math.random(), Math.random());
+      let stagger = 0;
+      if (opts?.enemyId !== undefined) {
+        const prev = weakNumberStaggerByEnemy.get(opts.enemyId);
+        const n = prev && now - prev.at < WEAK_NUMBER_BOUNCE.staggerResetMs ? prev.n + 1 : 0;
+        weakNumberStaggerByEnemy.set(opts.enemyId, { n, at: now });
+        if (weakNumberStaggerByEnemy.size > 256) weakNumberStaggerByEnemy.clear();
+        stagger = weakNumberStaggerY(n);
+      }
+      effect = {
+        ...effect0,
+        y: effect0.y - WEAK_NUMBER_BOUNCE.spawnLiftPx + stagger,
+        color: WEAK_NUMBER_COLOR,
+        scale: weakNumberScale(shown, crit),
+        outline: WEAK_NUMBER_OUTLINE, popFrom: undefined, popMs: undefined, flash: undefined,
+        duration: jit.durationMs,
+        bounce: true,
+        bounceVx: jit.sideVx,
+        bounceLaunch: jit.launchMult,
+      };
+    }
     set(state => {
       const next = [...state.effects, effect];
       if (next.length > 400) next.splice(0, next.length - 400);

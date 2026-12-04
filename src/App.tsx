@@ -43,7 +43,7 @@ import { subsAllCompletedFromMeta, endingFollowup } from './utils/storyProgress'
 import { getEventQuestConfig } from './utils/eventQuest';
 import { getStage } from './data/campaign';
 import { isPixiRenderer } from './config/renderer';
-import { isPracticeRun, beginPracticeRun, endPracticeRun, setNoProgressRun, type PracticeRestore, type PracticeSlot } from './utils/bossPractice';
+import { isPracticeRun, beginPracticeRun, practiceSlotByKey, endPracticeRun, setNoProgressRun, type PracticeRestore, type PracticeSlot } from './utils/bossPractice';
 import { feelLabTeardown } from './utils/feelLabTick'; // FEEL_LAB
 import PracticeResult from './components/PracticeResult';
 import GauntletRunner from './components/GauntletRunner';
@@ -497,6 +497,10 @@ function App({ playingOverlay, bare = false, onExternalStart }: AppProps = {}) {
     // (?ghostlog=1を足してログを取る等)。残留対策は returnToMenu の「素のURLで再起動」だけで足り、
     // 掛かっているモードはタイトルの現在モード表示(v0.25.2580)で見えるので、消す必要が無い。
     // ?retry=1(ボス戦テストメニュー用): 開始時会話をスキップ(GOの「もう一度プレイ」と同じ扱い)。
+    // WEAKNESS_LAB ほか: `?smoke=1&practiceslot=<枠のキー>` で変異体対策室の枠へ直行(開発用・例 weakness-lab@practice)。無指定は従来どおり。
+    const smokeSlot = params.get('practiceslot');
+    const smokePracticeSlot = smokeSlot ? practiceSlotByKey(smokeSlot) : undefined;
+    if (smokePracticeSlot) { startPractice(smokePracticeSlot, params.get('class') ?? 'warrior'); return; }
     void startGame(params.get('class') ?? 'warrior', benchmark, params.get('retry') === '1');
   }, []);
 

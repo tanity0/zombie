@@ -23,7 +23,7 @@ describe('案山子の枠(変異体対策室)', () => {
   const slot = practiceSlotByKey(SCARECROW_SLOT_KEY)!;
 
   it('一覧の最後・棚「練習」も最後', () => {
-    expect(PRACTICE_SLOTS[PRACTICE_SLOTS.length - 2].slotKey).toBe(SCARECROW_SLOT_KEY); // FEEL_LAB: 最後は手触り実験室(案山子の隣)
+    expect(PRACTICE_SLOTS[PRACTICE_SLOTS.length - 3].slotKey).toBe(SCARECROW_SLOT_KEY); // FEEL_LAB・WEAKNESS_LAB: 案山子の後ろに手触り実験室・弱点実験室
     expect(PRACTICE_CATEGORY_ORDER[PRACTICE_CATEGORY_ORDER.length - 1]).toBe('practice');
     expect(slot.label).toBe('案山子');
     expect(slot.bossType).toBe('scarecrow');

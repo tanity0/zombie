@@ -70,6 +70,14 @@ export const POSTURE_ATTACK_PCT = {
   'signal-launcher': 10, // シグナルランチャー
   'gun-crit-slow': 3, // 撃つ間隔0.8秒以上の銃の会心(ショットガンの種類は除く)
   'gun-crit': 1, // その他の銃の会心(ショットガン等)
+  // 弱点の銃種(research/GUN_WEAKNESS.md §1-2・§4-1/§4-2・いまは弱点実験室だけ=utils/weaknessLab): 体勢値持ちに弱点で当たった1発(散弾は1粒・延焼は1回の刻み)ごと。
+  // 待ちを見ない(下の POSTURE_ATTACK_NO_CD)。銃の当たりの既存の削り(会心・爆風)とは大きい方を取る(weaknessPostureChip)。
+  'gun-weakness-shotgun': 1,
+  'gun-weakness-handgun': 1,
+  'gun-weakness-rifle': 5,
+  'gun-weakness-glauncher': 7,
+  'gun-weakness-phill': 5,
+  'gun-weakness-burn': 1,
 } as const;
 export type PostureAttackKey = keyof typeof POSTURE_ATTACK_PCT;
 
@@ -85,6 +93,8 @@ export const POSTURE_ATTACK_NO_CD: ReadonlySet<PostureAttackKey> = new Set<Postu
   'whip-swing-bump', // 鞭の振り回しのぶつかり(1回ごと)
   'brawler-stomp', // 地割り
   'brawler-mogura', // 土竜(カウンターマスターの返しも)
+  // 弱点の銃種(§4-2「1発ごとに必ず入る」=0.3秒の待ちを掛けない)。
+  'gun-weakness-shotgun', 'gun-weakness-handgun', 'gun-weakness-rifle', 'gun-weakness-glauncher', 'gun-weakness-phill', 'gun-weakness-burn',
 ]);
 
 /** 銃の会心で3%になる、武器の**元の**撃つ間隔(ms・以上)。ショットガンの種類は間隔によらず1%(§6 A9)。 */
@@ -138,6 +148,17 @@ export const attackChip = (
 export const gunShotChip = (key: PostureAttackKey | null, critState: boolean): PostureChip => {
   const base = key ? POSTURE_ATTACK_PCT[key] : 0;
   return { pct: critState ? Math.max(CRIT_STATE_GUN_MIN_PCT, base) : base, family: 'attack', src: key ?? 'gun-crit-state' };
+};
+/** 弱点の銃種の削りの行(research/GUN_WEAKNESS.md §4-1)。 */
+export const gunWeaknessAttackKey = (kind: 'handgun' | 'shotgun' | 'rifle' | 'glauncher' | 'phill' | 'burn'): PostureAttackKey =>
+  `gun-weakness-${kind}`;
+/**
+ * 弱点で当たった1発の削り(§4-2): 弱点の行(待ちを見ない)と、その当たりの既存の削り(会心・爆風・燃焼のクリティカル中 等)の**大きい方**
+ * (足さない)。既存の方が大きければ既存の削りをそのまま返す(待ちの扱いも既存のまま)。
+ */
+export const weaknessPostureChip = (existing: PostureChip | null, kind: 'handgun' | 'shotgun' | 'rifle' | 'glauncher' | 'phill' | 'burn'): PostureChip => {
+  const weak = attackChip(gunWeaknessAttackKey(kind));
+  return existing && existing.pct > weak.pct ? existing : weak;
 };
 /** 削らない当たり(秘奥義の段・殺陣の2斬目以降など=クリティカル中でも乗せない)。 */
 export const NO_POSTURE_CHIP: PostureChip = { pct: 0, family: 'attack', src: 'none' };

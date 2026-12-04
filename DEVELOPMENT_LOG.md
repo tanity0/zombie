@@ -1,5 +1,13 @@
 # Development Log
 
+## v0.25.6089 — 弱点実験室(試作)+グレネード系の威力×0.75【2026-12-04 16:19 JST】
+- 弱点実験室(research/GUN_WEAKNESS.md §5): 練習の最後に部屋。雑魚6種+体勢値持ち4体。弱点の数字はFF型の飛び出し・跳ね(utils/weakNumberBounce)。
+  - 新規: src/data/gunWeakness.ts, src/utils/weaknessLab.ts(+test), weaknessLabTick.ts, weakNumberBounce.ts。変更: App/BossRush/PauseMenu/useGameLoop/pixiScene/gameStore/types/bossPractice(+test)/gauntlet/newGunsTick/postureChip(+test)/scarecrow.test。
+  - クリエイティブ監査(opus)1巡: 指摘13。直した10(跳ねの高さ・床を下へ・着地の潰れ・横の散り・整数px・縁取り・値で大きさ・揺らぎ・消える間の浮き・出る位置を上へ)。社長へ戻す3(#6 色が弾補充の+Nと近い/#8 弱点の会心が金にならない/#13 血の7割の差が読めない)。画で確認(02-numbers/07-burst)。2巡目は回さない(残りは社長裁定3件+実機で見る方が速い)。
+- グレネード系の直撃×0.75(社長指示2026-12-04「グレネード系武器のダメージがつよい」→案A承認): glauncher-t1 85→64 / t2 110→83 / t3 140→105 / ロケット 140→105 / 錬金砲 破裂30→23・石[60,120,200]→[45,90,150] / シグナル空爆275→206。既定比の帯(±10%)はテストで維持。
+- 検証: typecheck OK / lint 0 errors / 関連テスト通過(weaknessLab・postureChip・alchemyStone・signalLauncher・rocketLauncher・weaponUtils)。
+- 自己点検: 憲法第4条・第5条に抵触なし(弱点は練習部屋のみ・威力の下げは全域一律)。
+
 ## v0.25.6088 — 見える範囲の固定: 段階2+本採用(既定で ON)【2026-12-04 15:50 JST】
 - research/VIEWPORT_FRAME.md §9(9-5・9-6 が正)の実装をサブエージェント(opus・worktree)が行い取り込み。社長「横持OK」=横長の湧く距離は「実画面が窓より広い分だけ足す」(1280×720 は今と同じ 342)。
 - 中身: 既定で ON(`?viewframe=0` で今の式)/窓は resize ごとに選び直す(縦 405・短い画面は帯187で今の SE と同じ・縦長は窓を上下の真ん中・横 960×540)/gameBounds=窓・store に viewW/viewH/winX/winY/描画のカメラ=store のカメラ−(winX,winY)(pixiScene の store 読み 154か所を rsGet へ)/投影の入力を形=窓・描く範囲=実画面に分ける/湧き・回収・外から入る物は実画面の外(viewWindow.ts の純関数)/画面→世界の換算の規則1本(viewTransform)。振り分け表はサブエージェントの報告どおり(窓=カメラ・構図・画面内判定・帯・地平線フェード・矢などの上端・ボスの方向マーク/実画面=湧き・回収・作る範囲・湧きフェード・手前フェード・描く範囲)。

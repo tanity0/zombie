@@ -274,37 +274,42 @@ const CATALOG: Record<string, WeaponDef> = {
   // 4カテゴリ目として普通に出る**(エリアTier率でt1〜t3)。武器庫のTier3化対象にも含む。
   // 弾はライフル弾共用。着弾爆発は旧rifle-t3と同じGRENADE経路(isGrenadeGunKeyで判定)。
   // 数値は叩き台: 旧グレネードランチャー(95/1400)を起点にtierで伸ばす。
-  'glauncher-t1': { key: 'glauncher-t1', name: 'グレネードガン',   type: 'rifle', category: 'glauncher', tier: 1, damage: 85,  cooldown: 1500, projectileSpeed: 420, projectileSize: 14, count: 1, magSize: 3, reloadMs: 2200, passthrough: true },
-  'glauncher-t2': { key: 'glauncher-t2', name: 'グレネードガンⅡ', type: 'rifle', category: 'glauncher', tier: 2, damage: 110, cooldown: 1350, projectileSpeed: 440, projectileSize: 15, count: 1, magSize: 4, reloadMs: 2100, passthrough: true },
-  'glauncher-t3': { key: 'glauncher-t3', name: 'グレネードガンⅢ', type: 'rifle', category: 'glauncher', tier: 3, damage: 140, cooldown: 1200, projectileSpeed: 460, projectileSize: 16, count: 1, magSize: 5, reloadMs: 2000, passthrough: true },
+  // 社長指示2026-12-04「グレネード系武器のダメージがつよい」→直撃×0.75(85/110/140→64/83/105)。
+  // 爆発範囲・GRENADE_BLAST_DAMAGE_MULT・cooldownは据え置き。
+  'glauncher-t1': { key: 'glauncher-t1', name: 'グレネードガン',   type: 'rifle', category: 'glauncher', tier: 1, damage: 64,  cooldown: 1500, projectileSpeed: 420, projectileSize: 14, count: 1, magSize: 3, reloadMs: 2200, passthrough: true },
+  'glauncher-t2': { key: 'glauncher-t2', name: 'グレネードガンⅡ', type: 'rifle', category: 'glauncher', tier: 2, damage: 83,  cooldown: 1350, projectileSpeed: 440, projectileSize: 15, count: 1, magSize: 4, reloadMs: 2100, passthrough: true },
+  'glauncher-t3': { key: 'glauncher-t3', name: 'グレネードガンⅢ', type: 'rifle', category: 'glauncher', tier: 3, damage: 105, cooldown: 1200, projectileSpeed: 460, projectileSize: 16, count: 1, magSize: 5, reloadMs: 2000, passthrough: true },
 
   // UNIQUE_WEAPONS.md §16-2/§16-5(バッチD)。ロケットランチャー(T1): 溜め(500ms)→直進弾(追尾なし)
   // →敵か壁に当たった時だけ爆発。何にも当たらなければ不発。★溜めはcooldownそのもの(=別時間として
   // 足さない・受け入れ条件8)。状態機械はfireWeapon側の1フック(rocketChargeMsフック・下記)+
   // useGameLoop.tsの壁ヒット/速度復帰tick。爆発範囲は既定glauncher-t1の×1.2(ROCKET_BLAST_RADIUS_MULT・
-  // useGameLoop.ts側で適用)。サイクル実効DPS=31.11(既定glauncher-t1=28.65比+8.6%・§5-2)。
-  'glauncher-t1-rocket': { key: 'glauncher-t1-rocket', name: 'ロケットランチャー', type: 'rifle', category: 'glauncher', tier: 1, damage: 140, cooldown: ROCKET_CHARGE_MS, projectileSpeed: 460, projectileSize: 16, count: 1, magSize: 1, reloadMs: 2000, passthrough: true },
+  // useGameLoop.ts側で適用)。サイクル実効DPS=23.33(既定glauncher-t1=21.57比+8.2%・§5-2)。
+  // 社長指示2026-12-04「グレネード系武器のダメージがつよい」→直撃×0.75(140→105。旧31.11/28.65比+8.6%)。
+  'glauncher-t1-rocket': { key: 'glauncher-t1-rocket', name: 'ロケットランチャー', type: 'rifle', category: 'glauncher', tier: 1, damage: 105, cooldown: ROCKET_CHARGE_MS, projectileSpeed: 460, projectileSize: 16, count: 1, magSize: 1, reloadMs: 2000, passthrough: true },
 
   // UNIQUE_WEAPONS.md §16-2/§16-5(バッチD)。錬金砲(T2): 破裂(弱い範囲・ALCHEMY_BURST_RADIUS_PX)→
   // 範囲内の敵へ金の石を付着(alchemyStone.ts・Enemy.alchemyStoneStage)→再命中で最大3段階まで成長→
   // 指を離した瞬間に全部起爆(gameStore.detonateAlchemyStones)。石の起爆自体はここのdamageとは別枠
-  // (段階ごとに固定値60/120/200・ALCHEMY_STONE_DAMAGE_BY_STAGE)。サイクル実効DPS=48.48
-  // (既定glauncher-t2=45.83比+5.8%・§5-2)。
+  // (段階ごとに固定値45/90/150・ALCHEMY_STONE_DAMAGE_BY_STAGE)。サイクル実効DPS=36.67
+  // (既定glauncher-t2=34.58比+6.0%・§5-2)。※社長承認2026-12-04: 案A=×0.75(既定グレネードの直撃×0.75に
+  // 合わせて破裂30→23・石60/120/200→45/90/150。旧48.48/45.83比+5.8%を保つ)。
   // research/NEW_GUNS.md §2(第4版): 塊弾(T2)。弾(Projectile)は作らない(nonProjectile)=塊は
   // utils/newGunsTick.ts が撃ち・動かし・当てる。
   // damage は**カウンターの元値**=グレネードガンT2の damage(品質監査#13)。塊の1回のダメージは blobShot.BLOB_TICK_DAMAGE。
   // rangeOverride=塊が消え始めるまでに進める道のり(約404px・ズーム補正しない=品質監査#3)。
   [BLOB_WEAPON_KEY]: { key: BLOB_WEAPON_KEY, name: 'グラヴィティガン', type: 'rifle', category: 'glauncher', tier: 2, damage: 0 /* 下で glauncher-t2 から引く */, cooldown: BLOB_COOLDOWN_MS, count: 1, magSize: BLOB_MAG_SIZE, reloadMs: BLOB_RELOAD_MS_RAW, rangeOverride: blobReachPx, nonProjectile: true },
-  'glauncher-t2-alchemy': { key: 'glauncher-t2-alchemy', name: '錬金砲', type: 'rifle', category: 'glauncher', tier: 2, damage: 30, cooldown: 700, projectileSpeed: 440, projectileSize: 15, count: 1, magSize: 4, reloadMs: 1900, passthrough: true },
+  'glauncher-t2-alchemy': { key: 'glauncher-t2-alchemy', name: '錬金砲', type: 'rifle', category: 'glauncher', tier: 2, damage: 23, cooldown: 700, projectileSpeed: 440, projectileSize: 15, count: 1, magSize: 4, reloadMs: 1900, passthrough: true },
 
   // UNIQUE_WEAPONS.md §16-2/§16-3b/§16-5(バッチD)。シグナルランチャー(T3): 手動専用
   // (isManualOnlyGunKey・オート射撃なし)。PHILL銃のターゲットサイトを流用し、指を離した瞬間の
   // 地点を記録→900ms後にその地点へ空爆(追尾しない)。damageは空爆1発の値
   // (gameStore.fireSignalLauncher・signalLauncher.ts)。★弾を撃たない銃ではない(自弾を作らず
   // 「予約」を積むだけ)なのでnonProjectileは付けない(付けると守護霊/ボットが「撃たない」に
-  // 倒れてしまう=§16-3bのフォールバック規則と衝突する)。サイクル実効DPS=75.69
-  // (既定glauncher-t3=70.00比+8.1%・§5-2。着弾遅延900msをcooldownへ畳んで測る)。
-  'glauncher-t3-signal': { key: 'glauncher-t3-signal', name: 'シグナルランチャー', type: 'rifle', category: 'glauncher', tier: 3, damage: 275, cooldown: 1400, count: 1, magSize: 3, reloadMs: 2000 }
+  // 倒れてしまう=§16-3bのフォールバック規則と衝突する)。サイクル実効DPS=56.70
+  // (既定glauncher-t3=52.50比+8.0%・§5-2。着弾遅延900msをcooldownへ畳んで測る)。※社長承認2026-12-04: 案A=×0.75
+  // (既定グレネードの直撃×0.75に合わせて空爆275→206。旧75.69/70.00比+8.1%を保つ)。
+  'glauncher-t3-signal': { key: 'glauncher-t3-signal', name: 'シグナルランチャー', type: 'rifle', category: 'glauncher', tier: 3, damage: 206, cooldown: 1400, count: 1, magSize: 3, reloadMs: 2000 }
 };
 // research/NEW_GUNS.md(品質監査#13): 塊弾・衛星弾の damage は「カウンターの元値」=同じ枠の標準の銃の damage を引く
 // (値を2箇所に書かない。塊・弾そのもののダメージは blobShot/satelliteOrbit の定数)。

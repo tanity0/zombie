@@ -29,12 +29,12 @@ describe('nextAlchemyStoneStage', () => {
 });
 
 describe('alchemyStoneDetonateDamage', () => {
-  it('段階ごとに60/120/200(UNIQUE_WEAPONS.md §16-1)', () => {
-    expect(alchemyStoneDetonateDamage(1)).toBe(60);
-    expect(alchemyStoneDetonateDamage(2)).toBe(120);
-    expect(alchemyStoneDetonateDamage(3)).toBe(200);
+  it('段階ごとに45/90/150(UNIQUE_WEAPONS.md §16-1・社長承認2026-12-04 案A=×0.75)', () => {
+    expect(alchemyStoneDetonateDamage(1)).toBe(45);
+    expect(alchemyStoneDetonateDamage(2)).toBe(90);
+    expect(alchemyStoneDetonateDamage(3)).toBe(150);
     expect(ALCHEMY_STONE_MAX_STAGE).toBe(3);
-    expect(ALCHEMY_STONE_DAMAGE_BY_STAGE).toEqual([60, 120, 200]);
+    expect(ALCHEMY_STONE_DAMAGE_BY_STAGE).toEqual([45, 90, 150]);
   });
 });
 
@@ -59,15 +59,15 @@ describe('alchemyStoneDetonateRadius(UNIQUE_WEAPONS.md §16-5c A-1是正)', () =
 });
 
 describe('alchemyCycleDps(UNIQUE_WEAPONS.md §5-2/§16-1)', () => {
-  it('破裂4発+3段起爆のサイクル実効DPSは既定glauncher-t2比+5.8%の帯に入る(CATALOG読み)', () => {
+  it('破裂4発+3段起爆のサイクル実効DPSは既定glauncher-t2比+6.0%の帯に入る(CATALOG読み)', () => {
     // ★UNIQUE_WEAPONS.md §16-5検収B-8是正: burstDamage/cooldown/magSize/reloadMsはCATALOG
     // (createWeapon経由)から、起爆ダメージ(3段=満額)はalchemyStoneDetonateDamage(既にテスト済みの
     // 純関数)から読む——リテラル直書きにしない。
     const w = createWeapon(ALCHEMY_WEAPON_KEY);
     const dps = alchemyCycleDps(w.damage, w.cooldown, w.magSize ?? 1, w.reloadMs ?? 0, alchemyStoneDetonateDamage(ALCHEMY_STONE_MAX_STAGE));
     const base = defaultCycleDps(createWeapon('glauncher-t2'));
-    expect(dps).toBeCloseTo(48.48, 1);
-    expect(base).toBeCloseTo(45.83, 1);
+    expect(dps).toBeCloseTo(36.67, 1);
+    expect(base).toBeCloseTo(34.58, 1);
     const ratio = dps / base;
     expect(ratio).toBeGreaterThan(1);
     expect(ratio).toBeGreaterThanOrEqual(0.90);

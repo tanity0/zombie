@@ -11,7 +11,8 @@
 export const ALCHEMY_BURST_RADIUS_PX = 70;   // 破裂(弱い範囲)の半径(§16-1)
 export const ALCHEMY_DETONATE_RADIUS_PX = 110; // 起爆(視覚)の半径(§16-1)。3段(最大)の範囲攻撃半径と同値。
 export const ALCHEMY_STONE_MAX_STAGE = 3;
-export const ALCHEMY_STONE_DAMAGE_BY_STAGE: readonly number[] = [60, 120, 200]; // 1段/2段/3段(§16-1)
+// 社長承認2026-12-04: 案A=×0.75(グレネード系の直撃×0.75に合わせて60/120/200→45/90/150)。
+export const ALCHEMY_STONE_DAMAGE_BY_STAGE: readonly number[] = [45, 90, 150]; // 1段/2段/3段(§16-1)
 // UNIQUE_WEAPONS.md §16-5c(バッチD検収A-1是正): 起爆は「範囲攻撃」——段階ごとに半径が増える。
 // 中心(石持ち本体)は満額、外へ向かって減衰(既定グレネードのsplashと同じ0.55+falloff*0.45の形)。
 export const ALCHEMY_DETONATE_RADIUS_BY_STAGE: readonly number[] = [70, 90, 110]; // 1段/2段/3段(§16-5c)

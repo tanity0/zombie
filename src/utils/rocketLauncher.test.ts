@@ -25,23 +25,23 @@ describe('定数(UNIQUE_WEAPONS.md §16-1)', () => {
 });
 
 describe('rocketCycleDps(UNIQUE_WEAPONS.md §5-2/§16-1)', () => {
-  it('溜め500msをcooldownに畳んだサイクル実効DPSは既定glauncher-t1比+8.6%の帯に入る(CATALOG読み)', () => {
+  it('溜め500msをcooldownに畳んだサイクル実効DPSは既定glauncher-t1比+8.2%の帯に入る(CATALOG読み・2026-12-04直撃×0.75後)', () => {
     const w = createWeapon(ROCKET_WEAPON_KEY);
     const dps = rocketCycleDps(w.damage, w.cooldown, w.reloadMs ?? 0);
     const base = defaultCycleDps(createWeapon('glauncher-t1'));
-    expect(dps).toBeCloseTo(31.11, 1);
-    expect(base).toBeCloseTo(28.65, 1);
+    expect(dps).toBeCloseTo(23.33, 1);
+    expect(base).toBeCloseTo(21.57, 1);
     const ratio = dps / base;
     expect(ratio).toBeGreaterThan(1); // 狙いは+側
     expect(ratio).toBeGreaterThanOrEqual(0.90);
     expect(ratio).toBeLessThanOrEqual(1.10);
   });
 
-  it('受け入れ条件8の反証: 溜めを別枠として二重に足すと実効DPSが下がる(表の31.11を割る)', () => {
+  it('受け入れ条件8の反証: 溜めを別枠として二重に足すと実効DPSが下がる(表の23.33を割る)', () => {
     const w = createWeapon(ROCKET_WEAPON_KEY);
     const correct = rocketCycleDps(w.damage, w.cooldown, w.reloadMs ?? 0);
     const doubledCharge = rocketCycleDps(w.damage, w.cooldown + ROCKET_CHARGE_MS, w.reloadMs ?? 0); // 誤実装の再現
-    expect(correct).toBeCloseTo(31.11, 1);
+    expect(correct).toBeCloseTo(23.33, 1);
     expect(doubledCharge).toBeLessThan(correct);
   });
 });

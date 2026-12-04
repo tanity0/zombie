@@ -25,12 +25,12 @@ describe('定数(UNIQUE_WEAPONS.md §16-1/§16-5c)', () => {
 });
 
 describe('signalCycleDps(UNIQUE_WEAPONS.md §5-2/§16-1)', () => {
-  it('遅延900msをcooldownへ畳んだサイクル実効DPSは既定glauncher-t3比+8.1%の帯に入る(CATALOG読み)', () => {
+  it('遅延900msをcooldownへ畳んだサイクル実効DPSは既定glauncher-t3比+8.0%の帯に入る(CATALOG読み)', () => {
     const w = createWeapon(SIGNAL_WEAPON_KEY);
     const dps = signalCycleDps(w.damage, w.cooldown, SIGNAL_STRIKE_DELAY_MS, w.magSize ?? 1, w.reloadMs ?? 0);
     const base = defaultCycleDps(createWeapon('glauncher-t3'));
-    expect(dps).toBeCloseTo(75.69, 1);
-    expect(base).toBeCloseTo(70.00, 1);
+    expect(dps).toBeCloseTo(56.70, 1);
+    expect(base).toBeCloseTo(52.50, 1);
     const ratio = dps / base;
     expect(ratio).toBeGreaterThan(1);
     expect(ratio).toBeGreaterThanOrEqual(0.90);

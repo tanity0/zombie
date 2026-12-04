@@ -17,6 +17,8 @@ import { getRunPois, isPoiRevealed } from '../world/pois';
 import { getSelectedStageId } from '../data/progress';
 import { isPracticeRun } from '../utils/bossPractice';
 import { isFeelLabRun, requestFeelLabBoss } from '../utils/feelLabRuntime'; // FEEL_LAB
+import { isWeaknessLabRun } from '../utils/bossPractice'; // WEAKNESS_LAB
+import { WEAK_LAB_GUN_KEYS, requestWeaknessLabGun, weakLabGunName } from '../utils/weaknessLabTick'; // WEAKNESS_LAB
 import { isGauntletRun } from '../utils/gauntletMode';
 import { sortieBossRoster, type SortieBoss } from '../utils/sortieBossRoster';
 import { appearedOnly } from '../utils/bossAppearances';
@@ -206,6 +208,21 @@ const PauseMenu: React.FC<PauseMenuProps> = ({ onResume, onQuit }) => {
                 <Ff7rButton testId="feellab-boss" onClick={() => { playSfx(out ? 'ui-back' : 'ui-select'); if (!out) { requestFeelLabBoss(); onResume(); } }} fade="both" paddingY="0.8rem">
                   {out ? '城のボス1は出ています' : '城のボス1を呼ぶ'}
                 </Ff7rButton>
+              );
+            })()}
+            {/* WEAKNESS_LAB 弱点実験室だけ: 全部の銃から持ち替える(選ぶと再開。装備・入手の記録には書かない)。開発用の部屋=見た目は最小限。 */}
+            {isWeaknessLabRun() && (() => {
+              const cur = useGameStore.getState().player.weapons.find(w => !w.isMelee)?.key; // 開いた時の1回読み(購読しない)
+              return (
+                <div className="grid grid-cols-2 gap-1 max-h-[46vh] overflow-y-auto no-scrollbar" data-testid="weaklab-guns">
+                  {WEAK_LAB_GUN_KEYS.map(k => (
+                    <button key={k} type="button" data-testid={`weaklab-gun-${k}`}
+                      className={`px-2 py-1 text-left text-[10px] border ${k === cur ? 'border-white/60 text-white' : 'border-white/10 text-white/60'}`}
+                      onClick={() => { playSfx('ui-select'); requestWeaknessLabGun(k); onResume(); }}>
+                      {weakLabGunName(k)}
+                    </button>
+                  ))}
+                </div>
               );
             })()}
             {/* 音を消す/戻す(社長指示2026-11-08・research/UIUX_PROPOSAL.md P2): ゲーム中の HUD には常駐させず、ここに文字の行で並べる。
