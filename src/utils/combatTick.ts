@@ -84,6 +84,7 @@ import {
   spawnPostureBreakFx, // 体勢が崩れた時の合図(紫の輪・光・BREAK!=全経路で同じ1本)
   leverGuardCount, // 格闘のレバーガードで受けた回数(research/BRAWLER.md §12-1c)
   abilityInvulnPatch, // 技の無敵(sourceId 付きの攻撃も弾く)
+  applyWeaponSkillReadShot, // 武器の熟練度スキル「見切り」(research/WEAPON_SKILLS.md)
 } from '../store/gameStore';
 import { markPvpCritSlow, isPvpIncapacitated } from './pvpPosture'; // ★SAME_ARENA §9: クリ被弾の2/3減速+紫中の弾パリィ停止
 // v0.25.3496(社長指示「四角の帯に当たりも戻して」): 帯の判定は描いてある四角そのもの。
@@ -1182,6 +1183,7 @@ export const applyEnemyProjectileHits = (
       && !isPvpIncapacitated(currentPlayer.pvpPosture, gameTime))) {
       // 反射1回分は共有関数(主語=プレイヤー。ghostId未指定=従来と1bit同値)。
       applyCounterReflect(proj.id, now, currentPlayer, tunables);
+      applyWeaponSkillReadShot(); // 武器の熟練度スキル「見切り」(本人がカウンターで敵の弾を消した=打ち返した)
       reflectedAny = true;
       reflectedOwnerIds.add(proj.ownerId);
       reflectedSources.push({ id: proj.ownerId, type: proj.ownerType });
@@ -1216,6 +1218,7 @@ export const applyEnemyProjectileHits = (
         }
       }
       useGameStore.getState().removeProjectile(proj.id);
+      if (brawlerGuardAny) applyWeaponSkillReadShot(); // 武器の熟練度スキル「見切り」(本人の構えが敵の弾を消した)
       if (!brawlerGuardAny) fx.spawnBurst( // 弱い構えで防いだ弾は赤い粒を出さない(受けの白金の絵は構えの受けが出す)
         player.x + player.width / 2,
         player.y + player.height / 2,

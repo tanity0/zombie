@@ -23,8 +23,10 @@ export const FLAMER_BURN_TICK_DAMAGE = 3; // 500msごと=毎秒6
  */
 export const flamerBurnPatch = (
   cur: { burnUntil?: number; burnDpsTick?: number }, now: number, byGhost = false, tickDamage = FLAMER_BURN_TICK_DAMAGE,
+  // 燃える時間(既定 FLAMER_BURN_MS)。武器の熟練度スキル「焦がし弾」の所持で ×2 にした値を呼び手が渡す(utils/weaponSkills.wsBurnMs)。
+  burnMs = FLAMER_BURN_MS,
 ): { burnUntil: number; burnDpsTick: number; burnByGhost: boolean | undefined } => ({
-  burnUntil: Math.max(cur.burnUntil ?? 0, now + FLAMER_BURN_MS),
+  burnUntil: Math.max(cur.burnUntil ?? 0, now + burnMs),
   burnDpsTick: Math.max(cur.burnDpsTick ?? 0, tickDamage),
   // 刻みのヘイト・撃破の帰属=直近に炙った側(守護霊の炎なら守護霊)。
   burnByGhost: byGhost || undefined,

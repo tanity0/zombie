@@ -9,6 +9,9 @@
 //
 // ★3挺を持たない時: 塊が場に無く、回る弾も扇も無いので、このモジュールは store へ1度も書かない
 // (既存の銃・近接・サブの挙動は1bitも変わらない)。
+import { isEnemyBurningForSkill, isEnemySlowedForSkill, weaponSkillOf, wsHitDamageMult, wsWeakHit } from './weaponSkills'; // 武器の熟練度スキル
+import { isBossPostureBroken } from './bossPosture';
+import { brawlerAirborne } from './brawlerCombo';
 import { weakHit, withWeakKind, gunWeakKindOfKey, isWeaknessLabRun } from './weaknessLab'; // WEAKNESS_LAB 弱点実験室
 import type { Enemy, Player, Projectile } from '../types/game';
 import type { MasteryKey } from '../data/mastery';
@@ -175,8 +178,14 @@ const hitEnemy = (e: Enemy, dmgIn: number, killChainSlowOk: boolean | undefined,
   const st = useGameStore.getState();
   // WEAKNESS_LAB(research/GUN_WEAKNESS.md §4-4): 塊銃=グレネードガン・呪銃の衛星=ショットガン(銃のキーの頭)。部屋の外は倍率1・包みは null=今のまま。
   const wKind = isWeaknessLabRun() ? gunWeakKindOfKey(mk) : null;
-  const w = weakHit(e, wKind);
-  const dmg = dmgIn * w.dmgMult;
+  // 武器の熟練度スキル(research/WEAPON_SKILLS.md §3): 弱点特化(グラヴィティガン)は弱点の当たりの返りを上書き、
+  // 当たった時の倍率(崩れ狙い・火に油・凍砕・撃ち落とし)はその銃(mk)のスキルだけ。
+  const w = wsWeakHit(weakHit(e, wKind), weaponSkillOf(st.player, mk, 'weak-spot'));
+  const wsMult = wsHitDamageMult(st.player, mk, {
+    broken: isBossPostureBroken(e, st.gameTime), burning: isEnemyBurningForSkill(e, st.gameTime),
+    slowed: isEnemySlowedForSkill(e, st.gameTime), airborne: brawlerAirborne(e, Date.now()),
+  });
+  const dmg = dmgIn * w.dmgMult * wsMult;
   const shotSince = Date.now(); // この当たりで書かれる lastHit はこれ以降
   // ★体勢(POSTURE_SPEC §3/§4・§6 A2): プレイヤー本人の銃弾=ほかの銃と同じ判定。この口は会心を振らない(crit=false)ので会心の削りは無く、
   // 当たる前の敵がクリティカル中なら最低1%(gunShotChip)。
@@ -341,14 +350,14 @@ const tryFireBlob = (gameTime: number): void => {
   const now = Date.now();
   if (now - gun.lastFired < effectiveFireCooldown(gun, p)) return;
   const pcx = p.x + p.width / 2, pcy = p.y + p.height / 2;
-  const range = gunEffectiveRangePx(gun);
+  const range = gunEffectiveRangePx(gun, p);
   const target = pickNearestTarget(pcx, pcy, projLabAimable(aimableEnemies(st.enemies)), gameTime, range * range); // ?proj=1 研究所の門
   if (!target) return;
   const dx = target.x + target.width / 2 - pcx, dy = target.y + target.height / 2 - pcy;
   const dl = Math.max(0.001, Math.hypot(dx, dy));
   const dirX = dx / dl, dirY = dy / dl;
   // 銃のスキル倍率(撃った時点の弾倉で)。CATALOG の damage はカウンターの元値なので、塊の1回の値は定数から(品質監査#13)。
-  const tickDamage = gunShotBaseDamage({ damage: BLOB_TICK_DAMAGE, magazine: gun.magazine }, p, gameTime);
+  const tickDamage = gunShotBaseDamage({ damage: BLOB_TICK_DAMAGE, magazine: gun.magazine, key: gun.key }, p, gameTime);
   if (blobs.length >= BLOB_MAX_ALIVE) blobs = blobs.slice(1); // プールの上限(古い順)
   const sx = pcx + dirX * BLOB_MUZZLE_PX, sy = pcy + dirY * BLOB_MUZZLE_PX;
   blobs = [...blobs, createBlobShot(`blob-${gameTime}-${blobSeq++}`, sx, sy, dirX, dirY, gameTime, tickDamage)];
@@ -415,7 +424,7 @@ const tickSatellite = (
   // 回っている弾に触れた卵は割れる(弾は消えない)。 // ★卵も割る(社長実機報告2026-11-09「銃の弾や爆発、一部格闘の技などで緑の卵が割れない。」)
   if (st.breakableProps.length > 0) useGameStore.getState().breakEggsWhere(egg => poses.some(ps => circleHitsEgg(egg, ps.x, ps.y, SAT_BULLET_RADIUS_PX)));
   const touch = touchableEnemies(st.enemies);
-  const contactBase = gunShotBaseDamage({ damage: SAT_CONTACT_DAMAGE, magazine: undefined }, p, gameTime);
+  const contactBase = gunShotBaseDamage({ damage: SAT_CONTACT_DAMAGE, magazine: undefined, key: SATELLITE_WEAPON_KEY }, p, gameTime);
   for (const e of touch) {
     if (!satelliteContactReady(satContactAt.get(e.id), gameTime)) continue;
     // 軌道の外側の敵は早めに捨てる(半径+敵の大きさより遠い)。
@@ -450,7 +459,7 @@ const releaseSatellites = (poses: SatelliteBulletPose[], angVel: number, gameTim
     .slice(0, poses.length)
     .map(x => ({ id: x.e.id, azimuthRad: Math.atan2(x.e.y + x.e.height - pcy, x.e.x + x.e.width / 2 - pcx) }));
   const targets = assignSatelliteTargets(poses.map(ps => Math.atan2(ps.ry, ps.rx)), near);
-  const damage = gunShotBaseDamage({ damage: SAT_SHOT_DAMAGE, magazine: undefined }, p, gameTime); // CATALOG の damage はカウンターの元値(品質監査#13)
+  const damage = gunShotBaseDamage({ damage: SAT_SHOT_DAMAGE, magazine: undefined, key: SATELLITE_WEAPON_KEY }, p, gameTime); // CATALOG の damage はカウンターの元値(品質監査#13)
   const critChance = gunShotCritChance(gun, p, gameTime);
   const now = Date.now();
   const size = 8;

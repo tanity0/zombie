@@ -7,6 +7,10 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6098', items: [
+    '銃を使い込むと、熟練度3と6でその銃だけのスキルを会得する。装備画面と一時停止で確かめられる',
+    '会得したスキルはリザルトで知らせる。練習では会得していない扱い',
+  ]},
   { version: '0.25.6097', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6096', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6095', items: [

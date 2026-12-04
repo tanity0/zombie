@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { counterMoveKeyOf } from '../utils/postureChip'; // ★体勢の削り: カウンターの技のキー(research/dps-sim/POSTURE_SPEC.md)
 import { playerAutoFireAllowed } from '../utils/autoFireToggle'; // 銃の装備を外している間は撃たない(装備中の銃の枠タップ)
 import { projSeen, projSeenPlayer, projBoxFullyOffPlayer, projScreenYFracOr, projViewPlayer, projGameEdgePoint } from '../utils/projGameView'; // ★#38=A: ?proj=1 の「見えているか」はゲームの画面(§3-9d)
-import { brawlerHeldNow, brawlerLiftHoldNow } from '../utils/brawlerCombo'; // 格闘の食らいの固まり(ボス級も・§11-1)
+import { brawlerHeldNow, brawlerLiftHoldNow, brawlerAirborne } from '../utils/brawlerCombo'; // 格闘の食らいの固まり(ボス級も・§11-1)
 import { isUntouchable } from '../utils/enemyUtils';
 import { setCameraZoomLink } from '../utils/cameraZoomLink';
 // ?proj=1(段階6・research/PERSPECTIVE_PROJECTION.md §3-9d): ゲーム側の「ゲームの画面」をカメラと同じフレームで作り直す。
@@ -141,7 +141,7 @@ import {
   retaliationReadyTarget, // レッドカウンターのチュートリアル: 矢印が出ている時だけ出す(矢印の描画と同じ1本)
   isEnemyInCritState, type DamagePostureSpec, // ★体勢の削り(research/dps-sim/POSTURE_SPEC.md)
 } from '../store/gameStore';
-import { attackChip, reflectChip, gunShotChip } from '../utils/postureChip'; // ★体勢の削りの台帳(research/dps-sim/POSTURE_SPEC.md)
+import { attackChip, reflectChip, gunShotChip, type PostureChip } from '../utils/postureChip'; // ★体勢の削りの台帳(research/dps-sim/POSTURE_SPEC.md)
 import { gunShotPostureChip, GHOST_GUN_WEAPON_KEY, ghostFiredGunKey } from '../utils/weaponUtils';
 import { shieldBlocksArea, shieldBlocksLine, splitBeamAtShield, beamStripsHit } from '../world/shieldBlock'; // research/SHIELD_BLOCK.md
 import { METAL_PALETTE, shieldBeamPalette, reflectAlongTravel, takeTechniqueStart, BEAM_HOLD_TICK_MS, beamHoldGain, type GuardPalette, type TechniqueGateState } from '../utils/shieldGuardFx'; // 防いだ演出の色・間引き・曲線(第2回クリエイティブ監査)
@@ -350,7 +350,10 @@ import {
 } from '../utils/supportSniper';
 import { activeFlareTargets, pruneFlares } from '../utils/flareGun';
 import { buildBomberMinis, bomberMiniCount } from '../utils/bomberScatter';
-import { rollBomberScatterAndNotify, notifySkillProc, spawnSkillProcFx, warlordAutoSlashMult, triggerBloodAwakenBurst, stepKatanaDashPassStop } from '../store/gameStore'; // スキル発動の表示(通信欄の下)
+import { rollBomberScatterAndNotify, notifySkillProc, spawnSkillProcFx, warlordAutoSlashMult, triggerBloodAwakenBurst, stepKatanaDashPassStop, applyWeaponSkillReadShot, weaponSkillRefundRoundByKey } from '../store/gameStore'; // スキル発動の表示(通信欄の下)・武器の熟練度スキルの口
+// 武器の熟練度スキル(research/WEAPON_SKILLS.md)
+import { weaponSkillOf, ownsWeaponSkill, wsWeakHit, wsPierceMult, wsHitDamageMult, wsPostureChipPct, wsShotOnce, wsRicochetMaxChain, wsBlastRadiusMult, wsAmmoRecoverChance, wsBurnMs, wsSlowMs, wsBreedingMult, isEnemyBurningForSkill, isEnemySlowedForSkill } from '../utils/weaponSkills';
+import { WS_CHAIN_BLAST_DAMAGE_MULT, WS_CHAIN_BLAST_RADIUS_PX } from '../data/weaponSkills';
 import { installScarecrowSway } from '../store/scarecrowSway';
 // 案山子(変異体対策室の練習の的)の揺れの向き・始まりを被弾の瞬間に store へ書く購読(1回だけ・練習ラン以外は1行目で抜ける)。
 installScarecrowSway();
@@ -418,7 +421,7 @@ import {
   createIceLanceFloor, tickIceLanceFloors,
 } from '../utils/iceLanceFloor';
 import {
-  FLAMER_RANGE_PX, FLAMER_HALF_ANGLE_RAD, FLAMER_PULSE_MS, pickFanHits, flamerBurnPatch, FLAMER_BURN_TICK_DAMAGE,
+  FLAMER_RANGE_PX, FLAMER_HALF_ANGLE_RAD, FLAMER_PULSE_MS, pickFanHits, flamerBurnPatch, FLAMER_BURN_TICK_DAMAGE, FLAMER_BURN_MS,
 } from '../utils/flamerCone';
 import { TURRET_DURATION_BY_LEVEL, turretLevelFromDuration, turretFireIntervalMs, turretNextReadyAt } from '../utils/turretTuning';
 import {
@@ -672,7 +675,7 @@ import { dropGunKillLoot } from '../utils/gunKillDrops'; // 弾で倒した時�
 import { scanMarkMeleeMult, noteScanDetonation } from '../utils/scanSensor';
 import { ammoBearingGuns, catalogProjectileSpeed, projectileSpeedToCatalog } from '../utils/weaponUtils'; // 弾倉の無い銃を除いた所持銃(research/NEW_GUNS.md 品質監査#5)
 import { spawnPiledriverImpactFx, applyPiledriverHitstop } from '../utils/piledriverImpactFx';
-import { gunFireSfxKey, gunReloadSfxKey, fireWeapon, buildSupportSniperShot, buildGhostGunShots, getActiveGun, getGuns, ammoPoolFor, effectiveMagSize, effectiveReloadMs, effectiveFireCooldown, beginWeaponReload, finishWeaponReload, refillWeaponMagazine, weaponAfterGunShot, RANGE_BY_CATEGORY, gunEffectiveRangePx, isDirectGunWeaponKey, isPhantomTargetBullet, isGrenadeGunKey, isManualOnlyGunKey, GHOST_REFLECT_WEAPON_KEY, HANDCANNON_WEAPON_KEY, PILEDRIVER_WEAPON_KEY, SIGNAL_WEAPON_KEY, FOCUS_WEAPON_KEY, EYE_LASER_WEAPON_KEY, ICE_LANCE_WEAPON_KEY, FLAMER_WEAPON_KEY, GUNBLADE_WEAPON_KEY, ROCKET_WEAPON_KEY, ALCHEMY_WEAPON_KEY, CROSSBOW_WEAPON_KEY, isReloading, gunShotBaseDamage, projectileMasteryKey, counterMasteryKeyOf, gunMasteryKeyOfWeaponKey, awakenFireRateMult } from '../utils/weaponUtils';
+import { gunFireSfxKey, gunReloadSfxKey, fireWeapon, buildSupportSniperShot, buildGhostGunShots, getActiveGun, getGuns, ammoPoolFor, effectiveMagSize, effectiveReloadMs, effectiveFireCooldown, beginWeaponReload, finishWeaponReload, refillWeaponMagazine, weaponAfterGunShot, RANGE_BY_CATEGORY, gunEffectiveRangePx, isDirectGunWeaponKey, isPhantomTargetBullet, isGrenadeGunKey, isManualOnlyGunKey, GHOST_REFLECT_WEAPON_KEY, HANDCANNON_WEAPON_KEY, PILEDRIVER_WEAPON_KEY, SIGNAL_WEAPON_KEY, FOCUS_WEAPON_KEY, EYE_LASER_WEAPON_KEY, ICE_LANCE_WEAPON_KEY, FLAMER_WEAPON_KEY, GUNBLADE_WEAPON_KEY, ROCKET_WEAPON_KEY, ALCHEMY_WEAPON_KEY, CROSSBOW_WEAPON_KEY, isReloading, gunShotBaseDamage, projectileMasteryKey, counterMasteryKeyOf, gunMasteryKeyOfWeaponKey, awakenFireRateMult, gunRangePxOfKey } from '../utils/weaponUtils';
 // UNIQUE_WEAPONS.md §16-2(バッチD): ランチャー3挺の定数の単一の出どころ。
 import { ROCKET_BLAST_RADIUS_MULT, ROCKET_LAUNCH_EASE_MS, rocketLaunchSpeedMult } from '../utils/rocketLauncher';
 import { ALCHEMY_BURST_RADIUS_PX, nextAlchemyStoneStage } from '../utils/alchemyStone';
@@ -1771,6 +1774,11 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
   const flareReadyRef = useRef(true); // フレアガンのCD明け検出(同上・ブーメラン型の一瞬通知)
   const playerKillTimesRef = useRef<number[]>([]); // プレイヤーの撃破時刻(無双判定の直近ウィンドウ)
   const fireJetEnemyAtRef = useRef<Map<string, number>>(new Map()); // 敵ID→直近の背中火spawn時刻(ショットガン等の多弾を1本に間引く)
+  // 武器の熟練度スキル(research/WEAPON_SKILLS.md): 1射撃に1度だけの効果(崩し弾の散弾・会心の返し)で見た射撃の番号(上限つき)。
+  const wsPostureShotIdsRef = useRef<Set<string>>(new Set());
+  const wsCritRefundShotIdsRef = useRef<Set<string>>(new Set());
+  // 誘爆の予約(gameTime で順に起こす・上限48)。
+  const wsChainQueueRef = useRef<{ at: number; x: number; y: number; dmgBase: number; mk: MasteryKey; nth: number; mm: number }[]>([]);
   const handcannonPruneAtRef = useRef(0); // UNIQUE_WEAPONS.md §13-1: ハンドキャノン減衰台帳の掃除の直近実施時刻(gameTime ms)
   // SKILL_BUILD_REDESIGN.md §28(B7)★未決: 延焼弾(incendiary-round)Lv2/3の炎床は「命中のたび」に
   // 無条件で置くと連射武器で無制限に湧く(CLAUDE.mdの負荷ルール=bounded/event-onlyに反する)。
@@ -12804,7 +12812,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 // §6.10 M33②: skillOutgoingDamageMult(バーサーカー等)を犬の噛みつきにも乗算(四捨五入)。
                 activeFetch.bitten.add(enemy.id);
                 const dogDmg = Math.max(1, Math.round(DOG_BITE_DAMAGE * skillOutgoingDamageMult(useGameStore.getState().player)
-                  * masteryMultOf(useGameStore.getState().player, 'dog'))); // 熟練度: ドッグ=dog
+                  * masteryMultOf(useGameStore.getState().player, 'dog') // 熟練度: ドッグ=dog
+                  * wsBreedingMult(useGameStore.getState().player, 'sub-dog'))); // 武器の熟練度スキル「飼育」: ドッグの攻撃×2(所持で効く)
                 const killed = withMastery('dog', () => damageEnemy(enemy.id, dogDmg, false, false, false, 'dot')); // 召喚(犬)=揺らさない(SHAKE_UNIFY §2-0・v0.25.4284)
                 spawnDamageNumber(ex, enemy.y, dogDmg, false, { enemyId: enemy.id });
                 spawnBurst(ex, ey, '#cbd5e1', 4);
@@ -14096,6 +14105,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 });
                 removeProjectile(nearest.id); // 敵弾を消すだけ(爆発・範囲なし)。
                 playSfx('decoy-zap');         // 迎撃音(間引きあり)
+                if (!decoyHostile && !decoy.ownerGhost) applyWeaponSkillReadShot(); // 武器の熟練度スキル「見切り」(本人のデコイが敵の弾を消した)
               }
             }
           }
@@ -16183,6 +16193,72 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         // エクスプローダー/ヘビーガンナー倍率・壁越し不可・ボマー散布・ボス非致死)。duration経過は信管代わりの
         // フォールバック起爆。※v0.25.3441「直撃を復活」: 転がり中に敵へ触れた弾は通常の弾衝突
         // (着弾爆発ハンドラ=直撃ダメージ+スプラッシュ)で爆発・除去されるので、ここへは来ない。
+        // ── 武器の熟練度スキル(research/WEAPON_SKILLS.md §3)の爆発まわり ───────────────────────────
+        // 弾薬回収: その銃の攻撃(直撃・その銃の爆風)で倒した時、確率で弾倉に1発(スキル弾の爆発は含めない=呼び口で絞る)。
+        const wsOnGunKill = (gunKey: string | undefined): void => {
+          if (!gunKey) return;
+          const c = wsAmmoRecoverChance(useGameStore.getState().player, gunKey);
+          if (c > 0 && Math.random() < c) weaponSkillRefundRoundByKey(gunKey);
+        };
+        // 爆風の当たり1体ごとの倍率(崩れ狙い・火に油・凍砕・撃ち落とし)。直撃の相手の状態を爆風へ持ち越さない(敵ごとに見る)。
+        const wsSplashMult = (gunKey: string | undefined, e: Enemy): number => (gunKey
+          ? wsHitDamageMult(useGameStore.getState().player, gunKey, {
+            broken: isBossPostureBroken(e, gameTime), burning: isEnemyBurningForSkill(e, gameTime),
+            slowed: isEnemySlowedForSkill(e, gameTime), airborne: brawlerAirborne(e, Date.now()),
+          })
+          : 1);
+        // 誘爆: その銃の爆発で倒した敵がその場で小さく爆発(半径66・威力は元の爆風の0.4倍)。誘爆の爆発からは誘爆しない(ここで倒した敵は数えない)。
+        // 同時に複数倒した時は1つずつ 40〜80ms の遅れで順に爆ぜる(連鎖に見せる=予約して下の pump が時刻で起こす)。音は2つ目から音程を散らして少し小さく。
+        // 絵は既存の爆発の流用(輪・粒・爆発の絵・光)。周期の爆発なのでスローは無し。
+        const wsChainBlast = (points: readonly { x: number; y: number }[], splashBase: number, mk: MasteryKey, mm: number): void => {
+          if (points.length === 0) return;
+          const q = wsChainQueueRef.current;
+          let at = gameTime;
+          points.forEach((pt, i) => {
+            if (i > 0) at += 40 + Math.random() * 40;
+            if (q.length < 48) q.push({ at, x: pt.x, y: pt.y, dmgBase: splashBase * WS_CHAIN_BLAST_DAMAGE_MULT, mk, mm, nth: i });
+          });
+        };
+        const wsChainBlastOne = (c: { x: number; y: number; dmgBase: number; mk: MasteryKey; mm: number; nth: number }): void => {
+          const r = WS_CHAIN_BLAST_RADIUS_PX;
+          if (c.nth === 0) playSfx('bomb');
+          else playSfx('bomb', 0.7, undefined, 0.88 + Math.random() * 0.3);
+          spawnRing(c.x, c.y, 6, r, 'rgba(251,146,60,0.8)', 4, HEAVY_GRENADE_EXPLOSION_EFFECT_MS);
+          spawnBurst(c.x, c.y, '#f97316', 14);
+          spawnBurst(c.x, c.y, '#7f1d1d', 6);
+          useGameStore.getState().spawnExplosionFx(c.x, c.y, r);
+          useGameStore.getState().playerBlast(c.x, c.y, r);
+          useGameStore.getState().spawnGlow(c.x, c.y, GLOW_R_XS, 'rgba(251,146,60,', HEAVY_GRENADE_EXPLOSION_EFFECT_MS);
+          const cbWalls = aoeWalls(c.x, c.y);
+          for (const ce of useGameStore.getState().enemies) {
+            if (isCorpse(ce) || (isReaperFamily(ce.type) && !isTerminalReaper(ce))) continue;
+            const { x: cx2, y: cy2 } = blastAnchorOf(ce, c.x, c.y);
+            const cd = Math.hypot(cx2 - c.x, cy2 - c.y);
+            if (cd > r) continue;
+            if (cbWalls.length > 0 && segmentBlocked(c.x, c.y, cx2, cy2, cbWalls)) continue;
+            const cDmg = Math.max(1, Math.round(c.dmgBase * (0.55 + (1 - cd / r) * 0.45)));
+            const cKilled = withMastery(c.mk, () => damageEnemy(ce.id, cDmg, true), { mult: c.mm }); // 爆発=ボス系には非致死
+            spawnDamageNumber(cx2, ce.y, cDmg, false, { enemyId: ce.id });
+            spawnBurst(cx2, cy2, '#b91c1c', 4);
+            if (cKilled) {
+              playEnemyDeath();
+              spawnBurst(cx2, cy2, '#dc2626', 12);
+              useGameStore.getState().dropEnemyCurrency(ce, cx2, cy2);
+              dropEnemyXp(ce, cx2, cy2, 'pickup-xp-chainblast');
+            }
+          }
+        };
+        // 予約した誘爆を時刻(gameTime)で起こす。予約なしなら即抜ける。出撃の切り替わり(時計の巻き戻り)では捨てる。
+        if (wsChainQueueRef.current.length > 0) {
+          const q = wsChainQueueRef.current;
+          if (q.some(c => c.at > gameTime + 2000)) q.length = 0;
+          const due = q.filter(c => c.at <= gameTime);
+          if (due.length > 0) {
+            wsChainQueueRef.current = q.filter(c => c.at > gameTime);
+            for (const c of due) wsChainBlastOne(c);
+          }
+        }
+
         const rollShells = useGameStore.getState().projectiles
           .filter(p => p.rollDetonatePx !== undefined && !p.hostile
             && ((p.traveledPx ?? 0) >= p.rollDetonatePx || Date.now() - p.createdAt >= p.duration));
@@ -16193,7 +16269,9 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           playSfx('bomb');
           const rsPlayer = useGameStore.getState().player;
           const exMult = skillExplosionMult(rsPlayer);
-          const exRadius = GRENADE_BLAST_RADIUS * exMult * heavyGunnerExplosionMult(rsPlayer, gameTime);
+          const shellGunKey = gunMasteryKeyOfWeaponKey(projectileMasteryKey(shell)); // 武器の熟練度スキル: 本人の転がり弾の銃(タレット等の流用弾は undefined)
+          const exRadius = GRENADE_BLAST_RADIUS * exMult * heavyGunnerExplosionMult(rsPlayer, gameTime) * wsBlastRadiusMult(rsPlayer, shellGunKey); // 爆風拡大
+          const shellChain: { x: number; y: number }[] = [];
           let glHitCount = 0;
           spawnRing(sx, sy, 10, exRadius, 'rgba(251,146,60,0.82)', 5, GRENADE_LAUNCHER_EXPLOSION_EFFECT_MS);
           spawnBurst(sx, sy, '#f97316', 24);
@@ -16214,7 +16292,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             const falloff = 1 - dist / exRadius;
             const shellWeakKind = isWeaknessLabRun() ? projectileWeakKind(shell) : null; // WEAKNESS_LAB: 転がり弾の爆風=グレネードガンの当たり
             const shellWeak = weakHit(splashEnemy, shellWeakKind);
-            const splashDamage = Math.max(1, Math.round(splashBase * (0.55 + falloff * 0.45) * shellWeak.dmgMult));
+            const splashDamage = Math.max(1, Math.round(splashBase * (0.55 + falloff * 0.45) * shellWeak.dmgMult * wsSplashMult(shellGunKey, splashEnemy)));
             const splashKilled = withWeakKind(shellWeak.inLab ? shellWeakKind : null, () => withMastery(shellMk, () => damageEnemy(splashEnemy.id, splashDamage, true), { mult: shellMm })); // 爆発=ボス系には非致死
             glHitCount += 1;
             spawnDamageNumber(ex, splashEnemy.y, splashDamage, false, { enemyId: splashEnemy.id, ...(shellWeak.weak ? { weak: true } : {}) });
@@ -16224,8 +16302,11 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               spawnBurst(ex, ey, '#dc2626', 12);
               useGameStore.getState().dropEnemyCurrency(splashEnemy, ex, ey);
               dropEnemyXp(splashEnemy, ex, ey, 'pickup-xp-grenade');
+              wsOnGunKill(shellGunKey); // 弾薬回収
+              if (weaponSkillOf(rsPlayer, shellGunKey, 'chain-blast')) shellChain.push({ x: ex, y: ey }); // 誘爆
             }
           }
+          wsChainBlast(shellChain, splashBase, shellMk, shellMm);
           useGameStore.getState().registerMultiHit(glHitCount); // ヘビーガンナー: 2体以上で爆発範囲バフ
           // §6.10 M33③: ボマー = 転がり弾の爆発でも子グレネードを散布(着弾爆発と同じ扱い・再散布なし)。
           if (rollBomberScatterAndNotify(rsPlayer)) {
@@ -16567,6 +16648,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   if ((bpx - bx) ** 2 + (bpy - by) ** 2 > guardR2) continue;
                   removeProjectile(b.id);
                   spawnBurst(bpx, bpy, '#a5f3fc', 4);
+                  if (!boom.ownerGhost) applyWeaponSkillReadShot(); // 武器の熟練度スキル「見切り」(本人の回る刃が敵の弾を消した)
                 }
               }
             }
@@ -16606,10 +16688,16 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           const beamMm = ownerGhostId !== undefined ? guardianMasteryMult(hitActor, mk) : masteryMultOf(hitActor, beamMk);
           // WEAKNESS_LAB(research/GUN_WEAKNESS.md §4-4): 銃の光線の脈(アイレーザー=ライフル・火炎放射器=ショットガン・氷槍の床=ライフル。守護霊の分も mk は銃のキー)。金環(サブ)は対象外。
           const beamWeakKind = isGunBeam && isWeaknessLabRun() ? gunWeakKindOfKey(mk) : null;
+          // 武器の熟練度スキル(research/WEAPON_SKILLS.md §3): 本人の銃の光線/扇(アイレーザー・火炎放射器・氷槍の床)だけ。威力アップは pulseDamage(gunShotBaseDamage)に入り済み。
+          const beamGunKey = ownerGhostId === undefined && isGunBeam ? gunMasteryKeyOfWeaponKey(mk) : undefined;
           for (const e of hits) {
             const ex = e.x + e.width / 2, ey = e.y + e.height / 2;
-            const bWeak = weakHit(e, beamWeakKind);
-            const dmg = Math.max(1, Math.round(pulseDamage * outMult * beamMm * bWeak.dmgMult));
+            const bWeak = wsWeakHit(weakHit(e, beamWeakKind), weaponSkillOf(bpState.player, beamGunKey, 'weak-spot')); // 弱点特化
+            const bWs = beamGunKey ? wsHitDamageMult(bpState.player, beamGunKey, { // 崩れ狙い・火に油・凍砕・撃ち落とし
+              broken: isBossPostureBroken(e, gameTime), burning: isEnemyBurningForSkill(e, gameTime),
+              slowed: isEnemySlowedForSkill(e, gameTime), airborne: brawlerAirborne(e, Date.now()),
+            }) : 1;
+            const dmg = Math.max(1, Math.round(pulseDamage * outMult * beamMm * bWeak.dmgMult * bWs));
             // nonLethalBoss は v0.25.1571 で廃止済み(引数は互換のため残置・実際は爆発以外も
             // ボスを倒せる)なので値は無関係。damageChannel='other'・クリなし(§19-2b)。
             // ★体勢(research/dps-sim/POSTURE_SPEC.md §6 A2・監査2巡目の指摘1): 銃の光線(isGunBeam=アイレーザー・氷槍の床・火炎放射器。本人・守護霊)は
@@ -16744,7 +16832,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               recordExplosion(); // research/WEAPON_AI_TEST.md S2-a: ロケットの壁ヒット爆発。
               playSfx('bomb');
               const exMult = skillExplosionMult(rkPlayer);
-              const exRadius = GRENADE_BLAST_RADIUS * ROCKET_BLAST_RADIUS_MULT * exMult * heavyGunnerExplosionMult(rkPlayer, gameTime);
+              const exRadius = GRENADE_BLAST_RADIUS * ROCKET_BLAST_RADIUS_MULT * exMult * heavyGunnerExplosionMult(rkPlayer, gameTime)
+                * wsBlastRadiusMult(rkPlayer, gunMasteryKeyOfWeaponKey(projectileMasteryKey(rp))); // 武器の熟練度スキル「爆風拡大」
               spawnRing(rcx, rcy, 10, exRadius, 'rgba(251,146,60,0.82)', 5, GRENADE_LAUNCHER_EXPLOSION_EFFECT_MS);
               spawnBurst(rcx, rcy, '#f97316', 24);
               spawnBurst(rcx, rcy, '#7f1d1d', 10);
@@ -16763,7 +16852,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 const rFalloff = 1 - rDist / exRadius;
                 const rWeakKind = isWeaknessLabRun() ? projectileWeakKind(rp) : null; // WEAKNESS_LAB: ロケットの壁での爆風=グレネードガンの当たり
                 const rWeak = weakHit(rEnemy, rWeakKind);
-                const rDmg = Math.max(1, Math.round(splashBase * (0.55 + rFalloff * 0.45) * rWeak.dmgMult));
+                const rDmg = Math.max(1, Math.round(splashBase * (0.55 + rFalloff * 0.45) * rWeak.dmgMult * wsSplashMult(gunMasteryKeyOfWeaponKey(rMk), rEnemy)));
                 const rKilled = withWeakKind(rWeak.inLab ? rWeakKind : null, () => withMastery(rMk, () => damageEnemy(rEnemy.id, rDmg, true), { mult: rMm }));
                 spawnDamageNumber(rex, rEnemy.y, rDmg, false, { enemyId: rEnemy.id, ...(rWeak.weak ? { weak: true } : {}) });
                 spawnBurst(rex, rey, '#b91c1c', 4);
@@ -16772,6 +16861,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   spawnBurst(rex, rey, '#dc2626', 12);
                   useGameStore.getState().dropEnemyCurrency(rEnemy, rex, rey);
                   dropEnemyXp(rEnemy, rex, rey, 'pickup-xp-rocket');
+                  wsOnGunKill(gunMasteryKeyOfWeaponKey(rMk)); // 武器の熟練度スキル「弾薬回収」(その銃の爆風)
                   // UNIQUE_WEAPONS.md §16-5c(バッチD検収A-8是正): ロケランの壁ヒットもsplashキルなので、
                   // 直撃キルと同じ強個体クレート判定を足す。
                   if (isPumpkinTier(rEnemy.type) || rEnemy.type === 'giantbat') {
@@ -16854,21 +16944,23 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               if (due.length > 0) {
                 sgState.setSignalStrikes(sgState.signalStrikes.filter(s => gameTime < s.dueAt));
                 const sgAimable = sgState.enemies.filter(e => !(isReaperFamily(e.type) && !isTerminalReaper(e)));
+                // 武器の熟練度スキル「爆風拡大」(シグナルの空爆=その銃の爆発)。
+                const sgR = SIGNAL_STRIKE_RADIUS_PX * wsBlastRadiusMult(sgState.player, SIGNAL_WEAPON_KEY);
                 for (const strike of due) {
                   playSfx('bomb');
-                  spawnRing(strike.x, strike.y, 12, SIGNAL_STRIKE_RADIUS_PX, 'rgba(251,146,60,0.85)', 5, GRENADE_LAUNCHER_EXPLOSION_EFFECT_MS, false, true);
+                  spawnRing(strike.x, strike.y, 12, sgR, 'rgba(251,146,60,0.85)', 5, GRENADE_LAUNCHER_EXPLOSION_EFFECT_MS, false, true);
                   spawnBurst(strike.x, strike.y, '#f97316', 24);
                   spawnBurst(strike.x, strike.y, '#7f1d1d', 10);
-                  useGameStore.getState().spawnExplosionFx(strike.x, strike.y, SIGNAL_STRIKE_RADIUS_PX);
-                  useGameStore.getState().playerBlast(strike.x, strike.y, SIGNAL_STRIKE_RADIUS_PX); // ★卵も割る(社長実機報告2026-11-09・近接で割った時と同じ割れ方)
+                  useGameStore.getState().spawnExplosionFx(strike.x, strike.y, sgR);
+                  useGameStore.getState().playerBlast(strike.x, strike.y, sgR); // ★卵も割る(社長実機報告2026-11-09・近接で割った時と同じ割れ方)
                   useGameStore.getState().spawnGlow(strike.x, strike.y, GLOW_R_S, 'rgba(251,146,60,', GRENADE_LAUNCHER_EXPLOSION_EFFECT_MS);
                   const sgWalls = aoeWalls(strike.x, strike.y);
                   for (const sgEnemy of sgAimable) {
                     const { x: sex, y: sey } = blastAnchorOf(sgEnemy, strike.x, strike.y); // 変異塊の代理は箱の中で爆心に一番近い点(LAB_CRAWLER §4)
                     const sDist = Math.hypot(sex - strike.x, sey - strike.y);
-                    if (sDist > SIGNAL_STRIKE_RADIUS_PX) continue;
+                    if (sDist > sgR) continue;
                     if (sgWalls.length > 0 && segmentBlocked(strike.x, strike.y, sex, sey, sgWalls)) continue;
-                    const sFalloff = 1 - sDist / SIGNAL_STRIKE_RADIUS_PX;
+                    const sFalloff = 1 - sDist / sgR;
                     const sWeak = weakHit(sgEnemy, 'glauncher'); // WEAKNESS_LAB: シグナルランチャー(グレネードガン)の空爆(部屋の外は倍率1)
                     const sDmg = Math.max(1, Math.round(strike.damage * (0.55 + sFalloff * 0.45) * sWeak.dmgMult));
                     // UNIQUE_WEAPONS.md §16-5c(バッチD検収A-2是正): 社長仕様「高い体勢値削り」。
@@ -16964,7 +17056,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 if (elGun.eyeLaserPhase === undefined) {
                   if ((elGun.magazine ?? 0) > 0) {
                     // アイドル: 射程内に敵が入ったら溜め開始(通常銃の射程ゲートと同じ関数)。
-                    const elRange = gunEffectiveRangePx(elGun);
+                    const elRange = gunEffectiveRangePx(elGun, elPlayer);
                     const inRange = pickNearestTarget(elPcx, elPcy, elAimable, gameTime, elRange * elRange) !== null;
                     if (inRange) {
                       useGameStore.setState({
@@ -16982,7 +17074,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 } else if (elGun.eyeLaserPhase === 'charging') {
                   if (gameTime >= (elGun.eyeLaserPhaseAt ?? gameTime) + EYE_LASER_CHARGE_MS) {
                     // 溜め完了: 一番近い敵を狙ってレーザー発射(§16-2)。射程は溜め開始と同じ規則。
-                    const elRange = gunEffectiveRangePx(elGun);
+                    const elRange = gunEffectiveRangePx(elGun, elPlayer);
                     const target = pickNearestTarget(elPcx, elPcy, elAimable, gameTime, elRange * elRange);
                     if (!target) {
                       // 対象が居ない(溜め中に逃げられた等): 発動しない・弾も消費しない(金環と同じ思想)。
@@ -17033,7 +17125,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   // (空へ撃ち続けるのは「時間までは」という指示のとおり=途中で消さない)。
                   let elTarget = target;
                   if (targetGone && !fireDone) {
-                    const elRangeR = gunEffectiveRangePx(elGun);
+                    const elRangeR = gunEffectiveRangePx(elGun, elPlayer);
                     const next = pickNearestTarget(elPcx, elPcy, elAimable, gameTime, elRangeR * elRangeR);
                     if (next) {
                       elTarget = next; // 振りは特別扱いしない(下の同じ1本の慣性で向きを変える)
@@ -17065,7 +17157,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                     // (角速度を持ち加速→減速・最大≈69°/s)で向きを動かす。標的に張り付く(直接狙う)経路は無い。
                     // 合った後も標的が動けば同じ慣性で追い直し、横切る標的には光線が遅れる(外れたパルスは当たらない)。
                     // 標的が居ない時は null を渡す=同じ慣性で減速して止まり、その向きのまま撃ち切る。
-                    const elRange2 = gunEffectiveRangePx(elGun);
+                    const elRange2 = gunEffectiveRangePx(elGun, elPlayer);
                     const wantAngle = elTarget
                       ? Math.atan2(elTarget.y + elTarget.height / 2 - elPcy, elTarget.x + elTarget.width / 2 - elPcx)
                       : null;
@@ -17125,7 +17217,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 enemies: st2.enemies.map(e => {
                   if (!(burnIds.has(e.id) && !isCorpse(e))) return e;
                   const flRef = burnRefreshMastery(e, flTick, flMk, flGhostMm);
-                  return { ...e, ...flamerBurnPatch(e, burnAt, ownerGhostId !== undefined, flTick), burnMasteryKey: flRef.burnMasteryKey, burnMasteryMult: flRef.burnMasteryMult };
+                  return { ...e, ...flamerBurnPatch(e, burnAt, ownerGhostId !== undefined, flTick, ownerGhostId !== undefined ? FLAMER_BURN_MS : wsBurnMs(st2.player, FLAMER_BURN_MS)), burnMasteryKey: flRef.burnMasteryKey, burnMasteryMult: flRef.burnMasteryMult }; // 焦がし弾: 本人の炎だけ×2
                 }),
               };
             });
@@ -17156,7 +17248,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               const flPcx = flPlayer.x + flPlayer.width / 2;
               const flPcy = flPlayer.y + flPlayer.height / 2;
               const flAimable = projLabAimable(flState.enemies).filter(e => !(isReaperFamily(e.type) && !isTerminalReaper(e)) && !isCorpse(e)); // ?proj=1 研究所: 描かれていない敵は狙わない
-              const flRange = gunEffectiveRangePx(flGun);
+              const flRange = gunEffectiveRangePx(flGun, flPlayer);
               const flWalls = beamWalls(flPcx, flPcy, FLAMER_RANGE_PX + 40);
               // ★検収監査B-2是正: 対象選択(pickNearestTarget)も命中判定(pickFanHits+segmentBlocked)
               // と同じ「壁で遮られていない」条件を通す。旧実装は矩形最近点の距離だけで選ぶため、
@@ -17404,6 +17496,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   dmgByShield.set(s.id, (dmgByShield.get(s.id) ?? 0) + shieldBulletDamage(b.ownerType));
                   // 熟練度: プレイヤー本人の盾が敵弾を止めた1回(散弾の粒は同じ1発=撃ち手+作られた時刻で1回・utils/shieldMastery)。
                   if (s.mine) noteShieldBlockMastery(enemyBulletBlockKey(b), Date.now());
+                  if (s.mine) applyWeaponSkillReadShot(); // 武器の熟練度スキル「見切り」(本人の盾が敵の弾を消した)
                   spawnBurst(b.x + b.width / 2, b.y + b.height / 2, '#cbd5e1', 4);
                   break;
                 }
@@ -17520,6 +17613,10 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         projectileEnemyCollisions.forEach(({ projectileId, enemyId, damage, headshot }) => {
           const enemyForFx = collisionEnemies.find(e => e.id === enemyId);
           const projectile = collisionProjectiles.find(p => p.id === projectileId);
+          // 武器の熟練度スキル(research/WEAPON_SKILLS.md): この弾を撃った本人の銃(弾の熟練度のキー=本人の銃の弾と跳弾・写しだけ。守護霊・護衛・スキル弾は undefined)。
+          // 銃の性能のスキルはこの銃のキーで引く(その銃の攻撃にだけ効く)。スキルの持ち主は本人(collisionState.player)。
+          const wsGunKey: string | undefined = projectile ? gunMasteryKeyOfWeaponKey(projectileMasteryKey(projectile)) : undefined;
+          const wsPlayer = collisionState.player;
           // 当たった手応えの絵・着弾爆発の点(LAB_CRAWLER §4・品質監査A2/A3): 通常の敵=箱の中心(従来どおり)。
           // 変異塊の代理(幅742)だけは弾に一番近い箱の点=当たった所(中心に出すと画面の外になる)。
           const hitPt = enemyForFx
@@ -17588,7 +17685,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               ? ghostFiredGunKey(ghostBuildFor(collisionState.summons.find(s => s.kind === 'ghost-ally'), collisionState.player)?.gun?.key)
               : undefined)
             : null;
-          const projWeak = weakHit(enemyForFx, projWeakKind);
+          // 武器の熟練度スキル「弱点特化」: 弱点の当たりで雑魚は会心の倍率1.5→1.8・ボスはダメージ×1.3(弱点でない時は変えない)。
+          const projWeak = wsWeakHit(weakHit(enemyForFx, projWeakKind), weaponSkillOf(wsPlayer, wsGunKey, 'weak-spot'));
           const baseCrit = enemyForFx ? dpsSimCrit(Math.random() < critDecayed * projWeak.critMult) : false; // DPSシミュレーションのクリの扱い
           // PHILL銃の頭部命中は確定ヘッドショット=クリティカル扱い(×1.5＋気絶＋headshot SE＋金VFX)。
           // 訓練(M0)の封印(社長指示v0.25.2293/2295): **教わるまでクリティカルは一切出さない**。
@@ -17652,9 +17750,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // 衝突検出時にpush済み(collisionUtils)なのでindexOf=「この敵より前に貫いた数」。
           // シャープシューター覚醒(Lv3)は減衰無効=スキルの貫通は100%ダメージに戻る。
           const pierceIndex = projectile ? Math.max(0, projectile.hitEnemies.indexOf(enemyId)) : 0;
-          const pierceDecayMult = pierceIndex > 0 && skillLevel(shotOwner, 'sharpshooter') < 3
-            ? Math.pow(0.8, pierceIndex)
-            : 1;
+          // 武器の熟練度スキル「群れ抜き」: 減衰(×0.8)を1体ごと ×1.15 の増加に変える(覚醒と重ねても ×1.15・utils/weaponSkills.wsPierceMult)。
+          const pierceDecayMult = wsPierceMult(pierceIndex, skillLevel(shotOwner, 'sharpshooter') >= 3, weaponSkillOf(wsPlayer, wsGunKey, 'pierce-chain'));
           // UNIQUE_WEAPONS.md §13-1: ハンドキャノンの連続命中減衰(1命中ごと-20%・下限40%・敵ごとに
           // 独立・リロード完了で全リセット=handcannonDecay.ts)。ハンドキャノンは常にプレイヤー自身の
           // 直接武器(escort/守護霊が借りることはない)なのでisAllyOwnedShot分岐には適用しない。
@@ -17671,11 +17768,28 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           const shotMk: MasteryKey = projectile ? projectileMasteryKey(projectile) : 'none';
           // 守護霊の弾(作る所で守護霊の記録の値を確定=masteryMult)はそれを掛ける。貯めるキーは shotMk(=none)のまま。
           const shotMm = objectMasteryMult(projectile, shotOwner, shotMk);
+          // 武器の熟練度スキル: 当たった時の倍率(至近の一撃・崩れ狙い・火に油・凍砕・撃ち落とし)。その銃の攻撃にだけ。
+          const wsHitMult = wsGunKey && enemyForFx && projectile
+            ? wsHitDamageMult(wsPlayer, wsGunKey, {
+              broken: isBossPostureBroken(enemyForFx, gameTime),
+              burning: isEnemyBurningForSkill(enemyForFx, gameTime),
+              slowed: isEnemySlowedForSkill(enemyForFx, gameTime),
+              airborne: brawlerAirborne(enemyForFx, Date.now()),
+              ...(weaponSkillOf(wsPlayer, wsGunKey, 'point-blank')
+                ? {
+                  dist: Math.hypot(
+                    enemyForFx.x + enemyForFx.width / 2 - ((projectile.originX ?? projectile.x) + projectile.width / 2),
+                    enemyForFx.y + enemyForFx.height / 2 - ((projectile.originY ?? projectile.y) + projectile.height / 2)),
+                  rangePx: gunRangePxOfKey(wsGunKey, wsPlayer),
+                }
+                : {}),
+            })
+            : 1;
           const dmg = (plantCounterKill
             ? (enemyForFx?.maxHealth ?? 1) + 1
             : isAllyOwnedShot
               ? damage * critMult * pierceDecayMult * shotMm
-              : damage * critMult * pierceDecayMult * skillOutgoingDamageMult(shotOwner) * bloodGunMult * sniperGunMult(shotOwner, enemyForFx) * comboMasterMult * handcannonMult * shotMm)
+              : damage * critMult * pierceDecayMult * skillOutgoingDamageMult(shotOwner) * bloodGunMult * sniperGunMult(shotOwner, enemyForFx) * comboMasterMult * handcannonMult * shotMm * wsHitMult)
             * projWeak.dmgMult; // WEAKNESS_LAB: 弱点でない雑魚=既存の倍率をすべて掛けた後の最後に÷1.5(今の値=弱点の値・部屋の外は1)
           // §6.21 M46: gun/otherチャネル分類(護衛NPC弾はnull=計測除外)。純関数=classifyProjectileDamageChannel。
           const dmgChannel = classifyProjectileDamageChannel(projectile?.weaponType, projectile?.weaponKey);
@@ -17709,10 +17823,17 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           const ghostGunShot = projectile?.weaponKey === GHOST_GUN_WEAPON_KEY;
           const ghostGunKey = ghostGunShot ? ghostFiredGunKey(ghostShotBuild?.gun?.key) : undefined;
           const ghostGunCritState = ghostGunShot && !!enemyForFx && isEnemyInCritState(enemyForFx, gameTime);
+          // 武器の熟練度スキル「崩し弾」: 削りが出た当たりの削り ×1.3。散弾は1射撃に +1 を1度だけ(弾の shotId で束ねる)。
+          const wsPostureChip = (chip: PostureChip): PostureChip => {
+            if (!weaponSkillOf(wsPlayer, wsGunKey, 'posture-break') || !(chip.pct > 0)) return chip;
+            const isSg = projectile?.weaponType === 'shotgun';
+            const first = isSg ? wsShotOnce(wsPostureShotIdsRef.current, projectile?.shotId ?? projectile?.id ?? '') : true;
+            return { ...chip, pct: wsPostureChipPct(chip.pct, true, isSg, first) };
+          };
           const gunPostureSpec: DamagePostureSpec | undefined = projectile?.reflected
             ? { chip: reflectChip(projectile.postureKey ?? projectile.srcMoveKey, (projectile.reflectGuardMult ?? 1) * (projectile.postureMult ?? 1)) }
-            : isPiledriverHit ? { chip: gunShotPostureChip(PILEDRIVER_WEAPON_KEY, hitCrit, gunCritState) }
-            : directPlayerGun ? { chip: gunShotPostureChip(projectile?.weaponKey, hitCrit, gunCritState) }
+            : isPiledriverHit ? { chip: wsPostureChip(gunShotPostureChip(PILEDRIVER_WEAPON_KEY, hitCrit, gunCritState)) }
+            : directPlayerGun ? { chip: wsPostureChip(gunShotPostureChip(projectile?.weaponKey, hitCrit, gunCritState)) }
             : ghostGunShot ? { chip: gunShotPostureChip(ghostGunKey, hitCrit, ghostGunCritState) }
             : { skip: true };
           // ★検収2巡目(B)是正: ガンブレードの至近モードは **§16-5b で「弾を作らない」に変わった**ので、
@@ -17892,6 +18013,12 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             spawnBurst(hitX, hitY, '#7f1d1d', hitCrit ? 4 : 2, bDirX, bDirY);
           }
 
+          // 武器の熟練度スキル「会心の返し」: その銃の弾で会心が出たら、1射撃に1度、弾倉に1発(上限=effectiveMagSize)。
+          if (hitCrit && enemyForFx && wsGunKey && !gpDeflectedShot && weaponSkillOf(wsPlayer, wsGunKey, 'crit-refund')
+            && wsShotOnce(wsCritRefundShotIdsRef.current, projectile?.shotId ?? projectileId)) {
+            weaponSkillRefundRoundByKey(wsGunKey);
+          }
+
           // Crit / headshot juice: gold shockwave + sparks + glow.
           if (hitCrit && enemyForFx) {
             const cex = hitPt.x;
@@ -17914,10 +18041,11 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             // ダメージを重ねて与えない。範囲内の他の敵にはdmgと同じ額を配り、石も付ける。
             grenadeExplodedThisFrame.add(projectileId);
             playSfx('bomb');
+            const acR = ALCHEMY_BURST_RADIUS_PX * wsBlastRadiusMult(wsPlayer, wsGunKey); // 武器の熟練度スキル「爆風拡大」(錬金砲の破裂)
             const acBlastX = hitPt.x;
             const acBlastY = hitPt.y;
-            spawnRing(acBlastX, acBlastY, 6, ALCHEMY_BURST_RADIUS_PX, 'rgba(250,204,21,0.75)', 3, 320);
-            useGameStore.getState().playerBlast(acBlastX, acBlastY, ALCHEMY_BURST_RADIUS_PX); // ★卵も割る(社長実機報告2026-11-09)
+            spawnRing(acBlastX, acBlastY, 6, acR, 'rgba(250,204,21,0.75)', 3, 320);
+            useGameStore.getState().playerBlast(acBlastX, acBlastY, acR); // ★卵も割る(社長実機報告2026-11-09)
             spawnBurst(acBlastX, acBlastY, '#facc15', 12);
             useGameStore.getState().spawnGlow(acBlastX, acBlastY, 30, 'rgba(250,204,21,', 320);
             const acWalls = aoeWalls(acBlastX, acBlastY);
@@ -17927,7 +18055,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               const ax = acEnemy.x + acEnemy.width / 2;
               const ay = acEnemy.y + acEnemy.height / 2;
               const acDist = Math.hypot(ax - acBlastX, ay - acBlastY);
-              if (acDist > ALCHEMY_BURST_RADIUS_PX) continue;
+              if (acDist > acR) continue;
               if (acWalls.length > 0 && segmentBlocked(acBlastX, acBlastY, ax, ay, acWalls)) continue;
               // ★検収2巡目A-新2是正: **死体に石を付けない**。damageEnemyは死体で早期returnするのに
               // 石だけ付いてしまい、A-3で頭上マーカーを出したことで**吹っ飛び中の死体に金の点が出る**
@@ -17936,7 +18064,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               acStonedIds.push(acEnemy.id);
               if (acEnemy.id === enemyId) continue; // 直撃対象は既にダメージ済み
               const acWeak = weakHit(acEnemy, projWeakKind); // WEAKNESS_LAB: 爆風も同じ銃の当たり(倍率は直撃の dmg を割り戻してから敵ごとに)
-              const acDmg = Math.max(1, Math.round(dmg / projWeak.dmgMult * acWeak.dmgMult));
+              const acDmg = Math.max(1, Math.round(dmg / projWeak.dmgMult / wsHitMult * acWeak.dmgMult * wsSplashMult(wsGunKey, acEnemy))); // 武器の熟練度スキル: 直撃の相手の倍率は割り戻し、敵ごとに掛け直す
               const acKilled = withWeakKind(acWeak.inLab ? projWeakKind : null, () => withMastery(shotMk, () => damageEnemy(acEnemy.id, acDmg, true, false, false, 'other', 'player', null, 1, null, undefined, undefined, isEscortShot ? { skip: true } : undefined), { mult: shotMm })); // ★体勢: 護衛の弾の爆風=0(守護霊の弾の爆風は本人と同じ1%) // 熟練度: 直撃と同じ弾のキー(倍率は dmg に掛け済み)
               spawnDamageNumber(ax, acEnemy.y, acDmg, false, { enemyId: acEnemy.id, ...(acWeak.weak ? { weak: true } : {}) });
               spawnBurst(ax, ay, '#b91c1c', 4);
@@ -17945,6 +18073,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 spawnBurst(ax, ay, '#dc2626', 12);
                 useGameStore.getState().dropEnemyCurrency(acEnemy, ax, ay);
                 dropEnemyXp(acEnemy, ax, ay, 'pickup-xp-alchemy');
+                wsOnGunKill(wsGunKey); // 武器の熟練度スキル「弾薬回収」(その銃の爆風)
                 // UNIQUE_WEAPONS.md §16-5c(バッチD検収A-8是正): 錬金の破裂もsplashキルなので、
                 // 直撃キルと同じ強個体クレート判定を足す。
                 if (isPumpkinTier(acEnemy.type) || acEnemy.type === 'giantbat') {
@@ -17974,7 +18103,9 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             // UNIQUE_WEAPONS.md §16-1(バッチD・ロケットランチャー): 爆発範囲は既定t1の×1.2。
             const exMult = skillExplosionMult(skillPlayer);
             const rocketMult = projectile?.weaponKey === ROCKET_WEAPON_KEY ? ROCKET_BLAST_RADIUS_MULT : 1;
-            const exRadius = GRENADE_BLAST_RADIUS * exMult * heavyGunnerExplosionMult(skillPlayer, gameTime) * rocketMult;
+            const exRadius = GRENADE_BLAST_RADIUS * exMult * heavyGunnerExplosionMult(skillPlayer, gameTime) * rocketMult
+              * wsBlastRadiusMult(wsPlayer, wsGunKey); // 武器の熟練度スキル「爆風拡大」(その銃の爆発)
+            const glChain: { x: number; y: number }[] = []; // 誘爆の起点
             let glHitCount = 1; // 直撃した敵を含む
             const blastX = hitPt.x;
             const blastY = hitPt.y;
@@ -17985,7 +18116,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             useGameStore.getState().playerBlast(blastX, blastY, exRadius); // ★卵も割る(社長実機報告2026-11-09・近接で割った時と同じ割れ方)
             useGameStore.getState().spawnGlow(blastX, blastY, GLOW_R_S, 'rgba(251,146,60,', GRENADE_LAUNCHER_EXPLOSION_EFFECT_MS);
 
-            const splashBase = dmg / projWeak.dmgMult * GRENADE_BLAST_DAMAGE_MULT * exMult; // WEAKNESS_LAB: 直撃の弱点の倍率は割り戻し、爆風は敵ごとに掛ける(部屋の外は1)
+            const splashBase = dmg / projWeak.dmgMult / wsHitMult * GRENADE_BLAST_DAMAGE_MULT * exMult; // 武器の熟練度スキル: 直撃の相手の倍率(wsHitMult)は割り戻し、敵ごとに掛け直す / WEAKNESS_LAB: 直撃の弱点の倍率は割り戻し、爆風は敵ごとに掛ける(部屋の外は1)
             const glWalls = aoeWalls(blastX, blastY);
             for (const splashEnemy of useGameStore.getState().enemies) {
               if (splashEnemy.id === enemyId || (isReaperFamily(splashEnemy.type) && !isTerminalReaper(splashEnemy))) continue;
@@ -17995,7 +18126,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               if (glWalls.length > 0 && segmentBlocked(blastX, blastY, sx, sy, glWalls)) continue; // 壁越し不可
               const falloff = 1 - dist / exRadius;
               const glWeak = weakHit(splashEnemy, projWeakKind); // WEAKNESS_LAB
-              const splashDamage = Math.max(1, Math.round(splashBase * (0.55 + falloff * 0.45) * glWeak.dmgMult));
+              const splashDamage = Math.max(1, Math.round(splashBase * (0.55 + falloff * 0.45) * glWeak.dmgMult * wsSplashMult(wsGunKey, splashEnemy)));
               const splashKilled = withWeakKind(glWeak.inLab ? projWeakKind : null, () => withMastery(shotMk, () => damageEnemy(splashEnemy.id, splashDamage, true, false, false, 'other', 'player', null, 1, null, undefined, undefined, isEscortShot ? { skip: true } : undefined), { mult: shotMm })); // 爆発=ボス系には非致死。熟練度: 同じ弾のキー(倍率は dmg に掛け済み)。★体勢: 護衛の弾の爆風=0(守護霊の弾の爆風は本人と同じ1%)
               glHitCount += 1;
               spawnDamageNumber(sx, splashEnemy.y, splashDamage, hitCrit, { enemyId: splashEnemy.id, ...(glWeak.weak ? { weak: true } : {}) });
@@ -18005,8 +18136,11 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 spawnBurst(sx, sy, '#dc2626', 12);
                 useGameStore.getState().dropEnemyCurrency(splashEnemy, sx, sy);
                 dropEnemyXp(splashEnemy, sx, sy, 'pickup-xp-grenade');
+                wsOnGunKill(wsGunKey); // 武器の熟練度スキル「弾薬回収」(その銃の爆風)
+                if (weaponSkillOf(wsPlayer, wsGunKey, 'chain-blast')) glChain.push({ x: sx, y: sy }); // 誘爆
               }
             }
+            wsChainBlast(glChain, splashBase, shotMk, shotMm);
             useGameStore.getState().registerMultiHit(glHitCount); // ヘビーガンナー: 2体以上で爆発範囲バフ
             // §6.10 M33③: ボマー = グレネードランチャー弾(メインT3/タレットランチャー弾)の着弾爆発でも
             // 子グレネード3個を散布(手榴弾と同一仕様・再散布なし)。
@@ -18047,7 +18181,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               useGameStore.getState().spawnExplosionFx(blastX, blastY, exRadius); // v0.25.3283: 爆発flipbook
               useGameStore.getState().playerBlast(blastX, blastY, exRadius); // ★卵も割る(社長実機報告2026-11-09・近接で割った時と同じ割れ方)
             }
-            const splashBase = dmg / projWeak.dmgMult * (projectile.explodeDamageMult ?? 1) * exMult; // WEAKNESS_LAB: 直撃の弱点の倍率は割り戻す(部屋の外は1)
+            const splashBase = dmg / projWeak.dmgMult / wsHitMult * (projectile.explodeDamageMult ?? 1) * exMult; // 武器の熟練度スキル: スキル弾の爆発には銃のスキルの当たりの倍率を乗せない(割り戻す) / WEAKNESS_LAB: 直撃の弱点の倍率は割り戻す(部屋の外は1)
             const exWalls = aoeWalls(blastX, blastY);
             for (const splashEnemy of useGameStore.getState().enemies) {
               if (splashEnemy.id === enemyId || (isReaperFamily(splashEnemy.type) && !isTerminalReaper(splashEnemy))) continue;
@@ -18129,9 +18263,12 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // 二次跳弾は禁止(ricochet フラグ)。グレネード/反射弾/爆発弾/既跳弾は対象外。1バウンドで有界。
           // 社長指示v0.25.3300 覚醒(Lv3): 跳弾からもう1回だけ抽選が入る(二次跳弾=ricochet2で打ち止め)。
           const ricochetLv = skillLevel(skillPlayer, 'ricochet');
+          // 武器の熟練度スキル「跳弾の冴え」(所持で効く): つながる段 +1(覚醒の2段と重ねて最大3)。段は弾の ricochetDepth(古い印 ricochet/ricochet2 からも読む)。
+          const ricochetDepth = projectile ? (projectile.ricochetDepth ?? (projectile.ricochet2 ? 2 : projectile.ricochet ? 1 : 0)) : 0;
+          const ricochetMax = wsRicochetMaxChain(ricochetLv >= 3, ownsWeaponSkill(skillPlayer, 'ricochet-chain'));
           if (
             projectile && enemyForFx &&
-            (!projectile.ricochet || (ricochetLv >= 3 && !projectile.ricochet2)) && !projectile.reflected &&
+            ricochetDepth < ricochetMax && !projectile.reflected &&
             !projectile.explodeOnHit && !isGrenadeGunKey(projectile.weaponKey) && // v0.25.3291: グレネード系全キー除外
             ricochetLv && Math.random() < [0, 0.2, 0.3, 0.4][ricochetLv]
           ) {
@@ -18161,7 +18298,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 duration: 900, createdAt: Date.now(),
                 passthrough: false, hitEnemies: [], hostile: false, reflected: false,
                 ricochet: true,
-                ...(projectile.ricochet ? { ricochet2: true } : {}), // 覚醒の二次跳弾=これ以上跳ねない
+                ricochetDepth: ricochetDepth + 1,
+                ...(projectile.ricochet ? { ricochet2: true } : {}), // 覚醒の二次跳弾(段の上限は ricochetDepth と wsRicochetMaxChain で見る)
               });
               spawnBurst(ox, oy, '#fcd34d', 5);
               if (!isGhostShot && !isEscortShot) notifySkillProc('ricochet'); // 守護霊・護衛の弾が跳ねた分は出さない
@@ -18210,7 +18348,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             const iceGameTime = gameTime;
             useGameStore.setState(state => ({
               enemies: state.enemies.map(e =>
-                e.id === enemyId ? { ...e, iceSlowUntil: iceGameTime + iceSlow.ms, iceSlowPct: icePct } : e),
+                e.id === enemyId ? { ...e, iceSlowUntil: iceGameTime + (shotMk === 'none' ? iceSlow.ms : wsSlowMs(state.player, iceSlow.ms)), iceSlowPct: icePct } : e), // 足止め(本人の弾だけ・所持で×2)
             }));
             // 社長指示v0.25.3277「アイスショットは発動したら氷のキラキラを(発動時だけね)」:
             // 鈍足が付いた瞬間だけ、氷色+白の小さな煌めきを一拍(分類②・既存粒子プールのみ)。
@@ -18263,7 +18401,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             const burnDps = burn.dps * (burnGhostMm ?? masteryMultOf(skillPlayer, burnMk));
             useGameStore.setState(state => ({
               enemies: state.enemies.map(e =>
-                e.id === enemyId ? { ...e, burnUntil: incGameTime + burn.durationMs, burnDpsTick: burnDps, burnByGhost: undefined, burnMasteryKey: burnMk, burnMasteryMult: burnGhostMm } : e),
+                e.id === enemyId ? { ...e, burnUntil: incGameTime + (shotMk === 'none' ? burn.durationMs : wsBurnMs(state.player, burn.durationMs)), burnDpsTick: burnDps, /* 焦がし弾(本人の弾だけ) */ burnByGhost: undefined, burnMasteryKey: burnMk, burnMasteryMult: burnGhostMm } : e),
             }));
             if (burn.floorRadius !== null && incGameTime >= incendiaryFloorNextAtRef.current) {
               incendiaryFloorNextAtRef.current = incGameTime + INCENDIARY_FLOOR_CD_MS;
@@ -18413,6 +18551,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             // the bomb sound, so they don't double up here.
             playEnemyDeath();
             const enemy = collisionEnemies.find(e => e.id === enemyId);
+            wsOnGunKill(wsGunKey); // 武器の熟練度スキル「弾薬回収」(その銃の直撃で倒した)
             if (enemy) {
               // 撃破の血しぶき・お金・経験値・武器箱・弾・レアの武器・肉・磁石・爆弾(research/NEW_GUNS.md 品質監査#4 で
               // utils/gunKillDrops.ts へ出した。塊弾・回る衛星弾で倒した時も同じ関数を通る)。中身は移す前と同じ。

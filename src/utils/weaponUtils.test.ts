@@ -426,13 +426,18 @@ describe('バッチC-2: 近接切替・弾の軌道の3挺の配線(fireWeapon)'
       const target = spawnEnemyAt('zombie', player.x, player.y - 100, useGameStore.getState().gameTime);
       useGameStore.setState(s => ({
         enemies: [target],
-        player: { ...s.player, weapons: [gun, ...s.player.weapons.filter(w => w.isMelee)], activeWeaponId: gun.id },
+        // 武器の熟練度スキル「収束」あり=今と同じ広がり(research/WEAPON_SKILLS.md §5-4)。無い時はそれより広い(下で確かめる)。
+        player: { ...s.player, weapons: [gun, ...s.player.weapons.filter(w => w.isMelee)], activeWeaponId: gun.id, weaponSkills: { 'shotgun-t2-coil': ['focus'] } },
       }));
       const shots = fireWeapon(gun, useGameStore.getState().player, [target]);
       expect(shots.length).toBe(9);
       expect(shots[0].coilAmplitudePx).toBeCloseTo(-44, 6);
       expect(shots[8].coilAmplitudePx).toBeCloseTo(44, 6);
       expect(shots[4].coilAmplitudePx).toBeCloseTo(0, 10); // 9発(奇数)の中心弾
+      // 収束なし=素の広がりは ×(1/0.7)
+      useGameStore.setState(s => ({ player: { ...s.player, weaponSkills: {} } }));
+      const wide = fireWeapon({ ...gun, lastFired: 0 }, useGameStore.getState().player, [target]);
+      expect(wide[0].coilAmplitudePx).toBeCloseTo(-44 / 0.7, 6);
     });
   });
 
@@ -473,7 +478,8 @@ describe('バッチC-2: 近接切替・弾の軌道の3挺の配線(fireWeapon)'
       const target = spawnEnemyAt('zombie', player.x, player.y - 100, useGameStore.getState().gameTime);
       useGameStore.setState(s => ({
         enemies: [target],
-        player: { ...s.player, weapons: [gun, ...s.player.weapons.filter(w => w.isMelee)], activeWeaponId: gun.id },
+        // 武器の熟練度スキル「収束」あり=今と同じ広がり(research/WEAPON_SKILLS.md §5-4)。
+        player: { ...s.player, weapons: [gun, ...s.player.weapons.filter(w => w.isMelee)], activeWeaponId: gun.id, weaponSkills: { 'shotgun-t3-homing': ['focus'] } },
       }));
       const shots = fireWeapon(gun, useGameStore.getState().player, [target]);
       const angles = shots.map(s => Math.atan2(s.direction.y, s.direction.x));

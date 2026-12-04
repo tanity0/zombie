@@ -46,6 +46,9 @@ import { ROCKET_CHARGE_MS } from './rocketLauncher';
 import { BLOB_WEAPON_KEY, BLOB_COOLDOWN_MS, BLOB_MAG_SIZE, BLOB_RELOAD_MS_RAW, blobReachPx } from './blobShot';
 import { SATELLITE_WEAPON_KEY, SAT_ADD_MS } from './satelliteOrbit';
 import { SCAN_WEAPON_KEY, SCAN_NOMINAL_DAMAGE, SCAN_BEAT_MS, SCAN_FALLBACK_GUN_KEY } from './scanSensor';
+import { isEnemyBurningForSkill, isEnemySlowedForSkill, wsHitDamageMult, wsCritBonus, wsDamageMult, wsFireCooldownMult, wsMagBonus, wsRangeMult, wsReloadMult, wsSpreadMult } from './weaponSkills'; // 武器の熟練度スキル(research/WEAPON_SKILLS.md)
+import { isBossPostureBroken } from './bossPosture';
+import { brawlerAirborne } from './brawlerCombo';
 
 // プレイヤー中心→敵 の二乗距離。**全ての敵で「当たり判定の矩形の最近点」**まで測る(v0.25.3170・
 // 社長指示「当たり判定の四隅でみて」)。中心基準だと巨体の縁に立っていても射程外扱いになる。
@@ -847,8 +850,9 @@ export const weaponReloadReserve = (w: Pick<Weapon, 'key' | 'ammoType' | 'infini
 // Magazine capacity including the player's global 装填数アップ bonus.
 // UNIQUE_WEAPONS.md §17-4(監査A-4): magSize<=2の武器は装填数アップを受けない
 // (クロスボウ=1発ごとに装填という芯が崩れるため。デリンジャー=2も同じ規則で一緒に塞がる=既知・意図的)。
+// 武器の熟練度スキル「大容量弾倉」(research/WEAPON_SKILLS.md §3): その銃だけ +1(弾倉1発・弾を持たない銃には割り当てない=台帳のテスト)。
 export const effectiveMagSize = (w: Weapon, p: Player): number =>
-  (w.magSize ?? 0) + (w.magSize != null && w.magSize > 2 ? p.magBonus : 0);
+  (w.magSize ?? 0) + (w.magSize != null && w.magSize > 2 ? p.magBonus : 0) + (w.magSize != null ? wsMagBonus(p, w.key) : 0);
 
 // Global reload-time multiplier — reloads take this much longer at baseline so
 // being caught empty is a real commitment.
@@ -862,8 +866,9 @@ export const effectiveReloadMs = (w: Weapon, p: Player): number =>
   // ★対人トラップ効果中は 1.5倍(社長指示2026-08-25・SAME_ARENA §3-g)。**下限250msはそのまま**
   // (掛けてから max を取る=短い銃でも必ず遅くなる、を保つ)。幻影の疑似Playerは
   // `trapDebuffUntil` を持たないので常に1倍=対人のみ。
+  // 武器の熟練度スキル「早業装填」(×0.75・その銃だけ)も下限の前に掛ける。
   Math.max(250, (w.reloadMs ?? 0) * RELOAD_TIME_MULT * p.reloadMult * (p.equipBonus?.reloadMult ?? 1)
-    * (isTrapDebuffed(p) ? TRAP_PVP_RELOAD_MULT : 1));
+    * (isTrapDebuffed(p) ? TRAP_PVP_RELOAD_MULT : 1) * wsReloadMult(p, w.key));
 
 // 社長指示v0.25.3300 バーサーカー覚醒(Lv3): HP40%以下の間、銃の連射速度+10%(実効cooldown÷1.1)。
 export const BERSERKER_AWAKEN_HP_FRAC = 0.4;
@@ -881,8 +886,9 @@ export const awakenFireRateMult = (p: Player): number =>
   berserkerAwakenFireRateMult(p) * bloodAwakenMult(p, useGameStore.getState().gameTime).boost;
 
 // 装備(腕)込みの実効発射間隔。プレイヤーと守護霊が同じ1本を使う。
+// 武器の熟練度スキル「速射」: 結果に ×0.9(装備の連射とは別に掛ける=ちょうど−10%・その銃だけ)。
 export const effectiveFireCooldown = (w: Weapon, p: Player): number =>
-  w.cooldown / ((p.equipBonus?.fireRateMult ?? 1) * awakenFireRateMult(p));
+  w.cooldown / ((p.equipBonus?.fireRateMult ?? 1) * awakenFireRateMult(p)) * wsFireCooldownMult(p, w.key);
 
 // Is this specific gun currently mid-reload?
 export const isReloading = (p: Player, weaponId: string): boolean =>
@@ -1078,10 +1084,19 @@ export const zoomedGunRange = (basePx: number): number =>
  * 従来どおり `zoomedGunRange` を通す。射程を読む全箇所(自動射撃ゲート/ボット/守護霊/幻影)はこの
  * 1本を通すこと(直接 `RANGE_BY_CATEGORY` を読まない)。
  */
-export const gunEffectiveRangePx = (weapon: Pick<Weapon, 'category' | 'rangeOverride'>): number =>
-  weapon.rangeOverride !== undefined
+// 武器の熟練度スキル「射程延長」(×1.2・その銃だけ): player を渡した呼び口で掛かる(守護霊・幻影の疑似プレイヤーは空=1)。
+export const gunEffectiveRangePx = (weapon: Pick<Weapon, 'category' | 'rangeOverride' | 'key'>, player?: Pick<Player, 'weaponSkills'>): number =>
+  (weapon.rangeOverride !== undefined
     ? weapon.rangeOverride
-    : zoomedGunRange(RANGE_BY_CATEGORY[weapon.category ?? 'handgun']);
+    : zoomedGunRange(RANGE_BY_CATEGORY[weapon.category ?? 'handgun'])) * wsRangeMult(player, weapon.key);
+
+/** 台帳(CATALOG)の銃キー → その銃の射程(射程延長を含む・武器の熟練度スキル「至近の一撃」の物差し)。台帳に無ければ undefined。 */
+export const gunRangePxOfKey = (key: string | undefined, player?: Pick<Player, 'weaponSkills'>): number | undefined => {
+  const def = key ? CATALOG[key] : undefined;
+  if (!def || def.isMelee) return undefined;
+  const ro = typeof def.rangeOverride === 'function' ? def.rangeOverride() : def.rangeOverride;
+  return gunEffectiveRangePx({ category: def.category, rangeOverride: ro, key }, player);
+};
 
 // Choose the gun's target: the nearest NON-stunned enemy, only falling back to
 // a stunned one when every enemy on the field is stunned. Returns null if the
@@ -1099,7 +1114,7 @@ const pickTarget = (player: Player, enemies: Enemy[]): Enemy | null => {
   const walls = bulletBlockersAround(st, pcx, pcy, AIM_BLOCKER_PAD_PX);
   // 「近く」=今の銃の射程(社長指示2026-11-02: 近くにスタンしていない敵が居なければ、近くのスタン中の敵を撃つ)。
   const gun = getActiveGun(player);
-  const nearPx = gun ? gunEffectiveRangePx(gun) : Infinity;
+  const nearPx = gun ? gunEffectiveRangePx(gun, player) : Infinity;
   const near2 = nearPx * nearPx;
   // ?proj=1 研究所: 投影の画面に描かれていない敵(南の見えない帯・地平線の際)は狙わない=画面の外の敵を撃たない。屋外・?proj=0 は null=今のまま。
   const labGv = projLabViewCam();
@@ -1216,7 +1231,7 @@ export const projectileFlightStats = (
 //  = 武器damage × スカベンジャー(キャラ固有) × アタックシューター × 消費カード「アタックドーピング」
 //    (§23・+20%・60秒=アタックシューターと同じ合流点) × 装備(火力)ダメージ倍率 × ラストマガジン
 export const gunShotBaseDamage = (
-  weapon: Pick<Weapon, 'damage' | 'magazine'>,
+  weapon: Pick<Weapon, 'damage' | 'magazine'> & Partial<Pick<Weapon, 'key'>>,
   player: Player,
   gameTime: number,
 ): number => {
@@ -1226,7 +1241,8 @@ export const gunShotBaseDamage = (
   if (lastMag > 1) notifySkillProcFor(player, 'last-magazine');
   return weapon.damage * scavengerGunMult(player, gameTime) * skillAttackShooterGunMult(player)
     * consumableAttackMult(player, gameTime)
-    * (player.equipBonus?.damageMult ?? 1) * lastMag;
+    * (player.equipBonus?.damageMult ?? 1) * lastMag
+    * wsDamageMult(player, weapon.key); // 武器の熟練度スキル「威力アップ」(×1.15・アタックシューターとは掛け算・その銃だけ)
 };
 
 // GHOST-BUILD-1(共通ヘルパ): 発射時のクリ率(0..1)。fireWeaponの `critChance` の式を値を変えずに抽出。
@@ -1234,13 +1250,14 @@ export const gunShotBaseDamage = (
 //    §23-1裁定で退役=削除済み)
 // 命中時は projectileHitCritChance(ボスは×0.5+下限5%)でロールされる=呼び出し側は数値を運ぶだけ。
 export const gunShotCritChance = (
-  weapon: Pick<Weapon, 'critChance'>,
+  weapon: Pick<Weapon, 'critChance'> & Partial<Pick<Weapon, 'key'>>,
   player: Player,
   gameTime: number,
 ): number => Math.min(1,
   (weapon.critChance ?? 0) + (player.critChance || 0) + (player.equipBonus?.critBonus ?? 0)
   + (player.quickMagCritUntil > gameTime ? 0.10 : 0)
-  + skillBenkeiCritBonus(player, gameTime));
+  + skillBenkeiCritBonus(player, gameTime)
+  + wsCritBonus(player, weapon.key)); // 武器の熟練度スキル「止め撃ち」「会心率アップ」(+5・その銃だけ)
 
 // Fire a single weapon this tick (cooldown- and ammo-aware). Melee weapons
 // never fire here — they're handled by the counter. Guns auto-target the
@@ -1295,7 +1312,7 @@ export const fireWeapon = (weapon: Weapon, player: Player, enemies: Enemy[], opt
   const rangeGateWeapon: Weapon = isHeavySniperGun
     ? { ...weapon, rangeOverride: heavySniperRangePx(heavySniperFrac) }
     : weapon;
-  const gunRange = rollDetonatePx !== undefined ? zoomedGunRange(rollDetonatePx) : gunEffectiveRangePx(rangeGateWeapon);
+  const gunRange = rollDetonatePx !== undefined ? zoomedGunRange(rollDetonatePx) : gunEffectiveRangePx(rangeGateWeapon, player);
   const distToTarget = nearestEnemyDistance(player, enemies);
   if (distToTarget > gunRange) {
     return [];
@@ -1378,8 +1395,14 @@ export const fireWeapon = (weapon: Weapon, player: Player, enemies: Enemy[], opt
       const isCrit = dpsSimCrit(Math.random() < critChanceEff); // DPSシミュレーションのクリの扱い(sim 以外は抽選のまま)
       const critMult = isCrit ? skillCritMult(player, CRIT_DAMAGE_MULT) : 1;
       const gbKey: MasteryKey = gunMasteryKeyOfWeaponKey(weapon.key) ?? 'none'; // 熟練度: ガンブレード(武器ごと)
+      // 武器の熟練度スキル「至近の一撃」: 近接モードは常に至近=×1.3(dist 0)。ほかの当たった時の倍率も同じ1本から。
+      const gbSkillMult = wsHitDamageMult(player, weapon.key, {
+        dist: 0, rangePx: 1,
+        broken: isBossPostureBroken(meleeTarget, meleeGt), burning: isEnemyBurningForSkill(meleeTarget, meleeGt),
+        slowed: isEnemySlowedForSkill(meleeTarget, meleeGt), airborne: brawlerAirborne(meleeTarget, Date.now()),
+      });
       const dmg = gunShotBaseDamage(shotWeapon, player, meleeGt) * critMult * skillOutgoingDamageMult(player) * skillBloodAwakenDamageMult(player)
-        * masteryMultOf(player, gbKey);
+        * masteryMultOf(player, gbKey) * gbSkillMult;
       const dmgChannel = classifyProjectileDamageChannel('handgun', weapon.key);
       // postureImpact='heavy'(比率0.10・パイルドライバーと同じ「新しい打撃種別は作らない」枠組み・
       // §17-5)。gpSource='melee'(弾ではなく近接として幻影ゲートへ渡す=幻影の弾専用パリィの
@@ -1415,8 +1438,14 @@ export const fireWeapon = (weapon: Weapon, player: Player, enemies: Enemy[], opt
 
   const baseDir = aimDirection(player, enemies);
   const count = shotWeapon.count ?? 1;
+  // 武器の熟練度スキル「収束」(research/WEAPON_SKILLS.md §3): 散弾の広がり ×0.7。収束が売りの3丁は素の広がりを ×(1/0.7) にして
+  // スキルありで今と同じ(倍率1=何も変えない)。疑似プレイヤー・ボット・DPS計測は今の値のまま(wsSpreadMult が1を返す)。
+  const spreadMult = weapon.category === 'shotgun' ? wsSpreadMult(player, weapon.key) : 1;
+  const spreadWeapon: Weapon = spreadMult !== 1 ? { ...shotWeapon, spreadRadOverride: resolveShotgunSpreadRad(shotWeapon) * spreadMult } : shotWeapon;
+  // 1回の発射ごとの番号(散弾の粒は同じ値)。崩し弾(散弾)・会心の返しを1射撃に1度へ束ねる。
+  const shotId = `${weapon.id}-${now}`;
   // GHOST-GUN-PARITY: 拡散角/サイズ・速度の計算式は共通ヘルパへ抽出しただけ(値は不変)。
-  const shotDirections = computeShotDirections(shotWeapon, baseDir);
+  const shotDirections = computeShotDirections(spreadWeapon, baseDir);
   const { size, speed: baseSpeed } = projectileFlightStats(shotWeapon);
   // B10 血の覚醒: 旧「弾速 ×1.5」(弾が飛ぶ速さ)は社長指示2026-11-02「弾速(発射間隔)が1.5倍」で**発射間隔**へ付け替えた
   // (awakenFireRateMult)。弾の飛ぶ速さは覚醒で変わらない。
@@ -1426,7 +1455,7 @@ export const fireWeapon = (weapon: Weapon, player: Player, enemies: Enemy[], opt
   // 基礎の拡散角は持たせない(CATALOGのspreadRadOverride:0)ので、computeShotDirectionsは
   // 全ペレットともbaseDirそのまま返す(=coilAimDirX/Yに使う値として好都合)。
   const isCoilGun = weapon.key === COIL_SHOTGUN_WEAPON_KEY;
-  const coilAmplitudes = isCoilGun ? Array.from({ length: count }, (_, i) => coilPelletAmplitudePx(i, count)) : undefined;
+  const coilAmplitudes = isCoilGun ? Array.from({ length: count }, (_, i) => coilPelletAmplitudePx(i, count) * spreadMult) : undefined;
   // UNIQUE_WEAPONS.md §16-2(バッチC-2・誘導散弾SG・2026-09-07 C-2検収A-3で確定): 対象の割り振りは
   // 1トリガー(count発)単位。射程内(=このトリガーが実際に撃てた射程ゲートと同じgunRange)の生存敵を
   // 「プレイヤーから見た方位角」の順に並べ、ペレットは「拡散角」の順(=computeShotAngleOffsetsが
@@ -1434,7 +1463,7 @@ export const fireWeapon = (weapon: Weapon, player: Player, enemies: Enemy[], opt
   // round-robinだと真横の敵へ端のペレットが飛ばされ、旋回半径内で曲がり切れずに素通りしてしまう
   // (=検収A-3で指摘された不具合)。0体なら全ペレットundefined=直進のみ。
   const isHomingGun = weapon.key === HOMING_SHOTGUN_WEAPON_KEY;
-  const homingPelletOffsets = isHomingGun ? computeShotAngleOffsets(shotWeapon) : undefined;
+  const homingPelletOffsets = isHomingGun ? computeShotAngleOffsets(spreadWeapon) : undefined;
   const homingTargetIds = isHomingGun
     ? assignHomingShotgunTargetsByAzimuth(
       homingPelletOffsets!,
@@ -1503,6 +1532,7 @@ export const fireWeapon = (weapon: Weapon, player: Player, enemies: Enemy[], opt
       weaponType: weapon.category as WeaponType, // 'handgun' | 'shotgun' | 'rifle'
       weaponKey: weapon.key,
       masteryKey: gunMasteryKeyOfWeaponKey(weapon.key) ?? 'none', // 熟練度: 本人の銃の弾=その銃(武器ごと。倍率は当たる所で掛ける=v2.1 A-7)
+      shotId,
       duration: 1400,
       createdAt: now,
       passthrough: weapon.passthrough || false,

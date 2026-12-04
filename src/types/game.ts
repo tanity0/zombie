@@ -6,6 +6,7 @@ import type { MolotovCycleState } from '../utils/molotov';
 import type { AcrasielPlan } from '../utils/acrasielScript';
 import type { FirstAidKitState } from '../utils/firstAidKit';
 import type { MasteryKey } from '../data/mastery'; // 熟練度のキー(依存ゼロの純データモジュール・型だけ)
+import type { WeaponSkillKey } from '../data/weaponSkills'; // 武器の熟練度スキルのキー(依存ゼロの純データモジュール・型だけ)
 import type { AvatarId } from '../data/avatars'; // アバターシステム(試験・第1弾)。依存ゼロの純データモジュール(循環しない)。
 import type { BrawlerJuggleFields } from '../utils/brawlerJuggleTypes'; // ★プレイヤーの浮き(research/BRAWLER.md §36-0・型だけ)
 import type { BrawlerState, KenkiPrepTex } from '../utils/brawlerTypes'; // サブウェポン「格闘」の状態機械(research/BRAWLER.md・型だけ)
@@ -288,6 +289,17 @@ export interface Player extends DashLocomotionState {
   masteryMult?: Partial<Record<MasteryKey, number>>;
   /** 熟練度 `loadout` の倍率(出撃開始時に持っている物の平均・既定1)。 */
   masteryLoadoutMult?: number;
+  /**
+   * 武器の熟練度スキル(research/WEAPON_SKILLS.md 第2版): 銃キー→解放済みスキル。resetGame が熟練度の段階から1回だけ焼く
+   * (出撃の間は変えない)。熟練度を無視する出撃・疑似プレイヤー(守護霊・幻影)は空。読み口は utils/weaponSkills.ts。
+   */
+  weaponSkills?: Partial<Record<string, readonly WeaponSkillKey[]>>;
+  /** 収束が売りの3丁の広がりを今の値のまま使う(疑似プレイヤー・ボット・DPS計測=「収束あり」扱い・utils/weaponSkills.wsSpreadMult)。 */
+  weaponSkillsNeutral?: boolean;
+  /** 見切り: 最後に弾倉へ1発入れた gameTime(0.3秒に1度まで)。 */
+  weaponSkillReadShotAt?: number;
+  /** 抜き撃ち: 銃キー→次に詰められる gameTime(待ち10秒・銃ごと)。 */
+  weaponSkillQuickDrawReadyAt?: Partial<Record<string, number>>;
   /**
    * 守護霊の記録へ写す熟練度(本人がその時点で持っていた段階)。熟練度を無視する出撃のうち、ボットとベンチ以外
    * (練習・幻影の練習・ボスメーカー・ガントレット・チュートリアル等)でだけ resetGame が保存の段階から焼く
@@ -2182,6 +2194,8 @@ export type SummonKind = 'normal' | 'rare' | 'ghost-ally' | 'hero-dog';
 // 等に混ざらないよう完全分離)。移動/攻撃/見た目は敵キャラの仕様を流用し、reusedType が
 // その参照元(normal: zombie/werewolf/pumpkin、rare: reaper=死神ヴィジュアル)。
 export interface Summon {
+  /** 飼育(武器の熟練度スキル): 今この召喚の体力に掛かっている倍率(未設定=1)。割合を保って上下させるために持つ。 */
+  breedingMult?: number;
   id: string;
   x: number;
   y: number;
@@ -3279,6 +3293,10 @@ export interface Projectile {
    * 消滅爆発の半径を**その幻影のビルド**で決めるために、設置の時に焼く。プレイヤー・守護霊のタレットは省く。
    */
   ownerGhostId?: string;
+  /** 武器の熟練度スキル: 1回の発射ごとの番号(散弾の粒は同じ値)。崩し弾(散弾)・会心の返しを1射撃に1度へ束ねる。 */
+  shotId?: string;
+  /** 跳弾が何段目か(親の弾=0)。跳弾の冴えで段の上限が伸びる(utils/weaponSkills.wsRicochetMaxChain)。 */
+  ricochetDepth?: number;
   /**
    * 熟練度(research/MASTERY.md v2.1 A-7・A-8): この弾/置き物の当たりのキー。作る所で持ち主を見て入れ、当たる所で掛けて包む。
    * 跳弾・写し弾は親の値を写す。未指定=本人の銃の弾と分かる物だけその銃(武器ごと)・それ以外 `none`(utils/weaponUtils.ts の projectileMasteryKey)。

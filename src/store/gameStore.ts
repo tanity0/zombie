@@ -195,7 +195,7 @@ import {
 import type { SkillProcEntry } from '../utils/skillProcFeed';
 import { pushSkillProc, shiftSkillProc, isSkillProcShown, type TechProcKey } from '../utils/skillProcFeed';
 import { noteBrawlerSecret } from '../utils/crashWatch';
-import { getStartingWeapons, createWeapon, ammoBearingGuns, AMMO_FIELD, getActiveGun, getGuns, ammoPoolFor, weaponReloadReserve, weaponAmmoTypeFor, isReloading, RANGE_BY_CATEGORY, buildJunkWeaponPellets, armoryGrantKeys, beginWeaponReload, finishWeaponReload, advanceReloadEnd, reloadRateFor, refillWeaponMagazine, weaponRoundsPerAmmo, awakenFireRateMult, HANDCANNON_WEAPON_KEY, CYCLE_WEAPON_KEY, weaponDisplayName, ALCHEMY_WEAPON_KEY, SIGNAL_WEAPON_KEY, RAILGUN_WEAPON_KEY, hasManualAimGunKey, mouseSetsAim, gunShotBaseDamage, isPastTravelCap, clampToTravelCap } from '../utils/weaponUtils';
+import { getStartingWeapons, createWeapon, ammoBearingGuns, AMMO_FIELD, getActiveGun, getGuns, ammoPoolFor, weaponReloadReserve, weaponAmmoTypeFor, isReloading, RANGE_BY_CATEGORY, buildJunkWeaponPellets, armoryGrantKeys, beginWeaponReload, finishWeaponReload, advanceReloadEnd, reloadRateFor, refillWeaponMagazine, weaponRoundsPerAmmo, awakenFireRateMult, HANDCANNON_WEAPON_KEY, CYCLE_WEAPON_KEY, weaponDisplayName, ALCHEMY_WEAPON_KEY, SIGNAL_WEAPON_KEY, RAILGUN_WEAPON_KEY, hasManualAimGunKey, mouseSetsAim, gunShotBaseDamage, isPastTravelCap, clampToTravelCap, effectiveMagSize } from '../utils/weaponUtils';
 import { notePileHit } from '../utils/pileHitLog';
 // UNIQUE_WEAPONS.md §16-2(バッチD): ランチャー3挺の純関数/定数。
 import { alchemyStoneDetonateDamage, alchemyStoneDetonateRadius } from '../utils/alchemyStone';
@@ -265,10 +265,12 @@ export {
 import { rescueSpawnCandidates } from '../utils/rescueQuestSpawn';
 // research/STAGE_DIFFICULTY.md: ステージ難度の階段。係数の判断(計測路なら1.0)はこのヘルパ1本。
 import { stageMobDiffMults, stageScoreMult } from '../utils/stageDiffMults';
-import { recoverMasteryPending, masteryIgnoredRun, masteryMultTable, masteryLoadoutMult, loadMastery, masteryMultOf, masteryXpAmount, burnRefreshMastery, objectMasteryMult, guardianMasteryMult, meleeMasteryKeyOf } from '../utils/mastery';
+import { recoverMasteryPending, masteryIgnoredRun, masteryMultTable, masteryLoadoutMult, loadMastery, masteryMultOf, masteryXpAmount, burnRefreshMastery, objectMasteryMult, guardianMasteryMult, meleeMasteryKeyOf, masteryLevelFor } from '../utils/mastery';
 import { isPlayerShield, noteShieldBlockMastery, resetShieldBlockMastery } from '../utils/shieldMastery';
 import { beginMasteryRun, withMastery, currentMasterySource, currentMasteryExecute, currentMasteryAppliedMult, noteMasteryDamage } from '../utils/masteryRun';
-import { gunMasteryKeyOfWeaponKey, isGrowingMasteryKey, type MasteryKey } from '../data/mastery';
+import { gunMasteryKeyOfWeaponKey, isGrowingMasteryKey, MASTERY_GUN_KEYS, MASTERY_MAXED_GUNS, type MasteryKey } from '../data/mastery';
+import { WEAPON_SKILL_TABLE, WS_RELOAD_KICK_KB_SCALE, WS_RELOAD_SIGNAL_FRAC } from '../data/weaponSkills'; // 武器の熟練度スキル(research/WEAPON_SKILLS.md)
+import { weaponSkillsForRun, weaponSkillsAllUnlocked, wsDamageMult, wsBlastRadiusMult, weaponSkillOf, ownsWeaponSkill, ownedGunsWithSkill, refundOneRound, wsReadShotReady, wsRevengeMult, wsBurnMs, wsSlowMs, wsBreedingMult, rescaleSummonHp, wsQuickDrawRounds, wsQuickDrawNextReadyAt } from '../utils/weaponSkills';
 import { isBotRun } from '../utils/botFlag';
 // §6.38 B4(クリーンアップ): 実効難易度倍率の式はbountyValue.ts(依存ゼロに近い葉。詳細はファイル冒頭の
 // コメント参照)へ一本化した。bountyTick.tsもここから同じ関数をimportする(=もう複製ではなく本物の
@@ -1997,6 +1999,7 @@ export const bossCritSlowPatch = (enemy: Enemy, gameTime: number): Partial<Enemy
   if (!usesBossCrit(enemy.type)) return null;
   const dr = evaluateBossStopDr(enemy, Date.now());
   if (!dr.allowed) return { ...dr.patch }; // 完全耐性中/3回目: 半減窓は出さない(DR状態だけ進める)
+  // ★武器の熟練度スキル「足止め」はここ(ボスのクリティカルの半減窓)には掛けていない(★未決: この窓は「クリティカル中」でもあり、延ばすと銃×1.2・体勢の削り等も延びる)。
   return { bossSlowUntil: gameTime + BOSS_CRIT_SLOW_MS * dr.durationMult, ...dr.patch };
 };
 // v0.25.3491: 近接4箇所(ナイフ/クローン/刀/鞭)専用の広い版。**これらの呼び出し元は元々
@@ -4199,6 +4202,8 @@ const whipShieldEraseShots = (get: () => GameState, set: WhipSet, body: WhipBox,
   if (gone.length === 0) return;
   const ids = new Set(gone.map(pr => pr.id));
   set(state => ({ projectiles: state.projectiles.filter(pr => !ids.has(pr.id)) }));
+  // 武器の熟練度スキル「見切り」: 本人が振り回している敵(盾)で敵の弾を消した。
+  if (owner === null && gone.some(pr => pr.hostile)) applyWeaponSkillReadShot();
   for (const pr of gone) {
     const bx = pr.x + pr.width / 2, by = pr.y + pr.height / 2;
     get().spawnBurst(bx, by, '#e0f2fe', 5);
@@ -6229,7 +6234,8 @@ export const counterReplyDamage = (
   player: Player,
   critBase: number,
 ): number => Math.max(1, Math.round(
-  (baseGunDamage ?? 12) * skillCritMult(player, critBase) * skillOutgoingDamageMult(player) * skillBloodAwakenDamageMult(player) * (player.equipBonus?.damageMult ?? 1),
+  (baseGunDamage ?? 12) * skillCritMult(player, critBase) * skillOutgoingDamageMult(player) * skillBloodAwakenDamageMult(player) * (player.equipBonus?.damageMult ?? 1)
+  * wsRevengeMult(player), // 武器の熟練度スキル「復讐」(所持で赤のカウンターの威力×1.5・疑似プレイヤーは空=1)
 ));
 
 const weaponTierLabel = (tier?: number): string => `T${tier ?? 1}`;
@@ -9172,7 +9178,8 @@ const explodeBrawlerKiko = (
   if (burnIds.length > 0 && burn.dps > 0) {
     const bs = new Set(burnIds);
     useGameStore.setState(state => ({
-      enemies: state.enemies.map(e => bs.has(e.id) ? { ...e, burnUntil: state.gameTime + burn.durationMs, burnDpsTick: burn.dps * masteryMultOf(p, 'brawler'), burnByGhost: undefined, burnMasteryKey: 'brawler', burnMasteryMult: undefined } : e), // 熟練度: 気功の燃焼=格闘
+      enemies: state.enemies.map(e => bs.has(e.id) ? { ...e, burnUntil: state.gameTime + wsBurnMs(state.player, burn.durationMs), burnDpsTick: burn.dps * masteryMultOf(p, 'brawler'), // 焦がし弾(所持で燃える時間×2)
+ burnByGhost: undefined, burnMasteryKey: 'brawler', burnMasteryMult: undefined } : e), // 熟練度: 気功の燃焼=格闘
     }));
   }
   const g = get();
@@ -10794,6 +10801,98 @@ export const counterMasterOnCounterSuccess = (): void => {
 export const counterMasterBlowAround = (cx: number, cy: number, actor: Player): void =>
   counterMasterKnockback(useGameStore.getState, cx, cy, counterMasterKbScale(actor));
 
+// ── 武器の熟練度スキル(research/WEAPON_SKILLS.md)の store 側の口 ─────────────────────────────
+/**
+ * 弾倉に1発戻す(会心の返し・弾薬回収・見切り)。上限=effectiveMagSize・予備弾は減らさない・無限弾/弾を持たない銃は無し。
+ * 戻せたら true。銃は id で指す(同じキーの銃が2丁あっても狙った1丁だけ)。
+ */
+export const weaponSkillRefundRound = (weaponId: string): boolean => {
+  let done = false;
+  useGameStore.setState(state => {
+    const p = state.player;
+    const w = p.weapons.find(g => g.id === weaponId);
+    if (!w) return {};
+    const next = refundOneRound(w, effectiveMagSize(w, p));
+    if (next === null) return {};
+    done = true;
+    return { player: { ...p, weapons: p.weapons.map(g => (g.id === weaponId ? { ...g, magazine: next } : g)) } };
+  });
+  return done;
+};
+/** 本人の銃キー → 所持している銃(先頭の1丁)。 */
+const ownedGunByKey = (p: Player, key: string | undefined): Weapon | undefined =>
+  key ? p.weapons.find(w => !w.isMelee && w.key === key) : undefined;
+/** 会心の返し・弾薬回収: その銃(キー)へ1発戻す。 */
+export const weaponSkillRefundRoundByKey = (key: string | undefined): boolean => {
+  const w = ownedGunByKey(useGameStore.getState().player, key);
+  return w ? weaponSkillRefundRound(w.id) : false;
+};
+/**
+ * 見切り(所持で効く): 本人が敵の弾を消した時、見切りを持つ銃の弾倉に1発(0.3秒に1度まで・2丁でも1発)。
+ * 入れる銃=構えている銃が見切りを持てばそれ、無ければ所持の順で最初の1丁。
+ */
+export const applyWeaponSkillReadShot = (): void => {
+  const st = useGameStore.getState();
+  const p = st.player;
+  if (!ownsWeaponSkill(p, 'read-shot') || !wsReadShotReady(p.weaponSkillReadShotAt, st.gameTime)) return;
+  const owned = ownedGunsWithSkill(p, 'read-shot');
+  const target = owned.find(w => w.id === p.activeWeaponId) ?? owned[0];
+  if (!target || !weaponSkillRefundRound(target.id)) return;
+  const gt = st.gameTime;
+  useGameStore.setState(s2 => ({ player: { ...s2.player, weaponSkillReadShotAt: gt } }));
+};
+/**
+ * 装填蹴り・装填の合図(所持で効く・その銃の装填が終わった瞬間): 装填完了の4経路(通常・血の覚醒・オーバークロック覚醒・クイックマガジン)が呼ぶ。
+ *  - 装填蹴り: カウンターマスターの吹き飛ばしと同じ半径で、強さは Lv1(2)。足元に砂埃(既存の素材)。
+ *  - 装填の合図: カウンターマスターの前倒しと同じ全体(カウンター・サブウェポン・センサー地雷・援護射撃・ハンティング・鞭・錬金の溜め)を10%。
+ */
+export const applyWeaponSkillReloadDone = (gunKey: string | undefined): void => {
+  const st = useGameStore.getState();
+  const p = st.player;
+  if (!gunKey || p.health <= 0) return;
+  if (weaponSkillOf(p, gunKey, 'reload-kick')) {
+    const pcx = p.x + p.width / 2, pcy = p.y + p.height / 2;
+    counterMasterKnockback(useGameStore.getState, pcx, pcy, WS_RELOAD_KICK_KB_SCALE);
+    // 派手さの絵(判定なし=届く範囲より大きく・長く)。出だしに一瞬白い打撃の光 → 足元の輪が広がりながら薄れる(growFrom/growPow=慣性)。
+    const fy = p.y + p.height - 4;
+    st.spawnGlow(pcx, pcy, GLOW_R_M, 'rgba(255,255,255,', 120, true); // 打撃の白い光(短く・投影影なし)
+    st.spawnRing(pcx, fy - 2, 8, MELEE_RADIUS * 1.5, 'rgba(255,250,240,0.9)', 3, 180, true);
+    st.spawnImageMark(pcx, fy, 'fx/dust-ring', { scale: 2.1, scaleY: 0.48, duration: 900, tint: 0x8a7a68, alpha: 0.85, noPop: true, fadeFrom: 0.2, ground: true, growFrom: 0.25, growPow: 0.5 });
+    // 砂埃: 3〜5個を不揃いに。進む向き(なければ向いている側)へ偏らせ、大きさと寿命を乱数で散らす。
+    const dir = p.lastDirection && (p.lastDirection.x !== 0 || p.lastDirection.y !== 0) ? p.lastDirection : { x: p.aimX < 0 ? -1 : 1, y: 0 };
+    const dl = Math.hypot(dir.x, dir.y) || 1;
+    const fwd = Math.atan2(dir.y / dl, dir.x / dl);
+    const puffN = 3 + Math.floor(Math.random() * 3);
+    for (let k = 0; k < puffN; k++) {
+      const a = fwd + (Math.random() - 0.5) * (Math.PI * 1.1); // 前方の扇(約±100°)に偏る
+      const sp = 60 + Math.random() * 70;
+      st.spawnImageMark(pcx + Math.cos(a) * (10 + Math.random() * 12), fy - 4 + Math.sin(a) * 5, 'fx/dust-puff', {
+        scale: 0.32 + Math.random() * 0.26, scaleY: 0.5, duration: 480 + Math.random() * 360, tint: 0x9a8b7a,
+        alpha: 0.65 + Math.random() * 0.2, moveX: Math.cos(a) * sp, moveY: Math.sin(a) * sp * 0.35 - 6, fadeFrom: 0.25 + Math.random() * 0.15,
+      });
+    }
+    void import('../audio/audioManager').then(m => m.playSfx('heavy-impact', 0.55, undefined, 1.1 + Math.random() * 0.1)); // 既存の打撃音を流用
+  }
+  if (weaponSkillOf(p, gunKey, 'reload-signal')) {
+    const nowMs = Date.now();
+    useGameStore.setState(s => {
+      const pl = s.player;
+      const r = counterMasterRefund({
+        counterMasterLv: 0, frac: WS_RELOAD_SIGNAL_FRAC, nowMs, gameTime: s.gameTime, player: pl,
+        sensorMineCharges: s.sensorMineCharges, supportSniperCdMs: s.supportSniperCdMs,
+        huntingChargeMs: HUNTING_CHARGE_MS_BY_LEVEL[Math.max(0, Math.min(3, pl.subWeaponLevels['striker-hunting'] ?? 0))] ?? 0,
+        whipChargeHits: whipChargeThreshold(pl),
+        alchemyChannelMs: ALCHEMY_CHANNEL_MS,
+      });
+      const patch: Partial<GameState> = {};
+      if (Object.keys(r.player).length > 0) patch.player = { ...pl, ...r.player };
+      if (r.sensorMineCharges) patch.sensorMineCharges = r.sensorMineCharges;
+      if (r.supportSniperCdMs !== undefined) patch.supportSniperCdMs = r.supportSniperCdMs;
+      return patch;
+    });
+  }
+};
+
 /**
  * ★守護霊の鞭の振り(社長裁定2026-11-22「守護霊にも鞭とハンティング」)。プレイヤーの振り(triggerCounter の鞭の枝)と同じ部品:
  * 線の長さ=whipSwingReach(ハンティング)・軌跡の絵(spawnWhipSwingFx)・当たる敵(whipSweepTargets)・打撃(performWhipStrike の守護霊)。
@@ -11982,6 +12081,8 @@ export const overclockAwakenReloadPatch = (p: Player): Partial<Player> => {
   const filled = refillWeaponMagazine(gun, p, weaponReloadReserve(gun, p));
   if (filled.moved <= 0) return {};
   recordReload(); // research/WEAPON_AI_TEST.md S2-a: リロード成立3経路のうちオーバークロック覚醒分。
+  // 武器の熟練度スキル(装填蹴り・装填の合図): この関数は set の中でも呼ばれるので、store を書く分は後回し(弁慶の表示と同じ形)。
+  if (!p.pseudoActor) { const rk = gun.key; queueMicrotask(() => applyWeaponSkillReloadDone(rk)); }
   // UNIQUE_WEAPONS.md §13-1(社長裁定2026-09-05「即時装填でもリセットする」): ハンドキャノンの
   // 連続命中減衰は**「装填が発生したらリセット」**で統一する(部分装填=リザーブが足りず満タンに
   // ならない場合も含む。tickReload の従来挙動と同じ条件=3経路で揃えてある)。
@@ -17153,7 +17254,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     const isGhost = ghostId !== undefined;
     const melee = player.weapons.find(w => w.isMelee);
     const gun = getActiveGun(player);
-    const meleeDamage = meleeSwingBaseDamage(melee, player);
+    // 武器の熟練度スキル「飼育」: 本人の分身の攻撃 ×1.5(所持で効く・守護霊の分身は対象外)。
+    const meleeDamage = meleeSwingBaseDamage(melee, player) * (isGhost ? 1 : wsBreedingMult(get().player, 'clone'));
     // 処刑(ボス5×/強個体3×)は skillOutgoingDamageMult を通らないので、育成の攻撃力は素ダメージへ
     // 前掛けする(research/GROWTH.md v4・ナイフ/刀/鞭/守護霊と同じ扱い)。主語=分身の持ち主。
     // 熟練度(research/MASTERY.md v2.1 A-9): 分身=shadow-clone(近接の素ダメを借りるが近接武器の熟練度は掛けない)。守護霊の分身=貯めない。
@@ -17560,7 +17662,8 @@ export const useGameStore = create<GameState>((set, get) => ({
               return {
                 ...e,
                 lastFireHitAt: gameTime,
-                burnUntil: Math.max(e.burnUntil ?? 0, gameTime + MOLOTOV_IGNITE_BURN_MS),
+                // 武器の熟練度スキル「焦がし弾」: 本人の火(守護霊の火=h.mm 有りは除く)は燃える時間×2。
+                burnUntil: Math.max(e.burnUntil ?? 0, gameTime + (h.mm === undefined ? wsBurnMs(state.player, MOLOTOV_IGNITE_BURN_MS) : MOLOTOV_IGNITE_BURN_MS)),
                 ...burnRefreshMastery(e, h.dmg, h.mk, h.mm), // 強さは高い方・熟練度のキーは強さが勝った方の付け手(v2.1 A-1)・守護霊の火は倍率も
               };
             })
@@ -17600,7 +17703,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           const iSet = new Set(infected);
           set(state => ({
             // 熟練度: 延焼弾(スキル)の感染=loadout(倍率は燃焼の強さに掛ける・v2.1 A-1)。
-            enemies: state.enemies.map(e => iSet.has(e.id) ? { ...e, burnUntil: gameTime + burn.durationMs, burnDpsTick: burn.dps * masteryMultOf(state.player, 'loadout'), burnByGhost: undefined, burnMasteryKey: 'loadout', burnMasteryMult: undefined } : e),
+            enemies: state.enemies.map(e => iSet.has(e.id) ? { ...e, burnUntil: gameTime + wsBurnMs(state.player, burn.durationMs), /* 焦がし弾 */ burnDpsTick: burn.dps * masteryMultOf(state.player, 'loadout'), burnByGhost: undefined, burnMasteryKey: 'loadout', burnMasteryMult: undefined } : e),
           }));
         }
       }
@@ -17671,7 +17774,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         bloodSpikes: aliveSpikes,
         enemies: hits.length > 0
           ? state.enemies.map(e => hits.some(h => h.id === e.id)
-              ? { ...e, lastSpikeHitAt: gameTime, ...(spikeSlow ? { iceSlowUntil: gameTime + spikeSlow.ms, iceSlowPct: isBossType(e.type) ? spikeSlow.pct * ICE_SHOT_BOSS_EFFECT_MULT : spikeSlow.pct } : {}) }
+              ? { ...e, lastSpikeHitAt: gameTime, ...(spikeSlow ? { iceSlowUntil: gameTime + wsSlowMs(state.player, spikeSlow.ms), /* 足止め */ iceSlowPct: isBossType(e.type) ? spikeSlow.pct * ICE_SHOT_BOSS_EFFECT_MULT : spikeSlow.pct } : {}) }
               : e)
           : state.enemies,
       }));
@@ -17717,7 +17820,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       // ので、ボスは減速だけにして意味の無いknockback書き換えをやめる。
       if (isBossType(e.type)) {
         changed = true;
-        return { ...e, gravitySlowUntil: gameTime + GRAVITY_SHOT_BOSS_SLOW_REFRESH_MS };
+        return { ...e, gravitySlowUntil: gameTime + wsSlowMs(get().player, GRAVITY_SHOT_BOSS_SLOW_REFRESH_MS) }; // 足止め(所持で鈍足の時間×2)
       }
       const dist = Math.max(0.001, Math.sqrt(bestD2));
       changed = true;
@@ -18918,7 +19021,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     };
 
     const nextSummons: Summon[] = [];
-    for (const s0 of state.summons) {
+    for (const sRaw of state.summons) {
+      // 武器の熟練度スキル「飼育」(所持で効く・research/WEAPON_SKILLS.md §2): 体力を割合を保って上下(ドッグ×2・ほかの召喚×1.5・守護霊は対象外)。
+      const sHp = sRaw.kind === 'ghost-ally' ? null : rescaleSummonHp(sRaw, wsBreedingMult(player, sRaw.kind));
+      const s0: Summon = sHp ? { ...sRaw, ...sHp } : sRaw;
       // BOT_AND_GHOST.md G2: ghost-ally(kind='ghost-ally')はここでは駆動しない(専用の
       // ghostDriver.ts + useGameLoop の専用ブロックが移動/攻撃を決める)。ここは素通し(このtickは
       // 何もしない)にして、錬金術召喚(normal/rare)の追従/接触ダメージAIに巻き込まれないようにする。
@@ -19089,7 +19195,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     set({ summons: nextSummons, ...(enemiesChanged ? { enemies: enemiesNext } : {}) });
     // §6.10 M33②: 錬金術召喚(通常接触/レア死神AoE)にも skillOutgoingDamageMult(バーサーカー等)を乗算(四捨五入)。
-    const summonOutMult = skillOutgoingDamageMult(get().player);
+    // 武器の熟練度スキル「飼育」: 召喚の攻撃 ×1.5(所持で効く)。
+    const summonOutMult = skillOutgoingDamageMult(get().player) * wsBreedingMult(get().player, 'normal');
     for (const h of attackHits) {
       const sDmg = Math.max(1, Math.round(h.amount * summonOutMult * masteryMultOf(get().player, h.mk)));
       withMastery(h.mk, () => get().damageEnemy(h.id, sDmg, false, false, false, 'dot')); // 召喚の与ダメ=揺らさない(SHAKE_UNIFY §2-0・v0.25.4284)
@@ -19097,8 +19204,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     // research/HERO_DOG.md §2/§5: 犬の噛みは固定威力(スキル倍率を掛けない=犬は火力役ではない)。hateSource='dog'
     // =ボスのバケツに積まず、噛まれた雑魚・強個体は犬を追う(dogHateUntil)。
+    const dogBreed = wsBreedingMult(get().player, 'hero-dog'); // 武器の熟練度スキル「飼育」: ドッグの攻撃 ×2(所持で効く)
     for (const h of dogBites) {
-      const killed = withMastery('none', () => get().damageEnemy(h.id, h.amount, false, false, false, 'dot', 'dog')); // 熟練度: 英雄の犬=none
+      const killed = withMastery('none', () => get().damageEnemy(h.id, Math.round(h.amount * dogBreed), false, false, false, 'dot', 'dog')); // 熟練度: 英雄の犬=none
       // 囮の噛みに数字は出さない(主人の火力表示を汚さない)。噛まれた側の血で読ませる(派手側・分類②)。
       get().spawnBurst(h.x, h.y + 10, '#b91c1c', 9);
       // 社長指示2026-10-15「噛みにノックバック付ける」: サブウェポン「ドッグ」の噛みと同じ小ノックバック(犬から離れる向き・
@@ -20610,7 +20718,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     if ((weapon.magazine ?? 0) <= 0) { get().autoSwitchIfDry(); return; }
     if (now - (weapon.manualLastFired ?? 0) < (weapon.cooldown ?? 1300) / ((player.equipBonus?.fireRateMult ?? 1) * awakenFireRateMult(player))) return;
     // firePhillShotと同じ合流点(スカベンジャー/アタックシューター/消費カード/装備/ラストマガジン)。
-    const railgunDamage = weapon.damage * scavengerGunMult(player, get().gameTime) * skillAttackShooterGunMult(player) * consumableAttackMult(player, get().gameTime) * (player.equipBonus?.damageMult ?? 1) * skillLastMagazineMult(player, weapon.magazine ?? 0);
+    const railgunDamage = weapon.damage * scavengerGunMult(player, get().gameTime) * skillAttackShooterGunMult(player) * consumableAttackMult(player, get().gameTime) * (player.equipBonus?.damageMult ?? 1) * skillLastMagazineMult(player, weapon.magazine ?? 0)
+      * wsDamageMult(player, weapon.key); // 武器の熟練度スキル「威力アップ」(その銃だけ)
     const pcx = player.x + player.width / 2;
     const pcy = player.y + player.height / 2;
     if (snapEnemy) {
@@ -20741,7 +20850,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (isCorpse(center)) continue;
       const stage = stone.alchemyStoneStage ?? 0;
       const baseDamage = alchemyStoneDetonateDamage(stage);
-      const radius = alchemyStoneDetonateRadius(stage);
+      const radius = alchemyStoneDetonateRadius(stage) * wsBlastRadiusMult(player, ALCHEMY_WEAPON_KEY); // 武器の熟練度スキル「爆風拡大」
       const dmg = Math.max(1, Math.round(gunShotBaseDamage({ damage: baseDamage, magazine: weapon.magazine }, player, gameTime)
         * masteryMultOf(player, ALCHEMY_WEAPON_KEY))); // 熟練度: 錬金砲の石の起爆=錬金砲(武器ごと)
       const ex = center.x + center.width / 2;
@@ -28229,6 +28338,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           const p = get().player;
           get().spawnAmmoNumber(p.x + p.width / 2, p.y - 6, movedAmount);
           recordReload(); // research/WEAPON_AI_TEST.md S2-a: リロード成立3経路のうちクイックマガジン分。
+          applyWeaponSkillReloadDone(getActiveGun(p)?.key); // 武器の熟練度スキル(装填蹴り・装填の合図)
         }
         break;
       }
@@ -28693,9 +28803,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       // 発動条件はcritバフと同じ(切替+CD明け)=切替連打での無限装填を防ぐ。リザーブは消費しない
       // (0の時の応急装填という趣旨・叩き台)。
       const benkeiRounds = skillLevel(state.player, 'benkei') >= 3 ? 2 : 1;
-      const benkeiWeapons = benkeiProc && (target.magazine ?? 0) <= 0 && !target.noAmmo // 弾倉の無い銃には詰めない(research/NEW_GUNS.md §4)
-        ? state.player.weapons.map(w => (w.id === id ? { ...w, magazine: benkeiRounds } : w))
+      // 武器の熟練度スキル「抜き撃ち」(research/WEAPON_SKILLS.md §2): その銃へ持ち替えた時、弾倉0なら1発(待ちは銃ごとに10秒)。
+      // 弁慶と重なったら多い方。予備弾は減らさない(弁慶と同じ)。無限弾・弾を持たない銃は詰めない。
+      const qdKey = target.key ?? '';
+      const qdRounds = changed && !target.noAmmo && !target.infiniteAmmo
+        ? wsQuickDrawRounds(weaponSkillOf(state.player, qdKey, 'quick-draw'), target.magazine ?? 0, state.player.weaponSkillQuickDrawReadyAt?.[qdKey], gt)
+        : 0;
+      const fillRounds = Math.max(benkeiProc && (target.magazine ?? 0) <= 0 && !target.noAmmo ? benkeiRounds : 0, qdRounds);
+      const benkeiWeapons = fillRounds > 0 // 弾倉の無い銃には詰めない(research/NEW_GUNS.md §4)
+        ? state.player.weapons.map(w => (w.id === id ? { ...w, magazine: fillRounds } : w))
         : null;
+      const quickDraw = qdRounds > 0
+        ? { weaponSkillQuickDrawReadyAt: { ...state.player.weaponSkillQuickDrawReadyAt, [qdKey]: wsQuickDrawNextReadyAt(gt) } }
+        : {};
       // UNIQUE_WEAPONS.md §16-5(受け入れ条件5「武器の持ち替えで残らない・錬金砲の石も」): 錬金砲から
       // 他の武器へ切り替えたら、育てた石(Enemy.alchemyStoneStage)を消す(ダメージは与えない=単なる
       // 後始末。装備を戻して当て直せば新しく石は付けられる)。
@@ -28709,7 +28829,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           reloadingWeaponId: '',
           reloadEndsAt: 0,
           ...(benkeiWeapons ? { weapons: benkeiWeapons } : {}),
-          ...benkei
+          ...benkei,
+          ...quickDraw,
         },
         ...(leavingAlchemy
           ? { enemies: state.enemies.map(e => ((e.alchemyStoneStage ?? 0) > 0 ? { ...e, alchemyStoneStage: undefined } : e)) }
@@ -28753,6 +28874,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // set()の外側で副作用(resetHandcannonDecay)を呼ぶため、候補だけここで拾う(他の同種フラグと同じ流儀)。
     let handcannonReloaded = false;
     let reloadMoved = 0; // research/WEAPON_AI_TEST.md S2-a: リロード成立3経路のうち通常分。
+    const reloadedKeys: string[] = []; // 武器の熟練度スキル(装填蹴り・装填の合図): 装填が終わった銃(set の外で呼ぶ)
     // B10 血の覚醒中はリロード無し(社長指示2026-11-02「覚醒中はリロード無し に変更」→「予備弾から即補充」):
     // 構えている銃の弾倉が空になった瞬間、予備弾から満タンまで即座に入れる(待ち時間0・予備弾は今までどおり減る)。
     // 空になった時だけ入れる=弾倉1本ごとの性質(切替式の反転・ハンドキャノンの減衰リセット・換算kの切り上げ)は1本に1回のまま。
@@ -28767,6 +28889,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       const filled = refillWeaponMagazine(w, p, weaponReloadReserve(w, p));
       if (filled.moved <= 0) return {};
       reloadMoved = filled.moved;
+      if (w.key) reloadedKeys.push(w.key);
       if (w.key === HANDCANNON_WEAPON_KEY) handcannonReloaded = true;
       const weapon = w.key === CYCLE_WEAPON_KEY ? { ...filled.weapon, cycleMode: nextCycleMode(w.cycleMode) } : filled.weapon;
       return { player: {
@@ -28791,6 +28914,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       const reload = finishWeaponReload(w, p, weaponReloadReserve(w, p));
       if (!reload) return {};
       reloadMoved = reload.moved;
+      if (w.key && reload.moved > 0) reloadedKeys.push(w.key);
       if (w.key === HANDCANNON_WEAPON_KEY) handcannonReloaded = true;
       // UNIQUE_WEAPONS.md §17-7(切替式SG): 「装填が発生した時」に反転する3経路の1つ
       // (通常のリロード完了=最も一般的な経路)。
@@ -28812,6 +28936,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
     if (handcannonReloaded) resetHandcannonDecay();
     if (reloadMoved > 0) recordReload();
+    for (const k of reloadedKeys) applyWeaponSkillReloadDone(k);
   },
 
   // Keep the active gun shootable. Called each frame before firing:
@@ -31290,6 +31415,24 @@ export const useGameStore = create<GameState>((set, get) => ({
       ? masteryMultTable(loadMastery(), false)
       : null;
     beginMasteryRun({ ignored: masteryIgnored });
+    // ── 武器の熟練度スキルの焼き込み(research/WEAPON_SKILLS.md §2) ─────────────────────
+    // 熟練度の段階(保存)から各銃の解放済みスキルを焼く(3以上で1段目・6以上で2段目)。出撃中は変えない。
+    // 熟練度を無視する出撃・DPS計測は空。DEV の ?wskill=all は台帳の全部の銃を2段とも解放(本番では効かない)。
+    // 収束が売りの3丁は、ボット・DPS計測では今の広がりのまま(weaponSkillsNeutral=「収束あり」扱い)。
+    const wskillAll = import.meta.env.DEV && typeof window !== 'undefined'
+      && new URLSearchParams(window.location.search).get('wskill') === 'all';
+    const bakedWeaponSkills = wskillAll
+      ? weaponSkillsAllUnlocked(Object.keys(WEAPON_SKILL_TABLE))
+      : (masteryIgnored || simInj)
+        ? {}
+        : (() => {
+          const mxp = loadMastery(masteryMeleeKey).xp;
+          const levels: Partial<Record<string, number>> = {};
+          for (const k of MASTERY_GUN_KEYS) if (!MASTERY_MAXED_GUNS.includes(k)) levels[k] = masteryLevelFor(k, mxp[k]);
+          return weaponSkillsForRun(levels);
+        })();
+    // 熟練度を無視する出撃(練習など)も中立=収束の3丁は今の広がり(本番の出撃でスキル未解放の時だけ広がる)。
+    const bakedWeaponSkillsNeutral = isBotRun() || !!simInj || masteryIgnored;
     // ── 永続育成「強化」の焼き込み(research/GROWTH.md v4「★焼き込みの原則」) ──────────────────
     // 有効段数(store)を読むのは**ここだけ**。以降ラン中・リザルトは Player の焼き値だけを読むので、
     // 「メーター変更は次の出撃から」が機械的に保証される(守護霊の疑似Playerも同じ焼き値を通る)。
@@ -31807,6 +31950,11 @@ export const useGameStore = create<GameState>((set, get) => ({
           // 熟練度の焼き値(research/MASTERY.md v2 §3)。出撃の間は変えない。
           masteryMult: bakedMasteryMult,
           masteryLoadoutMult: bakedMasteryLoadoutMult,
+          // 武器の熟練度スキル(research/WEAPON_SKILLS.md §2)。出撃の間は変えない。
+          weaponSkills: bakedWeaponSkills,
+          weaponSkillsNeutral: bakedWeaponSkillsNeutral,
+          weaponSkillReadShotAt: undefined,
+          weaponSkillQuickDrawReadyAt: undefined,
           // 守護霊の記録へ写す値(無視する出撃のうちボット・ベンチ以外だけ。それ以外は未設定=焼き値を写す)。
           masteryRecordMult: recordMasteryMult ?? undefined,
           masteryRecordLoadoutMult: recordMasteryMult ? masteryLoadoutMult(recordMasteryMult, masteryLoadoutInput) : undefined,

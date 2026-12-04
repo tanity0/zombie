@@ -22,6 +22,7 @@ import {
 } from '../utils/masteryView';
 import { isMasteryRunIgnored } from '../utils/masteryRun';
 import { MASTERY_DEBUG_ACTIVE } from '../utils/devTestKnobs';
+import { weaponSkillUnlocksBetween } from '../utils/weaponSkills'; // 武器の熟練度スキル(research/WEAPON_SKILLS.md §4)
 
 const masteryName = (key: GrowingMasteryKey): string =>
   (isGunMasteryKey(key) || isMeleeMasteryKey(key)) ? weaponDisplayName(key) : subWeaponDisplayName(key as SubWeaponKey); // 銃・近接は武器ごと=武器の名前
@@ -43,6 +44,8 @@ const HOLD_FADE_MS = 120;
 const LEVEL_UP_GAIN = 0.35;
 const MAX_GAIN = 0.6;
 const TICK_GAIN = 0.2;
+/** 武器の熟練度スキルの「会得」: 段階が上がる光からこの分だけ遅れて出す。 */
+const UNLOCK_DELAY_MS = 160;
 
 const easeInOutCubic = (x: number): number => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 /** 止まる区間: 早めに乗って、長く減速して止まる(出だしと終わりの速さは 0)。 */
@@ -55,6 +58,8 @@ interface RowView {
   name: string;
   /** 開発用の数字(`?masterydbg=1` の時だけ出す)。 */
   debug: string;
+  /** 武器の熟練度スキル: この出撃で熟練度が3・6をまたいで解放されたスキル(名前・解放の熟練度)。段階が上がる瞬間に「会得」を出す(research/WEAPON_SKILLS.md §4)。 */
+  unlocks: { name: string; level: number }[];
   startLevel: number;
   /** 出撃前の割合(出撃前の段では、ここまでが暗い金)。 */
   startFrac: number;
@@ -85,6 +90,7 @@ const buildRows = (commit: MasteryCommitResult | null): RowView[] => {
       key: r.key,
       name: masteryName(r.key),
       debug: masteryDebugLine(r.key, r.entry),
+      unlocks: weaponSkillUnlocksBetween(r.key, r.entry.levelBefore, r.entry.levelAfter),
       startLevel: steps.length > 0 ? steps[0].level : r.entry.levelBefore,
       startFrac: steps.length > 0 ? steps[0].from : 1,
       segs,
@@ -142,6 +148,8 @@ interface RowEls {
   gain: HTMLDivElement | null;
   flash: HTMLDivElement | null;
   tag: HTMLSpanElement | null;
+  /** 武器の熟練度スキルの「会得」の行を入れる箱(中身は rAF 側が入れる。React はこの中を描かない)。 */
+  unlock: HTMLDivElement | null;
 }
 
 /** `?masterydbg=1` の時だけ区画の下に出す、出撃の時間(ゲーム内の秒)とステージ。 */
@@ -177,7 +185,9 @@ const MasteryResult: React.FC<{ commit: MasteryCommitResult | null; debugRun?: M
       paint(i, -1);
       const tag = els.current[i]?.tag;
       if (tag) tag.replaceChildren(makeLabel(r.startLevel, false));
+      els.current[i]?.unlock?.replaceChildren();
     });
+    const unlockTimers: number[] = [];
 
     const levelUp = (i: number, level: number) => {
       const e = els.current[i];
@@ -213,6 +223,22 @@ const MasteryResult: React.FC<{ commit: MasteryCommitResult | null; debugRun?: M
         );
       }
       playSfx('level-up', max ? MAX_GAIN : LEVEL_UP_GAIN);
+      // 武器の熟練度スキル: この段階で解放されたスキルの「会得」を、棒の光より少し遅れて下から慣性つきで出す。
+      const box = e?.unlock;
+      for (const u of rows[i].unlocks) {
+        if (u.level !== level || !box) continue;
+        unlockTimers.push(window.setTimeout(() => {
+          const line = document.createElement('div');
+          line.className = 'mt-1 text-[11px] leading-tight tracking-[0.06em]';
+          line.style.color = MASTERY_GOLD;
+          line.textContent = `会得\u3000${u.name}`;
+          box.appendChild(line);
+          line.animate?.(
+            [{ transform: 'translateY(7px)', opacity: 0 }, { transform: 'translateY(-1px)', opacity: 1, offset: 0.72 }, { transform: 'translateY(0)', opacity: 1 }],
+            { duration: 380, easing: 'cubic-bezier(.2,.7,.3,1)' },
+          );
+        }, UNLOCK_DELAY_MS));
+      }
     };
 
     const step = (t: number) => {
@@ -265,7 +291,7 @@ const MasteryResult: React.FC<{ commit: MasteryCommitResult | null; debugRun?: M
     } else {
       resume();
     }
-    return () => { pause(); io?.disconnect(); };
+    return () => { pause(); io?.disconnect(); unlockTimers.forEach(id => window.clearTimeout(id)); };
   }, [rows]);
 
   if (rows.length === 0 && !dbg) return null;
@@ -278,7 +304,7 @@ const MasteryResult: React.FC<{ commit: MasteryCommitResult | null; debugRun?: M
       <div className="space-y-1">
         {rows.map((r, i) => {
           const bind = <K extends keyof RowEls>(k: K) => (el: RowEls[K]) => {
-            (els.current[i] ??= { row: null, sweep: null, track: null, base: null, gain: null, flash: null, tag: null })[k] = el;
+            (els.current[i] ??= { row: null, sweep: null, track: null, base: null, gain: null, flash: null, tag: null, unlock: null })[k] = el;
           };
           return (
             <div key={r.key} ref={bind('row')} className="relative overflow-hidden py-1">
@@ -299,6 +325,7 @@ const MasteryResult: React.FC<{ commit: MasteryCommitResult | null; debugRun?: M
                 <div ref={bind('gain')} className="absolute inset-y-0" style={{ background: MASTERY_GOLD, left: 0, width: 0 }} />
                 <div ref={bind('flash')} aria-hidden className="pointer-events-none absolute inset-0 bg-white opacity-0" />
               </div>
+              {r.unlocks.length > 0 && <div ref={bind('unlock')} />}
             </div>
           );
         })}

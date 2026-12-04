@@ -126,6 +126,8 @@ type RefundPlayerFields = Pick<Player,
 
 export interface CounterMasterRefundInput {
   counterMasterLv: number;
+  /** 前倒しの割合を直接渡す(武器の熟練度スキル「装填の合図」=0.1・research/WEAPON_SKILLS.md §3)。未指定=counterMasterLv から引く。 */
+  frac?: number;
   /** 実時間(Date.now): counterCooldownEnd / reloadEndsAt / katanaDashCooldownEnd の時計。 */
   nowMs: number;
   /** ゲーム内時刻: subWeaponCooldowns / センサー地雷 / 狩猟 / 錬金術 の時計。 */
@@ -152,7 +154,7 @@ export interface CounterMasterRefundResult {
  * (Lv0=空の結果=挙動不変)。
  */
 export const counterMasterRefund = (inp: CounterMasterRefundInput): CounterMasterRefundResult => {
-  const frac = counterMasterRefundFrac(inp.counterMasterLv);
+  const frac = inp.frac ?? counterMasterRefundFrac(inp.counterMasterLv);
   const out: CounterMasterRefundResult = { player: {} };
   if (!(frac > 0)) return out;
   const p = inp.player;

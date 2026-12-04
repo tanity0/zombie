@@ -32,6 +32,8 @@ import { HudKey } from './HudKey'; // ボタン札の部品(research/PC_SUPPORT.
 import { loadMastery } from '../utils/mastery';
 import { masteryBadgeOf, masteryKeyOfGun, masteryKeyOfMelee } from '../utils/masteryView';
 import { MasteryTag } from './MasteryBadge';
+import { WeaponSkillLines } from './WeaponSkillLines'; // 武器の熟練度スキル(research/WEAPON_SKILLS.md §4)
+import { weaponSkillLabelsForRun } from '../utils/weaponSkills';
 
 // ★B2: 地図を出すステージ=区域の輪と拠点があるステージだけ(研究所・洋館の通路・訓練・EX・ステージ7は出さない)。ボスメーカー/1対1も出さない。
 const PAUSE_MAP_STAGES = new Set(['stage-1', 'stage-3', 'stage-4', 'stage-5']);
@@ -122,6 +124,7 @@ const readPauseSnapshot = () => {
     guns: s.player.weapons.filter(w => !w.isMelee).map(w => ({
       id: w.id, name: w.name, active: w.id === s.player.activeWeaponId,
       mastery: masteryBadgeOf(masteryKeyOfGun(w.key), mastery), // 熟練度: 銃ごと(武器ごと)。PHILLガンは最初から MAX
+      skills: weaponSkillLabelsForRun(w.key, s.player), // 武器の熟練度スキル: この出撃で効いている物(焼いた値)
     })),
     melee: meleeWeapon?.name ?? null,
     meleeMastery: masteryBadgeOf(masteryKeyOfMelee(meleeWeapon?.key), mastery), // 熟練度: 装備している近接武器(ナイフ毎)
@@ -277,10 +280,13 @@ const PauseMenu: React.FC<PauseMenuProps> = ({ onResume, onQuit }) => {
               <div className="mb-1 tracking-[0.16em] text-white/35">装備</div>
               <div className="flex flex-col gap-0.5">
                 {snap.guns.map(g => (
-                  <div key={g.id} className={`flex items-center gap-1.5 ${g.active ? 'text-white/90' : 'text-white/50'}`}>
-                    <span className={`inline-block h-1.5 w-1.5 ${g.active ? 'bg-[var(--menu-accent,#ffb340)]' : 'ui-dim-bg'}`} />
-                    <span className="min-w-0 truncate">{g.name}</span>
-                    <MasteryTag badge={g.mastery} className="ml-auto" />
+                  <div key={g.id}>
+                    <div className={`flex items-center gap-1.5 ${g.active ? 'text-white/90' : 'text-white/50'}`}>
+                      <span className={`inline-block h-1.5 w-1.5 ${g.active ? 'bg-[var(--menu-accent,#ffb340)]' : 'ui-dim-bg'}`} />
+                      <span className="min-w-0 truncate">{g.name}</span>
+                      <MasteryTag badge={g.mastery} className="ml-auto" />
+                    </div>
+                    <WeaponSkillLines skills={g.skills} className="pl-3" />
                   </div>
                 ))}
                 {snap.melee && (

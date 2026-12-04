@@ -200,6 +200,8 @@ import { weaponDisplayName, weaponDescription, weaponIconName, gunMasteryKeyOfWe
 import { loadMastery, resetAllMastery, setAllMasteryMax } from '../utils/mastery';
 import { masteryBadgeOf, masteryKeyOfSub } from '../utils/masteryView';
 import { MasteryTag, MasteryMeter } from './MasteryBadge';
+import { WeaponSkillLines } from './WeaponSkillLines'; // 武器の熟練度スキル(research/WEAPON_SKILLS.md §4)
+import { weaponSkillLabelsForLevel } from '../utils/weaponSkills';
 const GUN_CATEGORY_LABEL: Record<SlotCategory, string> = {
   handgun: 'ハンドガン', shotgun: 'ショットガン', rifle: 'ライフル', glauncher: 'グレネードガン',
 };
@@ -1663,6 +1665,7 @@ const MissionSelect: React.FC<MissionSelectProps> = ({ onStartGame, onStartBench
                         <span className="weapon-copy min-w-0">
                           <span className="flex items-baseline gap-2"><span className="min-w-0 truncate text-[12px] font-semibold">{weaponDisplayName(curKey)}</span><MasteryTag badge={mBadge} />{equippedBadgeInline}</span>
                           <MasteryMeter badge={mBadge} className="my-1 max-w-[9rem]" />
+                          <WeaponSkillLines skills={weaponSkillLabelsForLevel(curKey, mBadge?.level)} showDesc className="mb-0.5" />
                           {desc && <span className="block text-[10px] leading-snug text-white/50">{desc}</span>}
                         </span>
                         <span className="weapon-selection">{equippedBadge}</span>
@@ -1719,6 +1722,7 @@ const MissionSelect: React.FC<MissionSelectProps> = ({ onStartGame, onStartBench
                                     <span className="weapon-copy min-w-0">
                                       <span className="flex items-baseline gap-2"><span className="min-w-0 truncate text-[12px] font-semibold">{weaponDisplayName(key)}</span><MasteryTag badge={mBadge} />{COMMAND_UI_ENABLED && on && equippedBadgeInline}</span>
                                       <MasteryMeter badge={mBadge} className="my-1 max-w-[9rem]" />
+                                      <WeaponSkillLines skills={weaponSkillLabelsForLevel(key, mBadge?.level)} showDesc className="mb-0.5" />
                                       {/* 社長指示2026-09-05「装備欄の武器にも説明入れて。スキルとかと同じく」:
                                           開発施設のサブ解放リストと同じ見せ方(名前の下に小さい1行)。 */}
                                       {weaponDescription(key, playDevice, padKind) && (
