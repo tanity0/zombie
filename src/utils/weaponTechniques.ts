@@ -9,7 +9,7 @@ import {
   WT_FAST_SCAN_RATE, WT_BLAST_POSTURE_PCT, type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import type { Player } from '../types/game';
-import { BRAWLER_GOUGE_STANCE_EASE_MS } from './brawler';
+import { BRAWLER_GOUGE_STANCE_EASE_MS, brawlerStepSpeed } from './brawler';
 
 type WithTechs = Pick<Player, 'weaponTechniques'>;
 
@@ -265,8 +265,82 @@ export const gunTechStanceDepth = (c: GunTechCharge | null, end: { at: number; s
     return el <= 0 ? 0 : easeInOutT(Math.min(1, el / BRAWLER_GOUGE_STANCE_EASE_MS));
   }
   if (end && end.sink > 0) {
-    const q = (now - end.at) / BRAWLER_GOUGE_STANCE_EASE_MS;
-    if (q >= 0 && q < 1) return end.sink * (1 - easeInOutT(q));
+    // 戻りは入りの 55% の長さで、8% だけ行き過ぎてから落ち着く(負の深さ=構えの反対へ少し浮く・絵だけ)。
+    const q = (now - end.at) / (BRAWLER_GOUGE_STANCE_EASE_MS * WT_STANCE_RETURN_FRAC);
+    if (q >= 0 && q < 1) return end.sink * (1 - stanceReturnT(q));
   }
   return 0;
+};
+/** 構えの戻りの長さ(入りに対する割合)。 */
+export const WT_STANCE_RETURN_FRAC = 0.55;
+/** 構えの戻りの行き過ぎ(深さに対する割合)。 */
+export const WT_STANCE_RETURN_OVERSHOOT = 0.08;
+/** 戻りの進み(0→1+行き過ぎ→1)。前の 70% で加減速しながら 1+行き過ぎへ、残りで 1 へ落ち着く。 */
+const stanceReturnT = (q: number): number => {
+  const o = WT_STANCE_RETURN_OVERSHOOT;
+  if (q < 0.7) return (1 + o) * easeInOutT(q / 0.7);
+  return 1 + o * (1 - easeInOutT((q - 0.7) / 0.3));
+};
+
+// ── 溜め斬りの踏み込み(社長裁定) ─────────────────────────────────────────
+
+/** 溜め斬りの踏み込みの距離(px)と長さ(ms)。 */
+export const WT_SLASH_STEP_PX = 30;
+export const WT_SLASH_STEP_MS = 120;
+/**
+ * 溜め斬りの踏み込みの器(プレイヤーの踏み込みの欄へ載せる)。向いている方へ WT_SLASH_STEP_PX を WT_SLASH_STEP_MS で、加速→減速(格闘のステップと同じ正弦の1山='step')。
+ * 動かすのは移動の経路(movePlayer=壁・木の刻み解決と行ける帯の clamp を通る)。向きが無い時は右。now=実時間。
+ */
+export const gunTechSlashStepPatch = (face: { x: number; y: number } | null | undefined, now: number): {
+  lungeVx: number; lungeVy: number; lungeUntil: number; lungeMs: number; lungeShape: 'step'; lungeHoldUntil: number;
+} => {
+  const fx = face?.x ?? 1, fy = face?.y ?? 0;
+  const l = Math.hypot(fx, fy);
+  const ux = l > 1e-6 ? fx / l : 1, uy = l > 1e-6 ? fy / l : 0;
+  const v = brawlerStepSpeed(WT_SLASH_STEP_PX, WT_SLASH_STEP_MS);
+  return { lungeVx: ux * v, lungeVy: uy * v, lungeUntil: now + WT_SLASH_STEP_MS, lungeMs: WT_SLASH_STEP_MS, lungeShape: 'step', lungeHoldUntil: 0 };
+};
+
+// ── 溜めの色と粒の寄り方(絵だけ・§1) ─────────────────────────────────────
+
+/** 溜めの光の色(系統ごと)。glow=外の光と粒・core=芯。 */
+export const gunTechChargeColors = (tech: WeaponTechniqueKey): { glow: number; core: number } => {
+  switch (tech) {
+    case 'charge-slash': return { glow: 0xe2e8f0, core: 0xf8fafc }; // 鋼の白
+    case 'curse-kill': return { glow: 0xe8b25a, core: 0xf6dcaa }; // 濁った琥珀
+    case 'fast-scan': return { glow: 0x9fd8d0, core: 0xdcf5f1 }; // スキャンの燐光
+    case 'headshot': return { glow: 0x7cc4ff, core: 0xdff1ff }; // 段階メーターと同じ青
+    default: return { glow: 0xffcf7a, core: 0xfff3d6 }; // 銃火
+  }
+};
+
+/**
+ * 粒の寄ってくる所の形(dx は向いている方が正)。溜め斬り=横一文字から寄る・高速スキャン=向いている方の扇から寄る。他は周り全体のまま。
+ */
+export const gunTechMoteOffset = (tech: WeaponTechniqueKey, dx: number, dy: number): { dx: number; dy: number } => {
+  if (tech === 'charge-slash') return { dx: dx * 1.5, dy: dy * 0.12 };
+  if (tech === 'fast-scan') {
+    const r = Math.hypot(dx, dy / 0.75);
+    const a = Math.sin(Math.atan2(dy / 0.75, dx)) * 0.55; // ±約31°の扇
+    return { dx: Math.cos(a) * r * 1.15, dy: Math.sin(a) * r * 0.75 };
+  }
+  return { dx, dy };
+};
+
+/**
+ * ヘッドショットの段階メーターの1区切りの見え方(絵だけ)。段を跨いだ瞬間に白く光り(100ms)・縦に跳ねる(1.0→1.6→1.0)。
+ * 3段目が溜まり切った後は脈打つ(α0.75〜1.0・周期350ms)。i=区切りの番号(0..2)・heldMs=押してからの長さ。
+ */
+export const headshotSegmentFx = (i: number, heldMs: number): { white: number; scaleY: number; alpha: number } => {
+  const crossMs = WT_HEADSHOT_STAGE_MS[i];
+  if (crossMs === undefined || heldMs < crossMs) return { white: 0, scaleY: 1, alpha: 1 };
+  const since = heldMs - crossMs;
+  const white = since < 100 ? 1 - since / 100 : 0;
+  // 跳ね: 70ms で減速しながら 1.6 へ・110ms で加減速しながら 1.0 へ。
+  let scaleY = 1;
+  if (since < 70) { const u = since / 70; scaleY = 1 + 0.6 * (1 - (1 - u) * (1 - u)); }
+  else if (since < 180) scaleY = 1 + 0.6 * (1 - easeInOutT((since - 70) / 110));
+  const last = i === WT_HEADSHOT_STAGE_MS.length - 1;
+  const alpha = last && since >= 180 ? 0.875 + 0.125 * Math.cos(((since - 180) / 350) * Math.PI * 2) : 1;
+  return { white, scaleY, alpha };
 };

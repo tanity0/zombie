@@ -31,14 +31,36 @@ const ScanBeatMeter: React.FC = () => {
   const collapseRef = React.useRef<HTMLDivElement>(null);
   const popRef = React.useRef<HTMLDivElement>(null);
   const preRef = React.useRef<HTMLDivElement>(null);
+  const glowRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (!owns) return;
     let raf = 0;
     let prevPhase = -1;
     let beatAt = -1e9;
+    // ★高速スキャンの間は燐光を 1.3 倍に明るく(加減速で寄せる)・終わる瞬間に1回だけ減光してから戻る。
+    let bright = 1;
+    let wasBoost = false;
+    let boostEndAt = -1e9;
+    let lastBright = '';
+    let lastT = performance.now();
     const loop = () => {
       const gt = useGameStore.getState().gameTime;
-      const bp = scanBeatPhaseWithBoost(gt, SCAN_BEAT_MS, gunTechScanBoost());
+      const boost = gunTechScanBoost();
+      const bp = scanBeatPhaseWithBoost(gt, SCAN_BEAT_MS, boost);
+      {
+        const tNow = performance.now();
+        const dt = Math.min(100, tNow - lastT);
+        lastT = tNow;
+        const boosting = !!boost && gt >= boost.at && gt < boost.until;
+        if (wasBoost && !boosting) boostEndAt = tNow;
+        wasBoost = boosting;
+        bright += ((boosting ? 1.3 : 1) - bright) * (1 - Math.exp(-dt / 90));
+        const se = tNow - boostEndAt;
+        // 減光: 90ms で 0.55 へ落ち、260ms で戻る(どちらも加減速)。
+        const dip = se < 90 ? 1 - (1 - se / 90) ** 2 : se < 350 ? 1 - (3 * ((se - 90) / 260) ** 2 - 2 * ((se - 90) / 260) ** 3) : 0;
+        const k = (bright * (1 - 0.45 * dip)).toFixed(2);
+        if (k !== lastBright && glowRef.current) { lastBright = k; glowRef.current.style.filter = k === '1.00' ? '' : `brightness(${k})`; }
+      }
       const ph = bp.phase;
       if (preRef.current) preRef.current.style.left = `${fillOf(1 - PRE_MS / bp.beatMs) * 100}%`;
       if (prevPhase >= 0 && ph < prevPhase) beatAt = performance.now(); // 拍を跨いだ
@@ -79,7 +101,7 @@ const ScanBeatMeter: React.FC = () => {
       style={{ bottom: 'max(calc(env(safe-area-inset-bottom) + 12px), 20px)', width: BAR_W, opacity: holding ? 1 : 0.42, transition: 'opacity 220ms ease-out' }}
       aria-hidden
     >
-      <div className="relative" style={{ height: 10 }}>
+      <div ref={glowRef} className="relative" style={{ height: 10 }}>
         {/* 地の線 */}
         <div className="absolute inset-x-0" style={{ top: 3, height: LINE_H, background: `rgba(${PHOSPHOR},0.16)` }} />
         {/* 拍の直前300msを示す目盛り(1本だけ) */}

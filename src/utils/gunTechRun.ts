@@ -5,7 +5,7 @@
 // ★溜めの状態はこのモジュールの中に持つ(毎フレーム store に書かない=CLAUDE.md React re-render discipline)。
 //   store に書くのは技を出した瞬間(弾・弾倉・再使用の時刻)だけ。描画(pixiScene)は getGunTechView() を読むだけ。
 // ★スローは出さない(STAY GOLD だけが例外=第2便)。慣性: 弾・爆発・押し返しは既存の物(加減速つき)を使う。
-import { playSfx } from '../audio/audioManager';
+import { playSfx, playSfxLayers } from '../audio/audioManager';
 import { useGameStore, isBrawlerMode, isMeleeOnlyMode, skillOutgoingDamageMult, skillBloodAwakenDamageMult } from '../store/gameStore';
 import type { Player, Projectile, Weapon } from '../types/game';
 import {
@@ -55,10 +55,15 @@ let releaseConsumedAt = -Infinity;
 /** 衛星弾の回っている数(newGunsTick が毎 step 書く)。 */
 let orbitCount = 0;
 let lastGameTime = -1;
+/** ヘッドショットの段を跨いだ音(この押下で鳴らした段)。 */
+let hsClick: { pressAt: number; stage: number } | null = null;
+/** 溜め斬りの体の振りの絵(実時間・描画だけ=store の振りの時刻は書かない=移動の硬直・向きの固定・スーパーアーマーは動かない)。 */
+let techSwingVisAt = 0;
 
 /** テスト・新しいランで片付ける。 */
 export const resetGunTechRun = (): void => {
   charge = null; stanceEnd = null; burst = null; scanBoost = null; scanBoostSeq = 0; curseRequested = false; releaseConsumedAt = -Infinity; orbitCount = 0; lastGameTime = -1;
+  hsClick = null; techSwingVisAt = 0;
 };
 
 // ── 読み口 ──
@@ -66,6 +71,12 @@ export const resetGunTechRun = (): void => {
 export const getGunTechView = (): { charge: GunTechCharge | null } => ({ charge });
 /** 溜めの構えの深さ(0..1・描画が体を沈める)。 */
 export const gunTechStanceSink = (now = Date.now()): number => gunTechStanceDepth(charge, stanceEnd, now);
+/**
+ * 描画が体を描く時に渡すプレイヤー(絵だけ): 溜め斬りの直後は、近接の振りの絵の時計(meleeSwingAt)をその瞬間に差し替えた写しを返す。
+ * store には書かない=判定・移動・振りの後の硬直・向きの固定は今のまま。振りの絵が終わった後・普通の振りの方が新しい時はそのまま返す。
+ */
+export const gunTechSwingVisPlayer = <T extends { meleeSwingAt: number }>(p: T, now = Date.now()): T =>
+  techSwingVisAt > (p.meleeSwingAt || 0) && now - techSwingVisAt >= 0 && now - techSwingVisAt < 600 ? { ...p, meleeSwingAt: techSwingVisAt } : p;
 /** 溜め中=オート射撃を止める(useGameLoop の構えている銃の経路と newGunsTick)。 */
 export const isGunTechHoldingFire = (now = Date.now()): boolean => gunTechHoldsFire(charge, now) || burst !== null; // 全弾発射の撃ち出しの間も止める(弾を取り合わない)
 /** 高速スキャンの間(newGunsTick が拍の番号に使う)。 */
@@ -177,6 +188,7 @@ export const tickGunTech = (gameTime: number, moveInput: boolean): void => {
     });
     setCharge(r.charge);
     if (r.ready) chargeReadyFx();
+    headshotStageClick();
   }
   if (burst) stepBurst(gameTime, moveInput);
 };
@@ -194,8 +206,20 @@ const chargeReadyFx = (): void => {
   const g = useGameStore.getState();
   const h = gunTechHandPoint(g.player);
   g.spawnGlow(h.x, h.y, GLOW_R_XS, 'rgba(255,214,120,', 140, true);
-  g.spawnRing(h.x, h.y, 2, 20, 'rgba(255,232,170,0.9)', 1.5, 170, true);
-  playSfx('anchor-plant', 0.5, undefined, 1.5);
+  // 溜まった合図: 手元から輪が大きく走る(減速しながら広がる)。体の加算の白(90ms)は描画が readyAt から出す。
+  g.spawnRing(h.x, h.y, 4, 54, 'rgba(255,232,170,0.9)', 2, 260, true);
+  playSfx('anchor-plant', 0.75, undefined, 1.5);
+};
+
+/** ヘッドショットの段を跨いだ瞬間の短いカチッ(サブウェポンのチャージ通知と同じ音を短く切る・3段目は音程を上げる)。 */
+const headshotStageClick = (): void => {
+  const c = charge;
+  if (!c || c.dead || c.tech !== 'headshot') return;
+  if (!hsClick || hsClick.pressAt !== c.pressAt) hsClick = { pressAt: c.pressAt, stage: 0 };
+  const st = headshotStage(Date.now() - c.pressAt);
+  if (st <= hsClick.stage) return;
+  hsClick.stage = st;
+  playSfx('reload', 0.55, 140, st >= 3 ? 1.35 : 1);
 };
 
 /** 熟練度・統計・スキルの合流点を通した「通常の1発分」(範囲の技の1体ごとの量)。散弾は1発の全部の粒。 */
@@ -233,11 +257,11 @@ const buildTechShots = (
 };
 
 /** 撃った絵と音(通常の射撃と同じ: 発射音・銃口の光・反動)。 */
-const shotFx = (gun: Weapon, p: Player, dir: { x: number; y: number }, big = false): void => {
+const shotFx = (gun: Weapon, p: Player, dir: { x: number; y: number }, big = false, glowR?: number): void => {
   const g = useGameStore.getState();
   const c = playerCenter(p);
   playSfx(gunFireSfxKey(gun.category, gun.key), big ? 1 : 0.9);
-  g.spawnGlow(c.x + dir.x * 18, c.y + dir.y * 18, big ? GLOW_R_S : 22, 'rgba(255,238,170,', big ? 160 : 90, true);
+  g.spawnGlow(c.x + dir.x * 18, c.y + dir.y * 18, glowR ?? (big ? GLOW_R_S : 22), 'rgba(255,238,170,', big ? 160 : 90, true);
   const rs = recoilSpecForWeapon(gun, big ? 1.8 : 1);
   g.triggerKick(rs.kickPx, rs.kickMs, -dir.x, -dir.y, rs.overshoot);
 };
@@ -277,13 +301,17 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
   const dir = aimDirection(p, aimable);
   switch (tech) {
     case 'headshot': {
-      const mult = headshotMult(headshotStage(heldMs));
+      const stage = headshotStage(heldMs);
+      const mult = headshotMult(stage);
       const shots = buildTechShots(gun, p, dir, gt, { damageMult: mult, passthrough: true, tag: 'hs' });
       spendOneRound(gun.id);
       shots.forEach(s => useGameStore.getState().addProjectile(s));
-      shotFx(gun, p, dir, true);
+      // 段で発射の絵を変える(絵だけ): 輪の大きさ・画面の揺れ・3段目だけ大きな光。
+      const sv = Math.max(1, Math.min(3, stage));
+      shotFx(gun, p, dir, true, sv >= 3 ? GLOW_R_S : 22);
       playSfx('headshot', 0.7);
-      useGameStore.getState().spawnRing(p.x + p.width / 2 + dir.x * 20, p.y + p.height / 2 + dir.y * 20, 4, 34, 'rgba(120,190,255,0.9)', 2, 220, true);
+      useGameStore.getState().spawnRing(p.x + p.width / 2 + dir.x * 20, p.y + p.height / 2 + dir.y * 20, 4, [34, 52, 76][sv - 1], 'rgba(120,190,255,0.9)', 2, 220, true);
+      if (sv >= 2) useGameStore.getState().triggerShake(sv >= 3 ? 220 : 120, undefined, -dir.x, -dir.y);
       return true;
     }
     case 'full-burst': {
@@ -314,15 +342,16 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
       const foot = { x: p.x + p.width / 2, y: p.y + p.height - 4 };
       const dmg = oneShotDamage(gun, p, gt);
       spendOneRound(gun.id);
-      shotFx(gun, p, { x: 0, y: 1 }, true);
+      shotFx(gun, p, { x: 0, y: 1 }, true, GLOW_R_XS); // 発射の光は小さく(足元の土煙が白く飛ばないように)
       // 足元の地面へ撃ち込む: 砂埃が外へ走り、輪が広がる(派手さの絵=判定より大きく)。
       g.spawnRing(foot.x, foot.y, 10, WT_GROUND_RADIUS_PX * 1.15, 'rgba(240,226,190,0.85)', 5, 420, true);
       g.spawnRing(foot.x, foot.y, 6, WT_GROUND_RADIUS_PX * 0.7, 'rgba(255,255,255,0.7)', 2, 260, true);
-      g.spawnExplosionFx(foot.x, foot.y, WT_GROUND_RADIUS_PX * 0.55);
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2 + 0.3;
-        g.spawnImageMark(foot.x + Math.cos(a) * 16, foot.y + Math.sin(a) * 8, 'fx/dust-puff', {
-          scale: 0.42, scaleY: 0.5, duration: 560, tint: 0x8a857e, alpha: 0.42, moveX: Math.cos(a) * 70, moveY: Math.sin(a) * 30,
+      // 爆発の絵は足元より少し下(体に被せない)・土の色に寄せる。大きさは今のまま。
+      g.spawnExplosionFx(foot.x, foot.y + 8, WT_GROUND_RADIUS_PX * 0.55, 0xc9a46a);
+      for (const d of groundShotDust()) {
+        g.spawnImageMark(foot.x + Math.cos(d.a) * 16, foot.y + Math.sin(d.a) * 8, 'fx/dust-puff', {
+          scale: d.scale, scaleY: d.scale * 1.2, duration: d.ms, tint: 0x8a857e, alpha: d.alpha,
+          moveX: Math.cos(d.a) * d.move, moveY: Math.sin(d.a) * d.move * 0.43,
           fadeFrom: 0.3, growFrom: 0.5, growPow: 2,
         });
       }
@@ -333,6 +362,7 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
     }
     case 'charge-slash': {
       spendOneRound(gun.id);
+      techSwingVisAt = Date.now(); // 体が振る(近接の振りの絵だけ)。踏み込みは store の gunTechChargeSlash が載せる
       const hit = useGameStore.getState().gunTechChargeSlash(c.gunKey);
       playSfx(hit ? 'slash-damage' : 'katana-dash', hit ? 1 : 0.7);
       if (hit) playSfx('heavy-impact', 0.5);
@@ -341,7 +371,12 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
     case 'quick-swap': {
       forceReload(gun.id, WT_QUICK_SWAP_RELOAD_MULT);
       const h = gunTechHandPoint(live());
-      useGameStore.getState().spawnRing(h.x, h.y, 4, 26, 'rgba(255,232,170,0.85)', 2, 220, true);
+      // 手元の輪を2重に(2つ目は少し遅れて大きく)。
+      useGameStore.getState().spawnRing(h.x, h.y, 4, 40, 'rgba(255,232,170,0.85)', 2, 220, true);
+      setTimeout(() => {
+        const h2 = gunTechHandPoint(live());
+        useGameStore.getState().spawnRing(h2.x, h2.y, 4, 56, 'rgba(255,232,170,0.7)', 2, 260, true);
+      }, 80);
       return true;
     }
     case 'curse-kill': {
@@ -390,13 +425,48 @@ export const gunTechImpactAt = (x: number, y: number, b: NonNullable<Projectile[
   g.gunTechBlast(x, y, b.radius, b.damage, b.gunKey, { lift: b.lift, pushMult: 0 });
 };
 
-/** 呪い殺す: 回っている弾の1つが爆ぜる(newGunsTick から・位置は弾の所)。 */
-export const gunTechCurseBurstAt = (x: number, y: number, damage: number, gunKey: string): void => {
+/** 固定の種の擬似乱数(絵の揺らぎだけ・毎回同じ並び)。 */
+const seeded = (seed: number): (() => number) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+/** 地面撃ちの砂埃(9個・前側=画面の下側を多め・角度±0.3rad・大きさ・尺・濃さ・走る距離を揺らす)。 */
+export const groundShotDust = (): { a: number; scale: number; ms: number; alpha: number; move: number }[] => {
+  const r = seeded(0x9e3779b1);
+  // 前側(下半分)6個・後ろ側(上半分)3個。
+  return [0.25, 0.75, 1.25, 1.75, 2.25, 2.85, 3.75, 4.7, 5.6].map(b => ({
+    a: b + (r() * 2 - 1) * 0.3,
+    scale: 0.35 + r() * 0.4,
+    ms: 420 + r() * 360,
+    alpha: 0.6 + r() * 0.2,
+    move: 50 + r() * 70,
+  }));
+};
+
+/** 呪い殺す: 回っている弾の1つが爆ぜる(newGunsTick から・位置は弾の所)。i=何個目(絵の大きさ・粒の数を弾ごとに揺らす・当たりの半径は同じ)。 */
+export const gunTechCurseBurstAt = (x: number, y: number, damage: number, gunKey: string, i = 0): void => {
   const g = useGameStore.getState();
-  g.spawnRing(x, y, 6, WT_CURSE_RADIUS_PX * 1.25, 'rgba(232,178,90,0.9)', 3, 340, true);
-  g.spawnBurst(x, y, '#e8b25a', 10);
-  g.spawnExplosionFx(x, y, WT_CURSE_RADIUS_PX);
+  const r = seeded(0x5bd1e995 + i * 977);
+  const k = 0.85 + r() * 0.3;
+  g.spawnRing(x, y, 6, WT_CURSE_RADIUS_PX * 1.25 * k, 'rgba(232,178,90,0.9)', 3, 340, true);
+  g.spawnBurst(x, y, '#e8b25a', 8 + Math.floor(r() * 7));
+  g.spawnExplosionFx(x, y, WT_CURSE_RADIUS_PX * k);
   g.gunTechBlast(x, y, WT_CURSE_RADIUS_PX, damage, gunKey, { lift: true, pushMult: WT_CURSE_PUSH_MULT });
+};
+
+/** 呪い殺すの爆ぜる音: 2〜3発を同時に重ねる(社長「一気に」=遅らせない・音程だけ少し変えて厚くする)。 */
+export const gunTechCurseBurstSfx = (n: number): void => {
+  const layers = n >= 3
+    ? [{ delayMs: 0, rate: 1, gain: 0.6 }, { delayMs: 0, rate: 0.88, gain: 0.45, maxMs: 500 }, { delayMs: 0, rate: 1.12, gain: 0.35, maxMs: 400 }]
+    : [{ delayMs: 0, rate: 1, gain: 0.62 }, { delayMs: 0, rate: 0.9, gain: 0.42, maxMs: 500 }];
+  playSfxLayers('bomb', layers);
 };
 
 /** テスト用: いまの溜め。 */

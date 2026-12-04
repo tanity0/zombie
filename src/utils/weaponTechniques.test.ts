@@ -197,6 +197,26 @@ describe('各技の数値(§2)', () => {
   });
 });
 
+describe('溜め斬りの踏み込み', () => {
+  it('向いている方へ30pxを120msで・加速→減速(正弦の1山)で進む', async () => {
+    const { gunTechSlashStepPatch, WT_SLASH_STEP_PX, WT_SLASH_STEP_MS } = await import('./weaponTechniques');
+    const { brawlerStepFactor } = await import('./brawler');
+    const pt = gunTechSlashStepPatch({ x: 0, y: -2 }, N0);
+    expect(pt.lungeShape).toBe('step');
+    expect(pt.lungeUntil - N0).toBe(WT_SLASH_STEP_MS);
+    expect(pt.lungeVx).toBeCloseTo(0, 6);
+    expect(pt.lungeVy).toBeLessThan(0);
+    // movePlayer と同じ形で積分すると 30px 進む(出だしと終わりは速さ0)。
+    let d = 0;
+    const steps = 1200;
+    for (let i = 0; i < steps; i++) d += Math.abs(pt.lungeVy) * brawlerStepFactor((i + 0.5) / steps) * (WT_SLASH_STEP_MS / 1000 / steps);
+    expect(d).toBeCloseTo(WT_SLASH_STEP_PX, 1);
+    expect(brawlerStepFactor(0)).toBe(0);
+    // 向きが無い時は右へ
+    expect(gunTechSlashStepPatch(null, N0).lungeVx).toBeGreaterThan(0);
+  });
+});
+
 describe('溜めの構え(絵だけ・抉り打ちと同じ沈み)', () => {
   it('0.15秒までは0・そこから加減速で1へ・消えたら戻る', async () => {
     const { brawlerGougeChargeSink, initialBrawlerState } = await import('./brawler');
@@ -208,8 +228,17 @@ describe('溜めの構え(絵だけ・抉り打ちと同じ沈み)', () => {
     expect(gunTechStanceDepth(c, null, N0 + 600)).toBe(1);
     const end = { at: N0 + 600, sink: 1 };
     expect(gunTechStanceDepth(null, end, N0 + 600)).toBe(1);
-    expect(gunTechStanceDepth(null, end, N0 + 670)).toBeGreaterThan(0);
-    expect(gunTechStanceDepth(null, end, N0 + 670)).toBeLessThan(1);
+    expect(gunTechStanceDepth(null, end, N0 + 630)).toBeGreaterThan(0);
+    expect(gunTechStanceDepth(null, end, N0 + 630)).toBeLessThan(1);
     expect(gunTechStanceDepth(null, end, N0 + 800)).toBe(0);
+  });
+  it('戻りは入りの55%の長さで、8%だけ行き過ぎてから0に落ち着く(入りは抉り打ちと同じのまま)', async () => {
+    const { BRAWLER_GOUGE_STANCE_EASE_MS } = await import('./brawler');
+    const end = { at: N0, sink: 1 };
+    const backMs = BRAWLER_GOUGE_STANCE_EASE_MS * 0.55;
+    let min = 1;
+    for (let t = 0; t <= backMs; t += 1) min = Math.min(min, gunTechStanceDepth(null, end, N0 + t));
+    expect(min).toBeCloseTo(-0.08, 2);
+    expect(gunTechStanceDepth(null, end, N0 + Math.ceil(backMs))).toBe(0);
   });
 });

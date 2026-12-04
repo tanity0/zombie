@@ -25,7 +25,7 @@ import {
   sniperGunMult, skillComboMasterMult, bossCritStopPatch, takeAirNumberMult,
 } from '../store/gameStore';
 import { isPvpIncapacitated } from './pvpPosture';
-import { isGunTechHoldingFire, gunTechScanBoost, consumeGunTechCurse, gunTechReleaseConsumed, noteGunTechOrbitCount, setGunTechLockedFn, gunTechCurseBurstAt } from './gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
+import { isGunTechHoldingFire, gunTechScanBoost, consumeGunTechCurse, gunTechReleaseConsumed, noteGunTechOrbitCount, setGunTechLockedFn, gunTechCurseBurstAt, gunTechCurseBurstSfx } from './gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
 import { scanBeatWithBoost } from './weaponTechniques';
 import { playerAutoFireAllowed } from './autoFireToggle';
 import { isHurtGunLocked } from './playerHurt';
@@ -415,8 +415,8 @@ const tickSatellite = (
       * skillOutgoingDamageMult(p) * skillBloodAwakenDamageMult(p) * masteryMultOf(p, SATELLITE_WEAPON_KEY)));
     orbit = emptySatelliteOrbit();
     satReleasePending = false;
-    for (const ps of cursePoses) gunTechCurseBurstAt(ps.x, ps.y, cdmg, SATELLITE_WEAPON_KEY);
-    playSfx('bomb', 0.7);
+    cursePoses.forEach((ps, i) => gunTechCurseBurstAt(ps.x, ps.y, cdmg, SATELLITE_WEAPON_KEY, i));
+    gunTechCurseBurstSfx(cursePoses.length); // 音は2〜3発を同時に重ねる(一気に)
   }
   noteGunTechOrbitCount(orbit.slots.length);
   // 持ち替えている間は増えない・放たない(指を離しても/クリックしても放たない)。持ち直してから一度動き、指を離した(クリックした)瞬間に放つ。

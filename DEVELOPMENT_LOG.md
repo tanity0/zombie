@@ -1,5 +1,11 @@
 # Development Log
 
+## v0.25.6110 — 武器の技 第1便: クリエイティブ監査の直し+社長裁定3件【2026-12-04 23:45 JST】
+- 監査12件+補足2件のうち見せ方の範囲を全部反映(opusサブ): 溜め斬りの振りの絵(描画の写しのみ・storeのmeleeSwingAtは書かない)と斬撃の十字/白飛び抑制(地面撃ちの爆発を土色・足元下・光XS)/砂埃9個の揺らぎ/溜まった合図の拡大/溜めの色を系統別/ヘッドショット段メーターの跳ね・音/発射の絵を段で変える/HUD枠の四隅+1周の光/ポップの区間別easing+カチッ/構えの傾ぎ6px・戻り55%+行き過ぎ8%/呪い殺すの弾ごとの揺らぎ/早替えの2重輪/高速スキャン中のメーター増光。
+- 社長裁定: ①溜め斬りに踏み込み30px(壁解決+clampRectToPlayableAreaを通す・純関数+test) ②待ち中はアイコンα0.4で下から濃くなる(rAFでmask直書き・React再描画なし) ③呪い殺すは一気に(音も同時)。
+- 検証: typecheck・lint 0エラー、関係テスト緑(サブ報告79件)。画で確認: 溜め斬りの振り+斬撃、地面撃ち、待ち中アイコンの下からの塗り(3秒時点で下3割)。地面撃ちの発射の瞬間はなお明るい(ヘッドレス1fpsで1コマ)→実機で見る。負荷2/10。監査はこの巡で(A)相当なし=止める。
+- 自己点検: 熟練度10の技の絵のみ=初心者ゾーン・緩の場面に影響なし。
+
 ## v0.25.6109 — 武器の技 第1便(共通の溜め・CD・HUD枠+9技)【2026-12-04 23:27 JST】
 - research/WEAPON_TECHNIQUES.md の第1便。opusサブ実装。新規: data/weaponTechniques.ts(17技の台帳・第1便9つ implemented)/ utils/weaponTechniques.ts / utils/gunTechRun.ts / components/GunTechReadyFrame.tsx(+test)。store・useGameLoop・pixiScene・newGunsFx・ScanBeatMeter・VirtualJoystick・pcPress・postureChip(技3行)ほか。
 - 裁定の反映: 強個体・ボスは浮かせず体勢値5%/衝撃弾は運ぶだけ+着弾の範囲1回/散弾は全粒/呪い殺すは素ダメ/溜めの沈み(抉り打ちと同式)/高速スキャン中はHUD拍と足元の弧も速拍。

@@ -130,7 +130,7 @@ import { kenkiLevelLook } from '../utils/kenkiLevel'; // 孫悟空のレベル�
 import * as BRW from '../utils/brawler'; // 格闘の絵(状態から描くだけ・判定は持たない)
 import { brawlerShakeAmpMul } from '../utils/brawlerFinishStop'; // 格闘の決め技の震えの幅(research/HITSTOP.md §7)
 import * as WTU from '../utils/weaponTechniques'; // 武器の技の溜めの光・段階メーター(状態から描くだけ)
-import { getGunTechView, gunTechStanceSink } from '../utils/gunTechRun';
+import { getGunTechView, gunTechStanceSink, gunTechSwingVisPlayer } from '../utils/gunTechRun';
 import { WT_GLOW_DELAY_MS } from '../data/weaponTechniques';
 import * as BRGO from '../utils/brawlerGouge'; // 抉り打ちの溜めの光(状態から描くだけ・research/BRAWLER.md §37)
 import { BRAWLER_WEAK_GUARD_ALPHA } from '../utils/brawlerGuard'; // 弱い構え(払えずに出た構え)の光の薄さ
@@ -24430,7 +24430,8 @@ export class PixiScene {
         this.playerFirstAidBagSetup = true;
       }
     }
-    this.drawPlayer(this.playerView, player, gameTime, now);
+    // ★武器の技の溜め斬り: 体が振る絵だけ(振りの絵の時計を写しで差し替える・store は書かない=判定・移動は今のまま)。
+    this.drawPlayer(this.playerView, gunTechSwingVisPlayer(player, now), gameTime, now);
     if (this.projFrame) this.playerView.projDrawnFrame = this.projFrameNo; // ?proj=1: 後掛けの対象(§3-5k 作る物1)
     // エンディング(仮組み・ENDING_SCENE.md 演出仕様v2 §2/§4「playerTextureNameの8コマ分岐に
     // 3コマ素材を通さない」): プレイヤー本体+武器/背負い物等の重ね絵を丸ごと非表示にし、
@@ -29969,9 +29970,9 @@ export class PixiScene {
     // ★武器の技の溜めの構え(research/WEAPON_TECHNIQUES.md §1・抉り打ちと同じ沈み=深さ・加減速は brawlerGougeChargeSink と同じ式・位置だけ・伸縮しない)。
     if (PLAYER_MOTION_FX && !pvpStunned && !brPose) {
       const gk = gunTechStanceSink(Date.now());
-      if (gk > 0.001) {
+      if (Math.abs(gk) > 0.001) { // 戻りの行き過ぎ(負)も描く
         actOffY += BRW.BRAWLER_GOUGE_STANCE_SINK_PX * gk * dsc;
-        actOffX += -2 * gk * dsc * ((p.lastDirection?.x ?? 1) < 0 ? -1 : 1);
+        actOffX += -6 * gk * dsc * ((p.lastDirection?.x ?? 1) < 0 ? -1 : 1);
       }
     }
     // ★空中の敵を近接で殴った時、プレイヤーの絵も宙へ浮かせて敵の高さを追う(社長指示2026-11-10・research/BRAWLER.md §18・クリエイティブ監査反映)。
@@ -49279,6 +49280,14 @@ export class PixiScene {
       burst.alpha = 1 - Math.max(0, (t - 0.5) / 0.5);
       burst.visible = burst.alpha > 0.01;
     } else burst.visible = false;
+    // 回し・濃さ(武器の技の溜め斬りの十字・描画だけ): 刃筋を x,y を中心に回す。左向きは回しも反転。子ごとに回す(入れ物の変形は ?proj=1 の写しが使う)。
+    if (e.rot !== undefined) {
+      const r = e.rot * sign, cr = Math.cos(r), sr = Math.sin(r);
+      const ox = streak.position.x - e.x, oy = streak.position.y - e.y;
+      streak.position.set(e.x + ox * cr - oy * sr, e.y + ox * sr + oy * cr);
+      streak.rotation = r;
+    } else streak.rotation = 0;
+    if (e.alphaMul !== undefined) { streak.alpha *= e.alphaMul; burst.alpha *= e.alphaMul; }
   }
 
   // トール/ミゲル/ウリ/ラフィの剣・刃攻撃共通: drawSlashSprite と同じピクセル素材(fx/slash-streak-*,
@@ -54466,14 +54475,36 @@ export class PixiScene {
   private gunTechCore: Sprite | null = null;
   private gunTechHalo: Sprite | null = null;
   private gunTechMotes: Sprite[] = [];
+  private gunTechBodyFlash: Sprite | null = null;
   private hideGunTechCharge(): void {
     if (this.gunTechCore) this.gunTechCore.visible = false;
     if (this.gunTechHalo) this.gunTechHalo.visible = false;
     for (const m of this.gunTechMotes) m.visible = false;
   }
+  /** 溜まった瞬間に体へ加算の白を1回(90ms・体の絵を加算で重ねる=乗算の tint は使わない)。 */
+  private drawGunTechBodyFlash(readyAt: number | undefined, now: number, body: Sprite): void {
+    const t = readyAt !== undefined ? now - readyAt : Infinity;
+    if (!(t >= 0 && t < 90) || !body.texture || !body.visible) { if (this.gunTechBodyFlash) this.gunTechBodyFlash.visible = false; return; }
+    if (!this.gunTechBodyFlash) { const sp = new Sprite(); sp.blendMode = 'add'; this.gunTechBodyFlash = sp; }
+    const f = this.gunTechBodyFlash;
+    const parent = body.parent;
+    if (parent && f.parent !== parent) parent.addChild(f);
+    if (parent && parent.getChildIndex(f) !== parent.getChildIndex(body) + 1) parent.setChildIndex(f, Math.min(parent.children.length - 1, parent.getChildIndex(body) + 1));
+    this.projTag(f, 'brawlerAura');
+    if (f.texture !== body.texture) f.texture = body.texture;
+    f.anchor.copyFrom(body.anchor);
+    f.position.copyFrom(body.position);
+    f.scale.copyFrom(body.scale);
+    f.rotation = body.rotation;
+    f.skew.copyFrom(body.skew);
+    const u = t / 90;
+    f.alpha = 0.85 * (1 - u) * (1 - u); // 減速しながら消える
+    f.visible = true;
+  }
   private drawGunTechCharge(p: Player, dsc: number, body: Sprite): void {
     const c = getGunTechView().charge;
     const now = Date.now();
+    this.drawGunTechBodyFlash(c && !c.dead ? c.readyAt : undefined, now, body);
     const gl = WTU.gunTechGlow(c, now);
     if (!c || gl.level <= 0.001) { this.hideGunTechCharge(); return; }
     if (!this.gunTechCore) { const sp = new Sprite(getSoftGlowTexture()); sp.anchor.set(0.5, 0.5); sp.blendMode = 'add'; this.gunTechCore = sp; }
@@ -54491,10 +54522,10 @@ export class PixiScene {
     const fy = body.position.y - Math.abs(body.height) * 0.55;
     const texH = Math.max(1, core.texture.height);
     const lv = gl.level;
-    // ヘッドショットは青(段階メーターと同じ色)・ほかは銃火の色。
-    const blue = c.tech === 'headshot';
-    const glowHex = blue ? 0x7cc4ff : 0xffcf7a;
-    const coreHex = blue ? 0xdff1ff : 0xfff3d6;
+    // 系統ごとの色(溜め斬り=鋼の白・呪い殺す=濁った琥珀・高速スキャン=燐光・ヘッドショット=青・ほか=銃火)。
+    const cc = WTU.gunTechChargeColors(c.tech);
+    const glowHex = cc.glow;
+    const coreHex = cc.core;
     const haloPx = (gl.ready ? 34 * lv : 84 - 50 * lv) * dsc;
     const corePx = (gl.ready ? 22 * lv : 5 + 17 * lv) * dsc;
     halo.scale.set(haloPx / texH);
@@ -54513,7 +54544,8 @@ export class PixiScene {
       const m = this.gunTechMotes[i];
       const mo = BRGO.brawlerGougeMote(i, el, gl.ready);
       if (!mo) { m.visible = false; continue; }
-      m.position.set(fx + mo.dx * dsc * face, fy + mo.dy * dsc);
+      const mv = WTU.gunTechMoteOffset(c.tech, mo.dx, mo.dy); // 溜め斬り=横一文字から・高速スキャン=扇の向きから寄る
+      m.position.set(fx + mv.dx * dsc * face, fy + mv.dy * dsc);
       m.scale.set((mo.size * dsc) / circTexH);
       m.alpha = mo.alpha;
       m.tint = glowHex;
@@ -55692,11 +55724,16 @@ export class PixiScene {
         const d = this.depthScale(fb.footY);
         const top = (rq ? rq.y - fb.boxH * rq.s - 10 : fb.footY - fb.boxH * d - 10) - 7;
         const n0 = projCmdCount(g);
+        const heldHs = now - htc.pressAt;
         for (let i = 0; i < 3; i++) {
           const sx = x + i * (seg + gap);
-          g.rect(sx, top, seg, h).fill({ color: 0x000000, alpha: BAR_BG_ALPHA });
+          // 段を跨いだ瞬間: その段が白く光り(100ms)・縦に跳ねる(1.0→1.6→1.0)。3段目は溜まり切ったら脈打つ。色は手元の光と同じ青。
+          const sf = WTU.headshotSegmentFx(i, heldHs);
+          const sh = h * sf.scaleY, st = top - (sh - h) / 2;
+          g.rect(sx, st, seg, sh).fill({ color: 0x000000, alpha: BAR_BG_ALPHA });
           const f = i < m.stage ? 1 : i === m.stage ? m.frac : 0;
-          if (f > 0) g.rect(sx, top, seg * f, h).fill({ color: i < m.stage ? 0x60a5fa : 0x93c5fd, alpha: i < m.stage ? 1 : 0.8 });
+          if (f > 0) g.rect(sx, st, seg * f, sh).fill({ color: i < m.stage ? 0x7cc4ff : 0xdff1ff, alpha: (i < m.stage ? 1 : 0.8) * sf.alpha });
+          if (sf.white > 0) g.rect(sx, st, seg, sh).fill({ color: 0xffffff, alpha: sf.white });
         }
         if (pf) projKeepFrom(g, n0);
       }

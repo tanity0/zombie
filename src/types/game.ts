@@ -3955,6 +3955,10 @@ export type VisualEffect =
       /** ★自分の振りの止め(ヒットストップ・描画だけ・utils/meleeHitstopTiming): 絵の時計(createdAt からの ms)を stopAt の所で stopMs だけ止める。寿命も stopMs だけ延びる。 */
       stopAt?: number;
       stopMs?: number;
+      /** 斬撃の絵の回し(ラジアン・x,y を中心に・描画だけ・刀でない斬撃だけ)。武器の技の溜め斬りの十字。 */
+      rot?: number;
+      /** 斬撃の絵の濃さの倍率(加算の白を抑える・描画だけ)。未指定=1。 */
+      alphaMul?: number;
     }
   | {
       // PACING_PUZZLE.md §5.23 M22 Group C3: 1スイング/1発で複数の敵に当たった時の

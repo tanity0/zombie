@@ -271,7 +271,7 @@ import { beginMasteryRun, withMastery, currentMasterySource, currentMasteryExecu
 import { gunMasteryKeyOfWeaponKey, isGrowingMasteryKey, MASTERY_GUN_KEYS, MASTERY_MAXED_GUNS, type MasteryKey } from '../data/mastery';
 import { WEAPON_SKILL_TABLE, WS_RELOAD_KICK_KB_SCALE, WS_RELOAD_SIGNAL_FRAC } from '../data/weaponSkills'; // 武器の熟練度スキル(research/WEAPON_SKILLS.md)
 import { WEAPON_TECHNIQUE_TABLE, WT_SLASH_MELEE_MULT, WT_SLASH_REACH_MULT, WT_SLASH_HITSTOP_MS, WT_SLASH_ZOOM_MAG, WT_SLASH_ZOOM_MS, WT_SLASH_ZOOM_HOLD_MS } from '../data/weaponTechniques'; // 武器の技(research/WEAPON_TECHNIQUES.md)
-import { weaponTechniquesForRun, weaponTechniquesAllUnlocked, gunTechBlastPlan } from '../utils/weaponTechniques';
+import { weaponTechniquesForRun, weaponTechniquesAllUnlocked, gunTechBlastPlan, gunTechSlashStepPatch } from '../utils/weaponTechniques';
 import { weaponSkillsForRun, weaponSkillsAllUnlocked, wsDamageMult, wsBlastRadiusMult, weaponSkillOf, ownsWeaponSkill, ownedGunsWithSkill, refundOneRound, wsReadShotReady, wsRevengeMult, wsBurnMs, wsSlowMs, wsBreedingMult, rescaleSummonHp, wsQuickDrawRounds, wsQuickDrawNextReadyAt } from '../utils/weaponSkills';
 import { isBotRun } from '../utils/botFlag';
 // §6.38 B4(クリーンアップ): 実効難易度倍率の式はbountyValue.ts(依存ゼロに近い葉。詳細はファイル冒頭の
@@ -13618,7 +13618,7 @@ interface GameState {
   spawnExplosionFx: (x: number, y: number, radius: number, tint?: number) => void;
   // noShadow(§24追加・既定false=挙動不変): trueで支配光(syncShadowsV9)への参加を断つ=見た目はそのまま。
   spawnGlow: (x: number, y: number, radius: number, color: string, duration?: number, noShadow?: boolean, lift?: number) => void; // lift=(x, y) が地面の点 (x, y+lift) から lift だけ持ち上がった点(体の高さの光・新方式の描画が持ち上げる)
-  spawnSlash: (x: number, y: number, color?: string, lengthScale?: number, faceOverride?: 1 | -1, katana?: KatanaSlashFx, down?: boolean) => void; // faceOverride=弧の向き(省略=プレイヤーの向き。進軍NPCの近接は振った向き)・down=切り下ろし(上下の反転・描画だけ)
+  spawnSlash: (x: number, y: number, color?: string, lengthScale?: number, faceOverride?: 1 | -1, katana?: KatanaSlashFx, down?: boolean, look?: { rot?: number; alphaMul?: number }) => void; // faceOverride=弧の向き(省略=プレイヤーの向き。進軍NPCの近接は振った向き)・down=切り下ろし(上下の反転・描画だけ)
   spawnFlash: (color: string, duration?: number) => void;
   // §5.23 M22 C3: 「N HITS」バナー(頭上・bitmap-text)+小フラッシュ。registerMultiHitから相乗りで呼ぶ。
   spawnMultiHitFx: (x: number, y: number, count: number, opts?: { label?: string; milestoneTier?: number; duration?: number }) => void;
@@ -15268,6 +15268,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     const reach = MELEE_RADIUS * WT_SLASH_REACH_MULT;
     const target = pickNearestTarget(pcx, pcy, st.enemies.filter(e => !isCorpse(e) && !isUntouchable(e) && !(isReaperFamily(e.type) && !isTerminalReaper(e))), gt, reach * reach);
     const face = p.lastDirection ?? { x: 1, y: 0 };
+    // 踏み込み(社長裁定): 向いている方へ前に出る(加速→減速)。動きは移動の経路(壁・木の解決と行ける帯の clamp)を通る。判定・当たる時刻は今のまま(押した位置で見る)。
+    set(state => ({ player: { ...state.player, ...gunTechSlashStepPatch(face, Date.now()) } }));
     if (!target) {
       // 空振り: 前へ斬撃の絵だけ(判定なし)。
       get().spawnSlash(pcx + face.x * 40, pcy + face.y * 40, 'rgba(226,232,240,0.95)');
@@ -15282,8 +15284,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       { chip: attackChip('gun-tech-charge-slash') },
     ));
     get().spawnDamageNumber(tcx, target.y, dmg, false, { enemyId: target.id });
-    get().spawnSlash(tcx, tcy, 'rgba(255,243,196,0.98)');
-    get().spawnSlash(tcx, tcy, 'rgba(226,232,240,0.9)');
+    // 斬撃の絵は ±30° ずらした十字・2本目は 50ms 遅らせる(絵だけ)。重ねた加算の白で相手の体が飛ばないよう濃さを抑える(大きさは今のまま)。
+    get().spawnSlash(tcx, tcy, 'rgba(255,243,196,0.98)', 1, undefined, undefined, false, { rot: -Math.PI / 6, alphaMul: 0.62 });
+    setTimeout(() => get().spawnSlash(tcx, tcy, 'rgba(226,232,240,0.9)', 1, undefined, undefined, false, { rot: Math.PI / 6, alphaMul: 0.55 }), 50);
     get().spawnMeleeBlood(tcx, tcy, target.width);
     if (!killed) get().knockbackEnemy(target.id, (tcx - pcx) / dl, (tcy - pcy) / dl, 2);
     else void import('../audio/audioManager').then(m => m.playEnemyDeath());
@@ -33300,7 +33303,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
   },
 
-  spawnSlash: (x, y, color = 'rgba(255,255,255,0.95)', lengthScale = 1, faceOverride, katana, down) => {
+  spawnSlash: (x, y, color = 'rgba(255,255,255,0.95)', lengthScale = 1, faceOverride, katana, down, look) => {
     { const q = crawlerFxAt(x, y); if (q) { x = q.x; y = q.y; } } // 変異塊の代理の中心→縁(LAB_CRAWLER §4)
     const now = Date.now();
     // 斬撃の向き=プレイヤーの向き(右=左下→右上 / 左=反転)。レンダラの facingLeft 判定と同じ規則。
@@ -33325,6 +33328,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         ...(down ? { down: true } : {}),
         ...(katana ? { katana: true, katanaMove: katana.move, ...(katana.flip ? { katanaFlip: true } : {}), ...(path ? { katanaPathDx: path.dx, katanaPathDy: path.dy } : {}) } : {}), // プレイヤーの刀=刀用の斬撃シート(描画だけ・判定なし)
         ...(katana?.stop ? { stopAt: katana.stop.at, stopMs: katana.stop.ms } : {}), // 自分の振りの止め(描画だけ)
+        ...(look?.rot !== undefined ? { rot: look.rot } : {}), // 絵の回し(描画だけ)
+        ...(look?.alphaMul !== undefined ? { alphaMul: look.alphaMul } : {}), // 絵の濃さ(描画だけ)
       }];
       if (next.length > 400) next.splice(0, next.length - 400);
       return { effects: next };
