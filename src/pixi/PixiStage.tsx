@@ -6,8 +6,8 @@ import { ensureTextures, loadSpriteGroups } from './pixiTextures';
 import { PixiScene, releaseAllBakedTextures } from './pixiScene';
 import { useGameStore } from '../store/gameStore';
 import { setAudioSuspended, playDistantSfx } from '../audio/audioManager';
-import { computeViewport } from '../utils/viewport';
-import { computeViewFrame, getViewFrameParams } from '../utils/viewFrame';
+import { viewLayoutFor } from '../utils/viewport';
+import { viewFrameFor, getViewFrameParams } from '../utils/viewFrame';
 import { ViewFrameOutside } from './viewFrameOutside';
 import { loadProgressBegin, loadProgressDone, loadProgressResetWindow, getLoadProgress, getLoadInFlight, trackLoad } from '../utils/loadProgress';
 import { preloadCorridorTextures, CORRIDOR_TEXTURE_NAMES } from './corridorLayer';
@@ -56,7 +56,7 @@ const PixiStage: React.FC<PixiStageProps> = ({ width, height, onContextLost }) =
   const appRef = useRef<Application | null>(null);
   const sceneRef = useRef<PixiScene | null>(null);
   const sizeRef = useRef({ width, height });
-  const vfOutsideRef = useRef<ViewFrameOutside | null>(null); // 試作 `?viewframe=1` の外側の暗幕(既定は作らない)
+  const vfOutsideRef = useRef<ViewFrameOutside | null>(null); // 窓の外側の暗幕(既定は作らない=`?vfdark=` の時だけ)
   sizeRef.current = { width, height };
   const tickerCallbackRef = useRef<(() => void) | null>(null);
   const pauseUnsubRef = useRef<(() => void) | null>(null);   // isPaused購読の解除(電池対策)
@@ -137,14 +137,16 @@ const PixiStage: React.FC<PixiStageProps> = ({ width, height, onContextLost }) =
       // 開閉・回転が素材ロード中に起きても、初回propsではなく最新の表示寸法を使う。
       const currentSize = sizeRef.current;
       app.renderer.resize(currentSize.width, currentSize.height);
-      const vp = computeViewport(currentSize.width, currentSize.height);
+      const vp = viewLayoutFor(currentSize.width, currentSize.height);
       app.stage.scale.set(vp.scale);
-      scene.resize(vp.logicalW, vp.logicalH);
+      scene.resize(vp.logicalW, vp.logicalH, vp.win);
       {
+        // 外側の暗幕は既定で暗くしない(dark=0・§9-1)=作らない。`?vfdark=` を付けた時だけ作る(試作のツマミ)。
         const vfp = getViewFrameParams();
-        if (vfp) {
+        const vf = viewFrameFor(currentSize.width, currentSize.height);
+        if (vfp && vf && vfp.dark > 0) {
           const o = new ViewFrameOutside(app.stage);
-          o.layout(computeViewFrame(currentSize.width, currentSize.height, vfp), vfp);
+          o.layout(vf, vfp);
           vfOutsideRef.current = o;
         }
       }
@@ -420,11 +422,13 @@ const PixiStage: React.FC<PixiStageProps> = ({ width, height, onContextLost }) =
     if (!app || !scene) return;
     app.renderer.resize(width, height);
     // 固定設計ビュー: 端末サイズが変わっても論理ビューは固定FOVに保つ(scale だけ追従)。
-    const vp = computeViewport(width, height);
+    // 窓は resize のたびに選び直す(縦↔横で別の窓・§9-5 の1)。
+    const vp = viewLayoutFor(width, height);
     app.stage.scale.set(vp.scale);
-    scene.resize(vp.logicalW, vp.logicalH);
+    scene.resize(vp.logicalW, vp.logicalH, vp.win);
     const vfp = getViewFrameParams();
-    if (vfp && vfOutsideRef.current) vfOutsideRef.current.layout(computeViewFrame(width, height, vfp), vfp);
+    const vf = viewFrameFor(width, height);
+    if (vfp && vf && vfOutsideRef.current) vfOutsideRef.current.layout(vf, vfp);
   }, [width, height]);
 
   // Suppress page scroll/zoom gestures over the canvas (mirrors GameCanvas).

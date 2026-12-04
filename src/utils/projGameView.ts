@@ -127,6 +127,13 @@ export interface ProjFrameBaseParams {
   farH: number;
   /** カメラの定位置の高さ(store の gameBounds.height=カメラと同じ高さ)。 */
   viewH: number;
+  /**
+   * research/VIEWPORT_FRAME.md §9-6 の1(投影の入力を2つに分ける): 遠近の形を決める下端(地面の帯の行の高さ = (shapeH − farH)/本数)。
+   * 省略=screenH(ゲーム側=窓・今の描画)。描画は「窓の下端の実画面Y」(winY+窓の高さ)を渡し、screenH は描く範囲(実画面)のまま。
+   */
+  shapeH?: number;
+  /** 窓の上端の実画面Y(描画だけ・省略=0)。基準行 ℓ_ref をその分ずらす(描画のカメラ=store のカメラ − winY の写しを打ち消す)。 */
+  viewY?: number;
   playerH: number;
   /** 主人公の足元の world Y(描く距離のフェードの基準・ケ12)。 */
   playerFootY: number;
@@ -156,11 +163,12 @@ export interface ProjFrameBaseParams {
  * 枠ごとに別の表を持つこと・ケ8)。返り値の input には wg と揺れを入れない(呼び手が上書きする)。
  */
 export const projFrameBase = (prev: ProjTable | null, p: ProjFrameBaseParams): { table: ProjTable; input: ProjFrameInput } => {
-  const band = computeGroundBandLayout(p.farH, p.screenH, p.overscan);
+  const band = computeGroundBandLayout(p.farH, p.shapeH ?? p.screenH, p.overscan);
   const camZ = p.zref === 2 ? p.camZoom : 1;
   const df = p.downFracAt ?? ((z: number) => zoomCameraDownFrac(p.camDown, z));
-  const lRef1 = projRefLocalY(p.viewH, df(1), p.playerH, p.farH);
-  let lRef = p.zref === 2 ? projRefLocalY(p.viewH, df(camZ), p.playerH, p.farH) : lRef1;
+  const vy = p.viewY ?? 0;
+  const lRef1 = projRefLocalY(p.viewH, df(1), p.playerH, p.farH) + vy;
+  let lRef = p.zref === 2 ? projRefLocalY(p.viewH, df(camZ), p.playerH, p.farH) + vy : lRef1;
   let wRef = p.camY + p.farH + lRef;
   if (p.att) {
     const a = projAttentionRef(wRef, p.att.y, p.att.env, p.camY, p.farH);
@@ -623,9 +631,9 @@ export const projSeenPlayer = (x: number, y: number, marginPx: number, legacy: b
 };
 
 /** 箱(当たり判定の箱)が完全にゲームの画面の外か(V73 の分身・足元を地面の点として箱を投影)。gv が無い時は legacy。 */
-export const projBoxFullyOffPlayer = (b: { x: number; y: number; width: number; height: number }, legacy: boolean): boolean => {
+export const projBoxFullyOffPlayer = (b: { x: number; y: number; width: number; height: number }, legacy: boolean, marginPx = 0): boolean => {
   const gv = projViewPlayer();
-  return gv ? !projGameBoxOnScreen(gv, b.x + b.width / 2, b.y + b.height, b.width, b.height, 0) : legacy;
+  return gv ? !projGameBoxOnScreen(gv, b.x + b.width / 2, b.y + b.height, b.width, b.height, marginPx) : legacy;
 };
 
 /** V51(追い上げの湧きの「画面内の数」): 箱(当たり判定の箱)を足元から投影してゲームの画面(store のカメラ)に掛かる数。 */

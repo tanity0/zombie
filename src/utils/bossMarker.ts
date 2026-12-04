@@ -100,6 +100,8 @@ export const isEngagedBoss = (e: Pick<Enemy, 'bossState' | 'lastHit'>, now: numb
 export interface MarkBox {
   w: number; h: number;
   marginX: number; marginTop: number; marginBottom: number;
+  /** 箱の左上(画面座標・省略=0)。ボスの方向マークは遊べる窓の箱(research/VIEWPORT_FRAME.md §9-6 の6)。 */
+  x0?: number; y0?: number;
 }
 
 export interface BossMark {
@@ -131,11 +133,12 @@ export const projectToEdge = (
   angle: number, cx: number, cy: number, box: MarkBox,
 ): { x: number; y: number } | null => {
   const dx = Math.cos(angle), dy = Math.sin(angle);
+  const x0 = box.x0 ?? 0, y0 = box.y0 ?? 0;
   let t = Infinity;
-  if (dx > 1e-4) t = Math.min(t, (box.w - box.marginX - cx) / dx);
-  else if (dx < -1e-4) t = Math.min(t, (box.marginX - cx) / dx);
-  if (dy > 1e-4) t = Math.min(t, (box.h - box.marginBottom - cy) / dy);
-  else if (dy < -1e-4) t = Math.min(t, (box.marginTop - cy) / dy);
+  if (dx > 1e-4) t = Math.min(t, (x0 + box.w - box.marginX - cx) / dx);
+  else if (dx < -1e-4) t = Math.min(t, (x0 + box.marginX - cx) / dx);
+  if (dy > 1e-4) t = Math.min(t, (y0 + box.h - box.marginBottom - cy) / dy);
+  else if (dy < -1e-4) t = Math.min(t, (y0 + box.marginTop - cy) / dy);
   if (!Number.isFinite(t) || t < 0) return null;
   return { x: cx + dx * t, y: cy + dy * t };
 };
@@ -175,7 +178,8 @@ export const bossMarkFor = (args: {
   // ズーム倍率は掛けない=引き/寄りで数字が動かない(調整の基準がぶれない)。
   const distPx = Math.round(Math.hypot(bcx - playerCenter.x, bcy - playerCenter.y));
   const angle = Math.atan2(ty - center.y, tx - center.x);
-  if (!hidden && tx >= 0 && tx <= box.w && ty >= 0 && ty <= box.h) {
+  const bx0 = box.x0 ?? 0, by0 = box.y0 ?? 0;
+  if (!hidden && tx >= bx0 && tx <= bx0 + box.w && ty >= by0 && ty <= by0 + box.h) {
     const headY = toScreen ? toScreen(bcx, boss.y + boss.height, boss.height).y : view.originY + boss.y * z;
     return { x: tx, y: headY, angle, offscreen: false, distPx };
   }

@@ -1,5 +1,14 @@
 # Development Log
 
+## v0.25.6088 — 見える範囲の固定: 段階2+本採用(既定で ON)【2026-12-04 15:50 JST】
+- research/VIEWPORT_FRAME.md §9(9-5・9-6 が正)の実装をサブエージェント(opus・worktree)が行い取り込み。社長「横持OK」=横長の湧く距離は「実画面が窓より広い分だけ足す」(1280×720 は今と同じ 342)。
+- 中身: 既定で ON(`?viewframe=0` で今の式)/窓は resize ごとに選び直す(縦 405・短い画面は帯187で今の SE と同じ・縦長は窓を上下の真ん中・横 960×540)/gameBounds=窓・store に viewW/viewH/winX/winY/描画のカメラ=store のカメラ−(winX,winY)(pixiScene の store 読み 154か所を rsGet へ)/投影の入力を形=窓・描く範囲=実画面に分ける/湧き・回収・外から入る物は実画面の外(viewWindow.ts の純関数)/画面→世界の換算の規則1本(viewTransform)。振り分け表はサブエージェントの報告どおり(窓=カメラ・構図・画面内判定・帯・地平線フェード・矢などの上端・ボスの方向マーク/実画面=湧き・回収・作る範囲・湧きフェード・手前フェード・描く範囲)。
+- 判断(サブエージェントが決め、社長が確認した/設計チャットが受けた): ①横長の固定寸法の枝は広い分を足す(社長OK) ②帯の高さは窓の高さから今の式=試作の ?vfband は帯に効かなくなった ③消す・回収する側の投影の判定は窓の縁に max(winX,winY) を足す(少し安全側) ④矢・投げ物・剣雨の上端は窓 ⑤弾薬の空輸・死神の矢印の距離・練習の上から出す距離は窓のまま(バランス)。
+- 検証: typecheck・lint(エラー0)・循環import(新規なし)・viewFrame/viewWindow/viewport/viewTransform/bossMarker 85件(サブエージェントの全体実行は 13651件通過・既知の projFxGuard syncM0Finale のみ失敗)。画: 6機種×ステージ1/4/4+zoomlock=0.4(崩れなし・帯と地面の隙間なし。1280×720/951×537 の zoomlock=0.4 の暗い横帯は ?viewframe=0 でも出る既存=§8 の遠景の範囲)。phone-guard/pc-guard: 基準=この変更を外した版で撮り直し → 差は開発用の表示の行数・タイトル背景の動き・地図のボスの顔の出るタイミングだけ(撮影時刻の差)、キャラの大きさの比は全端末合格。
+- 積み残し: 正方形に近い端末で screenW>screenH の向き判定が残る所(corridorW・研究所の窓の幅)/旧 Canvas2D は未対応(保守対象外)/洋館・研究所の縦長の画は未撮影/ほぼ正方形の端末でプレイ中に窓が跳ぶ件(§9-6 の9)。
+- 自己点検: 初心者ゾーン・緩の場面の仕組みには触れない(物差しを窓に揃えるだけ・湧き方の比率は不変)。
+- 変更: src/components/Game.tsx / src/hooks/useGameLoop.ts / src/pixi/PixiStage.tsx / src/pixi/pixiScene.ts / src/store/gameStore.ts / src/utils/bossMarker.ts / src/utils/corridorFloorMap.ts / src/utils/directorTick.ts / src/utils/enemyUtils.ts / src/utils/projGameView.ts / src/utils/viewFrame.ts(+test) / src/utils/viewTransform.ts / src/utils/viewport.ts / src/utils/viewWindow.ts(新+test) / package.json / changelog.ts
+
 ## v0.25.6087 — リザルトの死因: 宿敵化の隣に命名した名前【2026-12-04 15:13 JST】
 - 社長「リザルトの宿敵化について、死因のところ、宿敵化の文字の隣空いてると思うので命名した名前を表示」→ GameOverScreen の KillerLine で「→ 宿敵化」の後に namedFoePromotion.name を出す(この死で宿敵が決まった時だけ・既存の表示の規則は不変)。
 - 確認: typecheck・lint・画(430×932・死因「ビルダー → 宿敵化 Achilles」)。

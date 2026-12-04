@@ -448,6 +448,7 @@ import { isPracticeRun, isNoProgressRun, practiceBossType, GUARDIAN_PHANTOM_LABE
 import { isDpsSimRun, dpsSimBlocks, dpsSimHooks, getDpsSimInjection, dpsSimCrit, dpsSimComboFixed } from '../utils/dpsSimFlag'; // DPSシミュレーションモード(依存ゼロの葉・research/DPS_SIM_PLAN.md)
 import { practiceDryAmmoTypes, practiceAmmoTypesToDrop, pickPracticeAmmoSpot, PRACTICE_AMMO_PICKUP_SIZE, PRACTICE_AMMO_EDGE_INSET_X_FRAC, PRACTICE_AMMO_BOTTOM_PAD_PX } from '../utils/practiceAmmoResupply';
 import { renderedViewRect } from '../utils/spawnRefill';
+import { growHalfToRealScreen } from '../utils/viewWindow'; // research/VIEWPORT_FRAME.md §9: 回収は実画面の外から
 import { phantomDisplayLabel } from '../utils/phantomIdentity'; // SAME_ARENA O-5: 幻影の表示名はその回の人格 // BOSS_MAKER.md §20-7-c / research/GHOST_BOSS.md
 // research/GHOST_BOSS.md v6: 幻影が受ける打撃の関所(被弾無敵+パリィ)。**7系統の全てがここを通る**。
 import { phantomHitGate, playerIframeApplies, type PhantomDamageSource, type PhantomHitGateResult } from '../utils/phantomGate';
@@ -12511,7 +12512,16 @@ interface GameState {
   // PC(マウス)照準。キャンバス左上基準のスクリーン座標(CSS px)。ワールド座標は camera を足して算出する
   // (毎フレーム camera が動くので、スクリーン座標で保持し movePlayer 側でワールドへ変換する)。null=未使用(タッチ)。
   mouseAim: { x: number; y: number } | null;
+  /** 遊べる窓の大きさ(research/VIEWPORT_FRAME.md §9・★物差し①)。湧きの辺の重み・照準・「画面内」・カメラの先読みはこれで測る。 */
   gameBounds: GameBounds;
+  /**
+   * 実画面の論理寸法と、実画面の中の窓の左上(★物差し②・§9-5 の3)。湧き・回収・描く物を並べる範囲はこれで測る。
+   * 書くのは Game.tsx の updateSize(gameBounds と同じ1回の set)。未設定(テスト・ボット)は gameBounds と同じ・winX/winY=0(=今の経路)。
+   */
+  viewW: number;
+  viewH: number;
+  winX: number;
+  winY: number;
   gameStats: GameStats;
   characterClass: CharacterClass;
   effects: VisualEffect[];
@@ -13419,7 +13429,8 @@ interface GameState {
   advanceByakko: () => void;
   /** nowMs を渡すと「拍(atMs)が来たものだけ」先頭から返す(ジャスト吸着)。省略=全部(?beat=0 の従来経路)。 */
   drainRhythmPending: (nowMs?: number) => RhythmPending[];
-  setGameBounds: (bounds: GameBounds) => void;
+  /** view 省略時は実画面=窓(viewW/viewH=bounds・winX/winY=0)。 */
+  setGameBounds: (bounds: GameBounds, view?: { viewW: number; viewH: number; winX: number; winY: number }) => void;
   updateGameStats: (stats: Partial<GameStats>) => void;
   resetGame: (characterClass: string) => void;
   setCameraPosition: (x: number, y: number) => void;
@@ -14150,6 +14161,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   touchActive: false,
   mouseAim: null,
   gameBounds: { width: 800, height: 600 },
+  viewW: 800,
+  viewH: 600,
+  winX: 0,
+  winY: 0,
   gameStats: {
     timeAlive: 0,
     enemiesKilled: 0,
@@ -14738,7 +14753,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           // ?proj=1 段階6(★#40=B・V4): マウスの照準の時だけ、描かれた頭の画面点とカーソルの画面点の距離(半径 PHILL_SNAP_RADIUS 表示px=
           // 画面では ×ズーム)で測る。枠は入力の層が置いたスカラー値から store 自身の表で組み直す。タッチ・キーボードは今のまま(world の距離)。
           const msnap = PROJ_GAME_SNAP && mouseWorld ? state.mouseSnap : null;
-          const mf = msnap ? projAimFrameFrom(msnap.frame, state.camera.x, state.camera.y) : null; // カメラは今の値(マウスを止めて歩いてもずれない・A1)
+          const mf = msnap ? projAimFrameFrom(msnap.frame, state.camera.x - (state.winX ?? 0), state.camera.y - (state.winY ?? 0)) : null; // 写しの枠は描画のカメラ(store − 窓の位置・VIEWPORT_FRAME §9-5 の2) // カメラは今の値(マウスを止めて歩いてもずれない・A1)
           if (msnap && mf) { const rr = PHILL_SNAP_RADIUS * (mf.wgScale || 1); bestD2 = rr * rr; }
           const labAimGv = projLabViewCam(); // ?proj=1 研究所: 投影の画面に描かれていない敵には吸い付かない(屋外・?proj=0 は null=今のまま)
           for (const e of state.enemies) {
@@ -22823,6 +22838,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             const rr = projGameRecycleRect(state.gameBounds.width, state.gameBounds.height, pcx, pcy, OFFSCREEN_RECYCLE_MARGIN);
             recycleHalfW = (rr.right - rr.left) / 2; recycleHalfH = (rr.bottom - rr.top) / 2;
           }
+          // 回収の境界は実画面の外から(directorTick と同じ1本・research/VIEWPORT_FRAME.md §9-5 ①)。窓=画面なら今と同じ。
+          ({ halfW: recycleHalfW, halfH: recycleHalfH } = growHalfToRealScreen(recycleHalfW, recycleHalfH, state, recycleZoomOverscan));
           const bufferX = enemy.width;  // 境界ぎりぎりではなく内側へ余裕を持って着地させる
           const bufferY = enemy.height;
           const kbCenterX = kb.x + enemy.width / 2;
@@ -27467,7 +27484,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       // (CLAUDE.mdズーム掟のマージン基準に合わせる。弾数は有限で回転も速いため負荷影響は僅少)。
       // ?proj=1 段階6(★#37・V78・ウ): 横長は基準のスマホの値(878/0.4)の固定。消えた弾が画面の中だったら残像を積む(イ)。
       const projBulletOn = PROJ_GAME_RECYCLE && !state.indoorMode && getProjGameView() !== null;
-      const cullRadius = projBulletOn ? projBulletCullRadius(gameBounds.width, gameBounds.height) : Math.max(gameBounds.width, gameBounds.height) / ZOOM_MIN_ABS;
+      // 実画面が窓より広い分を足す(消える瞬間を外側にも見せない・research/VIEWPORT_FRAME.md §9-5 ①。窓=画面なら今と同じ)。
+      const cullRadius = (projBulletOn ? projBulletCullRadius(gameBounds.width, gameBounds.height) : Math.max(gameBounds.width, gameBounds.height) / ZOOM_MIN_ABS)
+        + Math.max(state.winX ?? 0, state.winY ?? 0) / ZOOM_MIN_ABS;
       const playerCX = player.x + player.width / 2;
       const playerCY = player.y + player.height / 2;
       const indoor = state.indoorMode;
@@ -30636,9 +30655,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     const dtMs = deltaTime * 1000;
     const now = state.gameTime;
     // 兵士: 状態機械を1歩進め、左画面外(ズーム外周+マージン)へ抜けたら右から再投入(§9・監査B-1)。
-    const overscanHalfW = PROJ_GAME_RECYCLE && getProjGameView() !== null // ?proj=1 段階6(★#37・V76・ウ): 横長は幅の項を基準のスマホの縦に(残像なし=ケ16)
+    const overscanHalfW0 = PROJ_GAME_RECYCLE && getProjGameView() !== null // ?proj=1 段階6(★#37・V76・ウ): 横長は幅の項を基準のスマホの縦に(残像なし=ケ16)
       ? projEndingReentryHalfW(state.gameBounds.width, state.gameBounds.height, ENDING_SOLDIER_REENTRY_MARGIN_PX)
       : (state.gameBounds.width / 2) / ZOOM_MIN_ABS + ENDING_SOLDIER_REENTRY_MARGIN_PX;
+    const overscanHalfW = growHalfToRealScreen(overscanHalfW0, 0, state, 1 / ZOOM_MIN_ABS).halfW; // 実画面の外で入れ直す(§9-5 ①)
     const leftBoundX = state.player.x - overscanHalfW;
     const rightEdgeX = state.player.x + overscanHalfW;
     const shots: { x: number; y: number }[] = [];
@@ -31063,8 +31083,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     return due;
   },
 
-  setGameBounds: (bounds) => {
-    set({ gameBounds: bounds });
+  setGameBounds: (bounds, view) => {
+    set(view
+      ? { gameBounds: bounds, viewW: view.viewW, viewH: view.viewH, winX: view.winX, winY: view.winY }
+      : { gameBounds: bounds, viewW: bounds.width, viewH: bounds.height, winX: 0, winY: 0 });
   },
 
   updateGameStats: (stats) => {

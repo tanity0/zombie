@@ -47,7 +47,7 @@ import MouseControls from './MouseControls';
 import BenchmarkOverlay, { type BenchmarkResult } from './BenchmarkOverlay';
 import { useGameLoop, PLAYER_DEATH_TO_RESULT_MS } from '../hooks/useGameLoop';
 import { useGameControls } from '../hooks/useGameControls';
-import { computeViewport } from '../utils/viewport';
+import { viewLayoutFor } from '../utils/viewport';
 import { playSfx } from '../audio/audioManager';
 import { getSelectedStageId } from '../data/progress';
 
@@ -151,8 +151,10 @@ const Game: React.FC<GameProps> = ({
       if (width <= 0 || height <= 0) return;
       setWindowSize({ width, height });                 // 端末px(レンダラ/PixiStage 用)
       // 画面外判定(スポーン/カリング/画面端マーカー)は固定ビューの論理寸法で統一=機種で挙動が変わらない。
-      const vp = computeViewport(width, height);
-      setGameBounds({ width: vp.logicalW, height: vp.logicalH });
+      // research/VIEWPORT_FRAME.md §9: 遊びの範囲(gameBounds)=窓の大きさ。実画面の論理寸法と窓の位置も同じ1回の set で置く
+      // (窓は resize のたびに選び直す・`?viewframe=0` は窓=論理画面全体=今のまま)。
+      const vl = viewLayoutFor(width, height);
+      setGameBounds({ width: vl.win.w, height: vl.win.h }, { viewW: vl.logicalW, viewH: vl.logicalH, winX: vl.win.x, winY: vl.win.y });
     };
     
     updateSize();

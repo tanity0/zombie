@@ -39,6 +39,10 @@ export interface CorridorFloorFrameInput {
   screenH: number;
   /** カメラの定位置の高さ(store の gameBounds.height)。基準行と物のフェードの線はこれで出す。 */
   viewH: number;
+  /** research/VIEWPORT_FRAME.md §9-6: 床の形を組む高さ(省略=screenH)。描画は窓の高さを渡す。 */
+  shapeH?: number;
+  /** 窓の上端の実画面Y(描画だけ・省略=0)。描画のカメラ(store − winY)を打ち消して消失点・基準行・物のフェードの線を窓の位置へ置く。 */
+  viewY?: number;
   /** 通路の幅(corridorW: 縦持ち=画面幅・PC の横長=スマホ相当の 405)。 */
   corridorW: number;
   playerH: number;
@@ -76,9 +80,11 @@ export const corridorFloorConsts = (screenH: number, cfg: CorridorConfig = CORRI
 
 /** 洋館の枠を組む(§3-10c の 1〜9)。`makeProjFrame` を通らない。 */
 export const corridorFloorFrame = (i: CorridorFloorFrameInput): ProjFrame => {
-  const c = corridorFloorConsts(i.screenH);
+  const c0 = corridorFloorConsts(i.shapeH ?? i.screenH);
+  const vy = i.viewY ?? 0;
+  const c = vy !== 0 ? { ...c0, hY: c0.hY + vy } : c0;
   // 2. 基準点と基準行(★#45=A): W_ref = camera.y + H·(0.5 + zoomCameraDownFrac(0.16, camZ)) + playerH/2
-  let wRef = i.camY + i.viewH * (0.5 + zoomCameraDownFrac(i.camDown, i.camZ)) + i.playerH / 2;
+  let wRef = i.camY + vy + i.viewH * (0.5 + zoomCameraDownFrac(i.camDown, i.camZ)) + i.playerH / 2;
   if (i.att) {
     const env = Math.max(0, Math.min(1, i.att.env));
     wRef += (i.att.y - wRef) * env;
@@ -102,7 +108,7 @@ export const corridorFloorFrame = (i: CorridorFloorFrameInput): ProjFrame => {
     wRef, lRef: yRef - c.hY, tStd: NaN,
     wgScale: i.wgScale ?? 1, wgX: i.wgX ?? 0, wgY: i.wgY ?? 0, shakeX: i.shakeX ?? 0, shakeY: i.shakeY ?? 0,
     // 7. 物のフェード: world の今の線(camera.y + 0.14H)から幅 80 で消える(なめらか)。
-    farRefY: i.camY + i.viewH * i.fadeTopFrac + fadePx, farStart: 0, farEnd: fadePx,
+    farRefY: i.camY + vy + i.viewH * i.fadeTopFrac + fadePx, farStart: 0, farEnd: fadePx,
     kind: 'corridor', m7, noHorizonFade: true,
     cxw: 0, // 4. 消失点の列は world x=0(通路の中心)
     gRef: NaN, syRef: NaN, convRef: NaN, convStd: NaN, syStd: NaN,

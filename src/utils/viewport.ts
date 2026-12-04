@@ -14,7 +14,7 @@
 
 // 必ず見える 9:16 コア(ワールドpx・縦持ち)。CORE_W は中位スマホのCSS幅(~390-430)に近い値=旧来の1:1の見え方を
 // ほぼ維持(scale≈1)。社長が実機で微調整可。
-import { computeViewFrame, getViewFrameParams } from './viewFrame';
+import { viewFrameFor, farBandOfScreenH, type Rect } from './viewFrame';
 
 export const VIEW_CORE_W = 405;
 export const VIEW_CORE_H = 720;
@@ -38,13 +38,14 @@ export interface Viewport {
 
 // 実デバイス解像度(CSS px)から、固定ビューの scale と論理寸法を算出する。
 export const computeViewport = (realW: number, realH: number): Viewport => {
-  // 試作(research/VIEWPORT_FRAME.md 段階1): `?viewframe=1` の時だけ「固定の窓がはみ出さない方」の倍率へ差し替える。
-  // ツマミが無い時(既定)はこの分岐に入らず、下の今の式のまま(1バイトも変わらない)。
-  const vf = getViewFrameParams();
-  if (vf) {
-    const f = computeViewFrame(realW, realH, vf);
-    return { scale: f.scale, logicalW: f.logicalW, logicalH: f.logicalH };
-  }
+  // research/VIEWPORT_FRAME.md §9(既定 ON): 「固定の窓がはみ出さない方」の倍率。`?viewframe=0` の時だけ下の今の式。
+  const f = viewFrameFor(realW, realH);
+  if (f) return { scale: f.scale, logicalW: f.logicalW, logicalH: f.logicalH };
+  return computeViewportLegacy(realW, realH);
+};
+
+/** 今の式(`?viewframe=0`・窓より前の固定FOV)。並べ比べのテストと逃げ道が使う。 */
+export const computeViewportLegacy = (realW: number, realH: number): Viewport => {
   const w = Math.max(1, realW);
   const h = Math.max(1, realH);
   if (w >= h) {
@@ -64,6 +65,22 @@ export const computeViewport = (realW: number, realH: number): Viewport => {
   // 極端アスペクトのみ sCap が勝ち、伸ばし軸を頭打ちにする(その分コアの反対軸が僅かに減るが黒帯は出さない)。
   const scale = Math.max(sContain, sCap);
   return { scale, logicalW: w / scale, logicalH: h / scale };
+};
+
+/** 画面の構成(論理画面・遊べる窓・窓の中の遠景の帯)。今の式(`?viewframe=0`)は窓=論理画面全体・帯は今の屋外の式。 */
+export interface ViewLayout extends Viewport {
+  /** 遊べる窓(論理画面の中の矩形)= store の gameBounds(幅×高さ)と winX/winY。 */
+  win: Rect;
+  /** 窓の中の遠景の帯の高さ(spawnRefill.farBackdropHeightFor(win.h) と同じ値)。 */
+  bandH: number;
+}
+
+/** 実画面(CSS px)→ 画面の構成。Game(gameBounds)・PixiStage(描画)・入力が同じこの1本を引く(§9-5 の1)。 */
+export const viewLayoutFor = (realW: number, realH: number): ViewLayout => {
+  const f = viewFrameFor(realW, realH);
+  if (f) return { scale: f.scale, logicalW: f.logicalW, logicalH: f.logicalH, win: f.win, bandH: f.bandH };
+  const v = computeViewportLegacy(realW, realH);
+  return { ...v, win: { x: 0, y: 0, w: v.logicalW, h: v.logicalH }, bandH: farBandOfScreenH(v.logicalH) };
 };
 
 /**

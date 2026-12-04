@@ -18,7 +18,7 @@ import type { RainArrow } from '../utils/arrowRain'; // research/ARROW_RAIN.md
 import { VIEW_CORE_W } from '../utils/viewport';
 import { setViewTransform, setViewProjection, getLastCursorScreen, projAimStats } from '../utils/viewTransform';
 import { getHudAvoidRects, slideOutOfRects } from '../utils/hudAvoidRects';
-import { getViewFrameParams, viewFrameWinH } from '../utils/viewFrame';
+import { getViewFrameParams } from '../utils/viewFrame';
 import { projFrameBase, projGroundPersp, projAimAllowed, projCamDownFracFor, projAttentionAnchorReleased, LAB_FAR_BOUNDARY_YR, type ProjScene, getProjGameView, projGameViewContains, projPropRegionRect, projFadeInBrightness, type ProjFrameBaseParams } from '../utils/projGameView';
 import { projEnemyFadeAlpha, projGhostAlpha, projBulletGhostAlpha, projGhostOverflow, projGhostDrift, projRecycledNear, PROJ_GHOST_DRIFT_TAU_MS, PROJ_BULLET_GHOST_DRIFT_TAU_MS, type ProjRecycleGhost, type ProjBulletGhost } from '../utils/projSpawnFade'; // ?proj=1 段階6(★#36・★#37) // 投影の組み立て(§3-9d=ゲーム側と1本)
 import { HORIZON_FOREST_UP_BY_STAGE, HORIZON_ACTOR_HIDE_OFFSET_PX, horizonForestHeightFor, horizonForestYFor, type HorizonForestInput, HORIZON_FOREST_OPAQUE_BOTTOM_FRAC, STAGE1_NEAR_FOREST_OPAQUE_TOP_FRAC, FOREST_GROUND_CAP_TUCK_PX, forestGroundCapStage, groundCapTopFor } from '../utils/horizonForestLine'; // 森1の配置(§3-9d=ゲーム側と1本)
@@ -3137,8 +3137,8 @@ let shieldDrawCacheRect: Rect | null = null;
 /** いまの味方の盾の矩形(projectiles の配列が変わった時だけ引き直す=光線が何本あっても走査は1回)。 */
 const shieldForDraw = (): Rect | null => {
   // ★格闘の構え中は「盾の矩形=プレイヤーの体」(判定と同じ currentFriendlyShield の規則・research/BRAWLER.md §8-5)。
-  { const st = useGameStore.getState(); if (isBrawlerGuarding(st.player, st.gameTime)) return brawlerGuardBodyRect(st.player); }
-  const pr = useGameStore.getState().projectiles;
+  { const st = rsGet(); if (isBrawlerGuarding(st.player, st.gameTime)) return brawlerGuardBodyRect(st.player); }
+  const pr = rsGet().projectiles;
   if (pr !== shieldDrawCacheKey) { shieldDrawCacheKey = pr; shieldDrawCacheRect = friendlyShieldRect(pr); }
   return shieldDrawCacheRect;
 };
@@ -3204,6 +3204,26 @@ const beamLayerPoly = (plan: BeamDrawPlan, w: number, round: boolean, startOffse
 const projArcEnd = (a0: number, a1: number): number => (a0 > a1 ? a1 + Math.PI * 2 : a1);
 
 /** ?proj=1 の今フレームの投影の状態(モジュール関数 strokeBeamLayers が読む。pixiScene.updateProjFrame が毎フレーム書く・?proj=0 では null)。 */
+/**
+ * research/VIEWPORT_FRAME.md §9-5 の2「ずらしの規則」: 描画のカメラ = store のカメラ −(winX, winY)。
+ * 描画は store を読む時、必ずこの rsGet() を通す(s.camera が描画のカメラ=実画面の左上になる)。窓=画面(winX=winY=0)の端末は
+ * store の値そのもの(=今と1bitも変わらない)。ずらした写しは store の state が変わった時だけ作り直す(浅いコピー1回・負荷 1/10)。
+ * gameBounds は窓のまま(遊びの物差し)。実画面の大きさが要る所は screenW/screenH(描画の範囲)を使う。
+ */
+let rsWinX = 0, rsWinY = 0;
+let rsSrc: ReturnType<typeof useGameStore.getState> | null = null;
+let rsOut: ReturnType<typeof useGameStore.getState> | null = null;
+let rsOutX = NaN, rsOutY = NaN;
+const rsGet = (): ReturnType<typeof useGameStore.getState> => {
+  const st = useGameStore.getState();
+  if (rsWinX === 0 && rsWinY === 0) return st;
+  if (st !== rsSrc || rsOutX !== rsWinX || rsOutY !== rsWinY || !rsOut) {
+    rsSrc = st; rsOutX = rsWinX; rsOutY = rsWinY;
+    rsOut = { ...st, camera: { ...st.camera, x: st.camera.x - rsWinX, y: st.camera.y - rsWinY } };
+  }
+  return rsOut;
+};
+
 let projBeamFrame: ProjFrame | null = null;
 
 const strokeBeamLayers = (
@@ -6666,7 +6686,7 @@ export class PixiScene {
     const sp = this.cloudShadow;
     // 洋館はcorridorMode直参照で除外(v0.25.2126): farKey='mansion'は遠景テクスチャ未注入だと森へ
     // フォールバックして判定をすり抜け、雲影が「地平線(farH)から下」に復活していた(社長報告=四角い切れ目の正体)。
-    const on = CLOUD_SHADOW_ON && !indoor && !useGameStore.getState().corridorMode && this.currentFarKey !== 'lab' && this.currentFarKey !== 'tutorial'; // 屋外のみ(洞窟/ラボ/洋館除外)
+    const on = CLOUD_SHADOW_ON && !indoor && !rsGet().corridorMode && this.currentFarKey !== 'lab' && this.currentFarKey !== 'tutorial'; // 屋外のみ(洞窟/ラボ/洋館除外)
     if (sp.visible !== on) sp.visible = on;
     if (!on) return;
     // 昼夜で雰囲気を変える(社長指示v0.25.1975)。夜(月夜)=青寄り・淡く・大きく・ゆっくり(夢想的)。昼=中立・濃く・くっきり。
@@ -6918,12 +6938,28 @@ export class PixiScene {
 
   private screenW = 1;
   private screenH = 1;
-  /** 試作(research/VIEWPORT_FRAME.md 段階1・`?viewframe=1`): 固定の窓の値。null=今の式(既定)。 */
+  /** research/VIEWPORT_FRAME.md §9: 窓のツマミ(既定 ON)。null=`?viewframe=0`(今の式)。外側の見せ方(recede 等)を読む。 */
   private readonly vf = getViewFrameParams();
-  /** 窓の左端(論理px・上寄せ左右中央)。ツマミ無しは 0。 */
-  private vfWinX(): number { return this.vf ? (this.screenW - this.vf.winW) / 2 : 0; }
-  /** 遠景の絵を窓に合わせる時の幅(ツマミ無し=画面の幅=今の cover)。絵の拡大を画面の幅に連動させない(社長の方針1)。 */
-  private farCoverW(): number { return this.vf ? this.vf.winW : this.screenW; }
+  /**
+   * 遊べる窓(実画面=screenW×screenH の中の矩形・論理px)。resize のたびに PixiStage が viewLayoutFor から渡す(§9-5 の1)。
+   * 窓=画面の端末(393×852・430×932・1280×720 等)は (0, 0, screenW, screenH)=今と同じ。
+   * 描画のカメラ = store のカメラ −(winX, winY)(rsGet が s.camera をずらす)。遠近の形・地平線・寄りの支点・ボスの構図は窓、
+   * 描く範囲・切り捨て・背景を敷く範囲は実画面(screenW/screenH)。
+   */
+  private winX = 0;
+  private winY = 0;
+  private winW = 1;
+  private winH = 1;
+  /** 窓の左端(論理px)。 */
+  private vfWinX(): number { return this.winX; }
+  /** 遠景の絵を窓に合わせる時の幅(`?viewframe=0`=画面の幅=今の cover)。絵の拡大を画面の幅に連動させない(社長の方針1)。 */
+  private farCoverW(): number { return this.vf ? this.winW : this.screenW; }
+  /** store のカメラ(窓の左上)= 描画のカメラ +(winX, winY)。「中へ置く=窓」の判定の写し(§9-6 の6)に使う。 */
+  private storeCam(s: { camera: { x: number; y: number } }): { x: number; y: number } {
+    return { x: s.camera.x + this.winX, y: s.camera.y + this.winY };
+  }
+  /** 窓の下端(実画面のY)。遠近の形(地面の帯の行の高さ)はここまでで組む(§9-6 の1)。 */
+  private winBottomY(): number { return this.winY + this.winH; }
   private cameraY = 0;
   private zoomApplied = false; // ズーム(待機/パンチ)を worldGroup に適用中か(終了時に1度だけ戻す)
   /** DPS部屋だけ: プレイヤーを置く画面上の点(見えている所の中心・慣性つき・本編は使わない)。 */
@@ -7218,7 +7254,7 @@ export class PixiScene {
       const tex = getSoftGlowTexture();
       // ステージ4(snow)は雪プールを吹雪化=数を増やす(蛍プール流用)。ステージ5(stage5)は火の粉プール。
       // それ以外(M1蛍)は従来の40。
-      const fb = typeof window !== 'undefined' ? useGameStore.getState().farBackdrop : '';
+      const fb = typeof window !== 'undefined' ? rsGet().farBackdrop : '';
       const isSnowStage = fb === 'snow';
       const isBattlefield = fb === 'stage5';
       const moteCount = isSnowStage ? SNOW_MOTE_COUNT : isBattlefield ? EMBER_MOTE_COUNT : FIREFLY_COUNT;
@@ -7643,9 +7679,14 @@ export class PixiScene {
 
   }
 
-  resize(w: number, h: number) {
+  resize(w: number, h: number, win?: { x: number; y: number; w: number; h: number }) {
     this.screenW = w;
     this.screenH = h;
+    this.winX = win ? win.x : 0;
+    this.winY = win ? win.y : 0;
+    this.winW = win ? win.w : w;
+    this.winH = win ? win.h : h;
+    rsWinX = this.winX; rsWinY = this.winY; // 描画のカメラのずらし(rsGet)
     const farH = this.farBackdropHeight();
     // M7(星雲)は高さで合わせる=画像の縦全体を帯に収める(横はタイルでループ)。cover(Math.max)だと
     // 横基準で拡大され下側が切れて地平線が黒い中域で終わっていた(社長指示v0.25.1947「横幅ではなく高さで合わせて夜景」)。
@@ -8469,18 +8510,22 @@ export class PixiScene {
     gp.alpha = poolA;
   }
 
+  /**
+   * 遠景の帯の下端(実画面のY)= 窓の上端(winY)+窓の中の帯の高さ(§9-6)。帯の高さはゲーム側(spawnRefill.farBackdropHeightFor /
+   * projGameView.labFarBackdropHeightFor)と同じ式を窓の高さに当てた値=1か所の式。縦に長い画面は窓の上(winY)へ空が伸びる。
+   * 窓=画面(winY=0・winH=screenH)なら今の値と同じ。
+   */
   private farBackdropHeight() {
-    // 試作(`?viewframe=1`): 帯は画面の上から絶対高。比率で決まる場面(洞窟・研究所)は画面ではなく窓の高さから測る。
-    if (this.vf) {
-      if (this.currentFarKey === 'tutorial') return viewFrameWinH(this.vf) * TUTORIAL_FAR_HEIGHT_RATIO;
-      if (this.currentFarKey === 'lab') return viewFrameWinH(this.vf) * LAB_FAR_BOUNDARY_YR;
-      return this.vf.bandH;
-    }
+    return this.winY + this.farBandInWin();
+  }
+  /** 窓の中の遠景の帯の高さ(窓の上端から)。 */
+  private farBandInWin() {
+    const h = this.winH;
     // チュートリアル(洞窟)だけ縦を大きく使う(TUTORIAL_FAR_HEIGHT_RATIO参照)。
-    if (this.currentFarKey === 'tutorial') return this.screenH * TUTORIAL_FAR_HEIGHT_RATIO;
+    if (this.currentFarKey === 'tutorial') return h * TUTORIAL_FAR_HEIGHT_RATIO;
     // 研究所(lab)もM0と同じ距離感になるよう同じ比率を使う(社長指示v0.25.2176)。
-    if (this.currentFarKey === 'lab') return this.screenH * LAB_FAR_BOUNDARY_YR;
-    return Math.min(this.screenH * FAR_BACKDROP_HEIGHT_CAP, Math.max(FAR_BACKDROP_MIN_HEIGHT, this.screenH * FAR_BACKDROP_HEIGHT_RATIO));
+    if (this.currentFarKey === 'lab') return h * LAB_FAR_BOUNDARY_YR;
+    return Math.min(h * FAR_BACKDROP_HEIGHT_CAP, Math.max(FAR_BACKDROP_MIN_HEIGHT, h * FAR_BACKDROP_HEIGHT_RATIO));
   }
 
   /**
@@ -8501,7 +8546,7 @@ export class PixiScene {
   private horizonForestY(farH: number, horizonH: number): number {
     // 式は utils/horizonForestLine(ゲーム側の「ゲームの画面」と同じ1本・§3-9d)。ステージ5=底を境界線へ/チュートリアル=水面下端合わせ/
     // 他=重なり比+固定オフセット+lab追加下げ。全ステージ共通の「上移動」(?mXup=)を最後に引く(社長指示v0.25.1901)。
-    return horizonForestYFor(this.horizonForestInput(farH), horizonH);
+    return this.winY + horizonForestYFor(this.horizonForestInput(farH), horizonH);
   }
   private horizonForestHeight() {
     // ステージ5は実寸固定・チュートリアルは水面下端からの追従式・北部は拡大とトリム・エンディングは倍率(式は utils/horizonForestLine)。
@@ -8509,7 +8554,8 @@ export class PixiScene {
   }
   /** 森1の配置の入力(utils/horizonForestLine)。 */
   private horizonForestInput(farH: number): HorizonForestInput {
-    return { screenH: this.screenH, farH, farKey: this.currentFarKey, stage5: this.stage5Stage, lab: this.isLabStage, upPx: this.horizonForestUpNow };
+    // §9-6: 森1の配置は窓の中の式(ゲーム側の horizonForestLine と同じ入力=窓の高さ・窓の中の帯)。実画面へは winY を足す(horizonForestY)。
+    return { screenH: this.winH, farH: farH - this.winY, farKey: this.currentFarKey, stage5: this.stage5Stage, lab: this.isLabStage, upPx: this.horizonForestUpNow };
   }
 
   private frontForestHeight() {
@@ -8551,9 +8597,10 @@ export class PixiScene {
     g.visible = true;
     g.clear();
     const overscan = 1 / ZOOM_MIN_ABS;
-    const w = s.gameBounds.width * overscan, h = s.gameBounds.height * overscan;
-    const cx = s.camera.x - (w - s.gameBounds.width) / 2;
-    const cy = s.camera.y - (h - s.gameBounds.height) / 2;
+    // 描く範囲=実画面(描画のカメラ=実画面の左上・§9-5 の3)。
+    const w = this.screenW * overscan, h = this.screenH * overscan;
+    const cx = s.camera.x - (w - this.screenW) / 2;
+    const cy = s.camera.y - (h - this.screenH) / 2;
     const STEP = 100;
     const x0 = Math.floor(cx / STEP) * STEP, x1 = cx + w;
     const y0 = Math.floor(cy / STEP) * STEP, y1 = cy + h;
@@ -9582,7 +9629,7 @@ export class PixiScene {
    */
   private depthScaleGroundMatched(footWorldY: number): number {
     const farH = this.farBackdropHeight();
-    const stripH = Math.max(1, this.screenH - farH) / GROUND_STRIP_REF_COUNT; // = computeGroundBandLayout().stripH
+    const stripH = Math.max(1, this.winBottomY() - farH) / GROUND_STRIP_REF_COUNT; // = computeGroundBandLayout().stripH(形は窓・§9-6 の1)
     return groundMatchedDepthScale(
       footWorldY - this.cameraY - farH, this.depthRefY - this.cameraY - farH, stripH, GROUND_STRIP_REF_COUNT,
       { trapFar: GROUND_TRAPEZOID_FAR, trapCurve: GROUND_TRAPEZOID_CURVE, trapezoid: GROUND_TRAPEZOID },
@@ -9756,7 +9803,7 @@ export class PixiScene {
     const over = ZOOM_OVERSCAN;
     sp.width = this.screenW * over;
     sp.height = this.screenH * over;
-    const cam = useGameStore.getState().camera;
+    const cam = rsGet().camera;
     const mx = (this.screenW * (over - 1)) / 2, my = (this.screenH * (over - 1)) / 2;
     const px = Math.max(-mx, Math.min(mx, -cam.x * 0.02)); // ごく弱いパララックス(端のオーバスキャン内にクランプ)
     const py = Math.max(-my, Math.min(my, -cam.y * 0.02));
@@ -10164,11 +10211,11 @@ export class PixiScene {
     const endingNear = this.nearHorizonKeyNow === 'ending' ? ENDING_NEAR_SCALE : 1;
     const height = stage5 ? STAGE5_NEAR_HORIZON_HEIGHT_PX
       : tutorial ? TUTORIAL_NEAR_HORIZON_HEIGHT_PX
-      : this.screenH * heightRatio * endingNear;
+      : this.winH * heightRatio * endingNear;
     const bottom = stage5
       ? farH + STAGE5_NEAR_HORIZON_DOWN_PX
       : tutorial ? farH + TUTORIAL_NEAR_HORIZON_DOWN_PX
-      : farH + this.screenH * NEAR_HORIZON_BOTTOM_RATIO;
+      : farH + this.winH * NEAR_HORIZON_BOTTOM_RATIO;
     // 横オーバースキャン: 引いた時に左右が切れないよう画面より広く中央寄せ(worldGroup内=スケール対象)。
     const nhMarginX = (this.screenW * ZOOM_OVERSCAN - this.screenW) / 2;
     this.L.nearHorizon.width = this.screenW * ZOOM_OVERSCAN;
@@ -10556,7 +10603,7 @@ export class PixiScene {
     // ラボでは帯の色(遠景の下端の色→その45%)が床より暗く、引くと遠景と床の境目に**黒い横線**として見えていた。
     // `?zoomlock=0.6`/`0.4` で帯を外して撮ると、線は消え、隙間も見えない(ラボの遠景と床はそのまま繋がる)ことを確認。
     // 訓練(洞窟)は従来どおり帯を使う(報告なし=触らない)。
-    const gs = useGameStore.getState();
+    const gs = rsGet();
     if (gs.corridorMode || (gs.stageTheme === 'lab' && !gs.indoorMode)) {
       if (this.worldGapBand) this.worldGapBand.visible = false;
       return;
@@ -10702,7 +10749,8 @@ export class PixiScene {
     }
     return {
       camX: s.camera.x, camY: s.camera.y, screenW: this.screenW, screenH: this.screenH, viewH: s.gameBounds.height,
-      corridorW: this.screenW > this.screenH ? VIEW_CORE_W : this.screenW, // syncCorridorBackdrop の corridorW と同じ
+      shapeH: this.winH, viewY: this.winY, // §9-6 の1: 床の形は窓・描く範囲は実画面(窓=画面なら今と同じ値)
+      corridorW: this.screenW > this.screenH ? VIEW_CORE_W : this.screenW, // syncCorridorBackdrop の corridorW と同じ(§9-6 の5: 今のまま)
       playerH: s.player.height, camDown: CORRIDOR_CAMERA_DOWN_FRAC, camZ: PROJ_ZREF === 2 ? getCameraZoomLink() : 1,
       fadeTopFrac: CORRIDOR_ACTOR_FADE_TOP_FRAC, fadePx: CORRIDOR_ACTOR_FADE_PX, att,
     };
@@ -10734,6 +10782,8 @@ export class PixiScene {
     return {
       persp: projGroundPersp(), camX: s.camera.x, camY: s.camera.y, screenW: this.screenW, screenH: this.screenH, farH,
       viewH: s.gameBounds.height, // カメラ(useGameLoop の baseCamY)と同じ高さで定位置を出す
+      // §9-6 の1: 遠近の形=窓の下端まで(ゲーム側の projGameView と同じ行の高さ)・基準行は窓の上端(winY)だけずらす。描く範囲は実画面(screenW/H)。
+      shapeH: this.winBottomY(), viewY: this.winY,
       playerH: s.player.height, playerFootY: s.player.y + s.player.height,
       camZoom: getCameraZoomLink(), camDown: CAMERA_DOWN_OFFSET_FRAC, zref: PROJ_ZREF, near: PROJ_NEAR,
       // 段階8 U02: 縦の下げ量は projCamDownFracFor の1本から(研究所=字の 0・屋外=今の zoomCameraDownFrac と同じ値)。
@@ -10811,12 +10861,14 @@ export class PixiScene {
     // 松明・緑卵の作る/回収する範囲(store.syncBreakableProps と同じ: プレイヤー中心の画面 ± BREAKABLE_PROP_REGION_PAD・監査 A2)。
     // ★#37(V28・ケ4): ゲーム側の回収の枝が立っている場面では store と同じ純関数 projPropRegionRect(基準点=中心)を呼ぶ。
     this.projGameSceneOn = getProjGameView() !== null;
+    // §9-5 の3: 作る範囲は実画面(store.syncBreakableProps も realScreenSize で同じ値)。
     const pr = PROJ_GAME_RECYCLE && this.projGameSceneOn
-      ? projPropRegionRect(s.gameBounds.width, s.gameBounds.height, s.player.x + s.player.width / 2, s.player.y + s.player.height / 2, BREAKABLE_PROP_REGION_PAD)
+      ? projPropRegionRect(this.screenW, this.screenH, s.player.x + s.player.width / 2, s.player.y + s.player.height / 2, BREAKABLE_PROP_REGION_PAD)
       : playerCenteredRegion(s.player.x + s.player.width / 2, s.player.y + s.player.height / 2,
-        s.gameBounds.width, s.gameBounds.height, BREAKABLE_PROP_REGION_PAD);
+        this.screenW, this.screenH, BREAKABLE_PROP_REGION_PAD);
     this.projPropRegion.left = pr.left; this.projPropRegion.right = pr.right; this.projPropRegion.top = pr.top; this.projPropRegion.bottom = pr.bottom;
-    const ov = zoomedViewportBounds(s.camera, s.gameBounds, s.viewZoom); // 湧き・回収の一時のフェード(§3-5g)の旧い画面の矩形
+    // 湧き・回収の一時のフェード(§3-5g)の旧い画面の矩形=実画面の縁から(§9-5 ①・描画のカメラ+実画面の大きさ)。
+    const ov = zoomedViewportBounds(s.camera, { width: this.screenW, height: this.screenH }, s.viewZoom);
     this.projOldView.left = ov.left; this.projOldView.right = ov.right; this.projOldView.top = ov.top; this.projOldView.bottom = ov.bottom;
     // 透け(§3-5j): 重なり用の投影後の主人公の箱と体の点(前後の判定は seeThroughPlayer=world のまま)。
     {
@@ -11066,7 +11118,7 @@ export class PixiScene {
     for (const [k, v] of ex) c.exempt.set(k, Math.max(c.exempt.get(k) ?? 0, v));
     // s3 num / s3 hit: 置いた表示点と、同じ world の点 X を当たった敵の体の相似で写した点 P_e + k_e·(X − F_e) の差(ズーム後の画面px)
     if (this.projS3NumN > 0) {
-      const es = useGameStore.getState().enemies;
+      const es = rsGet().enemies;
       for (let i = 0; i < this.projS3NumN; i++) {
         const r = this.projS3Num[i];
         let best: ActorView | null = null, bd = Infinity;
@@ -11526,7 +11578,7 @@ export class PixiScene {
 
   /** 敵の残像の写しを始める(前のフレームの絵=view の今の絵の置き方)・列から外れた物を片付ける・計器 s6 recycle。 */
   private projGhostBegin(enemies: Enemy[], gameTime: number) {
-    const st = useGameStore.getState();
+    const st = rsGet();
     const list = st.projRecycleGhosts;
     const live = new Set<string>();
     for (const g of list) {
@@ -11758,7 +11810,7 @@ export class PixiScene {
   private projStage8AuditLines(): string[] {
     const f = this.projFrame;
     if (!f) return [];
-    const s = useGameStore.getState();
+    const s = rsGet();
     const a = this.projS8;
     const frameNo = this.projFrameNo;
     const out: string[] = [];
@@ -11842,7 +11894,7 @@ export class PixiScene {
   private projStage6AuditLines(): string[] {
     const a = this.projS6;
     const f = this.projFrame;
-    const st = useGameStore.getState();
+    const st = rsGet();
     const gvs = getProjGameView();
     if (f && gvs) {
       const zoomOnly = Math.abs(f.wgScale - st.viewZoom) < 0.005;
@@ -12582,7 +12634,7 @@ export class PixiScene {
     if (this.projFxBodyRecFrame === this.projFrameNo) return;
     this.projFxBodyRecFrame = this.projFrameNo;
     const fno = this.projFrameNo;
-    for (const en of useGameStore.getState().enemies) {
+    for (const en of rsGet().enemies) {
       const v = this.enemies.get(en.id);
       if (!v || v.projDrawnFrame !== fno || v.projFx === undefined || v.projFy === undefined) continue;
       let r = this.projFxBodyRecs.get(en.id);
@@ -12613,7 +12665,7 @@ export class PixiScene {
   }
   /** (x, y) に爆発の絵が出ているか(爆心の光・輪・印は爆発の絵=地面の点に揃える=体の相似にも宙の高さ h_e にも付けない)。 */
   private projFxOnExplosion(x: number, y: number): boolean {
-    for (const ef of useGameStore.getState().effects) {
+    for (const ef of rsGet().effects) {
       if (ef.kind === 'explosion' && Math.abs(ef.x - x) < 0.5 && Math.abs(ef.y - y) < 0.5) return true;
     }
     return false;
@@ -12649,7 +12701,7 @@ export class PixiScene {
     if (this.projHitAirFrame === this.projFrameNo) return this.projHitAirN;
     this.projHitAirFrame = this.projFrameNo;
     let n = 0;
-    for (const en of useGameStore.getState().enemies) {
+    for (const en of rsGet().enemies) {
       const v = this.enemies.get(en.id);
       if (!v || v.projHitEFrame !== this.projFrameNo || !((v.projHitE ?? 0) > 0.5)) continue;
       const h = v.projHitE!;
@@ -13148,7 +13200,7 @@ export class PixiScene {
       if (rec) { rec.v = amt; rec.w = warm; rec.frame = frame; } else this.projDarkAmt.set(key, { v: amt, w: warm, frame });
       this.projSinkView(v, id, amt, warm, corridorHazeColor(corridorHazeDepthT(dm)), ldx, ldy);
     };
-    const s = useGameStore.getState();
+    const s = rsGet();
     for (const e of s.enemies) one(e.id, e.id, this.enemies.get(e.id), e.x + e.width / 2, e.y + e.height);
     for (const sm of s.summons) one('s:' + sm.id, sm.id, this.summonViews.get(sm.id), sm.x + sm.width / 2, sm.y + sm.height);
     for (const [k, r] of this.projDarkAmt) if (r.frame !== frame) this.projDarkAmt.delete(k);
@@ -13642,7 +13694,8 @@ export class PixiScene {
     // §6.37 床の縦延長(「本数追加」方式): stripH/t の定義(72本基準の式)は不変のまま、下方向へだけ
     // ストリップを72→180本へ積み増す(上端=farHは動かさない。上の隙間はfarBackdrop側の下延長で埋める)。
     const farH = this.farBackdropHeight();
-    const band = computeGroundBandLayout(farH, this.screenH, ZOOM_OVERSCAN);
+    // §9-6 の1: 行の高さ(遠近の形)は窓の下端まで。描く本数は下の neededBottomLocal(実画面の下端)で決める。
+    const band = computeGroundBandLayout(farH, this.winBottomY(), ZOOM_OVERSCAN);
     const strips = this.L.groundStrips;
     const stripH = band.stripH; // 値そのものは旧来 groundH/72 と不変
     // 地面の流れる速さ(社長指示2026-11-22「足元の地面は等倍に」・utils/groundScroll.ts)。
@@ -13815,7 +13868,7 @@ export class PixiScene {
   }
 
   private isForestPreview() {
-    const s = useGameStore.getState();
+    const s = rsGet();
     return FOREST_DESIGN_PREVIEW && getSelectedStageId() === 'stage-1' && !s.indoorMode && this.currentFarKey === 'forest';
   }
 
@@ -13857,7 +13910,7 @@ export class PixiScene {
     this.objShade?.restore(); // 試作 ?objshade=1: 前フレームに物へ掛けた地面の明るさを戻す
     this.restoreZwarpActors(); // 前フレームの逆変形(ズーム時の遠近)を戻してから描く
     this.restoreProjActors(); // ?proj=1 の段階2の後掛けを戻す(寄りの遠近の後=後に掛けた方を先に戻す)。?proj=0 では空=何もしない
-    const s0 = useGameStore.getState();
+    const s0 = rsGet();
     this.glenSceneOn = !!s0.glenTransform; // ステージ7の変身の場面の間はボスの頭上の目印を出さない(drawEnemy が読む)
     // ステージ2の変異塊の代理(攻撃を受ける窓口だけの Enemy・research/LAB_CRAWLER.md §4)は描かない:
     // 敵の絵・影・体力バー・照準・方角マーカーなど、敵配列を読む描画の全部から最初に1回だけ外す(塊の絵は syncLabCrawler)。
@@ -13968,7 +14021,7 @@ export class PixiScene {
     }
     // POIに触れた瞬間のカメラ押し込み(専用の曲線・銃の反動 kick は使わない): 建物の方=画面の上へ 0→8px(2回目以降は半分)を加速して入り、減速して戻る。横ぶれなし。
     // 世界の描画位置を下へ寄せる=カメラが上へ寄る。ストップ(hitstop)中は描かない。
-    if (now >= s.hitstopUntil) sy += poiTouchCamPx(this.poiTouchElapsedMs(), useGameStore.getState().poiTouchLastLight);
+    if (now >= s.hitstopUntil) sy += poiTouchCamPx(this.poiTouchElapsedMs(), rsGet().poiTouchLastLight);
     // 戦闘の手触り②: 連続撃破の段が上がった瞬間、画面端(下と左右が重い)がライムに染まって引く。
     // 色は多段ヒット帯(drawMultiHitBanner 0xbef264)と同じ=この作品の「連続」の語彙。赤は危険/カウンター、
     // 紫はカウンター不可の色なので報酬には使わない(色の文法・CLAUDE.md)。段1・2は一拍、段3(10体)は二拍。
@@ -14452,7 +14505,7 @@ export class PixiScene {
         this.runZoomT > 0, camExcluded, rollTheta, this.farBackdropHeight())) this.zoomApplied = true;
     }
     // PC のマウス照準の変換用(utils/viewTransform・描画の情報=ゲームの状態ではない)。
-    setViewTransform(this.L.worldGroup.scale.x, this.L.worldGroup.position.x, this.L.worldGroup.position.y);
+    setViewTransform(this.L.worldGroup.scale.x, this.L.worldGroup.position.x, this.L.worldGroup.position.y, this.winX, this.winY); // 窓のずらし(§9-6 の3)
     // 近景の板(§6・v0.25.4296): 演目・モード・包絡線をそのまま渡す(描画のみ)。
     this.syncCinePlates(cineToggleOn('cineplates') ? cineEv : null, cam, cineMode, zoomDecayCine, now, cineSideX);
     // §6.37 v6: hzFixed(遠景森1/森2+地平付帯層)は**ボス寄せバイアス(bossPan)だけ**打ち消す。
@@ -14667,7 +14720,7 @@ export class PixiScene {
           if (nm.texture.width > 1) {
             nm.visible = true;
             const farH = this.farBackdropHeight();
-            const seamY = farH + this.screenH * NEAR_HORIZON_BOTTOM_RATIO; // 森2の底=森と地面の境界
+            const seamY = farH + this.winH * NEAR_HORIZON_BOTTOM_RATIO; // 森2の底=森と地面の境界
             const nhMarginX = (this.screenW * ZOOM_OVERSCAN - this.screenW) / 2;
             const w = this.screenW * ZOOM_OVERSCAN;
             const h = this.screenH * 0.45;                                  // 帯の高さ(境界を跨ぐ)
@@ -14872,7 +14925,7 @@ export class PixiScene {
       const nh = this.L.nearHorizon;
       const nhBottom = (nh.visible && nh.texture && nh.texture.width > 1)
         ? nh.position.y + nh.height
-        : farH + this.screenH * NEAR_HORIZON_BOTTOM_RATIO;
+        : farH + this.winH * NEAR_HORIZON_BOTTOM_RATIO;
       const ridgeStep = Math.max(HORIZON_RIDGE_STEP_MIN_PX, nhBottom - (hf.position.y + hf.height));
       this.horizonRidgeStepPx = ridgeStep; // 近景コピー(下部レイヤー)も同じ実測pxを使う(社長裁定v0.25.3000)
       for (let k = 0; k < this.horizonRidgeCopies.length; k++) {
@@ -14915,12 +14968,12 @@ export class PixiScene {
     this.updateMakerGrid(s);
     if (s.corridorMode && !s.indoorMode) {
       this.horizonActorFadePx = CORRIDOR_ACTOR_FADE_PX;
-      this.horizonForestFootWorldY = s.camera.y + s.gameBounds.height * CORRIDOR_ACTOR_FADE_TOP_FRAC;
+      this.horizonForestFootWorldY = s.camera.y + this.winY + s.gameBounds.height * CORRIDOR_ACTOR_FADE_TOP_FRAC; // 窓の上から(描画のカメラ+winY=store のカメラ)
     } else {
       // 帯幅は**縦持ちなら常に120px固定**、横持ちの時だけ論理画面高に比例して縮む(社長裁定
       // v0.25.2346=案A-2)。横持ちPCでは論理画面高が338まで潰れ、固定120pxだと帯が画面をほぼ覆って
       // **全アクター(プレイヤー含む)が薄くなる**欠陥があった(v0.25.2331のテストで実測)。
-      this.horizonActorFadePx = HORIZON_FADE_OVERRIDE > 0 ? HORIZON_FADE_OVERRIDE : horizonActorFadePx(this.screenH, this.screenW);
+      this.horizonActorFadePx = HORIZON_FADE_OVERRIDE > 0 ? HORIZON_FADE_OVERRIDE : horizonActorFadePx(this.winH, this.winW); // 窓(ゲーム側 bossFraming と同じ入力)
       this.horizonForestFootWorldY = s.camera.y + this.horizonActorHideScreenY();
     }
     // ?labpersp の研究所では床専用の強い遠近カーブを使う(屋外は従来定数)。
@@ -15060,7 +15113,7 @@ export class PixiScene {
         // v0.25.3129: さらに位置指定を**絶対px**へ(社長「境界線から20px下」)。
         // farH=境界線(遠景の下端=森1の足元)。そこから S3_CLOUD_TOP_PX 下げた所が雲の**上端**。
         const cloudBottom = cfg.place === 'far'
-          ? this.farBackdropHeight() + this.screenH * cfg.bottomFrac
+          ? this.farBackdropHeight() + this.winH * cfg.bottomFrac
           : isNear
             // 上端=境界線+S3_CLOUD_TOP_PX(下端はそこから帯の高さぶん)。エンディングだけ更に下げる
             // (社長指示2026-08-29「白い雲もう少し下へ」・ENDING_CLOUD_DOWN_PX)。
@@ -15220,12 +15273,13 @@ export class PixiScene {
     this.syncWraithDarkness(s.enemies); // 亡霊と戦っている間は地面と遠景だけ暗く、切れかけの灯りのように明滅(WRAITH_MUTANT.md §12)
     this.syncSurielRing(s.enemies, s.gameTime, now); // §6.28-18: スリィエルの環(待機中も頭上に浮遊描画)
     this.syncAcrasielSpears(s.acrasielSpears, s.gameTime, now); // §6.28-19: アクラシエルの結晶の槍
-    this.syncLibertyArrows(s.enemies, s.gameTime, zoomedViewportBounds(s.camera, s.gameBounds, s.viewZoom).top, s.libertyOrphanArrows); // research/LIBERTY_HORDE.md §4c: 矢の雨(旗手が画面外でも描く)
-    this.syncAstroThrows(s.astroThrows, s.astroScatter, s.gameTime, zoomedViewportBounds(s.camera, s.gameBounds, s.viewZoom).top, now); // research/ASTRONAUT_HORDE.md §4: 投げた物(投げ手が画面外・倒れた後でも描く)・§11 周りの残骸
+    // 矢/投げ物/剣雨の上端=窓(§9-6 の6「中へ置く=窓」・store のカメラ+gameBounds)。
+    this.syncLibertyArrows(s.enemies, s.gameTime, zoomedViewportBounds(this.storeCam(s), s.gameBounds, s.viewZoom).top, s.libertyOrphanArrows); // research/LIBERTY_HORDE.md §4c: 矢の雨(旗手が画面外でも描く)
+    this.syncAstroThrows(s.astroThrows, s.astroScatter, s.gameTime, zoomedViewportBounds(this.storeCam(s), s.gameBounds, s.viewZoom).top, now); // research/ASTRONAUT_HORDE.md §4: 投げた物(投げ手が画面外・倒れた後でも描く)・§11 周りの残骸
     this.syncWraithTelegraph(s.enemies, s.gameTime); // research/WRAITH_MUTANT.md §4: 亡霊の叫びの紫の円
     this.syncLakeLordTelegraph(s.enemies, s.lake, s.gameTime, now); // research/LAKE_LORD.md §4: 湖の主の5つの技の予告と水鉄砲
     this.syncLakeLordTentacle(s.enemies, s.gameTime); // 湖の主の触手(潜っている間の当たり・1本)
-    this.syncMiguelSwordRain(s.miguelSwordRain, s.gameTime, zoomedViewportBounds(s.camera, s.gameBounds, s.viewZoom).top); // ミゲル「剣雨十字」: 剣ごとの紫の予告・影+降る剣
+    this.syncMiguelSwordRain(s.miguelSwordRain, s.gameTime, zoomedViewportBounds(this.storeCam(s), s.gameBounds, s.viewZoom).top); // ミゲル「剣雨十字」: 剣ごとの紫の予告・影+降る剣
     this.syncPlayerArrowRain(s.arrowRainShots, s.arrowRainStuck, s.gameTime); // research/ARROW_RAIN.md
     this.syncGroundFires(s.groundFires, now, s.gameTime); // 火炎瓶(molotov)の地面の火(松明と同じ炎を流用)
     this.syncBloodSpikes(s.bloodSpikes, s.gameTime, now); // SKILL_BUILD_REDESIGN.md §28(B7): 血の履帯(blood-treads)の棘
@@ -15407,7 +15461,7 @@ export class PixiScene {
     this.drawEndingPhill(s.endingPhill, s.player);
     this.drawEndingBombs(s.endingBombs); // 爆撃(v3.1)。空配列で自然に全プルーン(同上の空配列作法)
     if (s.farBackdrop === 'ending') {
-      const overscanHalfW = (s.gameBounds.width / 2) / ZOOM_MIN_ABS + ENDING_FALLEN_DRAW_MARGIN_PX;
+      const overscanHalfW = (this.screenW / 2) / ZOOM_MIN_ABS + ENDING_FALLEN_DRAW_MARGIN_PX; // 描く範囲=実画面(§9-5 の3)
       this.drawEndingFallenSoldiers(s.player.x - overscanHalfW, s.player.x + overscanHalfW,
         s.endingPhill?.lastHealedIndex ?? -1, now);
     } else if (this.endingFallenSprites.size > 0) {
@@ -16117,9 +16171,9 @@ export class PixiScene {
     const maxY = camera.y + this.screenH + FIREFLY_MARGIN;
     const snow = this.snowStage;
     if (!snow && (this.projSnowFarC?.visible || this.projSnowNearC?.visible)) this.syncProjSnowLayers(null, camera, 0, 0, 0, 1, 0); // ★#31 の層を隠す(雪の場面の外)
-    const snowState = snow ? useGameStore.getState() : null;
+    const snowState = snow ? rsGet() : null;
     // 開始ヘリ演出中にカメラ差分を足す対象: 雪と、world 座標で描くステージ5の火の粉(どちらも同じ理由で縦一列になる)。
-    const introState = snowState ?? (this.stage5Stage && this.fireflyInWorld ? useGameStore.getState() : null);
+    const introState = snowState ?? (this.stage5Stage && this.fireflyInWorld ? rsGet() : null);
 
     if (!this.firefliesPlaced) {
       for (const f of this.fireflies) {
@@ -16716,7 +16770,7 @@ export class PixiScene {
   private ashBlastHue = 0;
   /** 新しい爆発(store の effects の 'explosion')を見つけたら爆風を1つ足し、火の粉を吹き上げる。読むだけ。 */
   private ashScanBlasts(c: number) {
-    const effects = useGameStore.getState().effects;
+    const effects = rsGet().effects;
     const wall = Date.now();
     const sc = this.worldUiScale();
     let found = 0;
@@ -17019,7 +17073,7 @@ export class PixiScene {
     for (const f of this.fireflies) if (f.halo) f.halo.visible = false;
   }
   private syncMagicFireflies(now: number, sec: number, minX: number, minY: number, maxX: number, maxY: number) {
-    const st = useGameStore.getState();
+    const st = rsGet();
     const ppx = st.player.x + st.player.width / 2, ppy = st.player.y + st.player.height / 2;
     const wet = this.weatherWetOn;
     const activeFrac = fireflyActiveFrac(wet, this.weatherWet?.rainIntensity.rain ?? RAIN_INTENSITY_LOW_MAX);
@@ -17134,7 +17188,7 @@ export class PixiScene {
     // チュートリアルは城(構造物)そのものを出さない(社長指示v0.25.1822「何もかも無し」・報告「ボス城がのこってる」)。
     // エンディング(仮組み)も同様=見せるだけのステージにボス城のランドマークは不要(ENDING_SCENE.md)。
     // ステージ7も城なし(社長指示2026-11-24)。在る/無いの判定は utils/castlePresence の1本。
-    if (!this.castleOnRun(useGameStore.getState())) {
+    if (!this.castleOnRun(rsGet())) {
       this.castleView.visible = false;
       this.castleShadow = null;
       return;
@@ -17144,7 +17198,7 @@ export class PixiScene {
     const CASTLE_TEX_BY_STAGE: Record<string, string> = {
       'stage-1': 'castle-s1', 'stage-3': 'castle-s3', 'stage-4': 'castle-s4', 'stage-5': 'castle-s5',
     };
-    const isCity = useGameStore.getState().farBackdrop === 'city';
+    const isCity = rsGet().farBackdrop === 'city';
     const stageTexName = CASTLE_TEX_BY_STAGE[getSelectedStageId()];
     const tex = (stageTexName ? getTexture(stageTexName) : null)
       ?? (isCity ? getTexture('castle-church') : null)
@@ -17247,7 +17301,7 @@ export class PixiScene {
       const rn = Date.now();
       const rdt = this.junCastleDarkLastNow ? Math.min(0.1, Math.max(0, rn - this.junCastleDarkLastNow) / 1000) : 0;
       this.junCastleDarkLastNow = rn;
-      const want = this.junPostTransformActive(useGameStore.getState(), rn) ? 1 : 0;
+      const want = this.junPostTransformActive(rsGet(), rn) ? 1 : 0;
       this.junCastleDark += (want - this.junCastleDark) * (1 - Math.exp(-rdt / (want > this.junCastleDark ? 0.12 : 0.4)));
       const v = Math.round(255 * (1 - (1 - JUN_CASTLE_DARK_TINT_MIN) * this.junCastleDark));
       this.castleSprite.tint = this.junCastleDark > 0.002 ? (v << 16) | (v << 8) | v : 0xffffff;
@@ -17412,7 +17466,7 @@ export class PixiScene {
     if (proxy && !dying) {
       const before = this.crawlerShotRecoil.seenAt;
       // ヒットストップの間は体に乗せない(止めが明けてから質量の遅れののちに押しが出る)。
-      const stopUntil = useGameStore.getState().hitstopUntil;
+      const stopUntil = rsGet().hitstopUntil;
       this.crawlerShotRecoil = kickRecoil(this.crawlerShotRecoil, proxy.shotHitAt, proxy.shotImpX, proxy.shotImpY, SHOT_RECOIL_MUL, stopUntil, foldPx, 0);
       this.crawlerShotRecoil = pushRecoilForce(this.crawlerShotRecoil, proxy.shotForceAt, proxy.shotForceX, proxy.shotForceY, SHOT_RECOIL_MUL);
       // 弾の向きでランタンを少し蹴る(重い一撃の振れより小さく)。前の振れに**足す**(上書きして位相を切らない)。
@@ -17975,7 +18029,7 @@ export class PixiScene {
   // ---- trees: Y-sorted with the actors so you stand in front / behind -------
 
   private syncTrees(camera: { x: number; y: number }) {
-    const st = useGameStore.getState();
+    const st = rsGet();
     const indoor = st.indoorMode;
     const labTheme = st.stageTheme === 'lab'; // 研究所スキンは木を出さない(社長指示)
     const noTrees = labTheme; // 研究所スキンのみ木なし。ステージ4(雪原)はステージ1と同仕様で木を出す(社長指示)。
@@ -18011,7 +18065,7 @@ export class PixiScene {
     }
     // ステージ4の湖(world/lakeClearing): 湖の中の木は当たりごと欠番だが、湖の広がりに合わせて沈み切るまでは足して描く(下で applyLakeSink)。
     const lakeClr = lakeClearingNow();
-    const lakeEl = lakeClr ? useGameStore.getState().gameTime - lakeClr.at : Infinity;
+    const lakeEl = lakeClr ? rsGet().gameTime - lakeClr.at : Infinity;
     const lakeSinkAt = new Map<string, number>();
     if (!noTrees && lakeClr && lakeEl < LAKE_APPEAR_MS + LAKE_SINK_MS) {
       const sunk = treesSunkByLake(lakeClr.lake);
@@ -18117,7 +18171,7 @@ export class PixiScene {
   // ---- 壁オブジェクト(研究所スキン・区画生成): 木と同じく足元アンカー(0.5,1)+zIndex=footY+depthScale で
   // actorLayer に並べ、カメラ周辺の区画分だけ生成/リサイクル。背面は被る(=ビルボード遮蔽)。
   private syncLabWalls() {
-    const s = useGameStore.getState();
+    const s = rsGet();
     const labTheme = s.stageTheme === 'lab' && !s.indoorMode;
     const cam = s.camera;
     const m = LAB_ZONE;
@@ -18330,7 +18384,7 @@ export class PixiScene {
   // ---- 遮蔽物プロップ(研究所スキン・区画生成): テストステージのパソコン/割れたカプセル等を
   // ランダム散布。壁オブジェクトと同じく足元アンカー+zIndex=footY+depthScale で actorLayer に並べる。
   private syncLabProps() {
-    const s = useGameStore.getState();
+    const s = rsGet();
     const labTheme = s.stageTheme === 'lab' && !s.indoorMode;
     const cam = s.camera;
     const m = LAB_ZONE;
@@ -18382,7 +18436,7 @@ export class PixiScene {
   // 立ち物=actorLayer で footY を zIndex に Y-sort(背面は隠れる)。decal(血痕/小石)=groundLayer で
   // アクターの下に敷く(Y-sortなし)。当たり判定は store 側(大きい物だけ)。farBackdrop==='city' のみ。
   private syncCityProps() {
-    const s = useGameStore.getState();
+    const s = rsGet();
     const farKey = s.farBackdrop;
     const enabled = !s.indoorMode && !!STAGE_PROPS[farKey]; // city(廃都)/snow(雪原) など散布カタログがある時だけ
     const cam = s.camera;
@@ -18474,7 +18528,7 @@ export class PixiScene {
   private wraithGrowthObjs = new Map<string, Sprite>();
   private wraithGrowthCut = new Map<string, Texture>();
   private syncWraithGrowths(): void {
-    const s = useGameStore.getState();
+    const s = rsGet();
     const list = s.wraithGrowths;
     if (list.length === 0 && this.wraithGrowthObjs.size === 0) return;
     const frames = list.length > 0 ? this.sheetSlices('props/wraith-growths', WRAITH_GROWTH_FRAMES) : null;
@@ -18534,7 +18588,7 @@ export class PixiScene {
       });
       this.L.uiLayer.addChildAt(this.stageFrames.container, this.L.uiLayer.getChildIndex(this.vignette));
     }
-    const s = useGameStore.getState();
+    const s = rsGet();
     // 枠のトンネル(登場のヘリ飛来の間・utils/introFrameTunnel.ts): 登場演出の頭からの経過 ms。登場中でなければ null。
     const introMs = this.introActive
       ? (this.introUntil === -1 ? 0 : Math.max(0, Math.min(1, 1 - (this.introUntil - Date.now()) / PLAYER_INTRO_MS)) * PLAYER_INTRO_MS)
@@ -18549,7 +18603,7 @@ export class PixiScene {
   // 当たり判定なし(純粋な飾り)。明るい花弁は filteredWorld の bloom 閾値を超えるので自然に少し光る
   // (追加の発光スプライトは置かない=描画コストはただのスプライト=軽い)。
   private syncForestFlowers() {
-    const s = useGameStore.getState();
+    const s = rsGet();
     const stageId = s.indoorMode ? '' : getSelectedStageId();
     const cam = s.camera;
     const m = FLOWER_ZONE;
@@ -19132,7 +19186,7 @@ export class PixiScene {
   // =前進すると通路がプレイヤーの速度そのもので流れる。幾何はcorridorLayer側のCFG(footYr=0.744)で
   // プレイヤー=画面中央前提に再調整済み(プレビューのCORRIDOR_CFGは不変)。
   private syncCorridorBackdrop(now: number, shakeY = 0) {
-    const s = useGameStore.getState();
+    const s = rsGet();
     const on = s.corridorMode && !s.indoorMode;
     if (!on) {
       if (this.corridorBackdrop) this.corridorBackdrop.container.visible = false;
@@ -19166,14 +19220,15 @@ export class PixiScene {
     // 画面の中央に置く(左右の外は闇)。縦持ちは従来どおり画面幅そのもの。
     const corridorW = this.screenW > this.screenH ? VIEW_CORE_W : this.screenW;
     const pivotLocalX = corridorW / 2;
-    let pivotLocalY = this.screenH * CORRIDOR_GAME_CFG.footYr;
+    // §9-6: 通路の縦は窓の中で組み、窓の上端(winY)へ置く(窓=画面なら今と同じ値)。横(corridorW)は今のまま(§9-6 の5)。
+    let pivotLocalY = this.winH * CORRIDOR_GAME_CFG.footYr;
     const targetScreenX = worldZeroScreenX;
     // v0.25.3202(社長報告「スリィエル討伐時、本人だけ揺れてる。カメラ揺れてない」の正体):
     // 通路背景は横シェイクだけ上のworldZeroScreenX経由で追従し、**縦は画面固定のまま**だった。
     // 通常ステージは地面ごと揺れる=「カメラの揺れ」に見えるが、洋館では画面の大半(通路背景)が
     // 動かず**アクターだけがジッタ**して見える。縦シェイク(sy×ズーム)を背景にも掛けて揃える
     // (討伐崩壊シェイクに限らず、カウンター等の全シェイクが対象。視覚のみ・判定/カメラ不変)。
-    let targetScreenY = shakeY * gz + pivotLocalY;
+    let targetScreenY = shakeY * gz + pivotLocalY + this.winY;
     // ★検収監査#2(v3751→2巡目で再修正): EXは支点を「プレイヤー足元の実スクリーンY」へ切り替える。
     // ただし**支点を動かすのはscaleの伸縮の中心だけ**であって、scale=1のときに絵そのものが平行移動
     // してはいけない(=旧footYr基準の絵の位置と完全一致させる)。そのために pivot(ローカル)を
@@ -19189,7 +19244,7 @@ export class PixiScene {
     if (ex) {
       const footWorldY = s.player.y + s.player.height; // 足元(下端。obstacle衝突と同じ「下端=足」)
       const footScreenY = (this.L.world.position.y + footWorldY) * gz + this.L.worldGroup.position.y;
-      pivotLocalY = footScreenY - shakeY * gz;
+      pivotLocalY = footScreenY - shakeY * gz - this.winY; // 窓の上端のずらし(上の targetScreenY と同じ)を打ち消す
       targetScreenY = footScreenY;
     }
     this.corridorBackdrop.container.pivot.set(pivotLocalX, pivotLocalY);
@@ -19206,7 +19261,7 @@ export class PixiScene {
     this.projCorridorTravel = pfC ? travelForCorridor : NaN;
     const exBackTravel = ex ? exHallTravel(EX_BACK_WORLD_Y) : 0;
     const pcWide = corridorW !== this.screenW ? { screenW: this.screenW } : {};
-    this.corridorBackdrop.update(travelForCorridor, corridorW, this.screenH, now, ex ? {
+    this.corridorBackdrop.update(travelForCorridor, corridorW, this.winH, now, ex ? {
       isEx: true,
       exBackTravel,
       exDispScaleForCap: dispScale,
@@ -19955,7 +20010,7 @@ export class PixiScene {
    * ramp=着地の後の立ち上がり(0..1)。lamps=非常灯の画面上の位置と大きさ(灯りの絵と同じ)と今の明るさ。
    */
   private updateLabPitch(now: number, dt: number, ramp: number, lamps: readonly { x: number; y: number; w: number; h: number; k: number; s?: number; sq?: number }[]) {
-    const s = useGameStore.getState();
+    const s = rsGet();
     // ボス戦の間は闇を消す。アテンション(カメラが見せたい物へ寄る)の間は闇を保ち、注目点の周りだけ開ける(下の focus)。
     const lit = s.bossFightNow;
     this.labPitchAllow = easeToward(this.labPitchAllow, lit ? 0 : 1, dt, lit ? LAB_PITCH_HIDE_TAU_MS : LAB_PITCH_BOSS_TAU_MS);
@@ -20359,7 +20414,7 @@ export class PixiScene {
       this.labVeilSprite = sp;
     }
     // 穴位置(world→screen = world - camera + shake)。プレイヤー + 画面内のUVバー。
-    const s = useGameStore.getState();
+    const s = rsGet();
     const cam = s.camera;
     const pts: { x: number; y: number }[] = [
       { x: (s.player.x + s.player.width / 2) - cam.x + sx, y: (s.player.y + s.player.height / 2) - cam.y + sy },
@@ -20449,7 +20504,7 @@ export class PixiScene {
   private updateSkillPickMark(player: Player, now: number) {
     const g = this.skillPickGfx;
     g.clear();
-    const fx = useGameStore.getState().skillPickFx;
+    const fx = rsGet().skillPickFx;
     const life = 1100;
     const dt = fx ? now - fx.at : -1;
     if (!fx || dt < 0 || dt > life) { if (this.skillPickSp) this.skillPickSp.visible = false; if (this.skillPickGlowSp) this.skillPickGlowSp.visible = false; return; }
@@ -20537,7 +20592,7 @@ export class PixiScene {
   private updateBoomerangReadyMark(player: Player, now: number) {
     const g = this.boomReadyGfx;
     g.clear();
-    const at = useGameStore.getState().boomerangReadyFxAt;
+    const at = rsGet().boomerangReadyFxAt;
     const life = 650;
     const dt = now - at;
     if (at <= 0 || dt < 0 || dt > life) { if (this.boomReadySp) this.boomReadySp.visible = false; return; }
@@ -20575,7 +20630,7 @@ export class PixiScene {
   private updateGoldRingReadyMark(player: Player, now: number) {
     const g = this.goldRingReadyGfx;
     g.clear();
-    const at = useGameStore.getState().goldRingReadyFxAt;
+    const at = rsGet().goldRingReadyFxAt;
     const life = 650;
     const dt = now - at;
     if (at <= 0 || dt < 0 || dt > life) { if (this.goldRingReadySp) this.goldRingReadySp.visible = false; return; }
@@ -20611,7 +20666,7 @@ export class PixiScene {
   private updateMarksmanRangeMark(player: Player, now: number) {
     const g = this.marksmanMarkGfx;
     g.clear();
-    const at = useGameStore.getState().marksmanRangeFxAt;
+    const at = rsGet().marksmanRangeFxAt;
     const life = 650;
     const dt = now - at;
     if (at <= 0 || dt < 0 || dt > life) return;
@@ -20739,7 +20794,7 @@ export class PixiScene {
       st.n++;
       if (!covered(y0, y1)) { st.miss++; st.missWhat = what; }
     };
-    for (const b of useGameStore.getState().pumpkinBlasts) {
+    for (const b of rsGet().pumpkinBlasts) {
       if (b.fan) {
         projSector(g, pf, b.fan.cx, b.fan.cy, b.fan.radius, b.fan.angle - b.fan.halfArc, b.fan.angle + b.fan.halfArc, undefined, line);
         judge('blastFan', b.fan.cy - b.fan.radius, b.fan.cy + b.fan.radius);
@@ -22265,7 +22320,7 @@ export class PixiScene {
   // 洋館通路の走り込み入場フェード(v0.25.2123・社長指示「ダッシュ中は画面外からフェードイン」):
   // 実座標の進行(player.y: CORRIDOR_RUNIN_DIST→0)に同期して 0→1(描画のみ)。護衛も同じ値で入場する。
   private corridorRunInFade(): number {
-    const s = useGameStore.getState();
+    const s = rsGet();
     if (!s.corridorRunInActive) return 1;
     return Math.max(0, Math.min(1, (CORRIDOR_RUNIN_DIST - s.player.y) / (CORRIDOR_RUNIN_DIST * 0.6)));
   }
@@ -22656,7 +22711,7 @@ export class PixiScene {
       // 偽物の絵は本体の今のコマを写すので、影も本体の寸法を偽物の足元の遠近へ直して使う。
       if (e.type === 'jibril' && e.jibrilTrinity && view) {
         const tr = e.jibrilTrinity;
-        const cp = trinityClonePose(tr, useGameStore.getState().gameTime, JB_T.trinity);
+        const cp = trinityClonePose(tr, rsGet().gameTime, JB_T.trinity);
         if (cp.alpha > 0.002) {
           const bodyFootX = e.x + e.width / 2;
           const dB = this.depthScaleEnemy(footY) || 1;
@@ -22684,7 +22739,7 @@ export class PixiScene {
         place({
           id: 'pghost:' + k, x: r.fx, y: r.fy,
           rawW: r.rawW, rawH: r.rawH, texture: r.sp.texture,
-          alpha: this.projLooseFade(r.fx, r.fy, false), shadowFade: projGhostAlpha(r.g.at, useGameStore.getState().gameTime) * r.a0,
+          alpha: this.projLooseFade(r.fx, r.fy, false), shadowFade: projGhostAlpha(r.g.at, rsGet().gameTime) * r.a0,
           flip: r.rsX < 0, skewX: r.sp.skew.x, heightPx: 0,
           projected: true, moving: true,
         });
@@ -23596,7 +23651,7 @@ export class PixiScene {
       }
       const r = view.airRing;
       const since = nowMs - (liftAt ?? nowMs), left = liftEnd - nowMs;
-      const st = useGameStore.getState();
+      const st = rsGet();
       const viewW = st.gameBounds.width / Math.max(0.05, st.viewZoom || 1);
       const shadowW = this.shadowOuterWById.get(e.id) ?? bodyW * 0.55;
       const ringW = Math.min(viewW * BRAWLER_AIR_RING_MAX_VIEW_FRAC, Math.max(20, shadowW * BRAWLER_AIR_RING_W_MUL));
@@ -24291,7 +24346,7 @@ export class PixiScene {
     // 判定・状態には触れない(会話の間は世界が止まり、終わればそのままクリア)=描画の「存在の法則」のフェードに掛けるだけ。慣性=ゆっくり始まりゆっくり消える。
     {
       // ステージ1の1周目の到着の会話も同じロックで世界を止めるが、敵を消すのはゴールの会話だけ(到着は止めるだけ・社長報告2026-11-20)。
-      const lockSt = useGameStore.getState();
+      const lockSt = rsGet();
       const locked = lockSt.deliveryLocked && lockSt.stage1LoopTalk !== 'arrival';
       if (locked && this.goalTalkFadeFrom === 0) this.goalTalkFadeFrom = now;
       if (!locked) this.goalTalkFadeFrom = 0;
@@ -24535,7 +24590,7 @@ export class PixiScene {
   private updateFlareReadyMark(player: Player, now: number) {
     const g = this.flareReadyGfx;
     g.clear();
-    const at = useGameStore.getState().flareReadyFxAt;
+    const at = rsGet().flareReadyFxAt;
     const life = 650;
     const dt = now - at;
     if (at <= 0 || dt < 0 || dt > life) return;
@@ -24578,7 +24633,7 @@ export class PixiScene {
   private benkeiReadySp: Sprite | null = null;
   private benkeiIconTex: Texture | null = null;
   private updateBenkeiReadyMark(player: Player, now: number) {
-    const at = useGameStore.getState().benkeiReadyFxAt;
+    const at = rsGet().benkeiReadyFxAt;
     const life = 650;
     const dt = now - at;
     if (at <= 0 || dt < 0 || dt > life) { if (this.benkeiReadySp) this.benkeiReadySp.visible = false; return; }
@@ -28003,7 +28058,7 @@ export class PixiScene {
     const footY = pose.y + pose.height;
     const boxW = pose.width * PLAYER_VISUAL_SCALE;
     const boxH = pose.height * PLAYER_VISUAL_SCALE;
-    const player = useGameStore.getState().player;
+    const player = rsGet().player;
     const fakeGhost = { ...player, characterClass: klass, equipment: ALLY_PLAIN_EQUIP };
     const sc = this.snapTexelScale(playerBaseScale(fakeGhost, tex, boxW, boxH) * this.depthScale(footY)) * playerClassVisualMul(fakeGhost);
     spr.scale.set((pose.facing === -1 ? -1 : 1) * sc, sc);
@@ -28144,7 +28199,7 @@ export class PixiScene {
       && Date.now() - s.lastContactAt < HERO_DOG_BITE_INTERVAL_MS + SUMMON_BITE_FACE_GRACE_MS;
     const movingNow = Math.abs(dxm) > 0.05 || (last !== undefined && Math.abs(s.y - last.y) > 0.05);
     // 止まっている時は主人の方を向く(到着時の向きで固まらない)。噛む間は敵の方、動いている間は動いた向き。
-    const pl = useGameStore.getState().player;
+    const pl = rsGet().player;
     const dxPlayer = pl.x + pl.width / 2 - (s.x + s.width / 2);
     const faceRight = biting
       ? (s.biteTargetX as number) >= s.x + s.width / 2
@@ -28418,7 +28473,7 @@ export class PixiScene {
   // s.width/height は既にプレイヤーの実寸(directorTick.tsが召喚時にplayer.width/heightをコピー)なので、
   // サイズ/遠近はプレイヤーと同じ基準(playerBaseScale+depthScale+ピクセルスナップ)で描く。
   private drawGhostAlly(view: ActorView, s: Summon, now: number) {
-    const ghostGameTime = useGameStore.getState().gameTime;
+    const ghostGameTime = rsGet().gameTime;
     const lifecycleActive = s.ghostArrivalStartedAt !== undefined || s.ghostDepartureStartedAt !== undefined;
     const departureElapsed = s.ghostDepartureStartedAt === undefined ? -1 : ghostGameTime - s.ghostDepartureStartedAt;
     const departureFlightT = departureElapsed < RESCUE_ALLY_CROUCH_MS
@@ -28450,7 +28505,7 @@ export class PixiScene {
 
     // ② テクスチャ選択はプレイヤー本体と同じ関数を共有(歩き中=クラス別歩きコマ/静止=クラス待機絵)。
     //   equipmentはALLY_PLAIN_EQUIP=武将装備の混入防止(救難信号アライの前例v0.25.1726)。
-    const player = useGameStore.getState().player;
+    const player = rsGet().player;
     const gcls = (s.ghostClass ?? 'warrior') as Player['characterClass'];
     // v0.25.2602(社長希望「刀も武将装備も反映してほしい」): **計測時ビルドの装備/サブウェポン**を
     // 立ち絵の選択へ渡す。これで武将フル装備で撃破した霊は武将立ち絵(村雨持ちなら刀version)になる。
@@ -28486,7 +28541,7 @@ export class PixiScene {
       if (lastShot !== this.ghostMuzzlePrevFired) {
         this.ghostMuzzlePrevFired = lastShot;
         let dx = faceSign, dy = 0; // 弾が見つからない瞬間のフォールバック=向き
-        const projs = useGameStore.getState().projectiles;
+        const projs = rsGet().projectiles;
         for (let i = projs.length - 1; i >= 0; i--) {
           const pr = projs[i];
           if (pr.weaponKey === 'ghost-gun' && !pr.hostile && Math.abs(pr.createdAt - lastShot) <= 40) {
@@ -29338,7 +29393,7 @@ export class PixiScene {
 
   /** KILL処刑演出が進行中か(斬撃エフェクトの実時間駆動ゲート等に使う)。 */
   private killFxActive(): boolean {
-    const k = useGameStore.getState().killFx;
+    const k = rsGet().killFx;
     return !!k && Date.now() - k.startAt < KILLFX_TOTAL_MS;
   }
 
@@ -29357,7 +29412,7 @@ export class PixiScene {
    * 期限到来の消え方も即消しではなく KAMITSUKI_FADE_MS の短いフェード(同じくMUST=慣性)。 */
   private stepKamitsukiFx(): void {
     const KAMITSUKI_FADE_MS = 120; // ★確認検収4巡目(B-5・この巡で同時解消): 消滅の即消し禁止
-    const k = useGameStore.getState().kamitsukiFx;
+    const k = rsGet().kamitsukiFx;
     const durationMs = k?.durationMs ?? 0;
     const rt = k ? Date.now() - k.startAt : -1;
     const active = !!k && rt >= 0 && rt < durationMs;
@@ -29514,7 +29569,7 @@ export class PixiScene {
     const walking = p.isMoving && p.direction !== 'idle' && !p.skaterRiding;
     // 走りモーション: 移動レバー(swipeStrength)を目一杯倒している時だけ(マークスマン先行実装)。
     // ★PC: Shift で歩いている間(キーボードの移動)は歩きのコマ(社長指示2026-10-05)。スティックの浅い傾きと同じ見え方。
-    const gsRun = useGameStore.getState();
+    const gsRun = rsGet();
     const kbWalking = !gsRun.swipeDirection && !!gsRun.inputState.walk;
     const running = walking && !kbWalking && gsRun.swipeStrength >= PLAYER_RUN_SWIPE_THRESHOLD;
     const frame = playerWalkFrame(p, now, walking, running);
@@ -29593,7 +29648,7 @@ export class PixiScene {
         if ((gun.lastFired || 0) !== this.muzzlePrevFired) {
           this.muzzlePrevFired = gun.lastFired || 0;
           let dx = aimx, dy = aimy;
-          const projs = useGameStore.getState().projectiles;
+          const projs = rsGet().projectiles;
           for (let i = projs.length - 1; i >= 0; i--) {
             const pr = projs[i];
             if (pr.weaponKey === gun.key && !pr.hostile && Math.abs(pr.createdAt - this.muzzlePrevFired) <= 40) {
@@ -29624,7 +29679,7 @@ export class PixiScene {
     // 見える不具合を解消)。通常時(スロー無し)は既定どおり280ms・振り自体の判定/攻撃レートは不変
     // (描画のみ)。ヒットストップ中はnow自体が凍結される(hitstopFreezeNow)ため振りも一緒に止まり、
     // 解除後はスロー速度で続き=「フリーズ→スロー継続」の1拍に自然に乗る。
-    const juiceSlowUntil = useGameStore.getState().timeSlowUntil;
+    const juiceSlowUntil = rsGet().timeSlowUntil;
     const swingWindowMs = juiceSlowUntil > now
       ? Math.max(PLAYER_MELEE_SWING_MS, juiceSlowUntil - (p.meleeSwingAt || 0))
       : PLAYER_MELEE_SWING_MS;
@@ -29655,7 +29710,7 @@ export class PixiScene {
     // ★実機FB3(社長指示v0.25.3609「近接攻撃モーションをキャンセルしてKILL演出だけにしてほしい」):
     // KILL処刑演出中は通常の近接モーション(専用ポーズ差し替え・踏み込み振り抜き)を出さない。
     // 判定・攻撃レートは不変(描画のみ)。斬撃エフェクト(kind='slash')は流し切る(v0.25.3608)。
-    const killFxState = useGameStore.getState().killFx;
+    const killFxState = rsGet().killFx;
     const killFxRtNow = killFxState ? Date.now() - killFxState.startAt : Infinity;
     const killFxActiveForPose = killFxRtNow >= 0 && killFxRtNow < KILLFX_TOTAL_MS;
     // ★実機FB6(v0.25.3613「まだ通常攻撃の演出出ちゃうときがある」): 取りこぼし①=演出後も
@@ -29675,7 +29730,7 @@ export class PixiScene {
     const firstAidActive = p.firstAidPoseAt > 0 && sinceFirstAid >= 0 && sinceFirstAid < PLAYER_FIRSTAID_POSE_MS;
     // ★鞭の振りはナイフの逆=振り上げ(-swing)→パチンの瞬間にしゃがみ(-ready)(社長「鞭振るときのプレイヤーの動きはナイフの逆で、振り上げから しゃがみ へ」)。
     // ★ボスの叩きつけの間(見え方の監査 A1「体が静止して念動力に見える」): 担ぎ上げ=振り上げの絵・叩きつけの瞬間=しゃがみの底。普通の振りより優先。
-    const ohPose = isWhipMode(p) ? this.whipOverheadPlayerPose(useGameStore.getState().gameTime, face) : null;
+    const ohPose = isWhipMode(p) ? this.whipOverheadPlayerPose(rsGet().gameTime, face) : null;
     // 3段目の後の隙(utils/whipCombo): 振り抜いた底で粘ってからゆっくり立ち上がる(隙が目で分かる)。1・2段目は今の戻り。
     const whipRecover = isWhipMode(p) ? whipComboBodyRecover(p.whipComboStage ?? 0, MELEE_WINDUP_MS) : null;
     const whipSwingPose = ohPose ? ohPose.pose : isWhipMode(p) ? whipBodyPose(sinceSwing, MELEE_WINDUP_MS, whipRecover?.recoverMs, whipRecover?.holdMs) : null;
@@ -29741,7 +29796,7 @@ export class PixiScene {
     // 連続中は立ち絵へ戻さない(コンボが切れた時だけ立ちへ)。武将フル装備はポーズ無し(歩き絵のまま)。描画のみ(store には書かない)。
     // ★攻撃中の体は揺らさない(社長指示2026-11-27「きっちり動きと止まりをハッキリ」): 傾き・伸び縮み・震えを使わず、位置は姿勢へ素早く移って止まる(brawlerCrispPoseAt)。
     const brPose = isBrawlerMode(p) && p.health > 0 && !killFxActiveForPose
-      ? BRW.brawlerCrispPoseAt(p.brawler, useGameStore.getState().gameTime, Date.now()) : null;
+      ? BRW.brawlerCrispPoseAt(p.brawler, rsGet().gameTime, Date.now()) : null;
     if (brPose && brPose.tex && meleePosePrefix && !warlordFull) {
       const brTexName = `${meleePosePrefix}-${brPose.tex}`;
       const brTex = getTexture(brTexName);
@@ -29756,7 +29811,7 @@ export class PixiScene {
     // (入り=上から重力で落ちて小さく跳ねる/窓の間=肩で息/明けの0.5秒前=予備動作/明け=立ち絵で伸び上がり)。
     // しゃがみの絵は足元=下端で焼いてあるので下へは沈めない(足が埋まる)。しゃがみの絵が無い装い(武将フル装備)は何もしない。
     // 描画のみ=動けない窓・判定は pvpPosture のまま。格闘の段の絵より後に置いて上書きする(死亡の固定は下でさらに上書き)。
-    const pvpStunGt = useGameStore.getState().gameTime;
+    const pvpStunGt = rsGet().gameTime;
     // 動けない間は、近接の振り・格闘の姿勢の傾き/伸び縮み/滑りをしゃがみの絵に掛けない(下の2つの分岐の条件で止める)。
     const pvpStunned = p.health > 0 && isPvpIncapacitated(p.pvpPosture, pvpStunGt);
     const pvpStunHasArt = !!meleePosePrefix && !warlordFull && !!getTexture(`${meleePosePrefix}-ready`);
@@ -29819,7 +29874,7 @@ export class PixiScene {
     if (brSelfDrive && BRW.brawlerSelfAirOwns(p.brawler)) brawlerJumpPx = 0;
     if (PLAYER_MOTION_FX) {
       const tAir = Date.now();
-      const stAir = useGameStore.getState();
+      const stAir = rsGet();
       const st0 = view.playerAir ?? (view.playerAir = { h: 0, vy: 0, at: tAir, poseY: 1, poseX: 1, leanK: 0 });
       const dtAir = tAir - st0.at;
       st0.at = tAir;
@@ -29943,7 +29998,7 @@ export class PixiScene {
       let stepped: ReturnType<typeof stepPlayerAir>;
       if (brSelfDrive) {
         // 格闘: 高さはシミュの決まった高さそのもの(速さは向きだけ=上昇の筋・離陸/着地の砂埃のため)。
-        const hS = BRW.brawlerSelfAirPx(p.brawler, useGameStore.getState().gameTime) * dsc;
+        const hS = BRW.brawlerSelfAirPx(p.brawler, rsGet().gameTime) * dsc;
         const prevH = st0.h;
         st0.h = hS;
         st0.vy = hS > prevH + 0.05 ? 1e-3 : hS < prevH - 0.05 ? -1e-3 : 0;
@@ -29975,7 +30030,7 @@ export class PixiScene {
       // research/BRAWLER_PHANTOM.md §4-9: 格闘の幻影に打ち上げられた時の見た目の浮き(操作は奪わない)。追いかけの浮きと max で合わせる。
       { const hL = playerLaunchHeightPx(tAir, bodyH); if (hL > playerAirPx) { playerAirPx = hL; playerAirD = dsc; } }
       // research/LAKE_LORD.md §8-12: 湖の主の突き上げの打ち上げ(描画だけの持ち上げ・y は動かさない・カメラは追わない)。
-      if (p.lakeLaunch) { const hK = lakeLaunchHeightPx(useGameStore.getState().gameTime - p.lakeLaunch.at); if (hK > playerAirPx) { playerAirPx = hK; playerAirD = dsc; } } // proj-lift: Z1(δ=d の枝)
+      if (p.lakeLaunch) { const hK = lakeLaunchHeightPx(rsGet().gameTime - p.lakeLaunch.at); if (hK > playerAirPx) { playerAirPx = hK; playerAirD = dsc; } } // proj-lift: Z1(δ=d の枝)
       // ★§36-0: 浮かせる攻撃で本当に浮いている(動けない)間は、雑魚の浮きと同じ弧の高さ(体の高さに比例・敵と同じ係数)。
       if (p.brAir && brawlerAirborne(p.brAir, tAir)) { const hJ = brawlerJuggleHeightRel(p.brAir, tAir) * bodyH * BRW.BRAWLER_LIFT_VIS_BODY_K; if (hJ > playerAirPx) { playerAirPx = hJ; playerAirD = dsc; } } // proj-lift: Z1(δ=d の枝)
       // 姿勢: 上り=縦に伸びる / 頂点=少し縮む / 落下=やや伸びる / 飛び立ち前=沈む。コマ替えで跳ねないよう時間で寄せる。前傾は敵の方へ。
@@ -30240,7 +30295,7 @@ export class PixiScene {
       view.sprite.rotation = walkLean + actLean;
       // ★アバターの焼き込み: 装備中なら、いま出す体のコマを耳・尻尾入りの絵へ差し替える(寸法・足元は同じ)。
       this.playerAvatarBaked = false;
-      const bkAvatarId = useGameStore.getState().avatarId;
+      const bkAvatarId = rsGet().avatarId;
       const bkParts = bkAvatarId && AVATARS[bkAvatarId] ? AVATARS[bkAvatarId].parts.filter(pt => !pt.live) : [];
       if (bkAvatarId && bkParts.length > 0) {
         const baked = this.avatarBakedBody(bkAvatarId, bkParts, view.sprite.texture, bodyTexName,
@@ -30253,7 +30308,7 @@ export class PixiScene {
       ? Math.sin(Math.max(0, Math.min(1, 1 - (p.knockbackUntil - now) / KNOCKBACK_HOP_MS)) * Math.PI) * KNOCKBACK_HOP_PX
       : 0;
     // POIに触れた瞬間、体が建物から9px(2回目以降は半分)押し戻され、慣性つきで戻る(見た目だけ・当たり判定は変えない)。画面の下=建物から離れる向き。
-    const poiPushY = poiTouchPushPx(this.poiTouchElapsedMs(), useGameStore.getState().poiTouchLastLight);
+    const poiPushY = poiTouchPushPx(this.poiTouchElapsedMs(), rsGet().poiTouchLastLight);
     view.sprite.position.set(
       this.snapToScreenPixel(fb.footX, this.L.world.position.x) + introOffX + actOffX,
       this.snapToScreenPixel(fb.footY - bob - pKbHop, this.L.world.position.y) + introOffY + actOffY + slamOffY + hopOffY + poiPushY - Math.max(brawlerJumpPx, playerAirPx), // 蹴りの跳びと空中の浮きは足さずに大きい方(空中で一段落ちない)
@@ -30403,7 +30458,7 @@ export class PixiScene {
     const sbTex = getTexture('skateboard-dot');
     // 斗戦勝仏セット: 板の代わりに筋斗雲(動き=足元への置き方・bob は板と同じ。板だけ差し替え・他の演出はそのまま)。
     const kt = this.playerKintoun;
-    const ktTex = useGameStore.getState().avatarId === 'tosen-set' ? getTexture('avatar-tosen-kintoun') : null;
+    const ktTex = rsGet().avatarId === 'tosen-set' ? getTexture('avatar-tosen-kintoun') : null;
     if (p.skaterRiding && ktTex && ktTex.width > 0) {
       sb.visible = false;
       const d = this.depthScale(fb.footY);
@@ -30443,7 +30498,7 @@ export class PixiScene {
     // 判定/座標には一切影響しない(視覚のみ)。表示可否は本体と同じ alpha(死亡フェード/ヘリ登場/被弾点滅/
     // シーカー半透明/廊下フェード込み)に揃えるので、本体が消える場面ではアバターも一緒に消える。
     {
-      const avatarId = useGameStore.getState().avatarId;
+      const avatarId = rsGet().avatarId;
       const avatarDef = avatarId ? AVATARS[avatarId] : null;
       // 焼き込めたコマでは、焼いていないパーツ(`live`)だけを重ねる。焼けなかった(計測待ち等)コマは従来どおり全部重ねる。
       const parts = avatarDef ? avatarDef.parts.filter(pt => !this.playerAvatarBaked || pt.live) : [];
@@ -31177,12 +31232,12 @@ export class PixiScene {
   private syncShadowClone(player: Player) {
     this.drawCloneSlot(
       this.cloneSlots.player,
-      useGameStore.getState().shadowClone,
+      rsGet().shadowClone,
       player,
       player.weapons.find(w => w.isMelee)?.key,
       0xffffff, 1,
     );
-    const cloneGhost = useGameStore.getState().summons.find(s => s.kind === 'ghost-ally' && s.ghostShadowClone);
+    const cloneGhost = rsGet().summons.find(s => s.kind === 'ghost-ally' && s.ghostShadowClone);
     const ghostClone = cloneGhost?.ghostShadowClone ?? null;
     // 絵の主語=計測時ビルドのクラス(武将装備の混入は救難アライ/守護霊本体と同じく ALLY_PLAIN_EQUIP で防ぐ)。
     const ghostTexSubject = ghostClone
@@ -31197,7 +31252,7 @@ export class PixiScene {
     );
     // ★O-3b-2(SAME_ARENA §3-d-4): 幻影の分身。絵の主語=生成時のクラス(guardianPhantomTextureと
     // 同じ ALLY_PLAIN_EQUIP)、色=紫(PHANTOM_SUB_TINT・カウンター不可のサブ共通文法)。
-    const clonePhantom = useGameStore.getState().enemies.find(e => e.type === 'guardian-phantom' && e.gpShadowClone);
+    const clonePhantom = rsGet().enemies.find(e => e.type === 'guardian-phantom' && e.gpShadowClone);
     const phantomClone = clonePhantom?.gpShadowClone ?? null;
     const phantomTexSubject = phantomClone
       ? { ...player, characterClass: phantomClone.characterClass, equipment: ALLY_PLAIN_EQUIP }
@@ -31796,7 +31851,7 @@ export class PixiScene {
         let lang: number;
         if (e.stanceDirX !== undefined && e.stanceDirY !== undefined) lang = Math.atan2(e.stanceDirY, e.stanceDirX);
         else {
-          const ply = useGameStore.getState().player;
+          const ply = rsGet().player;
           lang = Math.atan2((ply.y + ply.height / 2) - cy, (ply.x + ply.width / 2) - cx);
         }
         dir = { until, cos: Math.cos(lang), sin: Math.sin(lang) };
@@ -31863,7 +31918,7 @@ export class PixiScene {
         const ease = q * q * (3 - 2 * q);
         lean = 1 - ease; // 後半だけゆっくり起き上がる(smoothstep)
       }
-      const ply = useGameStore.getState().player;
+      const ply = rsGet().player;
       const lang = Math.atan2((ply.y + ply.height / 2) - cy, (ply.x + ply.width / 2) - cx);
       const dirSign = Math.cos(lang) >= 0 ? 1 : -1;
       aiSkew = -dirSign * ZOMBIE_RECOVER_LEAN_SKEW * lean;
@@ -31888,7 +31943,7 @@ export class PixiScene {
     //   巨大な敵は見えている画面の縦の2割まで。足元(fb.footY)は動かさない=地平線のフェード・遠近の大きさ・帯の外の減光・可視域は地面の値のまま。
     let brLiftPx = 0;
     if (e.brawlerLiftAt !== undefined) {
-      const stZ = useGameStore.getState();
+      const stZ = rsGet();
       const viewH = stZ.gameBounds.height / Math.max(0.05, stZ.viewZoom || 1);
       // ★空中投げの掴み(research/BRAWLER.md §34-3)の時間停止の間は、止まり始めた時刻の高さで止めて描く(浮きの時計は放した時に store がずらす)。
       const grabB = stZ.player.brawler?.grab;
@@ -31897,7 +31952,7 @@ export class PixiScene {
     }
     // ?proj=1&projaudit=1(段階5・★#34=推薦 B で作る=上限は world のまま): 画面の上限に当たった浮きの画面の持ち上がりと、体の上端と画面の上端の差。
     if (PROJ_AUDIT && this.projFrame && brLiftPx > 0) {
-      const stC = useGameStore.getState();
+      const stC = rsGet();
       const viewHC = stC.gameBounds.height / Math.max(0.05, stC.viewZoom || 1);
       if (brawlerLiftVisBasePx(e, fb.boxH, viewHC) < fb.boxH * BRW.BRAWLER_LIFT_VIS_BODY_K - 1e-6) {
         const cs = projLiftCapStat(this.projFrame, fb.footX, fb.footY, brLiftPx, fb.boxH, this.projCapBuf);
@@ -31910,8 +31965,8 @@ export class PixiScene {
     // ★浮いているのを分かりやすく(§12-1・§9-76・社長「敵が空中にいるのを分かりやすくしたい」→「1.2.4.5 がいいな」):
     // ①影を小さく薄く ⑤体をわずかに大きく(縦横同じ・倒さない・回さない・歪ませない)。②足元の輪と④上昇の筋は drawBrawlerAir。
     // ★合図は「その弧の頂点に対する割合」で効かせる(社長承認2026-11-09)=重い区分・爆発の低い浮きでも頂点で満額。
-    const grabA = e.brawlerLiftAt !== undefined ? useGameStore.getState().player.brawler?.grab : undefined;
-    const brAirK = e.brawlerLiftAt !== undefined ? brawlerAirSignal(e, grabA && Date.now() < grabA.releaseAt ? grabA.at : brawlerAirSuplexHoldNow(useGameStore.getState().player.brawler, e.id, gameTime) ?? Date.now()) : 0; // 掴みの時間停止の間は止まり始めの高さ(§34-3)
+    const grabA = e.brawlerLiftAt !== undefined ? rsGet().player.brawler?.grab : undefined;
+    const brAirK = e.brawlerLiftAt !== undefined ? brawlerAirSignal(e, grabA && Date.now() < grabA.releaseAt ? grabA.at : brawlerAirSuplexHoldNow(rsGet().player.brawler, e.id, gameTime) ?? Date.now()) : 0; // 掴みの時間停止の間は止まり始めの高さ(§34-3)
     // ⑤ 体の拡大(頂点で ×1.10)は「上がり切ってから膨らみ、落ち始めで戻る」: 頂点の近く(割合0.8→1)だけを目標にし、時間で遅れて追う(慣性)。
     {
       // 近接フィニッシュ・会心の跳ね(格闘の弧ではない方の浮き)でも同じ決まりで膨らむ(社長指示2026-11-11「これクリティカルもそうかも」)。
@@ -32107,7 +32162,7 @@ export class PixiScene {
       let bossM = 1;
       // ★アイドルも戦闘中はプレイヤーの居る側を向く(社長指摘2026-09-30「アイドルの向きが逆」)。設置時の固定向き(`idolFacingLeft`)は**休眠中だけ**使う。
       if (hasAnimSheet(idleTexKey) && !(e.type === 'idol' && e.dormant)) {
-        const pl = useGameStore.getState().player;
+        const pl = rsGet().player;
         const cur: 1 | -1 = (view.motFace ?? 1) >= 0 ? 1 : -1;
         const kbLock = e.knockbackUntil !== undefined && now < e.knockbackUntil + 180;
         // ★弾幕の間は口(発射点)の側を向いたまま(research/JORM_DANMAKU.md・設計監査 B-2): 発射点は溜めの頭で固定なので、
@@ -32281,7 +32336,7 @@ export class PixiScene {
         // 小刻みな身震いへ回す(赤い線の起点・銃の置き場所そのものは変えない)。溜めの間に体のばねへ何も積まないので、
         // 溜めが明けても溜まった押しが一気に出ることは無い(明けた後の弾から通常の押し戻し)。
         const lineOn = idolLineTelegraphOn(e.bossState);
-        const stopUntil = useGameStore.getState().hitstopUntil;
+        const stopUntil = rsGet().hitstopUntil;
         let gt = view.gunTremble ?? newRecoilBody(SHOT_TREMBLE_IDOL_GUN);
         if (lineOn) gt = kickRecoil(gt, e.shotHitAt, e.shotImpX, e.shotImpY, SHOT_RECOIL_MUL, stopUntil);
         else gt = { ...gt, seenAt: Math.max(gt.seenAt, e.shotHitAt ?? 0) };
@@ -32345,7 +32400,7 @@ export class PixiScene {
       this.drawBrawlerAir(view, e, spx, view.shadowGroundY ?? spy, brAirK);
       // プレイヤーが帯(当たり判定)より奥=裏に回り込んだら、巨体の絵で自機が隠れないよう薄く透かす(社長指示)。
       // 二値判定ではなく「遠ざかるほど急激」な二乗カーブで透明度を距離に応じて連続変化させる。
-      const ply = useGameStore.getState().player;
+      const ply = rsGet().player;
       // v0.25.2615: 自機を隠せない大きさの絵(人型ボス)は透かしの対象外。
       // **共有値 this.bossBehindAlpha を読み書きしない**(1変数なので、対象外の個体が触ると
       // 同時に居る巨体の透け具合が混ざって壊れる)。artFade だけ掛けて確定させる。
@@ -32493,7 +32548,7 @@ export class PixiScene {
         const sweepSwing = sweepSwingDir(sheetKey);
         // ★後ずさり(社長指示2026-09-30「こちらを向きながら後退る」): プレイヤーから遠ざかる向きへ動いている間は
         //   進む向きへ振り向かず、プレイヤーの側を向いたまま下がる。逃走中(ハンター)・休眠中は対象外(狙っていない)。
-        const bpPl = useGameStore.getState().player;
+        const bpPl = rsGet().player;
         // ★ボス級は相手が体の真上・真下(体の幅の35%以内)なら後ずさりの向きを決めない(左右が入れ替わり続ける=パタパタ・社長報告2026-10-06)。
         const bpBoss = isBossType(e.type);
         const bpNear = bpBoss && Math.abs(bpPl.x + bpPl.width / 2 - (e.x + e.width / 2)) < bossFaceDeadzonePx(e.width);
@@ -32574,7 +32629,7 @@ export class PixiScene {
     let wraithPush = 0;
     if (e.type === 'mutant-wraith' && e.wraithPointKind === 'curse' && e.wraithPointLowerAt === undefined) {
       let last = -Infinity;
-      for (const b of useGameStore.getState().skadiIceBlades) if (b.enemyId === e.id && b.grave && b.grave.liftAt > last) last = b.grave.liftAt;
+      for (const b of rsGet().skadiIceBlades) if (b.enemyId === e.id && b.grave && b.grave.liftAt > last) last = b.grave.liftAt;
       const since = gameTime - last;
       if (since >= 0 && since < 380) wraithPush = ((e.heroFaceX ?? -1) >= 0 ? 1 : -1) * 6 * Math.sin(Math.PI * Math.pow(since / 380, 0.6));
     }
@@ -32598,7 +32653,7 @@ export class PixiScene {
     let s5SupH = 0; // ?proj=1(段階5・Z13): 空中のスープレックスの上昇と投げ越しの持ち上げ(上=正)
     let s5SupGX = 0, s5SupGY = 0; // ?proj=1(段階5・監査 A5): 投げ越しの地面の成分(背中側へ運ぶ r.dx・r.dy)
     {
-      const pb = useGameStore.getState().player.brawler;
+      const pb = rsGet().player.brawler;
       // ★投げ越しは相手ごとに持つ(e.brSuplexSwing・続けて別の相手を投げても上書きされない)。叩きつけた瞬間に store が相手を着地点へ移す(§34-12)。
       const sw = e.brSuplexSwing;
       // ★空中のスープレックス(§34-11): 掴みが明けたら、プレイヤーと一緒に少し上がる(叩きつけた後は0)。
@@ -32937,7 +32992,7 @@ export class PixiScene {
       let label = this.namedFoeLabels.get(e.id);
       if (!label) {
         label = new Text({
-          text: phantomLabelText ?? (e.questTarget ? (e.questName ?? '') : normalizeNamedName(useGameStore.getState().namedFoe?.name ?? '')),
+          text: phantomLabelText ?? (e.questTarget ? (e.questName ?? '') : normalizeNamedName(rsGet().namedFoe?.name ?? '')),
           resolution: Math.min(3, Math.max(2, Math.round(window.devicePixelRatio || 2))),
           style: phantomLabelText
             // 幻影は宿敵の金ではなく、体と同じ紫寄りの淡色+暗い縁取り(「守護霊のデータ」の読み)。
@@ -33074,13 +33129,13 @@ export class PixiScene {
       const hb = enemyRangeRect(e); // 当たりと同じ出どころ(裏ボスの区分=生の帯・水上の湖の主も / 他=enemyHitStrip)
       r.rect(hb.x, hb.y, hb.width, hb.height).fill({ color: 0xf97316, alpha: 0.07 + 0.04 * pulse });
       r.rect(hb.x, hb.y, hb.width, hb.height).stroke({ width: 2, color: 0xfb923c, alpha: 0.3 + 0.1 * pulse });
-    } else if ((BOSS_HITBOX_HINT_ENABLED || useGameStore.getState().bossMaker.showHitbox) && isBossType(e.type)) {
+    } else if ((BOSS_HITBOX_HINT_ENABLED || rsGet().bossMaker.showHitbox) && isBossType(e.type)) {
       // ★v0.25.3935: 既定では**ここへ来ない**(上のフラグが既定OFF)。来るのは
       //  ①ボスメーカーの「判定」トグルON ②`?bosshitbox=1` の2つだけ=**開発用**。
       // 判定枠は**当たり判定と同じ出どころ**(裏ボス=生AABB / 他=enemyHitStrip)を使うので
       // 「見えている枠=判定」が厳密に一致する(分類①の掟)。
       const hb = enemyRangeRect(e); // 当たりと同じ出どころ(裏ボスの区分=生の帯・水上の湖の主も / 他=enemyHitStrip)
-      const pl = useGameStore.getState().player;
+      const pl = rsGet().player;
       const px = pl.x + pl.width / 2, py = pl.y + pl.height / 2;
       // プレイヤー中心→判定帯の最近点(=gameplay側 enemyMeleeDist と同じ幾何)。
       const nx = Math.max(hb.x, Math.min(px, hb.x + hb.width));
@@ -33088,7 +33143,7 @@ export class PixiScene {
       const edge = Math.hypot(px - nx, py - ny);
       // v0.25.2621(ボスメーカー): 「判定」トグルON中は**距離に関係なく常時・最大**で出す。
       // 社長補足「無敵なので技の中に立ち続けて、当たりや避け、ヴィジュアルを詰められる」= この部屋の主用途。
-      const hbAlways = useGameStore.getState().bossMaker.showHitbox;
+      const hbAlways = rsGet().bossMaker.showHitbox;
       if (hbAlways || edge < BOSS_HITBOX_HINT_NEAR_PX) {
         const t = 1 - Math.max(0, edge - BOSS_HITBOX_HINT_FULL_PX)
           / Math.max(1, BOSS_HITBOX_HINT_NEAR_PX - BOSS_HITBOX_HINT_FULL_PX);
@@ -33123,7 +33178,7 @@ export class PixiScene {
     //   絵の範囲は今の表示(水面で下を切った・2倍の絵)の幅と高さ。ピクセル判定の地図はコマ全体から作る(切り口が毎フレーム変わり地図を作り直さない)。
     //   共有の this.bossBehindAlpha は裏ボスの専用(混ざらないよう別に持つ)。触手・水中の姿は別の絵=掛けない。
     if (e.type === 'lake-lord' && e.lakeLord && !isCorpse(e) && tex) {
-      const ply = useGameStore.getState().player;
+      const ply = rsGet().player;
       const lw = Math.abs(view.sprite.width);
       let target = 1;
       if (bossBehindFadeApplies(lw, ply.width)) {
@@ -33692,7 +33747,7 @@ export class PixiScene {
         //   「左が消えた→左が来た」「次は中」と読めるようになる。時刻の出どころは判定と同じ純関数。
         const tripleActive = bs2 === 'br-triple-windup' || bs2 === 'br-triple-1'
           || bs2 === 'br-triple-2' || bs2 === 'br-triple-3';
-        const plT = useGameStore.getState().player;
+        const plT = rsGet().player;
         tripleTrackAng = e.bountyTripleAng
           ?? Math.atan2((plT.y + plT.height / 2) - cy, (plT.x + plT.width / 2) - cx);
         const tripleAngs = brTripleAngles(tripleTrackAng);
@@ -34195,7 +34250,7 @@ export class PixiScene {
         if (MIMIR_TRACK_VIS_ENABLED) {
           const lwRemain = (e.bossStateUntil ?? gameTime) - gameTime;
           const fill = mimirLaserFill01(gameTime, e.bossStateUntil);
-          const plyK = useGameStore.getState().player;
+          const plyK = rsGet().player;
           const pDist = Math.min(Math.hypot(plyK.x + plyK.width / 2 - cx, plyK.y + plyK.height / 2 - cy), MIMIR_LASER_VIS_RANGE);
           const fx2 = cx + ux * pDist * fill, fy2 = cy + uy * pDist * fill;
           if (pf) projSeg(o, pf, cx, cy, fx2, fy2, { width: 8, color: 0xc084fc, alpha: 0.9 * blink, cap: 'round' }); else o.moveTo(cx, cy).lineTo(fx2, fy2).stroke({ width: 8, color: 0xc084fc, alpha: 0.9 * blink, cap: 'round' });
@@ -34340,7 +34395,7 @@ export class PixiScene {
         const prog = Math.max(0, Math.min(1, tW / Math.max(1, W.windupMs)));
         const fillE = 1 - (1 - prog) * (1 - prog); // 塗りは速く出て終盤でためる
         const thick = prog * prog * prog;           // 線の太りは最後に一気に
-        const plyW = useGameStore.getState().player;
+        const plyW = rsGet().player;
         const pDist = Math.min(Math.hypot(plyW.x + plyW.width / 2 - cx, plyW.y + plyW.height / 2 - cy), R);
         for (let k = 0; k < n; k++) {
           const ang = mimirWheelSpokeAngle(th0, wdir, k, tW, W);
@@ -34519,7 +34574,7 @@ export class PixiScene {
         const tsukiFlash = thorFlashTint((e.bossStateUntil ?? gameTime) - gameTime, now);
         if (tsukiFlash !== null) view.sprite.tint = tsukiFlash;
         const prog = Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / HB_TH.tsuki.windup));
-        const pl = useGameStore.getState().player;
+        const pl = rsGet().player;
         // 社長指示v0.25.1621: 溜め中の狙いは「遅延追従する狙い点(aiTarget)」に合わせる(瞬間追従をやめた分、
         // 見た目の切っ先も遅れて追う=当たり判定と一致)。aiTarget未設定時のみプレイヤー中心にフォールバック。
         this.drawThorTsukiCharge(e.id, fb.footX, fb.footY - fb.boxH * 0.55, prog, now,
@@ -34738,7 +34793,7 @@ export class PixiScene {
         const runState = st === 'thor-dash-windup' ? 'windup' as const : st === 'thor-dash-move' ? 'run' as const : 'other' as const;
         const tgS = telegraphStyleFor(e.type);
         const dFrom = { x: e.aiFromX ?? cx, y: e.aiFromY ?? cy }, dTgt = { x: e.aiTargetX ?? cx, y: e.aiTargetY ?? cy };
-        const dArr = thorDashArrival(dFrom, dTgt, e, thorPlayableAreaCtx(useGameStore.getState()));
+        const dArr = thorDashArrival(dFrom, dTgt, e, thorPlayableAreaCtx(rsGet()));
         const dBandEnd = dashStrikeBandEnd(dFrom, dTgt, dArr, HB_TH.harai.range);
         const lineKey = `${e.id}:thordash`;
         const dIn = {
@@ -35127,7 +35182,7 @@ export class PixiScene {
         // 潜行の3州だけ、土煙の色を灰茶へ半分寄せる(石畳を割った色)。
         const dTint = mixRgb(this.dustTintForStage(), 0x8a7f72, 0.5);
         // 頭の向き(焼いた時に相手が居る側=口の側)。土煙は頭の側から尾の側へ順に噴く。
-        const pl = useGameStore.getState().player;
+        const pl = rsGet().player;
         const headSide = (pl.x + pl.width / 2) >= (e.x + e.width / 2) ? 1 : -1;
         // 潜る: 進み BREAK_AT で地面を割る。土煙は 8〜10個・半径100〜140、頭→尾へ ±40〜80ms ずらして。地割れは 0.3/0.7 の2つ。
         const sinkL = this.latchFx(`${e.id}:jburrow-sink`, bs === 'jburrow-sink', JORM_BURROW_SINK_MS + GROUND_CRACK_MS, now,
@@ -35309,7 +35364,7 @@ export class PixiScene {
           : Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / idolAimWindupVis()));
         // ★v0.25.3978: 狙い=**tickが書いたヘイト対象(aiTarget)**を読む(守護霊を狙う時に赤だけが
         // プレイヤー向きになる嘘を修正)。未書込の1フレームだけプレイヤーへフォールバック。
-        const pl = useGameStore.getState().player;
+        const pl = rsGet().player;
         const px = e.aiTargetX ?? (pl.x + pl.width / 2), py = e.aiTargetY ?? (pl.y + pl.height / 2);
         const mz = gunMz(px);
         this.drawAngelBeamLine(o, mz.x, mz.y, px, py, idolBulletHalfWidthVis('aim'), prog, now, telegraphStyleFor(e.type));
@@ -35321,7 +35376,7 @@ export class PixiScene {
           ? telegraphProgress01(gameTime, e.bossWindupStartAt, e.bossStateUntil)
           : Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / idolFanWindupVis()));
         // ★v0.25.3978: 狙い=tickが書いたヘイト対象(aiTarget)。詳細はidol-aim-windup側のコメント。
-        const pl = useGameStore.getState().player;
+        const pl = rsGet().player;
         const ax = e.aiTargetX ?? (pl.x + pl.width / 2), ay = e.aiTargetY ?? (pl.y + pl.height / 2);
         const mz = gunMz(ax);
         const ang = Math.atan2(ay - mz.y, ax - mz.x);
@@ -35353,7 +35408,7 @@ export class PixiScene {
           ? telegraphProgress01(gameTime, e.bossWindupStartAt, e.bossStateUntil)
           : Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / IDOL_TIMING.orb.windup));
         // ★v0.25.3978: 狙い=tickが書いたヘイト対象(aiTarget)。詳細はidol-aim-windup側のコメント。
-        const pl = useGameStore.getState().player;
+        const pl = rsGet().player;
         const ax = e.aiTargetX ?? (pl.x + pl.width / 2), ay = e.aiTargetY ?? (pl.y + pl.height / 2);
         const mz = gunMz(ax);
         const base = Math.atan2(ay - mz.y, ax - mz.x);
@@ -35376,7 +35431,7 @@ export class PixiScene {
         if (isIdolShot(slot)) {
           const sp = idolShot(slot as IdolShotSlot);
           const prog = Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / Math.max(1, sp.windup)));
-          const pl = useGameStore.getState().player;
+          const pl = rsGet().player;
           const locked = Math.round(sp.aimMode) === 1 && e.aiTargetX !== undefined && e.aiTargetY !== undefined;
           // 起点=銃口(v0.25.3439)。固定(ロック済み)はロックの始点=その時の銃口をそのまま読む。
           const mz = locked
@@ -35398,7 +35453,7 @@ export class PixiScene {
       if (bs === 'idol-punch-windup') {
         // ★v0.25.3978(社長報告「拳の当たり判定が予告通りではなさそう」): 狙い=tickが書いた
         // ヘイト対象(aiTarget)。守護霊を狙う拳の赤帯がプレイヤー向きに出ていた嘘を修正。
-        const pl = useGameStore.getState().player;
+        const pl = rsGet().player;
         const ax = e.aiTargetX ?? (pl.x + pl.width / 2), ay = e.aiTargetY ?? (pl.y + pl.height / 2);
         const ang = Math.atan2(ay - cy, ax - cx);
         const tx = cx + Math.cos(ang) * idolPunchRangeVis(), ty = cy + Math.sin(ang) * idolPunchRangeVis();
@@ -35463,7 +35518,7 @@ export class PixiScene {
         }
         if (idolWindMs !== undefined) {
           const prog = Math.max(0, Math.min(1, 1 - ((e.bossStateUntil ?? gameTime) - gameTime) / idolWindMs));
-          const pl = useGameStore.getState().player;
+          const pl = rsGet().player;
           const ax = (pl.x + pl.width / 2) - cx, ay = (pl.y + pl.height / 2) - cy;
           const al = Math.hypot(ax, ay) || 1;
           if (bs === 'idol-orb-windup' && e.bossWindupStartAt !== undefined && idolOrbWindupIsShort(e)) {
@@ -35506,7 +35561,7 @@ export class PixiScene {
               if (lockedGun) {
                 gunAng = Math.atan2(e.aiTargetY! - (e.aiFromY ?? cy), e.aiTargetX! - (e.aiFromX ?? cx));
               } else {
-                const pl = useGameStore.getState().player;
+                const pl = rsGet().player;
                 const mzA = gunMz(pl.x + pl.width / 2);
                 gunAng = Math.atan2((pl.y + pl.height / 2) - mzA.y, (pl.x + pl.width / 2) - mzA.x);
               }
@@ -35592,7 +35647,7 @@ export class PixiScene {
       // ①ジブリルのランタン: §6.28-16①の仕様は「振らずに**常に**手元へ掲げたまま」。
       //   状態の列挙で出していたのが誤りで、列挙漏れの州(chase等)で消えていた。常時表示にする。
       if (e.type === 'jibril') {
-        const pl = useGameStore.getState().player;
+        const pl = rsGet().player;
         // 三位の槍で消えている間は、手元のランタンの絵と床の光も本体と同じ濃さで消す(品質監査 #3)。
         const triA = e.jibrilTrinity ? trinityBodyPose(e.jibrilTrinity, gameTime, JB_T.trinity).alpha : 1;
         this.drawJibrilLantern(e.id, fb.footX, fb.footY - fb.boxH * 0.55, pl.x + pl.width / 2, pl.y + pl.height / 2, now, triA);
@@ -37557,7 +37612,7 @@ export class PixiScene {
         // (同ファイル3373のcloud shadowが既にこの作法。v0.25.2126で確立済み)。
         // 併せて ex1(未確認変異体・farBackdrop='')も除外=**「森の城ボス=stage-1」だけ**に絞る。
         const wingOk = !this.daylight && !this.snowStage && !this.battlefieldStage && !this.glenStage
-          && !useGameStore.getState().corridorMode && !e.isStoryBoss && this.currentFarKey !== 'lab';
+          && !rsGet().corridorMode && !e.isStoryBoss && this.currentFarKey !== 'lab';
         // ★v0.25.3115(蔓ムチと同じ直し): 共通時計へ移す=カウンターで消えても最後まで描き切る。
         const wClk = wingOk
           ? this.sweepArtClock(e, gph, gameTime, now, cx, cy,
@@ -38041,7 +38096,7 @@ export class PixiScene {
             GIANT_BOLT_WINDUP_MS / ENEMY_ATTACK_SPEED_MULT,
             (GIANT_BOLT_BURST_GAP_MS / ENEMY_ATTACK_SPEED_MULT) * 2 + GUN_RECOIL_MS + 60,
             () => {
-              const p0 = useGameStore.getState().player;
+              const p0 = rsGet().player;
               const dx0 = p0.x + p0.width / 2 - cx, dy0 = p0.y + p0.height / 2 - cy;
               const l0 = Math.hypot(dx0, dy0) || 1;
               return [e.aiStartedAt ?? gameTime, (e.gBoltPattern ?? 'fan') === 'burst' ? 1 : 0, dx0 / l0, dy0 / l0];
@@ -38055,7 +38110,7 @@ export class PixiScene {
           // 溜め中は従来どおりプレイヤーを追って構える。撃った後は焼き付けた向きのまま(弾はもう出ている)。
           let ux3 = blClk.d[6], uy3 = blClk.d[7];
           if (gph === 'g-bolt-windup') {
-            const bp3 = useGameStore.getState().player;
+            const bp3 = rsGet().player;
             const bdx3 = bp3.x + bp3.width / 2 - cx, bdy3 = bp3.y + bp3.height / 2 - cy;
             const bl3 = Math.hypot(bdx3, bdy3) || 1;
             ux3 = bdx3 / bl3; uy3 = bdy3 / bl3;
@@ -38521,7 +38576,7 @@ export class PixiScene {
         // 1本ずつ aiFrom/aiTarget を読む形をやめ、store が持つ `gReachShots` を全部なめて描く。
         // 判定も store が同じ配列から出すので、本数がズレることは無い。
         const rWindEff = GLEN_REACH_WINDUP_MS / ENEMY_ATTACK_SPEED_MULT;
-        const plyR = useGameStore.getState().player;
+        const plyR = rsGet().player;
         const plyCX = plyR.x + plyR.width / 2, plyCY = plyR.y + plyR.height / 2;
         for (const sh of e.gReachShots ?? []) {
           if (sh.fired) continue;
@@ -39391,7 +39446,7 @@ export class PixiScene {
     const easeOut = 1 - tOut * tOut * (3 - 2 * tOut);
     const a = easeIn * easeOut;
     if (a <= 0.002) return;
-    const ply = useGameStore.getState().player;
+    const ply = rsGet().player;
     const pcx = ply.x + ply.width / 2;
     const groundBaseY = ply.y + ply.height;
     const zoom = this.L.worldGroup.scale.x || 1;
@@ -41675,7 +41730,7 @@ export class PixiScene {
     const g = this.returnGfx;
     g.clear();
     if (!rc) { g.position.set(0, 0); g.scale.set(1, 1); g.alpha = 1; return; }
-    const stateNow = useGameStore.getState();
+    const stateNow = rsGet();
     const corridor = stateNow.corridorMode;
     // 洋館通路: 近づくまで透明→revealedAt(store打刻)からフェードイン(v0.25.2151・社長指示)。
     // 判定はstore(updateReturnPhase)側=ここは表示だけ(見た目とロジックの分離)。
@@ -41732,7 +41787,7 @@ export class PixiScene {
   // 呼び手が本体の texture/scale/position/zIndex/alpha を決め終えた後に呼ぶ。
   private applyPoiTouchFx(id: string, sprite: Sprite) {
     let fl = this.poiTouchFlash.get(id);
-    const fx = useGameStore.getState().poiTouchFx[id];
+    const fx = rsGet().poiTouchFx[id];
     const a = fx && !fx.noFlash ? poiTouchFlashAlpha(POI_TOUCH_FREEZE_MS >= 0 ? POI_TOUCH_FREEZE_MS : Date.now() - fx.at) : 0; // ?poitouchfreeze=ms: 撮影用に経過を固定
     if (a <= 0 || !sprite.visible) {
       if (fl) fl.visible = false;
@@ -41763,7 +41818,7 @@ export class PixiScene {
 
   /** 触れた直近の経過(ms)。撮影用ツマミで固定できる。未発火は大きな値。 */
   private poiTouchElapsedMs(): number {
-    const at = useGameStore.getState().poiTouchLastAt;
+    const at = rsGet().poiTouchLastAt;
     if (at <= 0) return 1e9;
     return POI_TOUCH_FREEZE_MS >= 0 ? POI_TOUCH_FREEZE_MS : Date.now() - at;
   }
@@ -41772,7 +41827,7 @@ export class PixiScene {
   // ワクチンを入手し、建物ごとフェードアウトして消える。**描くだけ**(滞在判定/付与は store 側)。
   // 負荷 1/10: スプライト1枚 + サークル用 Graphics 1つ(近接時のみ描画)。強glowは足さない。
   private syncHospital(now: number) {
-    const s = useGameStore.getState();
+    const s = rsGet();
     const pos = s.hospital;
     const g = this.hospitalGfx;
     g.clear();
@@ -41841,7 +41896,7 @@ export class PixiScene {
   // (滞在判定/スクラップ支払い/装備付与は store 側)。§7-16で病院と同じ**高さ基準**
   // (ARMORY_DISPLAY_H=城と同スケール)へ統一(旧: 幅基準)。負荷1/10: スプライト1枚+Graphics1つ。
   private syncArmory(now: number) {
-    const s = useGameStore.getState();
+    const s = rsGet();
     const pos = s.armory;
     const g = this.armoryGfx;
     g.clear();
@@ -41916,7 +41971,7 @@ export class PixiScene {
     g: Graphics, key: string, r: { x: number; y: number; width: number; height: number },
     color: number, now: number, d: number, opts: { dim?: boolean; police?: boolean; proj?: boolean },
   ) {
-    const p = useGameStore.getState().player;
+    const p = rsGet().player;
     const actor = { x: p.x, y: p.y, width: p.width, height: p.height };
     const bx = r.x + r.width / 2, by = r.y + r.height;
     const dist = Math.hypot(p.x + p.width / 2 - bx, p.y + p.height / 2 - by);
@@ -41964,7 +42019,7 @@ export class PixiScene {
   // (旧: 幅基準)。負荷1/10: スプライト1枚。
   private syncPolice(now: number) {
     this.policeGfx.clear();
-    const s = useGameStore.getState();
+    const s = rsGet();
     const pos = s.police;
     if (!pos || s.indoorMode) {
       this.policeSprite.visible = false;
@@ -42049,7 +42104,7 @@ export class PixiScene {
   }
 
   private syncSecretPois(now: number) {
-    const s = useGameStore.getState();
+    const s = rsGet();
     this.secretShadows = [];
     const list = s.indoorMode ? [] : s.secretPois;
     // 画面に捉えた時だけ色が戻る(§4)。判定は画面の内外(絵の中心が画面の縁からどれだけ外か)。
@@ -42138,7 +42193,7 @@ export class PixiScene {
    * 負荷 1/10: アテンションの hold 中だけ・POI 数ぶんの距離計算。同じ理由は1回のアテンションにつき1回だけ。
    */
   private syncPoiMissDiag(realNow: number, now: number) {
-    const s = useGameStore.getState();
+    const s = rsGet();
     const a = s.attention;
     if (!a) return;
     if (!attentionInHold(realNow - a.startReal, ATTENTION_IN_MS, a.holdMs ?? ATTENTION_HOLD_MS, a.cutinMs ?? 0)) return;
@@ -42234,7 +42289,7 @@ export class PixiScene {
   }
 
   private syncShrines(now: number) {
-    const s = useGameStore.getState();
+    const s = rsGet();
     const g = this.shrineGfx;
     g.clear();
     this.shrineGlowGfx.clear();
@@ -42487,7 +42542,7 @@ export class PixiScene {
       const pf = this.projFrame; // ?proj=1(段階4・I03): 間引きは形の端を投影した箱・円は頂点ごとに投影
       if (pf ? projShapeOutside(pf, cx, cy, R + 40, 0) : this.distanceOutsideViewport(cx, cy, R + 40) > 0) continue; // 円が完全に画面外なら描かない
       // ワープ中・立ち去り中は円も一緒に薄れる(体だけ消えて円が残らない)。
-      const gt0 = useGameStore.getState().gameTime;
+      const gt0 = rsGet().gameTime;
       const va = hunterWarpAlpha(gt0, e.hunterWarpOutAt, e.hunterWarpInAt)
         * (e.hunterLeavingAt !== undefined ? Math.max(0, 1 - (gt0 - e.hunterLeavingAt) / HUNTER_LEAVE_FADE_MS) : 1);
       if (va <= 0.01 || e.hunterWatchOff) continue; // 見つけない間(大きなイベント・演出の最中)は円を出さない=円が出ていれば必ず見られる
@@ -42586,7 +42641,7 @@ export class PixiScene {
     eg.clear();
     // 3コマ立ち絵(-2 あり)は接地A→通過→接地B→通過 のピンポン[0,1,2,1]、2コマのみは従来[0,1](社長指示)。
     const step = Math.floor(now / PixiScene.RESCUE_WALK_FRAME_MS);
-    const escKick = useGameStore.getState().escortKick; // ★兵士の蹴り飛ばし v3.1(research/ESCORT_TOSS.md §2)
+    const escKick = rsGet().escortKick; // ★兵士の蹴り飛ばし v3.1(research/ESCORT_TOSS.md §2)
     for (const esc of escorts) {
       seen.add(esc.id);
       // 蹴りの段(割り当てられた兵士だけ): しゃがみ→跳躍→溜め→蹴り抜き。時計はゲーム時間(store と同じ)。
@@ -42785,7 +42840,7 @@ export class PixiScene {
         if (sinkWorld > 0.4) sp.texture = this.escortSunkTexture(tex, Math.round(sinkWorld / Math.max(0.01, sc * walkSqY)));
         // 登場演出中はヘリ離陸タイミングでフェードイン(プレイヤーと同期)。上下左右の4人がこれに該当。
         // 訓練(M0)#9: グレッグが倒れる=立ち絵を薄くして、倒れの絵(syncM0Finale)へ重ねて替える(加減速つき)。
-        const m0cs = useGameStore.getState().m0Cutscene;
+        const m0cs = rsGet().m0Cutscene;
         const m0Stand = m0cs?.gregFallAt != null && esc.soldierIndex === TUTORIAL_SOLDIER_INDEX ? 1 - m0CsGregFallK(gameTime - m0cs.gregFallAt) : 1;
         sp.alpha = baseAlpha * pose.alphaMul * junAlpha * m0Stand;
         sp.visible = sp.alpha > 0;
@@ -43852,7 +43907,7 @@ export class PixiScene {
     if (bs === 'jfreeze' && e.jormFreezeRings && e.jormFreezeRings.length > 0) {
       const F = HB_JO.freeze;
       const n = Math.max(1, Math.round(F.count));
-      const projs = useGameStore.getState().projectiles;
+      const projs = rsGet().projectiles;
       const byId = new Map<string, (typeof projs)[number]>();
       for (const pr of projs) byId.set(pr.id, pr);
       const hash = (k: number) => { const x = Math.sin(k * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); };
@@ -46068,7 +46123,7 @@ export class PixiScene {
    * 絵だけが、ヒットストップの間は割れた位置で白く光って止まり、明けたら攻撃の向きへ飛んで回りながら薄れる(出だしは加速・以後は減衰=慣性)。
    */
   private syncShieldGhosts(): void {
-    const ghosts = useGameStore.getState().shieldBreakGhosts;
+    const ghosts = rsGet().shieldBreakGhosts;
     if (ghosts.length === 0 && this.shieldGhostViews.size === 0) return;
     const now = Date.now();
     const seen = new Set<string>();
@@ -46594,7 +46649,7 @@ export class PixiScene {
 
   // ---- 屋内(研究施設)ステージの床/壁/扉/マーカー(仮実装=塗り矩形) ----------
   private syncLab() {
-    const s = useGameStore.getState();
+    const s = rsGet();
     const indoor = s.indoorMode;
     const persp = indoor && LAB_PERSP; // A1: 研究所だけ「床を遠近」にする試作(フラグ時のみ)。
     // 屋外の screen-space 背景/床/前景と world の木は屋内では隠す。
@@ -48123,7 +48178,7 @@ export class PixiScene {
     // (筋の両端を投影すると交点が腰から膝の下へずれた)。体が見つからない時は今の位置のまま。
     let satDx = 0, satDy = 0;
     const satView = this.projFrame ? this.enemies.get(sat.targetId) : undefined;
-    const satEn = satView ? useGameStore.getState().enemies.find((en) => en.id === sat.targetId) : undefined;
+    const satEn = satView ? rsGet().enemies.find((en) => en.id === sat.targetId) : undefined;
     if (satView && satEn && satView.projFx !== undefined) {
       const ccx = satEn.x + satEn.width / 2, ccy = satEn.y + satEn.height / 2;
       const bp = this.projBodyPoint(satView, ccx, ccy);
@@ -50510,7 +50565,7 @@ export class PixiScene {
    * 叫び直すたびに窓が延びる=その瞬間にまた灯る。派手さの絵=判定なし。
    */
   private drawScreamBuffMark(e: Enemy, view: ActorView, gameTime: number, headX: number, headY: number, dsc: number): void {
-    const st = useGameStore.getState();
+    const st = rsGet();
     const until = st.screamerBuffUntil;
     // 叫んだ所から音波が届くまで点灯を遅らせる(叫びのリングの広がり=約0.5px/ms と合わせる・効果の時刻は変えない=見せ方だけ)。
     const fx = st.screamerBuffFromX, fy = st.screamerBuffFromY;
@@ -50972,7 +51027,7 @@ export class PixiScene {
     const e = enemies.find(q => q.type === 'lake-lord' && q.lakeLord && !isCorpse(q));
     if (!e || !e.lakeLord || !e.lakeLord.tentacles[0]) {
       // 撃破の瞬間に出ていた触手は、死体と同じ時計(diedAt)で引っ込める動き(TENT_IN_MS・ease-in・水面で切る)を描き切る(品質監査 A-4)。
-      const last = this.lakeTentLast, corpse = useGameStore.getState().bossCorpse;
+      const last = this.lakeTentLast, corpse = rsGet().bossCorpse;
       if (sp && last && corpse?.type === 'lake-lord' && corpse.diedAt - last.at < 600) {
         const tr = Math.max(0, Date.now() - corpse.diedAt);
         const k = easeInQuad(Math.min(1, tr / LAKE_LORD_TENT_IN_MS));
@@ -51217,7 +51272,7 @@ export class PixiScene {
       this.lakeSplashPrev = { id: e.id, phase: ll.phase };
     } else this.lakeSplashPrev = null;
     // 死体が沈み始めた瞬間(浮上の後)に潜るしぶきを1回。
-    const corpse = useGameStore.getState().bossCorpse;
+    const corpse = rsGet().bossCorpse;
     if (corpse?.type === 'lake-lord' && this.lakeSplashCorpseDived !== corpse.diedAt
       && Date.now() - corpse.diedAt >= Math.max(LAKE_LORD_CORPSE_RISE_MS, corpse.holdMs ?? 0)) {
       this.lakeSplashCorpseDived = corpse.diedAt;
@@ -51308,7 +51363,7 @@ export class PixiScene {
     const swimLast = this.lakeSwimLast;
     if (shadow.visible && swimLast) {
       // 撃破の瞬間に出ていた泳ぐ姿は、死体と同じ時計(diedAt)で薄れて消える(死体の浮上と入れ替わる・品質監査 A-4)。
-      const corpse = useGameStore.getState().bossCorpse;
+      const corpse = rsGet().bossCorpse;
       const alive = enemies.some(q => q.type === 'lake-lord' && q.lakeLord && !isCorpse(q));
       if (!alive && corpse?.type === 'lake-lord' && corpse.diedAt - swimLast.at < 600) {
         const tr = Math.max(0, Date.now() - corpse.diedAt);
@@ -51439,7 +51494,7 @@ export class PixiScene {
         if (pf) projSeg(g, pf, b.x, b.y, ex2, ey2, { width: 2 + 7 * prog, color: 0xa855f7, alpha: a1, cap: 'round' }); else g.moveTo(b.x, b.y).lineTo(ex2, ey2).stroke({ width: 2 + 7 * prog, color: 0xa855f7, alpha: a1, cap: 'round' });
         if (pf) projSeg(g, pf, b.x, b.y, ex2, ey2, { width: 1 + 2 * prog, color: 0xf3e8ff, alpha: (0.45 + 0.45 * prog) * blink, cap: 'round' }); else g.moveTo(b.x, b.y).lineTo(ex2, ey2).stroke({ width: 1 + 2 * prog, color: 0xf3e8ff, alpha: (0.45 + 0.45 * prog) * blink, cap: 'round' });
         const fill = lakeJetFill01(gameTime, ll.fireAt);
-        const pl = useGameStore.getState().player;
+        const pl = rsGet().player;
         const pDist = Math.min(Math.hypot(pl.x + pl.width / 2 - b.x, pl.y + pl.height / 2 - b.y), LAKE_LORD_JET_RANGE);
         const fx2 = b.x + ux * pDist * fill, fy2 = b.y + uy * pDist * fill;
         if (pf) projSeg(g, pf, b.x, b.y, fx2, fy2, { width: 8, color: 0xc084fc, alpha: 0.9 * blink, cap: 'round' }); else g.moveTo(b.x, b.y).lineTo(fx2, fy2).stroke({ width: 8, color: 0xc084fc, alpha: 0.9 * blink, cap: 'round' });
@@ -51562,7 +51617,7 @@ export class PixiScene {
     const nowR = Date.now();
     const dt = this.wraithDarkAt === 0 ? 0 : Math.min(0.1, (nowR - this.wraithDarkAt) / 1000);
     this.wraithDarkAt = nowR;
-    const st = useGameStore.getState();
+    const st = rsGet();
     // 戦っている間の定義は音の側と同じ1本(wraithScript.wraithBattleActive)。ポーズ中は今の暗さのまま止める(明滅もしない)。
     const battle = wraithBattleActive(enemies, st.player);
     if (st.isPaused) return;
@@ -51843,7 +51898,7 @@ export class PixiScene {
       const step = Math.hypot(e.x - px, e.y - py);
       // 1フレームで跳ぶ距離(転移・リサイクル・弾き飛ばし)は歩幅に積まない=脚が空回りしない。
       // ★後ずさり中は歩きのコマを逆に送る(社長指示2026-09-30「こちらを向きながら後退る」=前へ踏み出す足取りのまま下がらない)。
-      const wpl = useGameStore.getState().player;
+      const wpl = rsGet().player;
       const backing = !e.hunterFleeing && !e.dormant && isBackingAway(e.x - px, e.y - py,
         (wpl.x + wpl.width / 2) - (e.x + e.width / 2), (wpl.y + wpl.height / 2) - (e.y + e.height / 2));
       if (step <= ENEMY_WALK_MAX_STEP_PX && !gate.pushedOrLifted) view.walkDist = (view.walkDist ?? 0) + (backing ? -step : step);
@@ -51898,7 +51953,7 @@ export class PixiScene {
     const st = Math.max(1, Math.min(3, Math.round(stage)));
     if (st > rec.stage) {
       // 撃った側=プレイヤーの方から飛んで来る(段ごとに、その瞬間の向きを控える)。
-      const pl = useGameStore.getState().player;
+      const pl = rsGet().player;
       const ang = Math.atan2(pl.y + pl.height / 2 - (footY - H * 0.5), pl.x + pl.width / 2 - footX);
       for (let s2 = rec.stage + 1; s2 <= st; s2++) { rec.stageAt[s2] = now; rec.impactAng[s2] = ang; }
     }
@@ -52083,13 +52138,13 @@ export class PixiScene {
   }
   private kenkiTexture(view: ActorView, e: Enemy, now: number): Texture | null {
     if (!this.kenkiWarmed) { this.kenkiWarmed = true; for (const n of KENKI_SPRITES) getTexture(n); } // 15枚まとめて取りに行く(網)
-    const fake = { ...useGameStore.getState().player, characterClass: 'rogue' as Player['characterClass'], equipment: ALLY_PLAIN_EQUIP, subWeapons: [] };
+    const fake = { ...rsGet().player, characterClass: 'rogue' as Player['characterClass'], equipment: ALLY_PLAIN_EQUIP, subWeapons: [] };
     const spd = view.motSpeed ?? 0;
     const walking = spd > PixiScene.GP_WALK_MIN_SPEED;
     const running = walking && spd >= (e.speed || 1) * PixiScene.KENKI_RUN_SPEED_FRAC;
     let name = walking ? `kenki-${running ? 'run' : 'walk'}-${playerWalkFrame(fake, now, true, running)}` : 'kenki-idle';
     if (e.phantomBrawler) {
-      const brPose = BRW.brawlerPoseAt(e.phantomBrawler, useGameStore.getState().gameTime);
+      const brPose = BRW.brawlerPoseAt(e.phantomBrawler, rsGet().gameTime);
       if (brPose?.tex) name = `kenki-melee-${brPose.tex}`;
     }
     // 跳びかかり(ハンターの跳びの流用・research/BRAWLER_PHANTOM.md §15): 溜め=しゃがみ(構え)/跳び=振り上げた拳/着地後=しゃがみ。
@@ -52100,7 +52155,7 @@ export class PixiScene {
     // 手で描いたコマの差し替えだけ(伸び縮み・回転はしない=手描きのコマなので歪みは外れる)。
     if (e.gpBrawlerPrep) name = `kenki-melee-${e.gpBrawlerPrep.tex}`;
     // 2分で跳んで帰る(utils/kenkiLeave): 沈み込み=しゃがみ(構え)/跳び上がり=振り上げた拳(跳びかかりと同じコマ)。
-    if (e.kenkiLeaveAt !== undefined) name = kenkiLeavePose(useGameStore.getState().gameTime - e.kenkiLeaveAt).phase === 'crouch' ? 'kenki-melee-ready' : 'kenki-melee-swing';
+    if (e.kenkiLeaveAt !== undefined) name = kenkiLeavePose(rsGet().gameTime - e.kenkiLeaveAt).phase === 'crouch' ? 'kenki-melee-ready' : 'kenki-melee-swing';
     const tex = getTexture(name) ?? getTexture('kenki-idle');
     if (tex) this.kenkiTexSet.add(tex);
     return tex;
@@ -52115,7 +52170,7 @@ export class PixiScene {
       const k = this.kenkiTexture(view, e, now);
       if (k) return k;
     }
-    const player = useGameStore.getState().player;
+    const player = rsGet().player;
     const fake = {
       ...player,
       characterClass: GUARDIAN_PHANTOM_CLASS as Player['characterClass'],
@@ -52129,7 +52184,7 @@ export class PixiScene {
     let bodyName = playerTextureName(fake, frame, walking, false);
     // research/BRAWLER_PHANTOM.md §8: 格闘の幻影はプレイヤーの格闘と同じポーズ(しゃがみ=-ready / 振り上げ=-swing)。描画のみ。
     if (e.phantomBrawler) {
-      const brPose = BRW.brawlerPoseAt(e.phantomBrawler, useGameStore.getState().gameTime);
+      const brPose = BRW.brawlerPoseAt(e.phantomBrawler, rsGet().gameTime);
       const pre = MELEE_POSE_PREFIX[fake.characterClass];
       if (brPose?.tex && pre && getTexture(`${pre}-${brPose.tex}`)) bodyName = `${pre}-${brPose.tex}`;
     }
@@ -52137,7 +52192,7 @@ export class PixiScene {
     // (伸び縮み・回転はしない)。コマがまだ届いていなければ今の絵のまま(位置・拡大・透けだけで跳ぶ)。
     if (e.kenkiLeaveAt !== undefined) {
       const pre = MELEE_POSE_PREFIX[fake.characterClass];
-      const lt = `${pre}-${phantomLeaveTex(useGameStore.getState().gameTime - e.kenkiLeaveAt)}`;
+      const lt = `${pre}-${phantomLeaveTex(rsGet().gameTime - e.kenkiLeaveAt)}`;
       if (pre && getTexture(lt)) bodyName = lt;
     }
     const body = getTexture(bodyName);
@@ -52173,7 +52228,7 @@ export class PixiScene {
     // (入り約200ms・明けの約300ms前から戻る=utils/phantomStunGray)。乗算tintは使わない(暗くなるだけ)。明けたら外す。描画のみ。
     // ※いまは孫悟空(phantomUnique:'brawler')だけ。ほかの幻影・守護霊も同じ道を通るが、効かせていない。
     if (e.phantomUnique === 'brawler') {
-      const grayK = phantomStunGrayK(e.pvpPosture, useGameStore.getState().gameTime);
+      const grayK = phantomStunGrayK(e.pvpPosture, rsGet().gameTime);
       const sp = view.sprite;
       if (grayK > 0.001) {
         let gf = this.phantomStunGrayFilters.get(sp);
@@ -53703,7 +53758,7 @@ export class PixiScene {
     // ★プレイヤーに**遅れて追従**する(v0.25.4344)。自己バフの絵なのに生成位置へ焼き付けると、
     // 0.46秒で約50px歩くプレイヤーが自分の演出を草むらへ置き去りにする。剛体で溶接すると
     // 嘘くさいので、毎フレーム一定割合だけ寄せる=そのまま慣性になる。
-    const pl = useGameStore.getState().player;
+    const pl = rsGet().player;
     const tx = pl.x + pl.width / 2, ty = pl.y - 18;
     if (sp.position.x === 0 && sp.position.y === 0) sp.position.set(e.x, e.y);
     sp.position.set(sp.position.x + (tx - sp.position.x) * 0.18, sp.position.y + (ty - sp.position.y) * 0.18);
@@ -54025,7 +54080,7 @@ export class PixiScene {
     const parent = body.parent;
     if (parent && (sp.parent !== parent || parent.children[parent.children.length - 1] !== sp)) parent.addChild(sp); // 本人の上の層
     this.projTag(sp, 'brawlerAura'); // ?proj=1 の役の表: 入れ物の子=体に重なる格闘の技の絵=体
-    const st = useGameStore.getState();
+    const st = rsGet();
     const cx = p.x + p.width / 2, cy = p.y + p.height / 2;
     // レバーガード(§12-1c)の腕で受ける影は、受けた相手の方を向く(段・技の向きではない)。
     const sdx = f.lever ? (s.leverGuardDirX ?? s.dirX) : s.dirX, sdy = f.lever ? (s.leverGuardDirY ?? s.dirY) : s.dirY;
@@ -54209,7 +54264,7 @@ export class PixiScene {
   }
   private drawBrawlerFx(p: Player, footX: number, footY: number, dsc: number, body: Sprite, now: number): void {
     const s = p.brawler;
-    const st = useGameStore.getState();
+    const st = rsGet();
     // 格闘の幻影が居なくなったら、その影と光を消す(描く経路を通らなくなるため)。
     if ((this.phantomBrawlerStand?.visible || this.phantomBrawlerAura?.visible || this.kenkiShukuchiGhost?.visible) && !st.enemies.some(e => e.phantomBrawler && e.health > 0)) {
       if (this.phantomBrawlerStand) this.phantomBrawlerStand.visible = false;
@@ -54475,7 +54530,7 @@ export class PixiScene {
     // followPlayer: x,y はプレイヤーの中心からのずれ(体と一緒に動く絵・格闘の飛び蹴りの筋)。
     let ox = 0, oy = 0;
     // ★体が宙に浮いている時(空中の敵を追う・飛び蹴りの跳び=§18)は、体に付いた絵も同じ高さへ上げる(蹴りの筋だけ地面に残らない)。
-    if (e.followPlayer) { const pl = useGameStore.getState().player; ox = pl.x + pl.width / 2; oy = pl.y + pl.height / 2 - this.playerAirLiftPx; }
+    if (e.followPlayer) { const pl = rsGet().player; ox = pl.x + pl.width / 2; oy = pl.y + pl.height / 2 - this.playerAirLiftPx; }
     spr.position.set(ox + e.x + (e.driftX ?? 0) * driftSec + (e.moveX ?? 0) * mv, oy + e.y + (e.driftY ?? 0) * driftSec + (e.moveY ?? 0) * mv);
     const fadeFrom = Math.max(0, Math.min(0.99, e.fadeFrom ?? 0.7));
     spr.alpha = (e.alpha ?? 1) * (t < fadeFrom ? 1 : Math.max(0, 1 - (t - fadeFrom) / (1 - fadeFrom))); // 後半でフェード
@@ -54528,7 +54583,7 @@ export class PixiScene {
 
   private syncAreaBoundaryTape(player: Player, now: number, dtMs: number): void {
     const g = this.areaCrossGfx;
-    const hide = HIDE_LAYERS.has('areacross') || useGameStore.getState().corridorMode || useGameStore.getState().stageTheme === 'lab';
+    const hide = HIDE_LAYERS.has('areacross') || rsGet().corridorMode || rsGet().stageTheme === 'lab';
     const wz = this.L.worldGroup.scale.x || 1;
     // ★社長(2026-10-16)「薄ら現れてくる今のでいいのだが、300から、残り40pxでMAX」: 輪から画面距離 300px で現れ始め、40px で濃さが最大。
     const AREA_TAPE_NEAR_PX = 300 / wz, AREA_TAPE_FADE_PX = (300 - 40) / wz; // 画面上の距離で決める(引くほど遠くまで描く)
@@ -54552,7 +54607,7 @@ export class PixiScene {
       return;
     }
     const diagWorld = Math.hypot(this.screenW, this.screenH) / wz;
-    const fx = useGameStore.getState().areaCrossFx;
+    const fx = rsGet().areaCrossFx;
     // 跨いだ瞬間の「踏んだ点」= fx.at が変わった最初のフレームの自機の角度を覚える(store には角度が無い)。
     if (fx && this.areaFlashKey !== fx.at) { this.areaFlashKey = fx.at; this.areaFlashAngle = pAng; }
     const easeOut = (u: number) => 1 - (1 - u) * (1 - u) * (1 - u);
@@ -54667,7 +54722,7 @@ export class PixiScene {
   private syncRetaliationArrow(player: Player, now: number): void {
     const g = this.retArrowGfx;
     if (HIDE_LAYERS.has('retarrow')) { g.visible = false; return; }
-    const win = useGameStore.getState().hitRetaliation;
+    const win = rsGet().hitRetaliation;
     const ready = win ? retaliationReadyTarget(useGameStore.getState, now) : null;
     // 出現は短く(窓は300ms前後しか無い=戻りの動きに時間を渡す・検収クリエイティブ B-5)。
     const RET_APPEAR_MS = 65, RET_RETRACT_MS = 70, RET_EXIT_MS = 120;
@@ -54819,7 +54874,7 @@ export class PixiScene {
   private syncPlayerBlur(view: ActorView, p: Player, gameTime: number, now: number, ghostBaseA: number): void {
     const body = view.sprite;
     const tr = this.playerBlur;
-    const st = useGameStore.getState();
+    const st = rsGet();
     let kind: 'katana' | 'brawler' | null = null;
     let stop = false;
     let warpFrom: { x: number; y: number; h: number } | undefined;
@@ -54943,7 +54998,7 @@ export class PixiScene {
   private enemyBlurs = new Map<string, { tr: BlurTrail; sprites: Sprite[]; out: BlurGhost[]; spacing: number; speed: number }>();
   private enemyBlurPool: Sprite[] = [];
   private syncEnemyBlurs(enemies: Enemy[], gameTime: number, now: number): void {
-    const st = useGameStore.getState();
+    const st = rsGet();
     const ws = st.whipSwing;
     let activeN = 0;
     for (const r of this.enemyBlurs.values()) if (r.tr.active) activeN++;
@@ -55079,7 +55134,7 @@ export class PixiScene {
         if (pf) {
           const rx = cx + player.phillReticleDX, ry = cy + player.phillReticleDY;
           let gy = ry, h = 0;
-          const gs = useGameStore.getState();
+          const gs = rsGet();
           const snapE = player.phillSnapEnemyId != null ? gs.enemies.find(e => e.id === player.phillSnapEnemyId) : undefined;
           if (snapE) { gy = snapE.y + snapE.height; h = gy - ry; }
           else if (!gs.mouseAim) { h = player.height / 2; gy = ry + h; }
@@ -55397,7 +55452,7 @@ export class PixiScene {
 
   private syncCinePlates(ev: CineEvent | null, cam: CineCamera | null, mode: CineMode, decay: number, now: number, sideX: 1 | -1): void {
     const layer = this.L.cinePlates;
-    const st = useGameStore.getState();
+    const st = rsGet();
     // ステージの近景語彙(§6-2・クリエイティブ監査v0.25.4297 1/13): 森(既定)・雪=幹+霧 / 廃都=煙(霧の板)だけ / 研究所・星雲・その他=出さない。
     const vocab: 'forest' | 'city' | 'none' = st.stageTheme === 'lab' ? 'none'
       : (st.farBackdrop === '' || st.farBackdrop === 'snow') ? 'forest' : st.farBackdrop === 'city' ? 'city' : 'none';
@@ -55538,7 +55593,7 @@ export class PixiScene {
     // world の線を ℓ_min の行で切った点の向きを指す(★#42 の A)。
     const pfA = this.projFrame;
     const lMinA = pfA ? projUnprojectLMin(pfA) : 0;
-    const stA = useGameStore.getState();
+    const stA = rsGet();
     const pFootX = stA.player.x + stA.player.width / 2, pFootY = stA.player.y + stA.player.height;
     const scrA = { x: 0, y: 0 };
     const aNow = performance.now();
@@ -55587,7 +55642,7 @@ export class PixiScene {
     const marginBottom = 30;
     // 監査v0.25.3008(A-1): リング中心=プレイヤー中心の**実画面位置**(post-zoom)。固定camdown近似を
     // やめ、動的カメラ下げ(ボス戦)にも追従する。画面外へ出ないよう矢印マージン矩形へクランプ。
-    const st = useGameStore.getState();
+    const st = rsGet();
     const pC = playerCenter ?? { x: st.player.x + st.player.width / 2, y: st.player.y + st.player.height / 2 };
     // リング中心: ?proj=1 は高さを持つ点=足元を地面の点として投影し、半身×s を上に足す(ケ15)。
     let pcsX = originX + pC.x * wz, pcsY = originY + pC.y * wz;
@@ -56253,7 +56308,7 @@ export class PixiScene {
     // (本体が見えているので不要)。**ボスメーカーの部屋の中だけ**、画面内でも頭上に距離を出す。
     let distSlot = 0;
     if (playerCenter && bossMark.targets.length > 0) {
-      const box: MarkBox = { w: this.screenW, h: this.screenH, marginX, marginTop, marginBottom };
+      const box: MarkBox = { x0: this.winX, y0: this.winY, w: this.winW, h: this.winH, marginX, marginTop, marginBottom }; // 遊べる窓の箱(§9-6 の6)
       // ★ワールド→画面は **Pixi の実値から**組む(式を2箇所に持たない)。ボス戦は距離ズームで
       // 最大0.58まで引く=可視域が画面の1/zoom倍あるので、`world - camera` を画面座標にすると「まだ見えている
       // のにマークが出る」。カメラシェイク/ズーム時の寄せもこの1本に乗る(CLAUDE.md ズーム引き考慮)。

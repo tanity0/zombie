@@ -15,7 +15,7 @@ import { projMarkFadeIn, queueProjRecycleGhost, projViewAtZoom, projEnemyArtOnSc
 import { useGameStore, ENEMY_REMOVE_CAUSE, WALL_ENABLED, SPAWN_CLAMP_ENABLED, RESCUE_ALLY_SPAWN_DIST, huntingMeleeRadius } from '../store/gameStore';
 import { isScarecrow } from './scarecrow';
 import { placeLabSpawn } from './labSpawn';
-import { OFFSCREEN_SPAWN_MARGIN } from './enemyUtils';
+import { OFFSCREEN_SPAWN_MARGIN, type SpawnBoundsProj } from './enemyUtils';
 import { LAB_CORRIDOR_Y_LIMIT_PX, overlapsLabObstacle } from '../world/labWalls';
 import { clampRectToPlayableArea } from '../world/playableArea';
 import { isNearSecretPoi } from '../world/secretPois';
@@ -110,6 +110,7 @@ import {
   type FormationPattern, type NuisanceCounts, type SpecialType, type KomaKind4, type ChaffRampState,
 } from './scriptPuzzle';
 import { setPuzzleDebug, getPuzzleDebug } from './puzzleState';
+import { growHalfToRealScreen, growViewRectToRealScreen } from './viewWindow'; // research/VIEWPORT_FRAME.md §9: 回収は実画面の外から
 import { playSfx } from '../audio/audioManager';
 import { dpsSimFixedRank } from './dpsSimFlag'; // DPSシミュレーションのランク固定(依存ゼロの葉)
 import {
@@ -1270,6 +1271,10 @@ export function runOffscreenRecycleAndCull(ctx: RecycleCullCtx): void {
     recycleHalfW = (rr.right - rr.left) / 2;
     recycleHalfH = (rr.bottom - rr.top) / 2;
   }
+  // research/VIEWPORT_FRAME.md §9-5 ①: 回収(湧き直し)は実画面の外から測る=窓より広い分(一番引いた時の倍率込み)を足す。
+  // 窓=画面(winX=winY=0)なら何も足さない=今と同じ値。中心は窓と同じ(実画面は窓を上下左右に同じだけ広げた物)。
+  const viewWin = useGameStore.getState();
+  ({ halfW: recycleHalfW, halfH: recycleHalfH } = growHalfToRealScreen(recycleHalfW, recycleHalfH, viewWin, recycleZoomOverscan));
   let recycledAnyEnemy = false;
   // ★置き去りの回収(PACING_PUZZLE.md §20 ★未決②・社長指示2026-10-18「敵出現は推薦でなおして」):
   // 歩き続けている時、**後ろ側**で、**見えている範囲(絵の背丈込み)+300px の外**へ出た雑魚を、**進む先の辺の外**へ
@@ -1295,11 +1300,12 @@ export function runOffscreenRecycleAndCull(ctx: RecycleCullCtx): void {
       retireZoomHold, Math.min(rs.viewZoom || 1, spawnZoomNow), gameTime,
     );
     retireViews = [
-      renderedViewRect(
+      // 見えている範囲=実画面(窓の矩形を実画面へ広げる・§9-5 ①=置き去りの回収のワープを見せない)。窓=画面なら今と同じ。
+      growViewRectToRealScreen(renderedViewRect(
         playerCenterX - gameBounds.width / 2, playerCenterY - gameBounds.height / 2 - spawnViewOffsetY,
         gameBounds.width, gameBounds.height, retireZoomHold.z,
-      ),
-      renderedViewRect(rs.camera.x, rs.camera.y, gameBounds.width, gameBounds.height, retireZoomHold.z),
+      ), viewWin, retireZoomHold.z),
+      growViewRectToRealScreen(renderedViewRect(rs.camera.x, rs.camera.y, gameBounds.width, gameBounds.height, retireZoomHold.z), viewWin, retireZoomHold.z),
     ];
     if (retireGapReady(lastBehindRetireAt, gameTime)) retireBudget = 1;
   }
@@ -1308,9 +1314,11 @@ export function runOffscreenRecycleAndCull(ctx: RecycleCullCtx): void {
   const projRetireGv = projRecycleOn && retireViews.length > 0 ? getProjGameView() : null;
   const projRetireViews = projRetireGv
     ? [projViewAtZoom(projRetireGv.player, retireZoomHold.z), projViewAtZoom(projRetireGv.cam, retireZoomHold.z)] : null;
+  const projRealPad = Math.max(viewWin.winX ?? 0, viewWin.winY ?? 0);
   const projRetireOutside = (e: Enemy) => (m: number): boolean => {
     const fb = enemyFootBox(e);
-    return projRetireViews!.every(v => !projGameBoxOnScreen(v, fb.footX, fb.footY, fb.boxW, fb.boxH, m * retireZoomHold.z));
+    // 投影の画面(窓)の縁を実画面の縁まで広げる(画面px・窓=画面なら 0)。
+    return projRetireViews!.every(v => !projGameBoxOnScreen(v, fb.footX, fb.footY, fb.boxW, fb.boxH, m * retireZoomHold.z + projRealPad));
   };
   const recycledEnemies = currentEnemiesForRecycle.map(enemy => {
     // 裏ボスは距離リサイクル(ワープ先回り)対象外。専用コントローラが帰巣/再生を独自に管理する。
@@ -1560,7 +1568,7 @@ export function runOffscreenRecycleAndCull(ctx: RecycleCullCtx): void {
         .filter(e => e.id !== enemy.id && e.aggroRange !== undefined)
         .map(e => ({ x: e.x + e.width / 2, y: e.y + e.height / 2, r: e.aggroRange as number }));
       const placed = placeLabSpawn(
-        player.x, spawnBounds.width / 2, OFFSCREEN_SPAWN_MARGIN,
+        player.x, spawnBounds.width / 2 + ((spawnBounds as SpawnBoundsProj).realPadX ?? 0), OFFSCREEN_SPAWN_MARGIN, // 実画面の外(§9-5 ①)
         replacement.width, replacement.height, LAB_CORRIDOR_Y_LIMIT_PX,
         labVisited ?? null, visionCircles, Math.random, useGameStore.getState().labIdolSide, // アイドル側には置き直さない
         (bx, by, bw, bh) => overlapsLabObstacle({ x: bx, y: by, width: bw, height: bh }), // 壁・プロップの中に置き直さない

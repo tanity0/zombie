@@ -11,10 +11,14 @@ import {
 } from './perspectiveProjection';
 import { projAimFrameScalars, type ProjAimSnapInput } from './projAimSnap';
 
-export interface ViewTransform { zoom: number; offX: number; offY: number }
-const vt: ViewTransform = { zoom: 1, offX: 0, offY: 0 };
-export const setViewTransform = (zoom: number, offX: number, offY: number): void => {
-  vt.zoom = zoom > 0 ? zoom : 1; vt.offX = offX; vt.offY = offY;
+/**
+ * winX/winY(research/VIEWPORT_FRAME.md §9-6 の3): 実画面の中の窓の左上(論理px)。描画は「描画のカメラ = store のカメラ −(winX, winY)」で
+ * 実画面を描くので、画面の点(実画面の論理座標)から出した「世界 − 描画のカメラ」を「世界 − store のカメラ」へ直すのに使う。省略=0。
+ */
+export interface ViewTransform { zoom: number; offX: number; offY: number; winX?: number; winY?: number }
+const vt: ViewTransform = { zoom: 1, offX: 0, offY: 0, winX: 0, winY: 0 };
+export const setViewTransform = (zoom: number, offX: number, offY: number, winX = 0, winY = 0): void => {
+  vt.zoom = zoom > 0 ? zoom : 1; vt.offX = offX; vt.offY = offY; vt.winX = winX; vt.winY = winY;
 };
 export const getViewTransform = (): Readonly<ViewTransform> => vt;
 
@@ -40,7 +44,8 @@ const rtP = makeProjPoint();
 const rtS = { x: 0, y: 0 };
 
 /**
- * 画面の点(論理座標)→ カメラからのずれ(= ワールド − camera)。
+ * 画面の点(実画面の論理座標・窓のずらしを引かずに渡す)→ store のカメラからのずれ(= ワールド − store の camera)。
+ * 規則(§9-6 の3): 枠/変換は描画のカメラ(store − winX/winY)で組まれているので、返り値から winX/winY を引く。窓=画面なら今と同じ値。
  * `?proj=1`(枠あり)の時は逆投影(★#39 裁定 A=縦だけ ℓ_min の行で切る)した地面の点 − 枠のカメラ。揺れは入れない(ケ10)。
  */
 export const screenToCameraLocal = (sx: number, sy: number, t: Readonly<ViewTransform> = vt): { x: number; y: number } => {
@@ -63,10 +68,10 @@ export const screenToCameraLocal = (sx: number, sy: number, t: Readonly<ViewTran
     // ★#40=B: カーソルの画面点そのもの(sx, sy)と、揺れ 0 の枠のスカラー値。写しの枠が揺れ 0 なので、画面点も揺れでずらさない
     // (ずらすと揺れ 0 の枠で出した頭の画面点と食い違う)。逆投影だけは揺れを打ち消した点で行う(ケ10)。
     lastSnap = { sx, sy, frame: projAimFrameScalars(f) };
-    return { x: u.x - f.camX, y: u.y - f.camY };
+    return { x: u.x - (f.camX + (t.winX ?? 0)), y: u.y - (f.camY + (t.winY ?? 0)) };
   }
   return {
-    x: (sx - t.offX) / t.zoom,
-    y: (sy - t.offY) / t.zoom,
+    x: (sx - t.offX) / t.zoom - (t.winX ?? 0),
+    y: (sy - t.offY) / t.zoom - (t.winY ?? 0),
   };
 };

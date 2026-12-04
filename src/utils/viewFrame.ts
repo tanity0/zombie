@@ -1,8 +1,8 @@
-// 画面の構成の試作(research/VIEWPORT_FRAME.md 段階1・URLツマミ `?viewframe=1` の時だけ効く)。レンダラ非依存の純関数。
+// 画面の構成(research/VIEWPORT_FRAME.md §9 段階2+本採用・既定で ON・`?viewframe=0` で今の式へ戻す)。レンダラ非依存の純関数。
 //
 // 決まった形(§1): 遊べる窓(画面上の論理矩形=幅×(遠景の帯+奥行き))を全端末で固定し、端末ごとの倍率は
 // 「窓がはみ出さない方」(= min(実幅/窓幅, 実高/窓高))に合わせる。余り(横長=左右 / 縦長=下)は外側。
-// 窓は外側に対して上寄せ・左右中央。遠景の帯は画面の上から絶対高(倍率を掛けた後の論理px)。
+// 窓は外側に対して左右中央。縦に長い画面は上下の真ん中(§9-6 案1)・縦の短い画面は窓の下が削れる。帯の高さは窓の高さから今の式で出す。
 //
 // 基準の値(★未決 #1 の試作の既定): 標準の iPhone 縦持ち 393×852(★#4 の裁定)の今の見え方から逆算する。
 //  ・窓の幅 = 今の式(viewport.computeViewport)の 393×852 の論理幅(405)
@@ -59,18 +59,27 @@ export interface ViewFrame {
   /** 論理画面(= 実画面 / scale)。描画の範囲(★物差し②)。 */
   logicalW: number;
   logicalH: number;
-  /** 遊べる窓(論理画面の中の矩形・上寄せ・左右中央)。★物差し①。 */
+  /**
+   * 遊べる窓(論理画面の中の矩形・左右中央)。★物差し①(= store の gameBounds)。
+   * 縦: 縦の短い画面は窓の下が削れて画面の高さ(y=0)/縦に長い画面は窓を上下の真ん中(y=余りの半分・§9-6 案1)。
+   */
   win: Rect;
-  /** 遠景の帯の高さ(論理px)。 */
+  /** 窓の中の遠景の帯の高さ(論理px)= 窓の高さに今の屋外の帯の式を当てた値(spawnRefill.farBackdropHeightFor と同じ1本・§9-6)。 */
   bandH: number;
-  /** 外側(窓の外の論理画面)。左・右・下の順。幅か高さが 0 のものは入れない。 */
+  /** 外側(窓の外の論理画面)。左・右・上・下の順。幅か高さが 0 のものは入れない。 */
   outside: Rect[];
 }
 
 /** 窓の高さ(帯+奥行き)。 */
 export const viewFrameWinH = (p: ViewFrameParams): number => p.bandH + p.depthH;
 
-/** 実画面(CSS px)から倍率・論理寸法・窓・外側を出す(はみ出さない方に合わせる)。 */
+/** 丸めの端数(0.5論理px未満)は余りと呼ばない(窓=画面の端末で gameBounds が今と1bitも変わらないように画面に揃える)。 */
+const VF_SNAP_EPS = 0.5;
+
+/**
+ * 実画面(CSS px)から倍率・論理寸法・窓・外側を出す(はみ出さない方に合わせる)。
+ * 帯の高さは窓の高さから今の屋外の式で出す(縦の短い画面=削れた窓の高さ=今の SE と同じ 187・標準=228・縦に長い画面=窓の全高の 228)。
+ */
 export const computeViewFrame = (realW: number, realH: number, p: ViewFrameParams = VF_DEFAULT_PARAMS): ViewFrame => {
   const w = Math.max(1, realW);
   const h = Math.max(1, realH);
@@ -82,22 +91,30 @@ export const computeViewFrame = (realW: number, realH: number, p: ViewFrameParam
   const scale = Math.min(w / p.winW, h / needH);
   const logicalW = w / scale;
   const logicalH = h / scale;
-  const winH = Math.min(winFullH, logicalH);
-  const win: Rect = { x: (logicalW - p.winW) / 2, y: 0, w: p.winW, h: winH };
+  // 横: 窓の幅(余りが 0.5 未満なら画面の幅そのもの)。縦: 縦に長い画面は上下の真ん中・短い画面は下が削れる(= 画面の高さ)。
+  const winW = logicalW - p.winW < VF_SNAP_EPS ? logicalW : p.winW;
+  const surplusH = logicalH - winFullH;
+  const winH = surplusH < VF_SNAP_EPS ? logicalH : winFullH;
+  const win: Rect = { x: (logicalW - winW) / 2, y: (logicalH - winH) / 2, w: winW, h: winH };
   const outside: Rect[] = [];
-  const EPS = 0.5; // 丸めの端数(0.5論理px未満)は外側と呼ばない
-  if (win.x > EPS) {
+  if (win.x > 0) {
     outside.push({ x: 0, y: 0, w: win.x, h: logicalH });
     outside.push({ x: win.x + win.w, y: 0, w: logicalW - (win.x + win.w), h: logicalH });
   }
-  if (logicalH - winH > EPS) outside.push({ x: win.x, y: winH, w: win.w, h: logicalH - winH });
-  return { scale, logicalW, logicalH, win, bandH: p.bandH, outside };
+  if (win.y > 0) {
+    outside.push({ x: win.x, y: 0, w: win.w, h: win.y });
+    outside.push({ x: win.x, y: win.y + win.h, w: win.w, h: logicalH - (win.y + win.h) });
+  }
+  return { scale, logicalW, logicalH, win, bandH: farBandOfScreenH(winH), outside };
 };
 
-/** URL の検索文字列からツマミを読む(`?viewframe=1` でなければ null)。純関数(テスト可)。 */
+/**
+ * URL の検索文字列からツマミを読む(`?viewframe=0` の時だけ null=今の式へ戻す逃げ道)。純関数(テスト可)。
+ * 既定(ツマミ無し)は窓(VF_DEFAULT_PARAMS)。試作のツマミ(?vfw 等)はそのまま生かす(§9-6 (B) の未決=今は残す)。
+ */
 export const parseViewFrameParams = (search: string): ViewFrameParams | null => {
   const q = new URLSearchParams(search);
-  if (q.get('viewframe') !== '1') return null;
+  if (q.get('viewframe') === '0') return null;
   const num = (k: string, def: number, lo: number, hi: number): number => {
     const v = q.get(k);
     if (v === null || v === '') return def;
@@ -139,12 +156,30 @@ export const viewFrameParamsFor = (p: ViewFrameParams, landscape: boolean, searc
   return { ...p, winW, bandH, depthH: winH - bandH };
 };
 
-let cached: ViewFrameParams | null | undefined;
-/** 実行中のページのツマミ(1回だけ読む)。ブラウザ以外(テスト)は null=今の式のまま。 */
+let pageParams: ViewFrameParams | null | undefined;
+/** テスト用の差し込み口(undefined=ページのツマミ/null=今の式/値=その窓)。テストは window が無いので既定は今の式。 */
+let paramsOverride: ViewFrameParams | null | undefined;
+export const setViewFrameParamsOverride = (p: ViewFrameParams | null | undefined): void => { paramsOverride = p; };
+
+/**
+ * 実行中のページの窓のツマミ(縦持ちの値・向きは viewFrameFor が毎回選ぶ)。`?viewframe=0`=null(今の式)。
+ * ブラウザ以外(テスト)は null=今の式のまま(差し込み口 setViewFrameParamsOverride で窓を試せる)。
+ */
 export const getViewFrameParams = (): ViewFrameParams | null => {
-  if (cached !== undefined) return cached;
-  cached = typeof window === 'undefined' || !window.location ? null : parseViewFrameParams(window.location.search);
-  // 横長で開いたページは横の窓(960×540)へ(開いた時の向きで1回だけ決める)。旧: 縦の窓をそのまま横画面に収めて引き過ぎた(社長 2026-12-03 折りたたみの横持ち)。
-  if (cached) cached = viewFrameParamsFor(cached, window.innerWidth > window.innerHeight, window.location.search);
-  return cached;
+  if (paramsOverride !== undefined) return paramsOverride;
+  if (pageParams !== undefined) return pageParams;
+  pageParams = typeof window === 'undefined' || !window.location ? null : parseViewFrameParams(window.location.search);
+  return pageParams;
+};
+
+const pageSearch = (): string => (typeof window !== 'undefined' && window.location ? window.location.search : '');
+
+/**
+ * 実画面(CSS px)の今の窓(resize のたびに選び直す・§9-5 の1)。向きは computeViewport と同じ `w >= h`(正方形は横の窓)。
+ * null=`?viewframe=0`(今の式)。PixiStage・Game・入力が同じこの1か所を引く。
+ */
+export const viewFrameFor = (realW: number, realH: number): ViewFrame | null => {
+  const p = getViewFrameParams();
+  if (!p) return null;
+  return computeViewFrame(realW, realH, viewFrameParamsFor(p, realW >= realH, pageSearch()));
 };

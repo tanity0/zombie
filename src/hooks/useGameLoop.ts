@@ -12,6 +12,7 @@ import { noteProjFadeZoom, projFadeInNewEnemies, flushProjGhosts, projFadeHidden
 import type { SpawnBoundsProj } from '../utils/enemyUtils';
 import { rebuildProjGameViews, setProjGameView, projGameSceneFor, projAttentionCarries, labFarBackdropHeightFor, projLabViewCam } from '../utils/projGameView';
 import { horizonForestFootLocalY, HORIZON_FOREST_UP_BY_STAGE } from '../utils/horizonForestLine';
+import { withRealScreenReach, realScreenRect, realScreenSize } from '../utils/viewWindow'; // research/VIEWPORT_FRAME.md §9: 湧き・回収は実画面の外から
 import { farBackdropHeightFor } from '../utils/spawnRefill';
 import { attentionZoomEnvelope, attentionUnityKeep } from '../utils/attentionZoom';
 import { horizonActorFadePx } from '../pixi/renderSpec';
@@ -5775,7 +5776,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // 画面外スポーン地点(プレイヤー近場の画面端〜外)。
           const offscreenSpawn = (): { x: number; y: number } => {
             const ang = Math.random() * Math.PI * 2;
-            const r = Math.hypot(gameBounds.width, gameBounds.height) / 2 + 90;
+            const rgb = realScreenSize(useGameStore.getState()); // 実画面の外から(VIEWPORT_FRAME §9-6 の6「外から出す=実画面」)
+            const r = Math.hypot(rgb.width, rgb.height) / 2 + 90;
             return { x: hpx + Math.cos(ang) * r, y: hpy + Math.sin(ang) * r };
           };
           const spawnHunter = (search: boolean, pos?: { x: number; y: number }): string => {
@@ -6097,7 +6099,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           } else if (directorTime >= SCREAMER_START_MS && directorTime >= screamerRef.current.nextEligibleAt && !sBlocked && screamerProducerOk) {
             const spx = sS.player.x + sS.player.width / 2, spy = sS.player.y + sS.player.height / 2;
             const ang = Math.random() * Math.PI * 2;
-            const r = Math.hypot(gameBounds.width, gameBounds.height) / 2 + 60;
+            const rgb = realScreenSize(sS); // 実画面の外から(VIEWPORT_FRAME §9-6 の6)
+            const r = Math.hypot(rgb.width, rgb.height) / 2 + 60;
             const sc = spawnEnemyAt('screamer', spx + Math.cos(ang) * r - 18, spy + Math.sin(ang) * r - 18, newGameTime);
             sc.fixed = true; // 単体管理=画面外カリング対象外(キープ距離で動く)
             addEnemy(sc);
@@ -7276,7 +7279,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               if (Math.abs(hx) + Math.abs(hy) < 0.01) hy = -1; // idle→上(奥)
               const hlen = Math.hypot(hx, hy) || 1;
               // 必ず画面外から出す(社長指示)。画面の最遠角(中心→角)+余白を下限と比較して大きい方を採用。
-              const gb = useGameStore.getState().gameBounds;
+              const gb = realScreenSize(useGameStore.getState()); // 実画面の外から(VIEWPORT_FRAME §9-6 の6)
               const offScreenDist = Math.hypot(gb.width / 2, gb.height / 2) + REAPER_CONFIG.spawnMarginPx;
               const spawnDist = Math.max(REAPER_CONFIG.spawnDistFromPlayer, offScreenDist);
               const sx = pcx + (hx / hlen) * spawnDist;
@@ -12105,7 +12108,11 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           && directorRef.current.state.macro === 'relax'
           && relaxAppliesToKoma(puzzleKomaRef.current.kind)
           ? TORCH_RELAX_BONUS : 0;
-        syncBreakableProps({ x: baseCamX, y: pcCamY - gameBounds.height / 2 }, gameBounds, torchRelaxBonus);
+        {
+          // 松明・緑卵を作る/回収する範囲=実画面(描画の projAfterFrame と同じ・VIEWPORT_FRAME §9-5 の3)。窓=画面なら今と同じ値。
+          const pr = realScreenRect(baseCamX, pcCamY - gameBounds.height / 2, useGameStore.getState());
+          syncBreakableProps({ x: pr.x, y: pr.y }, { width: pr.w, height: pr.h }, torchRelaxBonus);
+        }
         
         // Complete any finished reload, then ensure the active gun is
         // shootable (reload it / swap off a fully-dry gun), then fire it.
@@ -13314,7 +13321,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           }
           if (ssTick.fire && ssTarget && !ssState.supportSniperNpc) {
             // 監査v0.25.3008: カメラ矩形→プレイヤー中心の同寸矩形(ズーム連動カメラ下げで入場位置が北へずれるのを防ぐ)。
-            const ssGb = ssState.gameBounds;
+            const ssGb = realScreenSize(ssState); // 画面の縁から入る=実画面の縁(VIEWPORT_FRAME §9-6 の6「外から出す」)
             const entry = computeSupportSniperEntry(
               ssTarget.x + ssTarget.width / 2, ssTarget.y + ssTarget.height / 2,
               ssPcx, ssPcy,
@@ -13707,7 +13714,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               const entry = computeSupportSniperEntry(
                 target.x + target.width / 2, target.y + target.height / 2,
                 gcx, gcy,
-                { left: spcx - gameBounds.width / 2, top: spcy - gameBounds.height / 2, right: spcx + gameBounds.width / 2, bottom: spcy + gameBounds.height / 2 },
+                ((rg) => ({ left: spcx - rg.width / 2, top: spcy - rg.height / 2, right: spcx + rg.width / 2, bottom: spcy + rg.height / 2 }))(realScreenSize(useGameStore.getState())), // 実画面の縁(§9-6 の6)
                 (Math.random() - 0.5) * 0.24,
                 ...projSniperEdge(), // ?proj=1 段階6(★#38=A・V5)
               );
@@ -13906,7 +13913,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               const p2cx = p2.x + p2.width / 2, p2cy = p2.y + p2.height / 2;
               const corner = computeSupportSniperFarCorner(
                 p2cx, p2cy,
-                { left: p2cx - gameBounds.width / 2, top: p2cy - gameBounds.height / 2, right: p2cx + gameBounds.width / 2, bottom: p2cy + gameBounds.height / 2 },
+                ((rg) => ({ left: p2cx - rg.width / 2, top: p2cy - rg.height / 2, right: p2cx + rg.width / 2, bottom: p2cy + rg.height / 2 }))(realScreenSize(pSsState)), // 実画面の縁(§9-6 の6)
                 ...projSniperCorners(p2cx, p2cy), // ?proj=1 段階6(★#38=A・V5 の幻影版): 投影の画面の4方向の縁の点
               );
               useGameStore.getState().setSupportSniperNpc({
@@ -13931,13 +13938,15 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             // 監査v0.25.3008: 旧「カメラ矩形」判定は、ズーム連動カメラ下げ(v2994〜)でカメラが
             // プレイヤーの北を向くと**プレイヤー位置すら矩形外**になり、分身が出した瞬間に消えていた。
             // プレイヤー中心の同寸矩形で判定する(意図=「画面から完全に出たら消す」は保たれる)。
-            const { player: pl, gameBounds } = useGameStore.getState();
+            const clSt = useGameStore.getState();
+            const pl = clSt.player, gameBounds = realScreenSize(clSt); // 「画面から完全に出たら消す」=実画面(消える瞬間を見せない・§9-5 ①)
             const plcx = pl.x + pl.width / 2, plcy = pl.y + pl.height / 2;
             const fullyOff = projBoxFullyOffPlayer(clone, // ★#38=A(V73): ?proj=1 は箱を投影したゲームの画面(主人公中心の基準)
               clone.x + clone.width < plcx - gameBounds.width / 2 ||
               clone.x > plcx + gameBounds.width / 2 ||
               clone.y + clone.height < plcy - gameBounds.height / 2 ||
-              clone.y > plcy + gameBounds.height / 2);
+              clone.y > plcy + gameBounds.height / 2,
+              Math.max(clSt.winX ?? 0, clSt.winY ?? 0)); // 投影の画面(窓)の縁を実画面の縁まで広げる(窓=画面なら 0)
             if (fullyOff) useGameStore.getState().expireShadowClone(ghostId);
             else useGameStore.getState().tickShadowClone(ghostId);
           };
@@ -19630,11 +19639,12 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             runZoomTarget(useGameStore.getState().player.speedRampSustainMs, nearEnemies.length > 0));
         // 研究所は湧きを引きで広げない(従来)。ただしアイドル戦でボス戦のカメラが引く間(bossCameraMayPull)は広げる=引いた画面の中に湧かない(2026-12-01)。
         const czInvZoom = (indoor || (labTheme && !bossCameraMayPull)) ? 1 : 1 / spawnZoomTarget;
-        const spawnBounds: SpawnBoundsProj = czInvZoom > 1.0001
+        // research/VIEWPORT_FRAME.md §9-5 ①: 湧く距離は実画面の外から(窓より広い分を realPadX/Y で添える・窓=画面なら今のまま)。
+        const spawnBounds: SpawnBoundsProj = withRealScreenReach(czInvZoom > 1.0001
           ? (PROJ_GAME_SPAWN
             ? { width: gameBounds.width * czInvZoom, height: gameBounds.height * czInvZoom, projZ: 1 / czInvZoom } // ?proj=1 段階6: 横長の湧く矩形が z を読む(★#36)
             : { width: gameBounds.width * czInvZoom, height: gameBounds.height * czInvZoom })
-          : gameBounds;
+          : gameBounds, useGameStore.getState(), czInvZoom);
         // ?proj=1 段階6(コ1): フェードの判定の画面のズーム=min(viewZoom, 湧きの目標ズーム) を数秒保持した一番引いた値。?proj=0 は何もしない。
         noteProjFadeZoom(Math.min(useGameStore.getState().viewZoom || 1, (labTheme || indoor) ? 1 : spawnZoomTarget), gameTime);
         // バッチ3(最小版・配役): pressureが0.50/0.65を新規に上向きに跨いだ瞬間、forcedTypeで
@@ -19806,7 +19816,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 .map(e => ({ x: e.x + e.width / 2, y: e.y + e.height / 2, r: e.aggroRange as number }));
               const labGv = projLabViewCam(); // ?proj=1: 研究所のゲームの画面(行ごとの横の見える端の外へ)。?proj=0 は null=今の式
               const placed = placeLabSpawn(
-                player.x, spawnBounds.width / 2, OFFSCREEN_SPAWN_MARGIN,
+                player.x, spawnBounds.width / 2 + (spawnBounds.realPadX ?? 0), OFFSCREEN_SPAWN_MARGIN, // 実画面の外(§9-5 ①)
                 labEnemy.width, labEnemy.height, LAB_CORRIDOR_Y_LIMIT_PX,
                 labVisitedRef.current, labVisionCircles, Math.random, useGameStore.getState().labIdolSide, // アイドル側には湧かせない
                 (bx, by, bw, bh) => overlapsLabObstacle({ x: bx, y: by, width: bw, height: bh }), // 壁・プロップの中に湧かせない
@@ -20234,7 +20244,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             directorTime,
             consumedWavesRef.current,
             player,
-            gameBounds
+            realScreenSize(useGameStore.getState()) // 画面外から来る波=実画面の外(VIEWPORT_FRAME §9-6 の6)
           );
           waveEnemies.forEach(addEnemy);
         }

@@ -1179,7 +1179,15 @@ export const spawnSideFromRoll = (roll: number, viewportW: number, viewportH: nu
  * 湧きの矩形(spawnBounds=画面×1/目標ズーム)に、目標ズーム z を添えた物(?proj=1 段階6・★#36 の横長の矩形が z を読む)。
  * projZ が無い時は 1(spawnBounds=gameBounds のまま=引いていない)。?proj=0 では付けない。
  */
-export interface SpawnBoundsProj extends GameBounds { projZ?: number }
+export interface SpawnBoundsProj extends GameBounds {
+  projZ?: number;
+  /**
+   * research/VIEWPORT_FRAME.md §9-5 ①・§9-6 の2: 実画面が窓より広い分(各辺・world px・目標ズームの倍率込み=viewWindow.withRealScreenReach)。
+   * 湧く距離だけこの分遠くする(実画面の外から湧く)。辺の重み・辺に沿った散らばりは窓の寸法のまま。省略=0(窓=画面・テスト・ボット)。
+   */
+  realPadX?: number;
+  realPadY?: number;
+}
 
 export const generateEnemy = (
   gameTime: number,
@@ -1220,6 +1228,9 @@ export const generateEnemy = (
   // 研究所の湧きは呼んだ側(placeLabSpawn)が x/y を置き直す=?proj=1 は行ごとの見える端の外へ(outsideX・projLabSpawnOutsideX)。
   let padX = 0, padY = 0;
   let sideW = viewportWidth, sideH = viewportHeight;
+  // 実画面の外から湧く(§9-5 ①): 窓=画面なら 0。辺の割合(sideW/sideH)には入れない=湧き方の比率は今のまま。
+  const realPadX = Math.max(0, (gameBounds as SpawnBoundsProj).realPadX ?? 0);
+  const realPadY = Math.max(0, (gameBounds as SpawnBoundsProj).realPadY ?? 0);
   if (PROJ_GAME_SPAWN && getProjGameView()) {
     const landscape = viewportWidth > viewportHeight;
     const z = (gameBounds as SpawnBoundsProj).projZ ?? 1;
@@ -1272,18 +1283,18 @@ export const generateEnemy = (
   switch (spawnSide) {
     case 0: // 上辺の外
       x = player.x - halfW + along() * spanW;
-      y = vy0 - halfH - margin - padY;
+      y = vy0 - halfH - margin - padY - realPadY;
       break;
     case 1: // 右辺の外
-      x = player.x + halfW + margin + padX;
+      x = player.x + halfW + margin + padX + realPadX;
       y = vy0 - halfH + along() * spanH;
       break;
     case 2: // 下辺の外
       x = player.x - halfW + along() * spanW;
-      y = vy0 + halfH + margin + padY;
+      y = vy0 + halfH + margin + padY + realPadY;
       break;
     case 3: // 左辺の外
-      x = player.x - halfW - margin - padX;
+      x = player.x - halfW - margin - padX - realPadX;
       y = vy0 - halfH + along() * spanH;
       break;
   }
