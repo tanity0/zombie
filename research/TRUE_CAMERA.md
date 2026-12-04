@@ -145,15 +145,15 @@ s=立つ絵の倍率(=横の倍率)・縦=地面の縦の詰め(主人公の行�
 | # | ファイル:関数 | 何を足す/変える |
 |---|---|---|
 | C1 | `src/utils/projFlag.ts` | `CAM_ON = PROJ_ON && projTsBool('cam', false)`・`CAM_R`(`?camfov=wide|std|tele` → 1.0/1.5/2.2、`?camr=` で数値の上書き)・`CAM_FAR`(★#2: 省略=`'match'`(§3-6 の D_today)/`?camfar=<数>` は **その数を farEnd とし、farStart = 0.8 × farEnd**(今の 1,200/1,500 と同じ比))。**場面の門 `projCamOn(scene) = CAM_ON && scene === 'outdoor'`**(★#5=A に決まった時だけ `|| scene === 'lab'` を足す)。カメラの扱いはすべてこの門を通す。 |
-| C1b | 手前を抑える案の旗 | 場面ごとの関数 `projNearFor(scene) = projCamOn(scene) ? false : PROJ_NEAR`(ピンホールの南を壊すため・★#3)。`near:` を渡している3か所(`pixiScene.projFrameBaseParams`・`useGameLoop.ts:12132` の `rebuildProjGameViews`・`bossFraming.ts:110付近`)がこれを呼ぶ。 |
+| C1b | 手前を抑える案の旗 | 場面ごとの関数 `projNearFor(scene) = projCamOn(scene) ? false : PROJ_NEAR`(ピンホールの南を壊すため・★#3)。`near:` を渡している3か所(`pixiScene.projFrameBaseParams`・`useGameLoop.ts:12132` の `rebuildProjGameViews`・`bossFraming.ts:110付近`)がこれを呼ぶ。 **bossFraming の行は今の三項を残し、`PROJ_NEAR` の所だけ差し替える: `near: PROJ_ON ? projNearFor('outdoor') : true`**(`cameraZoom.test.ts:771` を書き換えずに通すため)。 |
 | C2 | `src/utils/groundScroll.ts`:`GroundPerspectiveParams` | 省略可の2項: `camR?: number`・`cloth?: GroundPerspectiveParams`(**模様の密度は今の曲線で測る**ための今の値)。**省略=今と同じ**。 |
 | C2b | `src/utils/perspectiveProjection.ts`:`sameParams`・`projTableKey` | 2項を足す。**比べ方は中身**(`camR` の値と `cloth` の7項の値)。`projTableKey` にも `camR` と cloth の7項を足す(表の中身は camR に依らないが、`makeProjFrame` が `tb.p.camR` を読むので「表の p=今の p」を保つため)。 |
-| C3 | `src/utils/projGameView.ts`:`projGroundPersp` | **場面を引数に取る** `projGroundPersp(scene)`。`projCamOn(scene)` の時だけピンホールの値 `{ tileScaleX: GROUND_TILE_SCALE_X, trapFar: 0, trapCurve: 1, trapezoid: 1, farScale: 0, nearScale: GROUND_TILE_SCALE_Y_NEAR, curve: 2, camR: CAM_R, cloth: <今の値> }` を返す。**毎回新しい物を作らない**: カメラ用と今用の2つをモジュールで作り置きし、同じ参照を返す(URL のつまみは読み込み時に決まる)。`sameParams` は `a === b` で即決=毎フレーム表を作り直さない。呼ぶのは3か所: `pixiScene.ts:10787`(`projSceneOf(s)` を渡す)・`projGameView.ts:533`(`i.scene ?? 'outdoor'`)・`bossFraming.ts:109`(**`'outdoor'` 固定**=ボスの枠取りは屋外の引きの計算)。**照準の写し(`projAimSnap.ts:31` は毎回 `{...f.table.p}` で新しい物を作る)は参照が一致しないので、C2b の中身の比べ方で同じ表と判定させる**。 |
+| C3 | `src/utils/projGameView.ts`:`projGroundPersp` | **場面を引数に取る** `projGroundPersp(scene)`。`projCamOn(scene)` の時だけピンホールの値 `{ tileScaleX: GROUND_TILE_SCALE_X, trapFar: 0, trapCurve: 1, trapezoid: 1, farScale: 0, nearScale: GROUND_TILE_SCALE_Y_NEAR, curve: 2, camR: CAM_R, cloth: <今の値> }` を返す。**毎回新しい物を作らない**: カメラ用と今用の2つをモジュールで作り置きし、同じ参照を返す(URL のつまみは読み込み時に決まる)。`sameParams` は `a === b` で即決=毎フレーム表を作り直さない。呼ぶのは3か所: `pixiScene.ts:10787`(`projSceneOf(s)` を渡す)・`projGameView.ts:533`(`i.scene ?? 'outdoor'`)・`bossFraming.ts:109`(**`'outdoor'` 固定**=ボスの枠取りは屋外の引きの計算)。**照準の写し(`projAimSnap.ts:31` は毎回 `{...f.table.p}` で新しい物を作る)は参照が一致しないので、C2b の中身の比べ方で同じ表と判定させる**。 **引数は省略可 `projGroundPersp(scene?)`。省略時は今の曲線(カメラなし)を返す=屋外を既定にしない**(引数なしで呼ぶテスト4本 `projStage8Guard.test.ts:115`・`projLabGameView.test.ts:71`・`projFlatCircle.test.ts:22`・`viewWindow.test.ts:108` を変えないため)。中身は純関数 `projCamPersp(r)`(cloth 込みのピンホールの値を返す・`src/utils/projGameView.ts`)を呼んで作り置きする。 |
 | C4 | `src/utils/perspectiveProjection.ts`:`makeProjFrame` | `syRef = projTableScaleY(…) × (p.camR ?? 1)`。`convStd`・`syStd` は `p.cloth ?? p` で出す(主人公の行の模様の細かさが今と同じ)。 |
-| C5 | 描く距離のフェード(farStart/farEnd)の**純関数1本** | ★#2=A の距離は毎フレーム変わる(ズーム・ステージ・端末で変わる=§4-1 の表)。新しい純関数 `projCamFarFade(…)`(`src/utils/projGameView.ts`・中身は §3-6)が {farStart, farEnd} を返す。**今 `PROJ_FAR_START`/`PROJ_FAR_END` を読んでいる3か所**(`pixiScene.ts:10795`・`useGameLoop.ts:12133`・`bossFraming.ts:112`)は、カメラの場面ではこの関数を §3-6 の引数だけ渡して呼ぶ(カメラでない場面は今の定数のまま)。 |
+| C5 | 描く距離のフェード(farStart/farEnd)の**純関数1本** | ★#2=A の距離は毎フレーム変わる(ズーム・ステージ・端末で変わる=§4-1 の表)。新しい純関数 `projCamFarFade(…)`(`src/utils/projGameView.ts`・中身は §3-6)が {farStart, farEnd} を返す。**今 `PROJ_FAR_START`/`PROJ_FAR_END` を読んでいる3か所**(`pixiScene.ts:10795`・`useGameLoop.ts:12133`・`bossFraming.ts:112`)は、カメラの場面ではこの関数を §3-6 の引数だけ渡して呼ぶ(カメラでない場面は今の定数のまま)。 `?camfar=<数>` もこの関数の中で扱う(引数 `camFar` に数が来たら farEnd=その数・farStart=0.8×その数を返す=分かれ道は関数の中の1本)。**`?projfar`(今の `PROJ_FAR_START/END`)は D_today を出す今の式の側だけに効く**(引数 `todayFarStart`・`todayFarEnd`)。 |
 | C6 | 地面の帯(§3-4) | `pixiScene.updatePerspectiveGround` の `?proj=1` の枝・`perspectiveProjection.groundStripTile`(行の範囲 (ℓ0, ℓ1) を渡す版を足す)・細かい帯の置き場所と写し(§3-4b)・`projAuditEndFrame` の `slipAt`(`Math.floor(l / tb.stripH)`)・`groundVsObjectDiff`(`Math.floor(lObj / tb.stripH)`)。 |
-| C7 | 霞(§3-5) | 新しい層1枚(`groundBase` の子・帯の上・物の下)。 |
-| C8 | アテンションの下限(§4-7) | `projFrameBase` の `projAttentionRef` の後に、カメラの時(**`p.persp.camR !== undefined`** で知る=引数を増やさない)だけ ℓ_refAtt を下から押さえる純関数を1つ挟む。 |
+| C7 | 霞(§3-5) | 新しい層1枚(`groundBase` の子・帯の上・物の下)。 色は毎フレーム `syncCamFineStrips()` の中で出す(§3-5「色」)。 |
+| C8 | アテンションの下限(§4-7) | `projFrameBase` の `projAttentionRef` の後に、カメラの時(**`p.persp.camR !== undefined`** で知る=引数を増やさない)だけ ℓ_refAtt を下から押さえる純関数を1つ挟む。 s_today の定義と表の持ち方は §4-7。 |
 | C9 | `src/utils/projAimSnap.ts`:`projAimFrameScalars` | 変更不要の見込み(`{...f.table.p}` が camR・cloth を写す・farStart/farEnd は枠から写す)。**写しは毎回新しい物なので、C2b の中身の比べ方で表が一致することを受け入れ条件で確かめる**。 |
 
 ### 3-3. 変えずに付いてくる所(上の式を通るので自動で同じ1本になる)
@@ -220,7 +220,7 @@ s=立つ絵の倍率(=横の倍率)・縦=地面の縦の詰め(主人公の行�
 | 上端 | 地平線の行(ℓ=0)。**森の遠景の下の地面の延長(`forestGroundCap`)が出ている時はその上端 `capTop` まで**(延長も止めた帯の続き=霞で覆う) |
 | 重ね順 | **地面の帯(細かい帯・地面の延長を含む)の上・物の下**(`groundBase` の子の一番上)。物の上に置くと、足元が上限の行より南で背の高い木の上半分が霞に沈む(近い木なのに霞む=嘘)。物は自分の描く距離のフェードで消える |
 | どこに入れるか | **worldGroup の中**(`groundBase` の子)=ズームで地面と一緒に縮む。横幅は帯と同じ `overW = screenW × ZOOM_OVERSCAN`(引き 0.4・PC の横長でも端が切れない) |
-| 色 | 最遠の帯の tint と森1の下端の色の間(クリエイティブ監査の対象)。**乗算 tint で沈めない**(黒 tint 事故と同型)。色を上に重ねる |
+| 色 | **毎フレーム `syncCamFineStrips()` の中で(13か所の書き換えが全部済んだ後)、`strips[0].tint` と `strips[0].alpha` から出す**=昼/夜・暗い場面・雨・雪・研究所の床の差し替えに自動で付いてくる。森の遠景がある時(`forestGroundCap` を出す条件と同じ)だけ、森1の下端の色を混ぜる(混ぜる割合は叩き台 0.3・クリエイティブ監査の対象)。**乗算 tint で沈めない**(黒 tint 事故と同型)。色を上に重ねる |
 | 研究所 | ★#5 で入れない場合は無し。入れる場合も霞は掛けない(北は今どおり闇の床と闇の幕が覆う) |
 | 見える範囲 | 森1が森の足元より北を覆う(森の絵は霞の上)。ステージ1・スマホ縦・ズーム1・★#2=A で、**濃さ 1 の霞が森の足元 ℓ68〜farEnd の行(広角 149 / 標準 181 / 望遠 209)**、**薄い霞が farStart の行(167 / 198 / 224)まで** |
 
@@ -239,8 +239,11 @@ s=立つ絵の倍率(=横の倍率)・縦=地面の縦の詰め(主人公の行�
   | `viewZoom` | ゲームの画面のズーム(地平線フェードの幅と画面の上端) | `s.viewZoom`/`gsv.viewZoom`/z |
   | `camDown`・`zref` | 下げ量の基準・★#20 の切替 | `CAMERA_DOWN_OFFSET_FRAC`・`PROJ_ZREF` |
   | `horizonLocal`・`fadePx` | 森の足元の行・地平線フェードの幅 | `horizonForestFootLocalY(...)`・`horizonActorFadePx(viewH, viewW)` |
+  | `camFar` | `'match'`(★#2=A)または数(`?camfar=`) | 3か所とも `CAM_FAR`(projFlag の定数)をそのまま渡す |
+  | `todayFarStart`・`todayFarEnd` | D_today を出す今の式の描く距離のフェード(`?projfar` が効くのはここだけ) | 3か所とも `PROJ_FAR_START`・`PROJ_FAR_END` をそのまま渡す |
 
   中では「主人公中心のカメラ(camY = 主人公の足元が基準行に来る値)・`att = null`・`lNear = NaN`・今の曲線(cloth)・farStart/farEnd = 今の定数」で今の式の枠を組む。距離は平行移動で変わらないので、カメラの位置・アテンション・揺れ・走りの引きは入らない。
+  `camFar` が数の時は今の式を組まずに {farStart: 0.8×camFar, farEnd: camFar} を返す(分かれ道はこの関数の中だけ)。
 - **アテンション中も D_today は変えない**(`att = null` で組むため)。アテンションの間に北の見える線が動かない=湧きの線も動かない。
 - **今の曲線の表**: この関数専用の表を1枚、モジュールに作り置きする(`lNear = NaN`=手前を抑えない。lTop は主人公より北なので抑える案に依らない)。作り直しは帯の引数(窓の大きさ)が変わった時だけ。
   `?projaudit=1` の `table builds`(毎フレームの枠の表)には**数えない**。別の計器 `camFarTableBuilds` で数える。
@@ -310,7 +313,8 @@ s=立つ絵の倍率(=横の倍率)・縦=地面の縦の詰め(主人公の行�
 - **下限の式**(カメラの時だけ・`p.persp.camR !== undefined` で判定・場面を問わず同じ規則)。循環しないように、主人公の行は**素の行**で取る:
   ```
   ℓ_raw  = playerFootY − camY − farH                      (素の行=?proj=0 の帯のローカル。投影に依らない)
-  s_today = 今の式(cloth の表・(W_refAtt, ℓ_refAtt) の組)で主人公の足元を写した s    (§3-6 の表を使う)
+  s_today = 「その枠と同じ帯(`computeGroundBandLayout(farH, p.shapeH ?? p.screenH, overscan).stripH`)・同じ lNear(`p.near ? ℓ_refAtt : NaN`)で、cloth の曲線の表を使い、(W_refAtt, ℓ_refAtt) の組で主人公の足元を写した s」
+           (表は呼び手ごとに持つ: `projFrameBase` の戻り値で今の枠の表と一緒に `todayTable` を返し、呼び手が次のフレームに prev として渡す=ケ8 と同じ作法。§3-6 の表とは別物)
   カメラ版の主人公の s(ℓ') = r·ℓ' / ((r+1)·ℓ' − ℓ_raw)      (W_refAtt' = camY + farH + ℓ' と組にした時)
   s(ℓ') ≤ s_today を満たす最小の ℓ':
      ℓ_min = s_today·ℓ_raw / (s_today·(r+1) − r)          (分母 > 0 の時)
@@ -346,15 +350,16 @@ s=立つ絵の倍率(=横の倍率)・縦=地面の縦の詰め(主人公の行�
 ### 段1「式と判定を1本に」(C1〜C5・C8・C9)
 
 1. `?cam` なしで既存のユニットテストが**全部そのまま通る**(1件も書き換えない)。`phone-guard check`・`pc-guard check` が通る。
-2. 純関数のテスト(新規・`src/utils/` 内)。r ∈ {1.0, 1.5, 2.2}、ズーム {1, 0.7, 0.4}、ℓ ∈ [farEnd の行, 画面下端] の 200点で:
+2. 純関数のテスト(新規・`src/utils/` 内)。r ∈ {1.0, 1.5, 2.2}、ズーム {1, 0.7, 0.4}、ℓ ∈ [farEnd の行, 画面下端] の 200点で: 枠は**純関数 `projCamPersp(r)` で組んだ params**(URL の旗に依らない)で作って測る。
    - 主人公の行の倍率 `projScaleAtLocal(f, ℓ_ref)` = 1 ± 0.001。主人公の足元の画面Yが今の `?proj=1` と ±0.5px。
    - `|s − ℓ/ℓ_ref| ≤ 0.001`、`|ΔW − r·ℓ_ref·(1 − ℓ_ref/ℓ)| ≤ 0.5` world px、地面の円の縦横比 = s/r ± 1%。
    - 往復: `projUnprojectInto(projectInto(P))` が P と 0.01 world px 以内。
    - 模様の細かさ: `groundStripTile` の主人公の行の tileScaleX が今と ±1%、tileScaleY が今の 1/r ± 1%。
-3. **描画・ゲームの画面・ボスの枠取りが同じ式**: 同じ入力で、`pixiScene` の引数で組んだ枠・`rebuildProjGameViews` の枠・`bossFraming` の枠が、ランダム 100点で ℓ と表示x が一致(差 1e-9 以内)し、**farStart・farEnd が3者で一致**(差 1e-9 以内・C5 の関数を通っていることの確認)。`projAimFrameFrom(projAimFrameScalars(f))` も同じで、**写しの p(毎回新しい物)で `updateProjTable` が表を作り直さない**(C2b の中身の比べ方)。
+3. **描画・ゲームの画面・ボスの枠取りが同じ式**: 同じ入力で、`pixiScene` の引数で組んだ枠・`rebuildProjGameViews` の枠・`bossFraming` の枠が、ランダム 100点で ℓ と表示x が一致(差 1e-9 以内)し、**farStart・farEnd が3者で一致**(差 1e-9 以内・C5 の関数を通っていることの確認)。`projAimFrameFrom(projAimFrameScalars(f))` も同じで、**写しの p(毎回新しい物)で `updateProjTable` が表を作り直さない**(C2b の中身の比べ方)。 **描画側は `pixiScene.projFrameBaseParams` の中身を utils の純関数(例: `projFrameBaseParamsFor(...)`)へ出し**、pixiScene・useGameLoop・bossFraming の3か所が `projGroundPersp(scene)`・`projCamFarFade(...)`・`projNearFor(scene)` の3関数を同じ引数の作り方で呼ぶことを、その純関数のテストで止める。
 4. C5 の関数の正解は **今のコード(`?cam` なし)で、同じ引数から組んだゲームの画面の `projGameVisibleRows(gv).lTop` → `projWorldYOfLocal` の距離**。ステージ1/4/5 × ズーム 1/0.7/0.4 × 端末 3種で差 0.5px 以内(§4-1 の表は目安で、正解には使わない)。アテンションの入力を変えても値が変わらない。
 5. 表の作り直し: `?cam=1` でズーム・アテンションを動かしても `?projaudit=1` の `table builds` が増えない(画面の大きさを変えた時だけ増える)。`projGroundPersp(scene)` が同じ場面で同じ参照を返す(テスト)。
-6. アテンションの下限: ℓ_refAtt を 0・負・帯1本・68・ℓ_ref で与えた時、主人公の s が「今の式の s」を 1% より超えない/s が有限で正/W_refAtt' − camY − farH = ℓ'(組の関係)(テスト)。
+   - **カメラを立てるテストの作法**(旗は読み込み時に決まるため): `vi.stubGlobal('window', { location: { search: '?proj=1&cam=1&camfov=std' } })` → `vi.resetModules()` → `await import('../utils/projFlag')` など動的 import で読み込み直す(`projFlag` の `PROJ_DEFAULT_ON` は MODE='test' で false なので `proj=1` を必ず付ける)。テストの後は `vi.unstubAllGlobals()`・`vi.resetModules()`。純関数の値を測るだけのテスト(段1-2)はこの作法を使わず `projCamPersp(r)` を直接渡す。
+6. アテンションの下限: ℓ_refAtt を 0・負・帯1本・68・ℓ_ref で与えた時、主人公の s が「今の式の s」を 1% より超えない/s が有限で正/W_refAtt' − camY − farH = ℓ'(組の関係)(テスト)。 s_today は §4-7 の定義(同じ帯・同じ lNear・cloth の表)で測る。
    **下限が掛かり始めるフレームと外れるフレームで、注目点の画面Yの1フレームの変化が、その前後のフレームの変化と ±0.5px 以内**(連続・時間を刻んで回すテスト)。
 7. 撮って見る(CLAUDE.md MUST): ステージ1 で `?cam=1&camfov=wide|std|tele` × ズーム1 の3枚(帯は等間隔のまま=北のずれは段2で直る)。
 
@@ -364,7 +369,7 @@ s=立つ絵の倍率(=横の倍率)・縦=地面の縦の詰め(主人公の行�
 2. **ボケの位置が今と同じ**: 等間隔の帯のボケの入れ物が今と同じ(番号で比べる)。細かい帯は ℓ<11·帯1本=0.65・ℓ<21·帯1本=0.35・それより南=ボケ無し(テスト)。**主人公の行(ℓ_ref±帯2本)に手前のボケが掛かっていない**(撮影で確認)。
 3. `?projaudit=1` の `maxDx`(物と足元の模様の横のずれ)が、farEnd の行より南の全域で **2.7px 以下**(スマホ縦・ズーム1・画面中央から 215px)。計器は「ℓ → 覆っている帯」の関数で引く。
 4. 縮みを止めた帯: tileScale が farEnd の行の値と等しく、帯の境目で模様の行 v が連続(差 0.5 テクセル以内)(テスト)。霞の濃さが farStart の行で 0・farEnd の行で 1・上端が `capTop`(延長が出ている時)(テスト)。
-5. 撮って見る: 3段 × ズーム {1, 0.4}(`?zoomlock=0.4`)の6枚+**上限の行をまたいで立つ木(足元が farStart より南・樹冠が farEnd より北)1枚**(木が霞に沈んでいないこと)+森の遠景の下の地面の延長(`syncForestGroundCap`)が見える PC 横長1枚+**暗い場面(亡霊戦)・雨・雪(ステージ4)・昼(ステージ3)で、細かい帯の色と絵が隣の等間隔の帯と同じ**1枚ずつ。地平線際のちらつき・帯の段差・黒い線が無いこと。霞が乗算で暗く沈んでいないこと。
+5. 撮って見る: 3段 × ズーム {1, 0.4}(`?zoomlock=0.4`)の6枚+**上限の行をまたいで立つ木(足元が farStart より南・樹冠が farEnd より北)1枚**(木が霞に沈んでいないこと)+森の遠景の下の地面の延長(`syncForestGroundCap`)が見える PC 横長1枚+**暗い場面(亡霊戦)・雨・雪(ステージ4)・昼(ステージ3)で、細かい帯の色と絵が隣の等間隔の帯と同じ・霞の色が地面と馴染む**1枚ずつ。地平線際のちらつき・帯の段差・黒い線が無いこと。霞が乗算で暗く沈んでいないこと。
 
 ### 段3「場面とPCと計測」
 
