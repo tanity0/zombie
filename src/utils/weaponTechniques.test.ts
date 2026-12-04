@@ -13,7 +13,7 @@ import {
   gunTechCdReady, gunTechNextReadyAt, gunTechUsesAmmo, canChargeGunTech, gunTechPress, gunTechTick, gunTechReleaseKind,
   gunTechHoldsFire, gunTechGlow, gunTechAimMoved, headshotStage, headshotMult, headshotMeter, burstFanOffsets,
   scanBeatWithBoost, fastScanBeatMs, gunTechBlastPlan, gunTechStanceDepth, scanBeatPhaseWithBoost, type GunTechChargeCtx, type GunTechCharge,
-  bellSpeed, bellProgress, lobTarget, lobPoint, meteorRingPoints, stepShotPlan, stepShotVelocity, stepShotOffset, stayGoldDir, stayGoldVelocity,
+  bellSpeed, bellProgress, lobTarget, lobPoint, meteorRingPoints, meteorLandDelayMs, METEOR_LAND_STAGGER_MS, stepShotPlan, stepShotVelocity, stepShotOffset, stayGoldDir, stayGoldVelocity,
   stayGoldPose, stayGoldShotTimes, gazeBeamParams, insideCircle,
 } from './weaponTechniques';
 
@@ -332,5 +332,21 @@ describe('第2便の技の形(§2 第2便)', () => {
   });
   it('STAY GOLD の着弾・凍結弾の冷気(plain): 区分によらず止めない・浮かせない・体勢値を削らない', () => {
     for (const cls of ['mob', 'strong', 'boss'] as const) expect(gunTechBlastPlan(cls, true, 'plain')).toEqual({ interrupt: false, lift: 'none', posturePct: 0 });
+  });
+});
+
+describe('流星の落ちる時刻の遅れ(meteorLandDelayMs)', () => {
+  it('0〜100ms 未満・時計回り(並び順)に遅くなる・同じシードなら同じ値', () => {
+    for (const seed of [0, 1, 7, 12345]) {
+      let prev = -1;
+      for (let i = 0; i < 12; i++) {
+        const d = meteorLandDelayMs(i, 12, seed);
+        expect(d).toBeGreaterThanOrEqual(0);
+        expect(d).toBeLessThan(METEOR_LAND_STAGGER_MS);
+        expect(d).toBeGreaterThanOrEqual(prev);
+        expect(meteorLandDelayMs(i, 12, seed)).toBe(d);
+        prev = d;
+      }
+    }
   });
 });

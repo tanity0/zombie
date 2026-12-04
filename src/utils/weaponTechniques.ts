@@ -402,6 +402,21 @@ export const meteorRingPoints = (
   });
 };
 
+/** 流星の落ちる時刻の遅れの上限(ms)。 */
+export const METEOR_LAND_STAGGER_MS = 100;
+/**
+ * 流星の i 発目(meteorRingPoints の並び=時計回り)の落ちる時刻の遅れ(ms・0〜METEOR_LAND_STAGGER_MS 未満)。
+ * 時計回りに連なって落ちる(i が増えるほど遅い)。seed=その発動の固定シード(1発ごとの揺らぎだけを変える)。
+ */
+export const meteorLandDelayMs = (i: number, n = WT_METEOR_COUNT, seed = 0): number => {
+  if (n <= 0) return 0;
+  const step = METEOR_LAND_STAGGER_MS / n;
+  let h = Math.imul((i + 1) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(seed + 0x27d4eb2f, 0xc2b2ae35);
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 13;
+  const j = ((h >>> 0) % 1000) / 1000;
+  return Math.round((Math.max(0, Math.min(n - 1, i)) + 0.8 * j) * step);
+};
+
 /** ステップ撃ちの道筋。arc=敵を中心に時計回り(画面の向き)/ line=敵が居ない時は向いている方の右(時計回り)へまっすぐ。 */
 export type StepShotPlan =
   | { kind: 'arc'; cx: number; cy: number; r: number; a0: number; dTheta: number }

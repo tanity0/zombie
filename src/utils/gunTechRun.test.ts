@@ -12,6 +12,7 @@ import {
   WT_STEP_MS, WT_STAY_GOLD_AIR_MS, WT_INCENDIARY_SPREAD_PX, WT_BLACK_HOLE_PULL_RADIUS_PX, WT_BLACK_HOLE_LIFE_MS, type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import { getGunTechView, consumeGunTechGazeStart, isGunTechHoldingFire as holdingFire } from './gunTechRun';
+import { METEOR_LAND_STAGGER_MS } from './weaponTechniques';
 import type { Player } from '../types/game';
 
 let now = 2_000_000;
@@ -282,9 +283,27 @@ describe('第2便(§2)', () => {
     release();
     expect(getGunTechView().stars.length).toBe(WT_METEOR_COUNT);
     const t0 = gt0();
-    tickGunTech(t0 + WT_METEOR_FLIGHT_MS, false);
+    tickGunTech(t0 + WT_METEOR_FLIGHT_MS + METEOR_LAND_STAGGER_MS, false);
     expect(getGunTechView().stars.length).toBe(0);
     expect(useGameStore.getState().enemies.find(x => x.id === 'm3')!.health).toBeLessThan(e.health);
+  });
+
+  it('流星: 落ちる時刻は発ごとに 0〜100ms ずれ、各印はその発の着弾の時刻ちょうどに消える', () => {
+    setup('shotgun-t2-coil', 'meteor', 4);
+    release();
+    const list = [...getGunTechView().stars];
+    expect(list.length).toBe(WT_METEOR_COUNT);
+    for (const s of list) {
+      expect(s.landAt - s.at).toBeGreaterThanOrEqual(WT_METEOR_FLIGHT_MS);
+      expect(s.landAt - s.at).toBeLessThan(WT_METEOR_FLIGHT_MS + METEOR_LAND_STAGGER_MS);
+    }
+    expect(new Set(list.map(s => s.landAt)).size).toBeGreaterThan(1);
+    for (const s of [...list].sort((a, b) => a.landAt - b.landAt)) {
+      tickGunTech(s.landAt - 1, false);
+      expect(getGunTechView().stars.some(x => x.id === s.id)).toBe(true);
+      tickGunTech(s.landAt, false);
+      expect(getGunTechView().stars.some(x => x.id === s.id)).toBe(false);
+    }
   });
 
   it('凝視: アイレーザーがすぐ照射に入る(太さ・距離の印と1.5倍の威力)・弾倉を1発', () => {

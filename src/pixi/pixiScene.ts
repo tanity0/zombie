@@ -388,7 +388,7 @@ import { EYE_LASER_WEAPON_KEY, FLAMER_WEAPON_KEY, RAILGUN_WEAPON_KEY, CROSSBOW_W
 import { FLAMER_RANGE_PX, FLAMER_HALF_ANGLE_RAD, FLAMER_PULSE_MS, PHANTOM_FLAMER_WINDUP_MS, phantomFlamerPhase } from '../utils/flamerCone';
 import { FLAMER_SPRAY_SLOTS, FLAMER_SPRAY_LIFE_MAX_MS, FLAMER_MUZZLE_PX, flamerSprayBirth, flamerSprayParticleAt, flamerSprayStopAt, type FlamerSprayOrigin } from '../utils/flamerSpray';
 import { NewGunsFx } from './newGunsFx';
-import { GunTechFx } from './gunTechFx'; // ★武器の技 第2便の絵(research/WEAPON_TECHNIQUES.md §2)
+import { GunTechFx, SG_PEAK_SCALE, GAZE_CORE_TINT, GAZE_HALO_TINT } from './gunTechFx'; // ★武器の技 第2便の絵(research/WEAPON_TECHNIQUES.md §2)
 import { PileDriverFx } from './pileDriverFx';
 import { wraithScreamRisePx, wraithGrowthRise, isWraithGrave, WRAITH_GROWTH_FRAMES, WRAITH_GROWTH_SINK_MS, wraithWarpState, wraithLiftPx, wraithScreamFrame, wraithFloatFrame, wraithScreamBodyH, WRAITH_SCREAM_FRAMES, WRAITH_FLOAT_FRAMES, WRAITH_SCREAM_ALIGN_X, WRAITH_FLOAT_ALIGN_X, WRAITH_SCREAM_FRAME_W, WRAITH_FLOAT_FRAME_W, WRAITH_SCREAM_WINDUP_MS, WRAITH_SUMMON_WINDUP_MS, WRAITH_SCREAM_RADIUS, WRAITH_POINT_FRAMES, WRAITH_POINT_FRAME_W, WRAITH_POINT_ALIGN_X, wraithPointFrame, WRAITH_CURSE_HOVER_PX, WRAITH_GRAVE_STONE_KEEP, wraithBattleActive, wraithFlingLiftPx, WRAITH_FLING_LIFT_PX, wraithCameraSubject, wraithWideZoom } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md // research/NEW_GUNS.md: 塊弾・衛星弾・スキャンセンサーの絵
 import { SATELLITE_WEAPON_KEY } from '../utils/satelliteOrbit';
@@ -13185,7 +13185,9 @@ export class PixiScene {
     const cb = this.corridorBackdrop, trav = this.projCorridorTravel, m7 = f.m7;
     if (cb && m7 && Number.isFinite(trav)) {
       const u0 = corridorFloorU0(CORRIDOR_GOAL_Y);
-      cb.forEachLampGlow((depth, side, inset, a) => { L[ln++] = side * m7.pillarX * inset; L[ln++] = u0 - depth - trav; L[ln++] = a; });
+      // 横: 床の絵の燭台に乗る world の x(kx = s になったので W·aisleW·sRef=s7 の行で床の柱の列に重なる・横の等倍化)
+      const lampX = m7.W * m7.aisleW * m7.sRef;
+      cb.forEachLampGlow((depth, side, inset, a) => { L[ln++] = side * lampX * inset; L[ln++] = u0 - depth - trav; L[ln++] = a; });
     }
     const frame = this.projFrameNo;
     const one = (key: string, id: string, v: ActorView | undefined, fx: number, fy: number) => {
@@ -15303,7 +15305,11 @@ export class PixiScene {
     // research/NEW_GUNS.md(第4版): 塊弾・衛星弾・スキャンの扇と印(描くだけ・判定は utils/newGunsTick.ts)。
     (this.newGunsFx ??= new NewGunsFx(this.L.groundLayer, this.L.effectLayer))
       .sync(s.enemies, s.player, s.projectiles, s.gameTime, now, fy => this.depthScaleEnemy(fy), this.projFrame); // ?proj=1(段階3・B10): 投影の枠(null=今の描き方)
-    (this.gunTechFx ??= new GunTechFx(this.L.groundLayer, this.L.effectLayer)).sync(s.player, s.signalStrikes, s.gameTime, this.projFrame); // ★武器の技 第2便(描くだけ・判定は utils/gunTechRun.ts)
+    {
+      const gzGun = s.eyeLaserBeam ? s.player.weapons.find(w => w.key === EYE_LASER_WEAPON_KEY && w.eyeLaserGaze && w.eyeLaserPhase === 'firing') : undefined;
+      const gaze = gzGun && s.eyeLaserBeam ? { ...s.eyeLaserBeam, at: gzGun.eyeLaserPhaseAt ?? s.gameTime } : null;
+      (this.gunTechFx ??= new GunTechFx(this.L.groundLayer, this.L.effectLayer)).sync(s.player, s.signalStrikes, s.gameTime, this.projFrame, gaze);
+    } // ★武器の技 第2便(描くだけ・判定は utils/gunTechRun.ts)
     this.syncRescueAllies(s.rescueAllies, s.player, s.gameTime); // スキル 救難信号: 飛来する援護アライ(着地位置は発生時固定)
     this.syncThrownBags(s.thrownBags, s.enemies, s.gameTime); // 救急鞄: 空鞄投擲(プレイヤー→対象敵への直線飛行)
     // ステージ4: 隊を離れたジュン(junDeparture)も進軍NPCと同じ絵の経路で描く(影・立ち絵)。判定には混ぜない=描く列だけ。
@@ -25541,7 +25547,7 @@ export class PixiScene {
     const appearT = Math.max(0, Math.min(1, (gameTime - (gun.eyeLaserPhaseAt ?? gameTime)) / BEAM_APPEAR_MS));
     const core = this.eyeLaserCore, halo = this.eyeLaserHalo!;
     const gazeW = gun.eyeLaserGaze ? WT_GAZE_WIDTH_MULT : 1; // ★武器の技「凝視」: 判定の太さと同じ倍率で太く
-    const coreH = Math.max(0.5, 7 * gazeW * 0.7 * appearT);
+    const coreH = Math.max(0.5, 7 * gazeW * (gun.eyeLaserGaze ? 0.9 : 0.7) * appearT); // 凝視は芯を太く=白熱寄り(色はそのまま)
     const haloH = Math.max(0.5, 7 * gazeW * 2.6 * appearT);
     // 先端(金環と同じ部品・プレイヤー側の光線なので細りは判定の端の内側)。追尾で終点が動くので毎フレーム今の端に付く。
     const tipIn: BeamTipInput = {
@@ -25554,14 +25560,15 @@ export class PixiScene {
     core.width = Math.max(0.5, tip.coreBodyLen); halo.width = Math.max(0.5, tip.haloBodyLen);
     core.height = coreH;
     halo.height = haloH;
-    core.tint = 0xfff0e6;
-    halo.tint = 0xff5a1f; // 橙〜赤(アイレーザー=眼の光線。金環の金/氷槍の水色と衝突しない)
+    const gz = !!gun.eyeLaserGaze;
+    core.tint = gz ? GAZE_CORE_TINT : 0xfff0e6;
+    halo.tint = gz ? GAZE_HALO_TINT : 0xff5a1f; // 橙〜赤(アイレーザー=眼の光線。金環の金/氷槍の水色と衝突しない)。★凝視の時だけ白寄りの水色(社長裁定)
     core.alpha = 0.95 * appearT * fadeMul;
     halo.alpha = 0.5 * appearT * fadeMul;
     const visible = len > 0.5 && fadeMul > 0.001;
     core.visible = visible; halo.visible = visible;
     // 芯の色の粒は帯寄りの淡い橙(帯の外で白い紙片に見せない)。
-    this.drawBeamTip(this.eyeLaserTip, visible ? { input: tipIn, layout: tip } : null, ax, ay, ang, core, 0xff5a1f, 0xfff0e6, 0xffc49a);
+    this.drawBeamTip(this.eyeLaserTip, visible ? { input: tipIn, layout: tip } : null, ax, ay, ang, core, gz ? GAZE_HALO_TINT : 0xff5a1f, gz ? GAZE_CORE_TINT : 0xfff0e6, gz ? 0xbff2ff : 0xffc49a);
     if (this.projFrame && visible) {
       // ?proj=1(段階3・B13): 主人公の光線=両(a→b の両端を投影・分類1=k=s・太さは k 倍)。先端の段と粒は1つずつ地面の点として投影
       const ca = Math.cos(ang), sa = Math.sin(ang);
@@ -29956,7 +29963,7 @@ export class PixiScene {
         actLean += th;
         actOffX += -hh * Math.sin(th);
         actOffY += hh * (Math.cos(th) - 1);
-        brawlerJumpPx += sgPose.h * dsc;
+        brawlerJumpPx += sgPose.h * SG_PEAK_SCALE * dsc; // ?sgpeak= の見た目の高さ(描画だけ)
       }
     }
     // ★空中の敵を近接で殴った時、プレイヤーの絵も宙へ浮かせて敵の高さを追う(社長指示2026-11-10・research/BRAWLER.md §18・クリエイティブ監査反映)。
@@ -30476,6 +30483,7 @@ export class PixiScene {
     view.sprite.alpha = (seekerActive ? 0.4 : (p.invulnerable && !counterInvuln ? 0.5 + 0.5 * Math.sin(now / 50) : 1)) * deathFade * introFade * this.corridorRunInFade();
     // ★ブラーの詰めた残像(research/BLUR.md・走っている間は本体を半分の濃さに)。残像の濃さに被弾無敵の点滅は掛けない(一閃の無敵で残像まで明滅しない)。
     this.syncPlayerBlur(view, p, gameTime, now, (seekerActive ? 0.4 : 1) * deathFade * introFade * this.corridorRunInFade());
+    this.syncStepShotGhosts(view, p, gameTime, (seekerActive ? 0.4 : 1) * deathFade * introFade * this.corridorRunInFade());
     // ★FB5(v0.25.3611「演出中はかならず敵の上のレイヤーに置き」): KILL処刑演出中はYソートを
     // 無視して必ず全アクターの前面(首元に乗った時に敵の後ろへ回らない)。描画のみ・判定不変。
     // ★密着の掴み(§34-10「少し敵に食い込むように」): 掴んでいる間(スープレックスは反りの前・サマーソルトは蹴る前)は、体を相手の手前に描く=組み付いて見える。
@@ -55152,6 +55160,38 @@ export class PixiScene {
     g.tint = 0xcfe6ff;
     g.alpha = 0.75 * a;
     g.visible = true;
+  }
+
+  /**
+   * ★武器の技「ステップ撃ち」の残像(絵だけ): 回り込みの間、体の絵の写しを 40ms ごとに置き、各写しは 150ms で
+   * 濃さ 0.45→0 へ減速しながら消える(最大4枚)。位置の記録は描画の側が持つ(store は読むだけ)。負荷 1/10(写し4枚)。
+   */
+  private stepGhostSamples: { x: number; y: number; h: number; r: number; at: number }[] = [];
+  private stepGhostSprites: Sprite[] = [];
+  private syncStepShotGhosts(view: ActorView, p: Player, gameTime: number, baseA: number): void {
+    const body = view.sprite;
+    const mv = getGunTechView().move;
+    const S = this.stepGhostSamples;
+    if (S.length > 0 && gameTime < S[S.length - 1].at) S.length = 0; // 新しいラン
+    if (mv && mv.kind === 'step' && p.health > 0 && body.visible && body.texture) {
+      const last = S[S.length - 1];
+      if (!last || gameTime - last.at >= 40) {
+        const pt = this.blurPointOf(view, body);
+        S.push({ x: pt.x, y: pt.y, h: pt.h, r: body.rotation, at: gameTime });
+        if (S.length > 4) S.shift();
+      }
+    }
+    while (S.length > 0 && gameTime - S[0].at >= 150) S.shift();
+    for (let i = 0; i < 4; i++) {
+      const smp = S[i];
+      let sp = this.stepGhostSprites[i];
+      if (!smp) { if (sp) sp.visible = false; continue; }
+      if (!sp || sp.destroyed) { sp = new Sprite(); this.stepGhostSprites[i] = sp; }
+      const k = Math.max(0, Math.min(1, (gameTime - smp.at) / 150));
+      const a = 0.45 * (1 - k) * (1 - k) * baseA; // 置いた直後が一番濃く、減速しながら消える
+      this.placeBlurGhost(sp, view.container, body, { x: smp.x, y: smp.y, r: smp.r, h: smp.h, alpha: a }, a);
+      sp.tint = 0xffe2a8; // 撃った火の色を少し残す
+    }
   }
 
   // ---- ★ブラー表現「詰めた残像」(research/BLUR.md・社長決定2026-11-27「これでいこう!」) ----

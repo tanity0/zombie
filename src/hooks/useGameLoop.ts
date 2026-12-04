@@ -141,7 +141,7 @@ import {
   retaliationReadyTarget, // レッドカウンターのチュートリアル: 矢印が出ている時だけ出す(矢印の描画と同じ1本)
   isEnemyInCritState, type DamagePostureSpec, // ★体勢の削り(research/dps-sim/POSTURE_SPEC.md)
 } from '../store/gameStore';
-import { tickGunTech, isGunTechHoldingFire, gunTechImpactAt, consumeGunTechGazeStart } from '../utils/gunTechRun';
+import { tickGunTech, isGunTechHoldingFire, gunTechImpactAt, consumeGunTechGazeStart, noteGunTechMeteorImpact } from '../utils/gunTechRun';
 import { WT_GAZE_RANGE_MULT, WT_GAZE_WIDTH_MULT } from '../data/weaponTechniques'; // ★武器の技「凝視」 // ★武器の技(research/WEAPON_TECHNIQUES.md)
 import { attackChip, reflectChip, gunShotChip, type PostureChip } from '../utils/postureChip'; // ★体勢の削りの台帳(research/dps-sim/POSTURE_SPEC.md)
 import { gunShotPostureChip, GHOST_GUN_WEAPON_KEY, ghostFiredGunKey } from '../utils/weaponUtils';
@@ -16955,17 +16955,20 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 for (const strike of due) {
                   // ★武器の技「隕石落とし」: 半径は積んだ時に確定(落ちる所の印と同じ値)。隕石は着弾で大きく揺らす。
                   const sgR = strike.radius ?? sgR0;
-                  if (strike.meteorAt !== undefined) {
+                  const sgMeteor = strike.meteorAt !== undefined;
+                  if (sgMeteor) {
                     useGameStore.getState().triggerShake(320, undefined, 0, 1);
                     playSfx('heavy-impact', 0.8);
+                    noteGunTechMeteorImpact(strike.x, strike.y, sgR, gameTime); // 閃光・岩片・焦げ跡(絵だけ・pixi/gunTechFx.ts)
                   }
                   playSfx('bomb');
-                  spawnRing(strike.x, strike.y, 12, sgR, 'rgba(251,146,60,0.85)', 5, GRENADE_LAUNCHER_EXPLOSION_EFFECT_MS, false, true);
-                  spawnBurst(strike.x, strike.y, '#f97316', 24);
-                  spawnBurst(strike.x, strike.y, '#7f1d1d', 10);
-                  useGameStore.getState().spawnExplosionFx(strike.x, strike.y, sgR);
+                  // ★隕石落としは同じ爆発の絵を白熱の金へ色寄せ(暗い赤は出さない)。シグナルの空爆は今のまま。
+                  spawnRing(strike.x, strike.y, 12, sgR, sgMeteor ? 'rgba(255,193,107,0.9)' : 'rgba(251,146,60,0.85)', 5, GRENADE_LAUNCHER_EXPLOSION_EFFECT_MS, false, true);
+                  spawnBurst(strike.x, strike.y, sgMeteor ? '#ffc16b' : '#f97316', 24);
+                  spawnBurst(strike.x, strike.y, sgMeteor ? '#fff3d6' : '#7f1d1d', 10);
+                  useGameStore.getState().spawnExplosionFx(strike.x, strike.y, sgR, sgMeteor ? 0xffc16b : undefined);
                   useGameStore.getState().playerBlast(strike.x, strike.y, sgR); // ★卵も割る(社長実機報告2026-11-09・近接で割った時と同じ割れ方)
-                  useGameStore.getState().spawnGlow(strike.x, strike.y, GLOW_R_S, 'rgba(251,146,60,', GRENADE_LAUNCHER_EXPLOSION_EFFECT_MS);
+                  useGameStore.getState().spawnGlow(strike.x, strike.y, GLOW_R_S, sgMeteor ? 'rgba(255,193,107,' : 'rgba(251,146,60,', GRENADE_LAUNCHER_EXPLOSION_EFFECT_MS);
                   const sgWalls = aoeWalls(strike.x, strike.y);
                   for (const sgEnemy of sgAimable) {
                     const { x: sex, y: sey } = blastAnchorOf(sgEnemy, strike.x, strike.y); // 変異塊の代理は箱の中で爆心に一番近い点(LAB_CRAWLER §4)

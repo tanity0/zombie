@@ -20,7 +20,7 @@ import {
 import {
   gunTechUsable, gunTechCdReady, gunTechNextReadyAt, gunTechUsesAmmo, gunTechPress, gunTechTick, gunTechReleaseKind,
   gunTechHoldsFire, gunTechAimMoved, gunTechStanceDepth, headshotStage, headshotMult, burstFanOffsets, rotateDir,
-  lobTarget, meteorRingPoints, stepShotPlan, stepShotVelocity, stayGoldDir, stayGoldVelocity, stayGoldPose, stayGoldShotTimes, gazeBeamParams,
+  lobTarget, meteorRingPoints, meteorLandDelayMs, stepShotPlan, stepShotVelocity, stayGoldDir, stayGoldVelocity, stayGoldPose, stayGoldShotTimes, gazeBeamParams,
   type GunTechCharge, type GunTechChargeCtx, type GunTechRelease, type StepShotPlan,
 } from './weaponTechniques';
 import { EYE_LASER_HALFWIDTH } from './eyeLaserGun';
@@ -82,8 +82,28 @@ export type GunTechMove =
   | { kind: 'step'; at: number; durMs: number; gunId: string; gunKey: string; plan: StepShotPlan; targetId: string | null }
   | { kind: 'stay-gold'; at: number; durMs: number; gunId: string; gunKey: string; dir: { x: number; y: number }; shot: number; dmg: number };
 /** STAY GOLD の1発の筋(絵だけ・上限つき)。x,y=着弾の地面・h=撃った時の体の高さ。 */
-export interface GunTechTracer { x: number; y: number; h: number; at: number }
+export interface GunTechTracer { x: number; y: number; h: number; at: number; seq: number; last: boolean }
 const TRACER_MAX = 12;
+/**
+ * 着弾・踏み込みなどの絵の出来事(絵だけ・判定なし・gameTime)。描画(pixi/gunTechFx.ts)が出来事からの経過時間で
+ * 炎の舌・氷片・光柱・岩片・砂埃などを id の固定シードで描く(粒の状態は持たない=経過時間の式だけ)。上限つき。
+ * x,y=地面の点 / r=大きさの元(判定の半径など) / dx,dy=向き(踏み込み・すべり) / h=宙の高さ / last=最後の1発。
+ */
+export type GunTechFxKind = 'incendiary' | 'frost' | 'frost-end' | 'star' | 'gold' | 'meteor' | 'step-kick' | 'step-land';
+export interface GunTechFxEvent { id: number; kind: GunTechFxKind; x: number; y: number; at: number; r: number; dx: number; dy: number; h: number; last: boolean }
+const FX_EVENT_MAX = 64;
+/** 一番長く残る出来事(隕石の焦げ跡 2.5 秒)より少し長く持つ。 */
+const FX_EVENT_LIFE_MS = 2800;
+let fxEvents: GunTechFxEvent[] = [];
+let fxSeq = 0;
+const pushFx = (kind: GunTechFxKind, x: number, y: number, at: number, o: Partial<Pick<GunTechFxEvent, 'r' | 'dx' | 'dy' | 'h' | 'last'>> = {}): void => {
+  const keep = fxEvents.filter(e => at - e.at < FX_EVENT_LIFE_MS && e.at <= at);
+  if (keep.length >= FX_EVENT_MAX) keep.shift();
+  keep.push({ id: ++fxSeq, kind, x, y, at, r: o.r ?? 0, dx: o.dx ?? 0, dy: o.dy ?? 0, h: o.h ?? 0, last: o.last ?? false });
+  fxEvents = keep;
+};
+/** 隕石落としの着弾(useGameLoop の空爆の処理から・絵だけ)。 */
+export const noteGunTechMeteorImpact = (x: number, y: number, r: number, gameTime: number): void => { pushFx('meteor', x, y, gameTime, { r }); };
 let lobs: GunTechLob[] = [];
 let frosts: GunTechFrost[] = [];
 let stars: GunTechStar[] = [];
@@ -98,7 +118,7 @@ type BlackHoleFn = (gameTime: number, sx: number, sy: number, dirX: number, dirY
 let blackHoleFn: BlackHoleFn = () => false;
 /** newGunsTick が塊弾の置き口を差し込む。 */
 export const setGunTechBlackHoleFn = (fn: BlackHoleFn): void => { blackHoleFn = fn; };
-const clearField = (): void => { lobs = []; frosts = []; stars = []; move = null; tracers = []; gazeStart = null; };
+const clearField = (): void => { lobs = []; frosts = []; stars = []; move = null; tracers = []; gazeStart = null; fxEvents = []; };
 
 /** テスト・新しいランで片付ける。 */
 export const resetGunTechRun = (): void => {
@@ -110,8 +130,8 @@ export const resetGunTechRun = (): void => {
 /** 描画が読む(溜めの光・ヘッドショットの段階メーター)。 */
 export const getGunTechView = (): {
   charge: GunTechCharge | null; lobs: readonly GunTechLob[]; frosts: readonly GunTechFrost[]; stars: readonly GunTechStar[];
-  move: GunTechMove | null; tracers: readonly GunTechTracer[];
-} => ({ charge, lobs, frosts, stars, move, tracers });
+  move: GunTechMove | null; tracers: readonly GunTechTracer[]; fx: readonly GunTechFxEvent[];
+} => ({ charge, lobs, frosts, stars, move, tracers, fx: fxEvents });
 /** STAY GOLD の宙の姿(絵だけ: 高さ px・体の回り rad)。宙に居ない時は null。 */
 export const gunTechStayGoldPose = (gameTime: number): { h: number; spin: number } | null => {
   if (!move || move.kind !== 'stay-gold') return null;
@@ -492,9 +512,11 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
       shotFx(gun, p, { x: 0, y: -1 }, true, GLOW_R_XS);
       playSfx('homing-lock', 0.6, undefined, 1.3);
       const pts = meteorRingPoints(foot.x, foot.y, p.lastDirection);
-      stars = [...stars, ...pts.map(q => {
+      const castSeed = fieldSeq;
+      stars = [...stars, ...pts.map((q, i) => {
         const t = clampGroundPoint(q.x, q.y);
-        return { id: `wt-star-${++fieldSeq}`, fromX: hand.x, fromY: hand.y, x: t.x, y: t.y, at: gt, landAt: gt + WT_METEOR_FLIGHT_MS, dmg, gunKey: c.gunKey, pushFromX: foot.x, pushFromY: foot.y };
+        // 落ちる時刻を発ごとに時計回りで 0〜100ms ずらす(印はその発の着弾の瞬間に消え、当たりもその発の時刻で出る)。
+        return { id: `wt-star-${++fieldSeq}`, fromX: hand.x, fromY: hand.y, x: t.x, y: t.y, at: gt, landAt: gt + WT_METEOR_FLIGHT_MS + meteorLandDelayMs(i, pts.length, castSeed), dmg, gunKey: c.gunKey, pushFromX: foot.x, pushFromY: foot.y };
       })];
       return true;
     }
@@ -517,6 +539,7 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
       gazeStart = { angle: ang };
       shotFx(gun, p, { x: Math.cos(ang), y: Math.sin(ang) }, true, GLOW_R_XS);
       useGameStore.getState().triggerShake(160, undefined, -Math.cos(ang), -Math.sin(ang));
+      useGameStore.getState().triggerKick(7, 220, -Math.cos(ang), -Math.sin(ang), 0.25); // 照射の出だしの小さな押し込み(描画のみ)
       return true;
     }
     case 'step-shot': {
@@ -533,6 +556,7 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
         targetId: near?.id ?? null,
       };
       playSfx('katana-dash', 0.55, undefined, 1.25);
+      { const v0 = stepShotVelocity(move.plan, 0.25, WT_STEP_MS); const l0 = Math.hypot(v0.vx, v0.vy) || 1; pushFx('step-kick', pc.x, p.y + p.height, gt, { dx: v0.vx / l0, dy: v0.vy / l0 }); } // 踏み出しの砂埃(絵だけ)
       stepMove(gt);
       return true;
     }
@@ -584,13 +608,11 @@ const stepLobs = (gameTime: number): void => {
     if (l.tech === 'incendiary') {
       // 火炎瓶の床を流用(燃える時間・延焼・当たりは火炎瓶と同じ・熟練度=その銃)。
       g.spawnGroundFire(l.tx, l.ty, undefined, undefined, l.gunKey as MasteryKey, undefined, WT_INCENDIARY_SPREAD_PX);
-      g.spawnBurst(l.tx, l.ty - 6, '#ffb347', 14);
-      g.spawnRing(l.tx, l.ty, 6, WT_INCENDIARY_SPREAD_PX * 1.2, 'rgba(255,190,110,0.75)', 3, 320, true);
+      pushFx('incendiary', l.tx, l.ty, gameTime, { r: WT_INCENDIARY_SPREAD_PX }); // 炎の舌・火の粉(pixi/gunTechFx.ts)
       playSfx('bomb', 0.45, undefined, 1.2);
     } else {
       frosts = [...frosts, { id: `wt-frost-${++fieldSeq}`, x: l.tx, y: l.ty, r: WT_FROST_RADIUS_PX, at: gameTime, until: gameTime + WT_FROST_LIFE_MS, nextTickAt: gameTime, dmg: Math.max(1, Math.round(l.dmg * WT_FROST_TICK_FRAC)), gunKey: l.gunKey }];
-      g.spawnBurst(l.tx, l.ty - 6, '#bfe6ff', 16);
-      g.spawnRing(l.tx, l.ty, 6, WT_FROST_RADIUS_PX * 1.15, 'rgba(165,230,255,0.8)', 3, 320, true);
+      pushFx('frost', l.tx, l.ty, gameTime, { r: WT_FROST_RADIUS_PX }); // 白い閃光・氷片(pixi/gunTechFx.ts)
       playSfx('skadi-ice', 0.6);
     }
   }
@@ -606,7 +628,10 @@ const stepFrosts = (gameTime: number): void => {
     if (f.nextTickAt <= gameTime) f.nextTickAt = gameTime + WT_FROST_TICK_MS; // 取りこぼした周期は捨てる
   }
   const alive = frosts.filter(f => gameTime < f.until);
-  if (alive.length !== frosts.length) frosts = alive;
+  if (alive.length !== frosts.length) {
+    for (const f of frosts) if (gameTime >= f.until) pushFx('frost-end', f.x, f.y, f.until, { r: f.r }); // 終わりに氷が砕ける(絵だけ)
+    frosts = alive;
+  }
 };
 
 /** 流星: 落ちた光弾から小範囲のダメージ+外向きの押し返し(§5 #3 の線=雑魚は技を止める・強個体/ボスは体勢値)。 */
@@ -616,8 +641,7 @@ const stepStars = (gameTime: number): void => {
   stars = stars.filter(t => gameTime < t.landAt);
   const g = useGameStore.getState();
   for (const t of landed) {
-    g.spawnRing(t.x, t.y, 6, WT_METEOR_HIT_RADIUS_PX * 1.35, 'rgba(232,246,255,0.9)', 3, 300, true);
-    g.spawnBurst(t.x, t.y, '#9fd8ff', 8);
+    pushFx('star', t.x, t.y, gameTime, { r: WT_METEOR_HIT_RADIUS_PX }); // 光柱・火花(pixi/gunTechFx.ts)
     g.gunTechBlast(t.x, t.y, WT_METEOR_HIT_RADIUS_PX, t.dmg, t.gunKey, { lift: false, pushMult: WT_METEOR_PUSH_MULT, pushFrom: { x: t.pushFromX, y: t.pushFromY }, chipKey: 'gun-tech-meteor' });
   }
   playSfx('bomb', 0.5, undefined, 1.25);
@@ -655,10 +679,11 @@ const stepMove = (gameTime: number): void => {
       const gun = p.weapons.find(w => w.id === m.gunId);
       const foot = { x: p.x + p.width / 2, y: p.y + p.height };
       const pose = stayGoldPose(Math.max(0, Math.min(1, (gameTime - m.at) / m.durMs)));
-      tracers = tracers.length >= TRACER_MAX ? [...tracers.slice(1), { x: foot.x, y: foot.y, h: pose.h, at: gameTime }] : [...tracers, { x: foot.x, y: foot.y, h: pose.h, at: gameTime }];
+      const last = m.shot === times.length - 1;
+      const tr: GunTechTracer = { x: foot.x, y: foot.y, h: pose.h, at: gameTime, seq: m.shot, last };
+      tracers = tracers.length >= TRACER_MAX ? [...tracers.slice(1), tr] : [...tracers, tr];
       if (gun) playSfx(gunFireSfxKey(gun.category, gun.key), 0.5);
-      st.spawnRing(foot.x, foot.y, 4, WT_STAY_GOLD_HIT_RADIUS_PX * 1.2, 'rgba(255,226,150,0.8)', 2, 220, true);
-      st.spawnBurst(foot.x, foot.y, '#f2c75c', 5);
+      pushFx('gold', foot.x, foot.y, gameTime, { r: WT_STAY_GOLD_HIT_RADIUS_PX, h: pose.h + p.height * 0.5, last, dx: m.dir.x, dy: m.dir.y }); // 焦げ・火の粉・薬莢(pixi/gunTechFx.ts)
       st.gunTechBlast(foot.x, foot.y, WT_STAY_GOLD_HIT_RADIUS_PX, m.dmg, m.gunKey, { lift: false, pushMult: 0, mode: 'plain' });
       m.shot++;
     }
@@ -679,6 +704,11 @@ const stepMove = (gameTime: number): void => {
         buildTechShots(gun, p2, d, gameTime, { tag: 'st1' }).forEach(s2 => useGameStore.getState().addProjectile(s2));
         shotFx(gun, p2, d, true);
       }
+      // 着地の砂埃と横すべりの跡(絵だけ)。向き=道筋の終わりの接線。
+      const pl = m.plan;
+      const ta = pl.kind === 'arc' ? pl.a0 + pl.dTheta : 0;
+      const tdx = pl.kind === 'arc' ? -Math.sin(ta) : pl.dirX, tdy = pl.kind === 'arc' ? Math.cos(ta) : pl.dirY;
+      pushFx('step-land', p2.x + p2.width / 2, p2.y + p2.height, gameTime, { dx: tdx, dy: tdy });
     } else {
       // 着地: 足元の土煙の輪。
       const foot = { x: p.x + p.width / 2, y: p.y + p.height };

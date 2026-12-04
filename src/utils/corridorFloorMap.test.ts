@@ -55,8 +55,9 @@ describe('洋館の枠(kind=corridor)', () => {
         const s = Math.max(0.02, (yScreen - m.hY) / m.denom);
         const d = CORRIDOR_FLOOR_CFG.focal * (1 / s - 1);
         expect(d).toBeCloseTo(m.dRef + (f.wRef - wy), 6);
-        // 柱の world の x は床の半幅の端(W·aisleHalfXr·s)
-        expect(p.x).toBeCloseTo(m.W * CORRIDOR_FLOOR_CFG.aisleHalfXr * s, 6);
+        // 横は立ち絵と同じ倍率(kx = s・横の等倍化=旧★#44=A の柱合わせは撤回)
+        expect(p.kx).toBeCloseTo(p.s, 12);
+        expect(p.x).toBeCloseTo(f.cxw + p.s * (CORRIDOR_PILLAR_WORLD_X - f.cxw), 6);
         expect(p.kx).toBeCloseTo(projRowKx(f, p.l), 12);
       }
     });
@@ -106,9 +107,9 @@ describe('洋館の枠(kind=corridor)', () => {
       projVertexInto(f, 120, f.wRef - 200, vtx);
       expect(Number.isFinite(vtx.x) && Number.isFinite(vtx.sx)).toBe(true);
       const fl = projFlatCoreInto(f, 0, f.wRef, makeProjFlatOut());
-      // 床に寝た円: 主人公の行で縦横比 ≈ 縦の流れ/横の広がり(0.68/1.66 ≈ 0.41・3-10d)
-      expect(fl.r).toBeGreaterThan(0.2);
-      expect(fl.r).toBeLessThan(0.7);
+      // 床に寝た円: 主人公の行で縦横比 ≈ 縦の流れ/横の広がり(0.68/1 ≈ 0.68・横の等倍化後)
+      expect(fl.r).toBeGreaterThan(0.5);
+      expect(fl.r).toBeLessThan(0.85);
     });
     it(`${W}×${H}: 物のフェードの線は world の今の線(camera.y + 0.14H)・80px`, () => {
       const p = makeProjPoint();
@@ -119,13 +120,23 @@ describe('洋館の枠(kind=corridor)', () => {
       expect(projectInto(f, 0, f.camY - 5000, p).y - f.camY).toBeGreaterThanOrEqual(m.hY);
     });
   }
-  it('縦持ち 405×878: 主人公の行で横 1.66・縦 0.68(試算 §3-10a)', () => {
+  it('縦持ち 405×878: 主人公の行で横 1(等倍)・縦 0.68(試算 §3-10a)', () => {
     const f = corridorFloorFrame(inputFor(405, 878, 0));
     const l = projLocalYOfWorld(f, f.wRef);
-    expect(projRowKx(f, l)).toBeCloseTo(1.66, 2);
+    expect(projRowKx(f, l)).toBeCloseTo(1, 2);
     const dy = projLocalYOfWorld(f, f.wRef + 0.5) - projLocalYOfWorld(f, f.wRef - 0.5);
     expect(dy).toBeCloseTo(0.68, 2);
     expect(f.m7!.sRef).toBeCloseTo(0.780, 3);
+  });
+  it('洋館の主人公の行で横の倍率 kx = 1(±1%)・立ち絵の倍率と同じ(どの画面でも)', () => {
+    for (const [w, h] of [[405, 878], [430, 932], [375, 667], [1280, 720], [1920, 1080]] as const) {
+      const f = corridorFloorFrame(inputFor(w, h, -1500));
+      const l = projLocalYOfWorld(f, f.wRef);
+      const kx = projRowKx(f, l);
+      expect(Math.abs(kx - 1)).toBeLessThan(0.01);
+      expect(kx).toBeCloseTo(projScaleAtLocal(f, l), 12);
+      expect(projectInto(f, 150, f.wRef, makeProjPoint()).x - projectInto(f, -150, f.wRef, makeProjPoint()).x).toBeCloseTo(300, 0);
+    }
   });
   it('アテンションは基準点と基準行を組で運ぶ', () => {
     const f0 = corridorFloorFrame(inputFor(405, 878, 0));

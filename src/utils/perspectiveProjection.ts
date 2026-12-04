@@ -379,13 +379,11 @@ export const projScaleAtLocal = (f: ProjFrame, l: number): number =>
 
 /**
  * 行 ℓ の横の広がりの倍率 kx(表示x = cxw + kx·(worldX − cxw))。ground は s と同じ値(1ビットも変えない)。
- * 洋館は床の写像そのまま kx = W·aisleW·s7 / pillarX(★#44=A・柱の world の x が床の柱の中心に乗る)。
+ * 洋館も立ち絵の倍率と同じ kx = s(主人公の行で1・横は等倍)。旧★#44=A(kx = W·aisleW·s7 / pillarX=柱の world x を
+ * 床の絵の柱に乗せる)は主人公の行で約1.9倍に横へ広がって見えたため撤回(社長決定「横を等倍に戻す」)。
+ * 床・柱・壁灯(Mode-7 の描画)は床の写像のまま=この関数を読まない。
  */
-export const projRowKx = (f: ProjFrame, l: number): number => {
-  const m = f.m7;
-  if (f.kind === 'corridor' && m) return m.W * m.aisleW * m7S7AtLocal(m, l) / m.pillarX;
-  return projScaleAtLocal(f, l);
-};
+export const projRowKx = (f: ProjFrame, l: number): number => projScaleAtLocal(f, l);
 
 /** 行 ℓ の横の写しの組(中心の列 c と倍率 k・表示x = c + k·(worldX − c))。窓口の外で横を組む所はこれを読む(§3-10c)。 */
 export const projRowAffine = (f: ProjFrame, l: number, out: { c: number; k: number }): { c: number; k: number } => {
