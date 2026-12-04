@@ -1,5 +1,13 @@
 # Development Log
 
+## v0.25.6113 — 武器の技 第2便(8技)【2026-12-05 01:12 JST】
+- opusサブ。焼夷弾(火炎瓶の床)/凍結弾(半径90・3秒・0.5秒ごと25%・鈍足40%)/隕石落とし(2秒後・半径130・空爆×3・シグナルの経路流用)/ブラックホール(塊弾を前方120pxで3秒留める・半径160引き寄せ)/流星(半径220の輪に12発・着弾56・雑魚は止め強個体以上は体勢5%)/凝視(アイレーザー太さ・距離×2・威力×1.5)/ステップ撃ち(時計回り160px・0.28秒・無敵)/STAY GOLD(逆向き200pxバク宙0.6秒・80msごと8発・スロー0.4倍=この技だけ)。移動は lungeShape 'tech' でプレイヤー移動の経路(壁解決+clamp)。新規 src/pixi/gunTechFx.ts。
+- 設計チャットの差し戻し1回: 地面の絵が投影(既定ON)に乗っておらず判定の円と描いた範囲がずれていた→判定円は projCircle、判定無しは projFlatCircle、宙は projLift で描き直し。流星の印が画面を白く霞ませていた→縁だけ+最後3割で濃く。
+- 検証: typecheck・lint 0エラー、関係テスト170件緑。画で確認(既定投影・?proj=0・?zoomlock=0.4、冷気/流星/隕石落とし/ブラックホール/STAY GOLD/凝視)。投影下の判定円と描画の一致は数値では未計測(目視)。
+- 未決(仮の数値)は WEAPON_TECHNIQUES 第2便の値の確定へ: 投げ0.52秒/凍結弾の各値/流星56/STAY GOLD 48/ステップ0.28秒、ステップ撃ち・STAY GOLD の追加弾は弾倉を使わない、STAY GOLD は専用コマ無し(体を回すだけ)、スローが宙より約0.1秒長い、隕石落としの体勢値は空爆と同じ。
+- 負荷2/10。自己点検: 熟練度10の技=初心者ゾーン・緩に影響なし。クリエイティブ監査はこの後。
+- 状態変化: 武器の技 → 第2便着地(残り: 第2便のクリエイティブ監査と直し・仮の数値の確定)
+
 ## v0.25.6112 — 手触り実験室を部屋ごと削除(本編へ採用した6項目は残す)【2026-12-05 00:22 JST】
 - 社長決定。opusサブ。削除: utils/feelLab.ts(+test)・feelLabRuntime.ts・feelLabTick.ts・feelLabCamera.ts(+test)・pixi/feelLabOverlay.ts。既存: bossPractice(棚の枠)・BossRush・PauseMenu(城のボス1を呼ぶ)・useGameLoop・App・audioManager(実験室の音経路)・gameStore(近接倍率・被ダメ分岐)・combatTick(受ける体80%)・hitFeelTick(早期return)・pixiScene(N HITS・満の白・回転時の3経路)・battleCamRig(theta固定0)・gauntlet。テスト: bossPractice/scarecrow/weaknessLab。
 - 本編不変の根拠: 消した分岐は全て実験室の外では素通り(×1・元の値・destination直結・回転0)。hitFeel系の値と式は不変。battleCamera.ts の回転を受ける式は共有なので残した。

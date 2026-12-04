@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import {
   BLOB_RADIUS_PX, BLOB_SPEED_PX_PER_SEC, BLOB_TICK_MS, BLOB_LIFE_MS, BLOB_FADE_MS, BLOB_NUMBER_BATCH_MS,
   createBlobShot, stepBlobShot, isBlobExpired, isBlobFading, blobVisualScale, blobPushOut, blobPullStep, BLOB_PULL_RAMP_MS,
-  accumulateBlobNumber, blobReachPx, BLOB_TICK_DAMAGE, type BlobNumberLedger, type BlobStepEnemy,
+  accumulateBlobNumber, blobReachPx, BLOB_TICK_DAMAGE, type BlobNumberLedger, type BlobStepEnemy, type BlobShot,
   blobSheetFrame, BLOB_SHEET_FRAMES, BLOB_INTRO_FRAMES, BLOB_INTRO_FRAME_MS, BLOB_LOOP_FRAME_MS,
 } from './blobShot';
 
@@ -173,5 +173,30 @@ describe('塊弾の弾の絵のコマ(blobSheetFrame・社長支給2026-10-28「
     expect(loop).toEqual([7, 8, 9, 7, 8, 9]);
     expect(blobSheetFrame(BLOB_LIFE_MS)).toBeGreaterThanOrEqual(BLOB_INTRO_FRAMES);
     expect(blobSheetFrame(BLOB_LIFE_MS)).toBeLessThan(BLOB_SHEET_FRAMES);
+  });
+});
+
+describe('★武器の技「ブラックホール」(留まる塊・research/WEAPON_TECHNIQUES.md §2)', () => {
+  const hold = { ox: 0, oy: 0, travelPx: 100, travelMs: 260, lifeMs: 3000, pullRadius: 160, pullMult: 2 };
+  const mk = (): BlobShot => ({ ...createBlobShot('h', 0, 0, 1, 0, 0, 9.5), hold });
+  it('減速しながら前へ出て、そこに留まる・寿命は自分の長さ', () => {
+    let b = mk();
+    run(1000, (gt, dt) => { b = stepBlobShot(b, dt, gt, [], never, all).blob; });
+    expect(b.x).toBeCloseTo(100, 3);
+    expect(b.y).toBe(0);
+    expect(isBlobExpired(b, 2999)).toBe(false);
+    expect(isBlobExpired(b, 3000)).toBe(true);
+    expect(isBlobFading(b, 3000 - BLOB_FADE_MS)).toBe(true);
+  });
+  it('引き寄せの半径(中心から160)の中の押せる敵を捕まえ、塊弾より強く寄せる', () => {
+    let b = mk();
+    run(300, (gt, dt) => { b = stepBlobShot(b, dt, gt, [], never, all).blob; });
+    const e = enemy('a', 100 + 150, 0);
+    const r = stepBlobShot(b, 0.016, 316, [e], never, all);
+    expect(r.blob.captured?.a).toBe(316);
+    const far = stepBlobShot(b, 0.016, 316, [enemy('z', 100 + 200, 0)], never, all);
+    expect(far.blob.captured?.z).toBeUndefined();
+    // 同じ距離・同じ捕まえてからの時間なら、倍率2で2倍寄る
+    expect(blobPullStep(150, 0, 0, 0, 0.016, 1000, 0, 0, 2).dx).toBeCloseTo(blobPullStep(150, 0, 0, 0, 0.016, 1000).dx * 2);
   });
 });

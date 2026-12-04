@@ -236,7 +236,7 @@ export interface Player extends DashLocomotionState {
    * ★踏み込みの器の形(research/BRAWLER.md §8-2)。未指定/'decel'=従来(初速最大→線形に0)。
    * 'accel'=加速して最大速度のまま当たる(格闘のダッシュ・跳び・飛び蹴り)。
    */
-  lungeShape?: 'decel' | 'accel' | 'step' | 'push'; // step=格闘のステップ(加速→減速・research/BRAWLER.md §12-3)/ push=構えで受けて押される(§12-3d・step と同じ形・向きは変えない・接触の無敵は付かない・スロー中はゲーム内の時間で進む)
+  lungeShape?: 'decel' | 'accel' | 'step' | 'push' | 'tech'; // tech=武器の技(ステップ撃ち・STAY GOLD)の動き: 速さは技の側が毎フレーム書く(加減速は技の側の純関数)=ここでは倍率1のまま。 // step=格闘のステップ(加速→減速・research/BRAWLER.md §12-3)/ push=構えで受けて押される(§12-3d・step と同じ形・向きは変えない・接触の無敵は付かない・スロー中はゲーム内の時間で進む)
   /** ★格闘のヒットストップの間は踏み込みの器の時計を止める(Date.now・この時刻まで速度0で期限を後ろへずらす)。 */
   lungeHoldUntil?: number;
   /**
@@ -2550,6 +2550,8 @@ export interface Weapon {
   eyeLaserPhaseAt?: number;      // gameTime。現在フェーズの開始時刻
   eyeLaserTargetId?: string;     // 'firing'中のみ有効。対象が死んだら再ターゲットせずその場で終了(社長裁定2026-09-06)
   eyeLaserPulseDamage?: number;  // 'firing'開始時に確定した1パルスダメージ(gunShotBaseDamage基準)
+  /** ★武器の技「凝視」(research/WEAPON_TECHNIQUES.md §2): この照射は太さ・届く距離が技の倍率(威力は eyeLaserPulseDamage に掛け済み)。照射が終わったら消す。 */
+  eyeLaserGaze?: boolean;
   // ★検収監査A-3是正: 'firing'中の現在の射線(毎tick追尾で更新)は player.weapons から
   // gameStore.eyeLaserBeam(専用フィールド)へ移した——ここに書くとGameHUD等の
   // `s.player.weapons` 購読者が60回/秒再描画される(CLAUDE.md「React re-render discipline」)。

@@ -7,7 +7,11 @@ import {
   gunTechPressDown, gunTechReleaseUp, gunTechReleaseHandled, tickGunTech, isGunTechHoldingFire, resetGunTechRun,
   gunTechChargeForTest, gunTechRoundsUsed, gunTechReleaseConsumed,
 } from './gunTechRun';
-import { WT_COOLDOWN_MS, type WeaponTechniqueKey } from '../data/weaponTechniques';
+import {
+  WT_COOLDOWN_MS, WT_LOB_FLIGHT_MS, WT_FROST_LIFE_MS, WT_METEOR_DROP_DELAY_MS, WT_METEOR_DROP_RADIUS_PX, WT_METEOR_FLIGHT_MS, WT_METEOR_COUNT,
+  WT_STEP_MS, WT_STAY_GOLD_AIR_MS, WT_INCENDIARY_SPREAD_PX, WT_BLACK_HOLE_PULL_RADIUS_PX, WT_BLACK_HOLE_LIFE_MS, type WeaponTechniqueKey,
+} from '../data/weaponTechniques';
+import { getGunTechView, consumeGunTechGazeStart, isGunTechHoldingFire as holdingFire } from './gunTechRun';
 import type { Player } from '../types/game';
 
 let now = 2_000_000;
@@ -116,10 +120,10 @@ describe('押す→離す', () => {
     now += 60;
     expect(isGunTechHoldingFire(now)).toBe(true);
   });
-  it('まだ出ない技(第2便)は溜めない', () => {
+  it('第2便の技も溜める(ステップ撃ち)', () => {
     setup('handgun-t1', 'step-shot', 5);
     gunTechPressDown(null);
-    expect(gunTechChargeForTest()).toBeNull();
+    expect(gunTechChargeForTest()?.tech).toBe('step-shot');
   });
 });
 
@@ -196,5 +200,155 @@ describe('範囲の当たり(store.gunTechBlast・§5 #3)', () => {
     const e = { ...spawnEnemyAt('zombie', p.x + 600, p.y, 0), id: 'far' };
     useGameStore.setState({ enemies: [e] });
     expect(useGameStore.getState().gunTechBlast(p.x, p.y, 140, 5, 'shotgun-t1', { lift: true, pushMult: 0 })).toBe(0);
+  });
+});
+
+describe('第2便(§2)', () => {
+  const release = (): void => { gunTechPressDown(null); now += 600; expect(gunTechReleaseUp().kind).toBe('tech'); };
+  const gt0 = (): number => useGameStore.getState().gameTime;
+  const mob = async (id: string, x: number, y: number) => {
+    const { spawnEnemyAt } = await import('./enemyUtils');
+    return { ...spawnEnemyAt('zombie', x, y, 0), id, chaffMove: undefined };
+  };
+
+  it('焼夷弾: 一番近い敵の足元へ投げ、着弾で火炎瓶の床(熟練度はその銃)・弾倉を1発', async () => {
+    const p = setup('shotgun-t3-flamer', 'incendiary', 5);
+    const e = await mob('m1', p.x + 150, p.y);
+    useGameStore.setState({ enemies: [e] });
+    const m0 = gun().magazine!;
+    release();
+    expect(gun().magazine).toBe(m0 - 1);
+    const lob = getGunTechView().lobs[0];
+    expect(lob.tx).toBeCloseTo(e.x + e.width / 2, 0);
+    expect(lob.landAt - lob.at).toBe(WT_LOB_FLIGHT_MS);
+    const f0 = useGameStore.getState().groundFires.length;
+    tickGunTech(gt0() + WT_LOB_FLIGHT_MS - 1, false);
+    expect(useGameStore.getState().groundFires.length).toBe(f0);
+    tickGunTech(gt0() + WT_LOB_FLIGHT_MS, false);
+    const fires = useGameStore.getState().groundFires;
+    expect(fires.length).toBe(f0 + 1);
+    expect(fires.at(-1)!.masteryKey).toBe('shotgun-t3-flamer');
+    expect(fires.at(-1)!.spreadRadius).toBe(WT_INCENDIARY_SPREAD_PX);
+    expect(getGunTechView().lobs.length).toBe(0);
+  });
+
+  it('凍結弾: 着弾で冷気・中の敵に継続ダメージと鈍足(技は止めない)・寿命で消える', async () => {
+    const p = setup('rifle-t2-icelance', 'frost-shot', 5);
+    const e = await mob('m2', p.x + 120, p.y);
+    useGameStore.setState({ enemies: [e] });
+    release();
+    const t0 = gt0();
+    tickGunTech(t0 + WT_LOB_FLIGHT_MS, false);
+    expect(getGunTechView().frosts.length).toBe(1);
+    const after = useGameStore.getState().enemies.find(x => x.id === 'm2')!;
+    expect(after.health).toBeLessThan(e.health);
+    expect((after.iceSlowUntil ?? 0)).toBeGreaterThan(t0 + WT_LOB_FLIGHT_MS);
+    tickGunTech(t0 + WT_LOB_FLIGHT_MS + WT_FROST_LIFE_MS, false);
+    expect(getGunTechView().frosts.length).toBe(0);
+  });
+
+  it('隕石落とし: 狙いのサークルへ2秒後・半径130・空爆の3倍(隕石の印つき)', () => {
+    setup('glauncher-t3-signal', 'meteor-drop', 3);
+    const p = useGameStore.getState().player;
+    useGameStore.setState({ player: { ...p, phillReticleDX: 120, phillReticleDY: -40 } });
+    release();
+    const st = useGameStore.getState();
+    const sk = st.signalStrikes.at(-1)!;
+    expect(sk.meteorAt).toBe(st.gameTime);
+    expect(sk.dueAt - st.gameTime).toBe(WT_METEOR_DROP_DELAY_MS);
+    expect(sk.radius).toBeCloseTo(WT_METEOR_DROP_RADIUS_PX);
+    expect(sk.x).toBeCloseTo(p.x + p.width / 2 + 120);
+    expect(sk.damage).toBeCloseTo(gun().damage * 3, 0);
+    expect(gun().magazine).toBe(2);
+  });
+
+  it('ブラックホール: 前方に留まる塊(引き寄せの半径・寿命)を置く', async () => {
+    const ng = await import('./newGunsTick');
+    ng.resetNewGunsTick();
+    setup('glauncher-t2-blob', 'black-hole', 3);
+    release();
+    const hole = ng.getNewGunsView().blobs.find(b => b.hold);
+    expect(hole?.hold?.pullRadius).toBe(WT_BLACK_HOLE_PULL_RADIUS_PX);
+    expect(hole?.hold?.lifeMs).toBe(WT_BLACK_HOLE_LIFE_MS);
+    expect(gun().magazine).toBe(2);
+  });
+
+  it('流星: 12発を打ち上げ、1秒後に輪の上へ落ちる(落ちた所の雑魚に当たる)', async () => {
+    const p = setup('shotgun-t2-coil', 'meteor', 4);
+    useGameStore.setState({ player: { ...p, lastDirection: { x: 1, y: 0 } } });
+    const foot = { x: p.x + p.width / 2, y: p.y + p.height - 4 };
+    const e = await mob('m3', foot.x + 220 - 20, foot.y - 30);
+    useGameStore.setState({ enemies: [e] });
+    release();
+    expect(getGunTechView().stars.length).toBe(WT_METEOR_COUNT);
+    const t0 = gt0();
+    tickGunTech(t0 + WT_METEOR_FLIGHT_MS, false);
+    expect(getGunTechView().stars.length).toBe(0);
+    expect(useGameStore.getState().enemies.find(x => x.id === 'm3')!.health).toBeLessThan(e.health);
+  });
+
+  it('凝視: アイレーザーがすぐ照射に入る(太さ・距離の印と1.5倍の威力)・弾倉を1発', () => {
+    setup('rifle-t3-eyelaser', 'gaze', 6);
+    release();
+    const g = gun();
+    expect(g.eyeLaserPhase).toBe('firing');
+    expect(g.eyeLaserGaze).toBe(true);
+    expect(g.magazine).toBe(5);
+    expect(consumeGunTechGazeStart()).not.toBeNull();
+    expect(consumeGunTechGazeStart()).toBeNull();
+    expect(useGameStore.getState().eyeLaserBeam).not.toBeNull();
+  });
+
+  it('ステップ撃ち: 1発→回り込み(無敵・技の動き)→着いた所でもう1発・弾倉は1発だけ', async () => {
+    const p = setup('handgun-t1', 'step-shot', 5);
+    const e = await mob('m4', p.x + 150, p.y);
+    useGameStore.setState({ enemies: [e] });
+    const n0 = useGameStore.getState().projectiles.length;
+    release();
+    let st = useGameStore.getState();
+    expect(st.projectiles.length).toBe(n0 + 1);
+    expect(st.player.lungeShape).toBe('tech');
+    expect((st.player.abilityInvulnUntil ?? 0)).toBeGreaterThan(now);
+    expect(holdingFire(now)).toBe(true);
+    const t0 = st.gameTime;
+    tickGunTech(t0 + WT_STEP_MS / 2, false);
+    st = useGameStore.getState();
+    expect(Math.hypot(st.player.lungeVx ?? 0, st.player.lungeVy ?? 0)).toBeGreaterThan(0);
+    tickGunTech(t0 + WT_STEP_MS, false);
+    st = useGameStore.getState();
+    expect(st.projectiles.length).toBe(n0 + 2);
+    expect(st.player.lungeUntil).toBe(0);
+    expect(gun().magazine).toBe(4);
+    expect(getGunTechView().move).toBeNull();
+  });
+
+  it('STAY GOLD: 向いている方の逆へ跳び・宙の間に連射(真下の雑魚に当たる)・スローは STAY GOLD だけ', async () => {
+    const p = setup('handgun-t2-dualrange', 'stay-gold', 5);
+    useGameStore.setState({ player: { ...p, lastDirection: { x: 1, y: 0 } } });
+    const foot = { x: p.x + p.width / 2, y: p.y + p.height };
+    const e = await mob('m5', foot.x - 10, foot.y - 20);
+    useGameStore.setState({ enemies: [e] });
+    release();
+    let st = useGameStore.getState();
+    expect(st.timeSlowUntil).toBeGreaterThan(now);
+    expect(st.timeSlowScale).toBeCloseTo(0.4);
+    const t0 = st.gameTime;
+    tickGunTech(t0 + WT_STAY_GOLD_AIR_MS / 2, false);
+    st = useGameStore.getState();
+    expect(st.player.lungeVx ?? 0).toBeLessThan(0); // 後ろ(左)へ
+    expect(st.enemies.find(x => x.id === 'm5')!.health).toBeLessThan(e.health);
+    tickGunTech(t0 + WT_STAY_GOLD_AIR_MS, false);
+    expect(getGunTechView().move).toBeNull();
+    expect(gun().magazine).toBe(4);
+  });
+
+  it('スローは STAY GOLD 以外の第2便では出ない', async () => {
+    for (const [k, t, m] of [['shotgun-t3-flamer', 'incendiary', 3], ['handgun-t1', 'step-shot', 3], ['shotgun-t2-coil', 'meteor', 3]] as const) {
+      setup(k, t, m);
+      useGameStore.setState({ timeSlowUntil: 0 });
+      release();
+      expect(useGameStore.getState().timeSlowUntil).toBe(0);
+      resetGunTechRun();
+    }
   });
 });

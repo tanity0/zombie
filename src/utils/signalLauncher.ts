@@ -18,6 +18,10 @@ export interface SignalStrike {
   y: number;
   dueAt: number; // gameTime。この時刻に着弾する
   damage: number; // 発射時点で確定させた素ダメージ(スキル倍率込み)
+  /** ★武器の技「隕石落とし」: 空爆の半径(px・爆風拡大の倍率込みで確定済み)。未指定=SIGNAL_STRIKE_RADIUS_PX×爆風拡大(今までどおり)。 */
+  radius?: number;
+  /** ★武器の技「隕石落とし」: 積んだ gameTime(この印がある空爆は隕石として描く=爆弾の絵は出さない)。 */
+  meteorAt?: number;
 }
 
 /**

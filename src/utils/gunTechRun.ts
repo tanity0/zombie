@@ -6,20 +6,30 @@
 //   store に書くのは技を出した瞬間(弾・弾倉・再使用の時刻)だけ。描画(pixiScene)は getGunTechView() を読むだけ。
 // ★スローは出さない(STAY GOLD だけが例外=第2便)。慣性: 弾・爆発・押し返しは既存の物(加減速つき)を使う。
 import { playSfx, playSfxLayers } from '../audio/audioManager';
-import { useGameStore, isBrawlerMode, isMeleeOnlyMode, skillOutgoingDamageMult, skillBloodAwakenDamageMult } from '../store/gameStore';
+import { useGameStore, isBrawlerMode, isMeleeOnlyMode, skillOutgoingDamageMult, skillBloodAwakenDamageMult, abilityInvulnPatch, shieldPlayableCtx } from '../store/gameStore';
 import type { Player, Projectile, Weapon } from '../types/game';
 import {
   WT_BURST_INTERVAL_MS, WT_BURST_SPEED_MULT, WT_FINISHING_MULT, WT_IMPACT_RADIUS_PX, WT_GROUND_RADIUS_PX, WT_GROUND_PUSH_MULT,
-  WT_QUICK_SWAP_RELOAD_MULT, WT_CURSE_RADIUS_PX, WT_CURSE_PUSH_MULT, WT_FAST_SCAN_MS, type WeaponTechniqueKey,
+  WT_QUICK_SWAP_RELOAD_MULT, WT_CURSE_RADIUS_PX, WT_CURSE_PUSH_MULT, WT_FAST_SCAN_MS, WT_LOB_FLIGHT_MS, WT_INCENDIARY_SPREAD_PX,
+  WT_FROST_RADIUS_PX, WT_FROST_LIFE_MS, WT_FROST_TICK_MS, WT_FROST_TICK_FRAC, WT_FROST_SLOW_PCT, WT_FROST_SLOW_MS,
+  WT_METEOR_DROP_DELAY_MS, WT_METEOR_DROP_RADIUS_PX, WT_METEOR_DROP_DAMAGE_MULT, WT_BLACK_HOLE_FORWARD_PX, WT_BLACK_HOLE_TRAVEL_MS,
+  WT_BLACK_HOLE_LIFE_MS, WT_BLACK_HOLE_PULL_RADIUS_PX, WT_BLACK_HOLE_PULL_MULT, WT_METEOR_FLIGHT_MS, WT_METEOR_HIT_RADIUS_PX,
+  WT_METEOR_PUSH_MULT, WT_STEP_MS, WT_STAY_GOLD_AIR_MS, WT_STAY_GOLD_HIT_RADIUS_PX, WT_STAY_GOLD_SLOW_SCALE,
+  type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import {
   gunTechUsable, gunTechCdReady, gunTechNextReadyAt, gunTechUsesAmmo, gunTechPress, gunTechTick, gunTechReleaseKind,
   gunTechHoldsFire, gunTechAimMoved, gunTechStanceDepth, headshotStage, headshotMult, burstFanOffsets, rotateDir,
-  type GunTechCharge, type GunTechChargeCtx, type GunTechRelease,
+  lobTarget, meteorRingPoints, stepShotPlan, stepShotVelocity, stayGoldDir, stayGoldVelocity, stayGoldPose, stayGoldShotTimes, gazeBeamParams,
+  type GunTechCharge, type GunTechChargeCtx, type GunTechRelease, type StepShotPlan,
 } from './weaponTechniques';
+import { EYE_LASER_HALFWIDTH } from './eyeLaserGun';
+import { BLOB_MUZZLE_PX } from './blobShot';
+import { clampRectToPlayableArea } from '../world/playableArea';
+import { wsBlastRadiusMult } from './weaponSkills';
 import {
   getActiveGun, isReloading, aimDirection, computeShotDirections, projectileFlightStats, gunShotBaseDamage, gunShotCritChance,
-  weaponAfterGunShot, effectiveReloadMs, gunFireSfxKey, gunReloadSfxKey, EYE_LASER_WEAPON_KEY,
+  weaponAfterGunShot, effectiveReloadMs, gunFireSfxKey, gunReloadSfxKey, EYE_LASER_WEAPON_KEY, gunEffectiveRangePx,
 } from './weaponUtils';
 import { gunMasteryKeyOfWeaponKey, type MasteryKey } from '../data/mastery';
 import { masteryMultOf } from './mastery';
@@ -60,15 +70,56 @@ let hsClick: { pressAt: number; stage: number } | null = null;
 /** 溜め斬りの体の振りの絵(実時間・描画だけ=store の振りの時刻は書かない=移動の硬直・向きの固定・スーパーアーマーは動かない)。 */
 let techSwingVisAt = 0;
 
+// ── 第2便: 場に残る物・動き(ラン単位・時計はすべて gameTime) ──
+/** 焼夷弾・凍結弾の投げた弾(放物線で飛んでいる間)。 */
+export interface GunTechLob { id: string; tech: 'incendiary' | 'frost-shot'; gunKey: string; sx: number; sy: number; tx: number; ty: number; at: number; landAt: number; dmg: number }
+/** 凍結弾の冷気(判定を持つ床=絵は判定と同じ半径)。 */
+export interface GunTechFrost { id: string; x: number; y: number; r: number; at: number; until: number; nextTickAt: number; dmg: number; gunKey: string }
+/** 流星の光弾(打ち上げ→落ちる)。落ちる所の印は判定(WT_METEOR_HIT_RADIUS_PX)と同じ大きさで、着弾(landAt)で消える。 */
+export interface GunTechStar { id: string; fromX: number; fromY: number; x: number; y: number; at: number; landAt: number; dmg: number; gunKey: string; pushFromX: number; pushFromY: number }
+/** プレイヤーを動かす技(ステップ撃ち・STAY GOLD)。 */
+export type GunTechMove =
+  | { kind: 'step'; at: number; durMs: number; gunId: string; gunKey: string; plan: StepShotPlan; targetId: string | null }
+  | { kind: 'stay-gold'; at: number; durMs: number; gunId: string; gunKey: string; dir: { x: number; y: number }; shot: number; dmg: number };
+/** STAY GOLD の1発の筋(絵だけ・上限つき)。x,y=着弾の地面・h=撃った時の体の高さ。 */
+export interface GunTechTracer { x: number; y: number; h: number; at: number }
+const TRACER_MAX = 12;
+let lobs: GunTechLob[] = [];
+let frosts: GunTechFrost[] = [];
+let stars: GunTechStar[] = [];
+let move: GunTechMove | null = null;
+let tracers: GunTechTracer[] = [];
+let fieldSeq = 0;
+/** 凝視が照射を始めた(useGameLoop のアイレーザーの状態機械が振りの向きとパルスの時計を合わせる・1回だけ)。 */
+let gazeStart: { angle: number } | null = null;
+/** ブラックホールの置き口(newGunsTick が差し込む=循環 import を作らない)。 */
+type BlackHoleFn = (gameTime: number, sx: number, sy: number, dirX: number, dirY: number,
+  hold: { travelPx: number; travelMs: number; lifeMs: number; pullRadius: number; pullMult: number }) => boolean;
+let blackHoleFn: BlackHoleFn = () => false;
+/** newGunsTick が塊弾の置き口を差し込む。 */
+export const setGunTechBlackHoleFn = (fn: BlackHoleFn): void => { blackHoleFn = fn; };
+const clearField = (): void => { lobs = []; frosts = []; stars = []; move = null; tracers = []; gazeStart = null; };
+
 /** テスト・新しいランで片付ける。 */
 export const resetGunTechRun = (): void => {
   charge = null; stanceEnd = null; burst = null; scanBoost = null; scanBoostSeq = 0; curseRequested = false; releaseConsumedAt = -Infinity; orbitCount = 0; lastGameTime = -1;
-  hsClick = null; techSwingVisAt = 0;
+  hsClick = null; techSwingVisAt = 0; clearField(); fieldSeq = 0;
 };
 
 // ── 読み口 ──
 /** 描画が読む(溜めの光・ヘッドショットの段階メーター)。 */
-export const getGunTechView = (): { charge: GunTechCharge | null } => ({ charge });
+export const getGunTechView = (): {
+  charge: GunTechCharge | null; lobs: readonly GunTechLob[]; frosts: readonly GunTechFrost[]; stars: readonly GunTechStar[];
+  move: GunTechMove | null; tracers: readonly GunTechTracer[];
+} => ({ charge, lobs, frosts, stars, move, tracers });
+/** STAY GOLD の宙の姿(絵だけ: 高さ px・体の回り rad)。宙に居ない時は null。 */
+export const gunTechStayGoldPose = (gameTime: number): { h: number; spin: number } | null => {
+  if (!move || move.kind !== 'stay-gold') return null;
+  const u = (gameTime - move.at) / move.durMs;
+  return u >= 0 && u <= 1 ? stayGoldPose(u) : null;
+};
+/** 凝視の照射を始めた合図を受け取る(1回だけ)。 */
+export const consumeGunTechGazeStart = (): { angle: number } | null => { const g = gazeStart; gazeStart = null; return g; };
 /** 溜めの構えの深さ(0..1・描画が体を沈める)。 */
 export const gunTechStanceSink = (now = Date.now()): number => gunTechStanceDepth(charge, stanceEnd, now);
 /**
@@ -78,7 +129,7 @@ export const gunTechStanceSink = (now = Date.now()): number => gunTechStanceDept
 export const gunTechSwingVisPlayer = <T extends { meleeSwingAt: number }>(p: T, now = Date.now()): T =>
   techSwingVisAt > (p.meleeSwingAt || 0) && now - techSwingVisAt >= 0 && now - techSwingVisAt < 600 ? { ...p, meleeSwingAt: techSwingVisAt } : p;
 /** 溜め中=オート射撃を止める(useGameLoop の構えている銃の経路と newGunsTick)。 */
-export const isGunTechHoldingFire = (now = Date.now()): boolean => gunTechHoldsFire(charge, now) || burst !== null; // 全弾発射の撃ち出しの間も止める(弾を取り合わない)
+export const isGunTechHoldingFire = (now = Date.now()): boolean => gunTechHoldsFire(charge, now) || burst !== null || move !== null; // 全弾発射の撃ち出し・ステップ撃ち/STAY GOLD の動きの間も止める(弾を取り合わない)
 /** 高速スキャンの間(newGunsTick が拍の番号に使う)。 */
 export const gunTechScanBoost = (): { at: number; until: number; seq: number } | null => scanBoost;
 /** 呪い殺すの頼みを受け取る(1回だけ true)。 */
@@ -173,7 +224,7 @@ const counterWindowOpenNow = (): boolean => {
 // ── 毎フレーム ──
 /** useGameLoop が毎フレーム呼ぶ。溜めの時計・溜まった合図・全弾発射の撃ち出し。 */
 export const tickGunTech = (gameTime: number, moveInput: boolean): void => {
-  if (gameTime < lastGameTime) { burst = null; scanBoost = null; } // 新しいラン
+  if (gameTime < lastGameTime) { burst = null; scanBoost = null; clearField(); } // 新しいラン
   lastGameTime = gameTime;
   if (scanBoost && gameTime >= scanBoost.until) scanBoost = null;
   if (charge) {
@@ -191,6 +242,11 @@ export const tickGunTech = (gameTime: number, moveInput: boolean): void => {
     headshotStageClick();
   }
   if (burst) stepBurst(gameTime, moveInput);
+  if (lobs.length > 0) stepLobs(gameTime);
+  if (frosts.length > 0) stepFrosts(gameTime);
+  if (stars.length > 0) stepStars(gameTime);
+  if (move) stepMove(gameTime);
+  if (tracers.length > 0 && gameTime - tracers[0].at > 400) tracers = tracers.filter(t => gameTime - t.at <= 400);
 };
 
 // ── 技を出す ──
@@ -390,9 +446,249 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
       playSfx('homing-lock', 0.5, undefined, 1.5);
       return true;
     }
+    case 'incendiary':
+    case 'frost-shot': {
+      // 一番近い敵の足元(居なければ前方)へ放物線で投げる。着弾で 焼夷弾=火炎瓶の床 / 凍結弾=冷気。
+      const from = { x: p.x + p.width / 2, y: p.y + p.height - 4 };
+      const near = nearestAimable(p, aimable);
+      const t0 = lobTarget(from, near ? { x: near.x + near.width / 2, y: near.y + near.height } : null, p.lastDirection);
+      const t = clampGroundPoint(t0.x, t0.y);
+      spendOneRound(gun.id);
+      shotFx(gun, p, { x: t.x - from.x, y: t.y - from.y }, true, GLOW_R_XS);
+      lobs = [...lobs, { id: `wt-lob-${++fieldSeq}`, tech, gunKey: c.gunKey, sx: from.x, sy: from.y, tx: t.x, ty: t.y, at: gt, landAt: gt + WT_LOB_FLIGHT_MS, dmg: oneShotDamage(gun, p, gt) }];
+      return true;
+    }
+    case 'meteor-drop': {
+      // 今の狙いのサークル(PHILL と同じレティクル)の所へ、遅れて隕石。半径は積んだ時に確定(爆風拡大の倍率込み=印と同じ値)。
+      const pc = playerCenter(p);
+      const r = WT_METEOR_DROP_RADIUS_PX * wsBlastRadiusMult(p, gun.key);
+      const ok = useGameStore.getState().queueSignalMeteor(pc.x + p.phillReticleDX, pc.y + p.phillReticleDY, r, WT_METEOR_DROP_DELAY_MS, WT_METEOR_DROP_DAMAGE_MULT);
+      if (!ok) return false;
+      spendOneRound(gun.id);
+      shotFx(gun, p, { x: 0, y: -1 }, true, GLOW_R_XS);
+      playSfx('grenade-launcher-fire', 0.9);
+      return true;
+    }
+    case 'black-hole': {
+      // 前方(一番近い敵の方・居なければ向いている方)へ出て留まる塊。引き寄せと触れている敵の当たりは塊弾の進行(newGunsTick)が持つ。
+      const pc = playerCenter(p);
+      const sx = pc.x + dir.x * BLOB_MUZZLE_PX, sy = pc.y + dir.y * BLOB_MUZZLE_PX;
+      const ok = blackHoleFn(gt, sx, sy, dir.x, dir.y, {
+        travelPx: Math.max(0, WT_BLACK_HOLE_FORWARD_PX - BLOB_MUZZLE_PX), travelMs: WT_BLACK_HOLE_TRAVEL_MS, lifeMs: WT_BLACK_HOLE_LIFE_MS,
+        pullRadius: WT_BLACK_HOLE_PULL_RADIUS_PX, pullMult: WT_BLACK_HOLE_PULL_MULT,
+      });
+      if (!ok) return false;
+      spendOneRound(gun.id);
+      shotFx(gun, p, dir, true, GLOW_R_XS);
+      playSfx('heavy-impact', 0.45, undefined, 0.7);
+      return true;
+    }
+    case 'meteor': {
+      // 自分の周り 360° へ光弾を打ち上げ、WT_METEOR_FLIGHT_MS 後に輪の上へ均等に落ちる(星弓の360度均等固定版)。
+      const foot = { x: p.x + p.width / 2, y: p.y + p.height - 4 };
+      const hand = gunTechHandPoint(p);
+      const dmg = oneShotDamage(gun, p, gt);
+      spendOneRound(gun.id);
+      shotFx(gun, p, { x: 0, y: -1 }, true, GLOW_R_XS);
+      playSfx('homing-lock', 0.6, undefined, 1.3);
+      const pts = meteorRingPoints(foot.x, foot.y, p.lastDirection);
+      stars = [...stars, ...pts.map(q => {
+        const t = clampGroundPoint(q.x, q.y);
+        return { id: `wt-star-${++fieldSeq}`, fromX: hand.x, fromY: hand.y, x: t.x, y: t.y, at: gt, landAt: gt + WT_METEOR_FLIGHT_MS, dmg, gunKey: c.gunKey, pushFromX: foot.x, pushFromY: foot.y };
+      })];
+      return true;
+    }
+    case 'gaze': {
+      // アイレーザーの照射を、太さ・届く距離・威力を技の倍率にして1回(照射の長さは通常と同じ)。溜めは技の溜めで済んでいるので、すぐ照射に入る。
+      const pc = playerCenter(p);
+      const gz = gazeBeamParams(EYE_LASER_HALFWIDTH, gunEffectiveRangePx(gun, p), gunShotBaseDamage(gun, p, gt));
+      const near = nearestAimable(p, aimable, gz.range);
+      const ang = near ? Math.atan2(near.y + near.height / 2 - pc.y, near.x + near.width / 2 - pc.x) : Math.atan2(dir.y, dir.x);
+      useGameStore.setState(s => ({
+        player: {
+          ...s.player,
+          weapons: s.player.weapons.map(w => (w.id === gun.id ? {
+            ...w, magazine: Math.max(0, (w.magazine ?? 0) - 1), eyeLaserPhase: 'firing' as const, eyeLaserPhaseAt: gt,
+            eyeLaserTargetId: near?.id, eyeLaserPulseDamage: gz.pulseDamage, eyeLaserEndedAt: undefined, eyeLaserGaze: true,
+          } : w)),
+        },
+      }));
+      useGameStore.getState().setEyeLaserBeam({ ax: pc.x, ay: pc.y, bx: pc.x + Math.cos(ang) * gz.range, by: pc.y + Math.sin(ang) * gz.range });
+      gazeStart = { angle: ang };
+      shotFx(gun, p, { x: Math.cos(ang), y: Math.sin(ang) }, true, GLOW_R_XS);
+      useGameStore.getState().triggerShake(160, undefined, -Math.cos(ang), -Math.sin(ang));
+      return true;
+    }
+    case 'step-shot': {
+      // 一番近い敵へ1発 → その敵を中心に時計回りへ回り込む(加減速・その間は無敵)→ 着いた所でもう1発(弾倉は最初の1発だけ使う)。
+      const near = nearestAimable(p, aimable);
+      const shots = buildTechShots(gun, p, dir, gt, { tag: 'st0' });
+      spendOneRound(gun.id);
+      shots.forEach(s => useGameStore.getState().addProjectile(s));
+      shotFx(gun, p, dir, true);
+      const pc = playerCenter(p);
+      move = {
+        kind: 'step', at: gt, durMs: WT_STEP_MS, gunId: gun.id, gunKey: c.gunKey,
+        plan: stepShotPlan(pc, near ? { x: near.x + near.width / 2, y: near.y + near.height / 2 } : null, p.lastDirection),
+        targetId: near?.id ?? null,
+      };
+      playSfx('katana-dash', 0.55, undefined, 1.25);
+      stepMove(gt);
+      return true;
+    }
+    case 'stay-gold': {
+      // 向いている方の逆へバク宙(加減速・無敵)。宙の間、真下の地面へ連射(着弾で小範囲)。宙の間だけスロー。
+      spendOneRound(gun.id);
+      move = { kind: 'stay-gold', at: gt, durMs: WT_STAY_GOLD_AIR_MS, gunId: gun.id, gunKey: c.gunKey, dir: stayGoldDir(p.lastDirection), shot: 0, dmg: oneShotDamage(gun, p, gt) };
+      // 宙の 0.6 秒(gameTime)を 0.4 倍で見せる: 実時間で 1.2 秒保ってから 0.3 秒で等速へ戻す(宙の終わり頃に戻り切る)。
+      useGameStore.getState().triggerTimeSlow(WT_STAY_GOLD_SLOW_SCALE, 1500, 1200);
+      playSfx('katana-dash', 0.7, undefined, 0.85);
+      const foot = { x: p.x + p.width / 2, y: p.y + p.height };
+      useGameStore.getState().spawnRing(foot.x, foot.y, 6, 46, 'rgba(240,226,190,0.8)', 3, 320, true); // 蹴った地面の輪
+      stepMove(gt);
+      return true;
+    }
     default:
-      return false; // 第2便の技(ここへは来ない=押しても溜めない)
+      return false;
   }
+};
+
+/** 一番近い狙える敵(中心どうしの距離・maxDist の外は無し)。 */
+const nearestAimable = (p: Player, aimable: readonly import('../types/game').Enemy[], maxDist = Infinity): import('../types/game').Enemy | null => {
+  const pc = playerCenter(p);
+  let best: import('../types/game').Enemy | null = null;
+  let bd = maxDist * maxDist;
+  for (const e of aimable) {
+    if (e.health <= 0) continue;
+    const d = (e.x + e.width / 2 - pc.x) ** 2 + (e.y + e.height / 2 - pc.y) ** 2;
+    if (d <= bd) { bd = d; best = e; }
+  }
+  return best;
+};
+
+/** 地面の点を行ける帯の内側へ(落ちる・燃える・凍る所が、プレイヤーが追えない所に出ない)。 */
+const clampGroundPoint = (x: number, y: number): { x: number; y: number } => {
+  try {
+    const r = clampRectToPlayableArea(x - 1, y - 1, 2, 2, shieldPlayableCtx());
+    return { x: r.x + 1, y: r.y + 1 };
+  } catch { return { x, y }; }
+};
+
+/** 焼夷弾・凍結弾: 着弾したら床を置く。 */
+const stepLobs = (gameTime: number): void => {
+  const landed = lobs.filter(l => gameTime >= l.landAt);
+  if (landed.length === 0) return;
+  lobs = lobs.filter(l => gameTime < l.landAt);
+  const g = useGameStore.getState();
+  for (const l of landed) {
+    if (l.tech === 'incendiary') {
+      // 火炎瓶の床を流用(燃える時間・延焼・当たりは火炎瓶と同じ・熟練度=その銃)。
+      g.spawnGroundFire(l.tx, l.ty, undefined, undefined, l.gunKey as MasteryKey, undefined, WT_INCENDIARY_SPREAD_PX);
+      g.spawnBurst(l.tx, l.ty - 6, '#ffb347', 14);
+      g.spawnRing(l.tx, l.ty, 6, WT_INCENDIARY_SPREAD_PX * 1.2, 'rgba(255,190,110,0.75)', 3, 320, true);
+      playSfx('bomb', 0.45, undefined, 1.2);
+    } else {
+      frosts = [...frosts, { id: `wt-frost-${++fieldSeq}`, x: l.tx, y: l.ty, r: WT_FROST_RADIUS_PX, at: gameTime, until: gameTime + WT_FROST_LIFE_MS, nextTickAt: gameTime, dmg: Math.max(1, Math.round(l.dmg * WT_FROST_TICK_FRAC)), gunKey: l.gunKey }];
+      g.spawnBurst(l.tx, l.ty - 6, '#bfe6ff', 16);
+      g.spawnRing(l.tx, l.ty, 6, WT_FROST_RADIUS_PX * 1.15, 'rgba(165,230,255,0.8)', 3, 320, true);
+      playSfx('skadi-ice', 0.6);
+    }
+  }
+};
+
+/** 凍結弾の冷気: WT_FROST_TICK_MS ごとに中の敵へダメージと鈍足(技は止めない・体勢値は削らない)。 */
+const stepFrosts = (gameTime: number): void => {
+  const g = useGameStore.getState();
+  for (const f of frosts) {
+    if (gameTime >= f.until || gameTime < f.nextTickAt) continue;
+    g.gunTechBlast(f.x, f.y, f.r, f.dmg, f.gunKey, { lift: false, pushMult: 0, mode: 'plain', slow: { pct: WT_FROST_SLOW_PCT, ms: WT_FROST_SLOW_MS } });
+    f.nextTickAt += WT_FROST_TICK_MS;
+    if (f.nextTickAt <= gameTime) f.nextTickAt = gameTime + WT_FROST_TICK_MS; // 取りこぼした周期は捨てる
+  }
+  const alive = frosts.filter(f => gameTime < f.until);
+  if (alive.length !== frosts.length) frosts = alive;
+};
+
+/** 流星: 落ちた光弾から小範囲のダメージ+外向きの押し返し(§5 #3 の線=雑魚は技を止める・強個体/ボスは体勢値)。 */
+const stepStars = (gameTime: number): void => {
+  const landed = stars.filter(t => gameTime >= t.landAt);
+  if (landed.length === 0) return;
+  stars = stars.filter(t => gameTime < t.landAt);
+  const g = useGameStore.getState();
+  for (const t of landed) {
+    g.spawnRing(t.x, t.y, 6, WT_METEOR_HIT_RADIUS_PX * 1.35, 'rgba(232,246,255,0.9)', 3, 300, true);
+    g.spawnBurst(t.x, t.y, '#9fd8ff', 8);
+    g.gunTechBlast(t.x, t.y, WT_METEOR_HIT_RADIUS_PX, t.dmg, t.gunKey, { lift: false, pushMult: WT_METEOR_PUSH_MULT, pushFrom: { x: t.pushFromX, y: t.pushFromY }, chipKey: 'gun-tech-meteor' });
+  }
+  playSfx('bomb', 0.5, undefined, 1.25);
+  g.triggerShake(200, undefined, 0, 1);
+};
+
+/** 動きの器(移動の経路=壁・木の刻み解決と行ける帯の clamp を通る)へ、この瞬間の速さを書く。無敵もこの間だけ伸ばす。 */
+const writeTechLunge = (vx: number, vy: number): void => {
+  const now = Date.now();
+  useGameStore.setState(s => ({
+    player: {
+      ...s.player, lungeVx: vx, lungeVy: vy, lungeUntil: now + 150, lungeMs: 150, lungeShape: 'tech', lungeHoldUntil: 0,
+      ...abilityInvulnPatch(s.player, now, 150),
+    },
+  }));
+};
+const stopTechLunge = (): void => {
+  useGameStore.setState(s => (s.player.lungeShape === 'tech'
+    ? { player: { ...s.player, lungeVx: 0, lungeVy: 0, lungeUntil: 0, lungeShape: undefined } }
+    : {}));
+};
+
+/** ステップ撃ち・STAY GOLD の動き(gameTime の進みで速さを決める=スロー中も同じ道のり)。 */
+const stepMove = (gameTime: number): void => {
+  const m = move;
+  if (!m) return;
+  const st = useGameStore.getState();
+  const p = st.player;
+  if (p.health <= 0) { move = null; stopTechLunge(); return; }
+  const u = (gameTime - m.at) / m.durMs;
+  if (m.kind === 'stay-gold') {
+    // 連射: 宙に上がってからの時刻ごとに、真下の地面へ1発(着弾で小範囲)。
+    const times = stayGoldShotTimes(m.durMs);
+    while (m.shot < times.length && gameTime - m.at >= times[m.shot]) {
+      const gun = p.weapons.find(w => w.id === m.gunId);
+      const foot = { x: p.x + p.width / 2, y: p.y + p.height };
+      const pose = stayGoldPose(Math.max(0, Math.min(1, (gameTime - m.at) / m.durMs)));
+      tracers = tracers.length >= TRACER_MAX ? [...tracers.slice(1), { x: foot.x, y: foot.y, h: pose.h, at: gameTime }] : [...tracers, { x: foot.x, y: foot.y, h: pose.h, at: gameTime }];
+      if (gun) playSfx(gunFireSfxKey(gun.category, gun.key), 0.5);
+      st.spawnRing(foot.x, foot.y, 4, WT_STAY_GOLD_HIT_RADIUS_PX * 1.2, 'rgba(255,226,150,0.8)', 2, 220, true);
+      st.spawnBurst(foot.x, foot.y, '#f2c75c', 5);
+      st.gunTechBlast(foot.x, foot.y, WT_STAY_GOLD_HIT_RADIUS_PX, m.dmg, m.gunKey, { lift: false, pushMult: 0, mode: 'plain' });
+      m.shot++;
+    }
+  }
+  if (u >= 1) {
+    move = null;
+    stopTechLunge();
+    if (m.kind === 'step') {
+      // 着いた所でもう1発(同じ敵が居ればその敵へ・居なければ一番近い敵/前方)。弾倉は使わない。
+      const p2 = useGameStore.getState().player;
+      const gun = p2.weapons.find(w => w.id === m.gunId);
+      if (gun) {
+        const tgt = m.targetId ? useGameStore.getState().enemies.find(e => e.id === m.targetId && e.health > 0) : undefined;
+        const pc = playerCenter(p2);
+        let d = tgt ? { x: tgt.x + tgt.width / 2 - pc.x, y: tgt.y + tgt.height / 2 - pc.y } : aimDirection(p2, useGameStore.getState().enemies.filter(isAimableEnemy));
+        const l = Math.hypot(d.x, d.y) || 1;
+        d = { x: d.x / l, y: d.y / l };
+        buildTechShots(gun, p2, d, gameTime, { tag: 'st1' }).forEach(s2 => useGameStore.getState().addProjectile(s2));
+        shotFx(gun, p2, d, true);
+      }
+    } else {
+      // 着地: 足元の土煙の輪。
+      const foot = { x: p.x + p.width / 2, y: p.y + p.height };
+      st.spawnRing(foot.x, foot.y, 8, 58, 'rgba(240,226,190,0.8)', 3, 360, true);
+      playSfx('heavy-impact', 0.4, undefined, 1.2);
+    }
+    return;
+  }
+  const v = m.kind === 'step' ? stepShotVelocity(m.plan, Math.max(0, u), m.durMs) : stayGoldVelocity(m.dir, Math.max(0, u), m.durMs);
+  writeTechLunge(v.vx, v.vy);
 };
 
 /** 全弾発射の1発ずつ(60ms ごと・gameTime)。動いたら残りは撃たない。弾倉が尽きたら終わる。 */
@@ -498,5 +794,5 @@ export const gunTechReleaseHandled = (): boolean => {
 
 // DEV だけ: ヘッドレスで溜めの光を撮るための窓口(window.__gameStore と同じ作法・本番では付かない)。
 if (import.meta.env.DEV && typeof window !== 'undefined') {
-  (window as unknown as { __gunTech?: unknown }).__gunTech = { gunTechPressDown, gunTechReleaseHandled, getGunTechView };
+  (window as unknown as { __gunTech?: unknown }).__gunTech = { gunTechPressDown, gunTechReleaseHandled, getGunTechView, gunTechStayGoldPose };
 }

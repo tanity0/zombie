@@ -170,7 +170,7 @@ export class NewGunsFx {
     this.drawMarks(enemies, gameTime, now, depthEnemy, g, f, v.scanMarkedAt, v.scanSweptIds, v.scanSweptAt);
     if (v.scanFan) this.drawFan(pcx, player.y + player.height, gameTime, fan, v.scanFan); // 根元=足元(判定と同じ)
     this.drawFootBeat(player, gameTime, now, g);
-    this.drawBlobs(gameTime, g, f, v.blobs);
+    this.drawBlobs(gameTime, g, f, v.blobs.some(b => b.hold) ? v.blobs.filter(b => !b.hold) : v.blobs); // 技のブラックホール(hold)は pixi/gunTechFx.ts が描く
     this.drawScorches(gameTime, g);
     this.drawContacts(gameTime, f, g, v.blobContacts, v.blobPushed);
     for (const ev of v.events) this.drawEvent(gameTime, g, f, ev);

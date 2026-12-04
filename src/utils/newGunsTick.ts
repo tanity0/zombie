@@ -25,7 +25,7 @@ import {
   sniperGunMult, skillComboMasterMult, bossCritStopPatch, takeAirNumberMult,
 } from '../store/gameStore';
 import { isPvpIncapacitated } from './pvpPosture';
-import { isGunTechHoldingFire, gunTechScanBoost, consumeGunTechCurse, gunTechReleaseConsumed, noteGunTechOrbitCount, setGunTechLockedFn, gunTechCurseBurstAt, gunTechCurseBurstSfx } from './gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
+import { isGunTechHoldingFire, gunTechScanBoost, consumeGunTechCurse, gunTechReleaseConsumed, noteGunTechOrbitCount, setGunTechLockedFn, setGunTechBlackHoleFn, gunTechCurseBurstAt, gunTechCurseBurstSfx } from './gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
 import { scanBeatWithBoost } from './weaponTechniques';
 import { playerAutoFireAllowed } from './autoFireToggle';
 import { isHurtGunLocked } from './playerHurt';
@@ -45,7 +45,7 @@ import { recoilSpecForWeapon } from './combatFeel';
 import { dropGunKillLoot, type GunKillDropCtx } from './gunKillDrops';
 import { hasShotRecoil, stampShotHits, addShotHit, type ShotHitAcc } from './shotRecoil';
 import {
-  BLOB_WEAPON_KEY, BLOB_MAX_ALIVE, BLOB_RADIUS_PX, BLOB_LIFE_MS, BLOB_FADE_MS, BLOB_TICK_DAMAGE, BLOB_MUZZLE_PX, createBlobShot, stepBlobShot, isBlobExpired,
+  BLOB_WEAPON_KEY, BLOB_MAX_ALIVE, BLOB_RADIUS_PX, BLOB_LIFE_MS, BLOB_FADE_MS, BLOB_TICK_DAMAGE, BLOB_MUZZLE_PX, createBlobShot, stepBlobShot, isBlobExpired, isBlobFading,
   accumulateBlobNumber, pruneBlobNumberLedger, blobHitRadius, type BlobShot, type BlobNumberLedger,
 } from './blobShot';
 import {
@@ -272,12 +272,14 @@ const tickBlob = (gameTime: number, dtSec: number, canFire: boolean): void => {
   };
   const next: BlobShot[] = [];
   const pushSum = new Map<string, { dx: number; dy: number }>();
+  const holdPulled = new Set<string>(); // 技のブラックホールに引かれている敵(紫の引きずりの土埃は出さない)
   const hits: { blob: BlobShot; ids: string[] }[] = [];
   for (const b of blobs) {
     if (isBlobExpired(b, gameTime)) continue;
     const r = stepBlobShot(b, dtSec, gameTime, touch, isBlocked, isPushable);
     next.push(r.blob);
     for (const pu of r.pushes) {
+      if (b.hold) holdPulled.add(pu.id);
       const cur = pushSum.get(pu.id);
       if (cur) { cur.dx += pu.dx; cur.dy += pu.dy; } else pushSum.set(pu.id, { dx: pu.dx, dy: pu.dy });
     }
@@ -291,12 +293,12 @@ const tickBlob = (gameTime: number, dtSec: number, canFire: boolean): void => {
   blobs = next;
   // 塊に触れた卵は割れる(塊は止まらない)。 // ★卵も割る(社長実機報告2026-11-09「銃の弾や爆発、一部格闘の技などで緑の卵が割れない。」)
   if (blobs.length > 0 && st.breakableProps.length > 0) {
-    useGameStore.getState().breakEggsWhere(egg => blobs.some(b => gameTime - b.bornAt < BLOB_LIFE_MS - BLOB_FADE_MS && circleHitsEgg(egg, b.x, b.y, blobHitRadius(b, gameTime))));
+    useGameStore.getState().breakEggsWhere(egg => blobs.some(b => !isBlobFading(b, gameTime) && circleHitsEgg(egg, b.x, b.y, blobHitRadius(b, gameTime))));
   }
   // 描画用: 触れている敵との接点(火の粉/湯気)と、押された敵の足元(引きずりの土埃)。判定には使わない。
   const contacts: { x: number; y: number }[] = [];
   for (const b of blobs) {
-    if (gameTime - b.bornAt >= BLOB_LIFE_MS - BLOB_FADE_MS) continue;
+    if (b.hold || gameTime - b.bornAt >= BLOB_LIFE_MS - BLOB_FADE_MS) continue; // 技のブラックホールの接点の絵は pixi/gunTechFx.ts が描く
     for (const e of touch) {
       if (contacts.length >= CONTACT_MAX) break;
       const qx = Math.max(e.x, Math.min(b.x, e.x + e.width)), qy = Math.max(e.y, Math.min(b.y, e.y + e.height));
@@ -307,6 +309,7 @@ const tickBlob = (gameTime: number, dtSec: number, canFire: boolean): void => {
   const pushedFx: { x: number; y: number; dx: number; dy: number }[] = [];
   for (const [id, pu] of pushSum) {
     if (pushedFx.length >= CONTACT_MAX) break;
+    if (holdPulled.has(id)) continue;
     const e = touch.find(x => x.id === id);
     if (e) pushedFx.push({ x: e.x + e.width / 2, y: e.y + e.height, dx: pu.dx, dy: pu.dy });
   }
@@ -362,7 +365,8 @@ const tryFireBlob = (gameTime: number): void => {
   const dirX = dx / dl, dirY = dy / dl;
   // 銃のスキル倍率(撃った時点の弾倉で)。CATALOG の damage はカウンターの元値なので、塊の1回の値は定数から(品質監査#13)。
   const tickDamage = gunShotBaseDamage({ damage: BLOB_TICK_DAMAGE, magazine: gun.magazine, key: gun.key }, p, gameTime);
-  if (blobs.length >= BLOB_MAX_ALIVE) blobs = blobs.slice(1); // プールの上限(古い順)
+  // プールの上限(古い順)。技のブラックホール(hold)は数えず、押し出しもしない。
+  if (blobs.filter(b => !b.hold).length >= BLOB_MAX_ALIVE) { const oldest = blobs.findIndex(b => !b.hold); blobs = blobs.filter((_, i) => i !== oldest); }
   const sx = pcx + dirX * BLOB_MUZZLE_PX, sy = pcy + dirY * BLOB_MUZZLE_PX;
   blobs = [...blobs, createBlobShot(`blob-${gameTime}-${blobSeq++}`, sx, sy, dirX, dirY, gameTime, tickDamage)];
   useGameStore.setState(s => ({
@@ -379,6 +383,28 @@ const tryFireBlob = (gameTime: number): void => {
   st.triggerKick(rs.kickPx, rs.kickMs, -dirX, -dirY, rs.overshoot);
   pushEvent({ kind: 'blob-fire', at: gameTime, x: sx, y: sy, dirX, dirY }); // 銃口から前へ吹く煙1本(描画)
 };
+
+/**
+ * ★武器の技「ブラックホール」(research/WEAPON_TECHNIQUES.md §2): 塊弾の塊を、前方へ出て留まる形で1つ置く(引き寄せは塊弾の式×倍率・触れている敵は塊弾と同じ200msごとの当たり)。
+ * 1回の当たりの量は塊弾と同じ(撃った時点の銃のスキル倍率込み)。弾倉は呼び手(gunTechRun)が使う。置けたら true。
+ */
+export const spawnGunTechBlackHole = (
+  gameTime: number, sx: number, sy: number, dirX: number, dirY: number,
+  hold: { travelPx: number; travelMs: number; lifeMs: number; pullRadius: number; pullMult: number },
+): boolean => {
+  const st = useGameStore.getState();
+  const p = st.player;
+  const gun = p.weapons.find(w => w.key === BLOB_WEAPON_KEY);
+  if (!gun) return false;
+  const l = Math.hypot(dirX, dirY) || 1;
+  const tickDamage = gunShotBaseDamage({ damage: BLOB_TICK_DAMAGE, magazine: gun.magazine, key: gun.key }, p, gameTime);
+  const b = createBlobShot(`blob-hole-${gameTime}-${blobSeq++}`, sx, sy, dirX / l, dirY / l, gameTime, tickDamage);
+  blobs = [...blobs.filter(x => !x.hold), { ...b, hold: { ox: sx, oy: sy, ...hold } }]; // 留まる塊は1つまで(次の技で置き換える)
+  refreshView();
+  return true;
+};
+
+setGunTechBlackHoleFn(spawnGunTechBlackHole); // 武器の技の「ブラックホール」の置き口(循環 import を作らない差し込み)
 
 // ─────────────────────────────────────────────────────────────────────────
 // 衛星弾

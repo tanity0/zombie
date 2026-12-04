@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   WEAPON_TECHNIQUES, WEAPON_TECHNIQUE_KEYS, WEAPON_TECHNIQUE_TABLE, WT_CHARGE_MS, WT_GLOW_DELAY_MS, WT_COOLDOWN_MS,
   WT_HEADSHOT_STAGE_MS, WT_BURST_HALF_ANGLE_DEG, WT_FINISHING_POSTURE_PCT, WT_BLAST_POSTURE_PCT, WT_SLASH_POSTURE_PCT,
+  WT_LOB_FORWARD_PX, WT_METEOR_COUNT, WT_METEOR_RING_PX, WT_STEP_ARC_PX, WT_STEP_MS, WT_STAY_GOLD_AIR_MS, WT_STAY_GOLD_DIST_PX,
   type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import { WEAPON_SKILL_TABLE } from '../data/weaponSkills';
@@ -12,10 +13,15 @@ import {
   gunTechCdReady, gunTechNextReadyAt, gunTechUsesAmmo, canChargeGunTech, gunTechPress, gunTechTick, gunTechReleaseKind,
   gunTechHoldsFire, gunTechGlow, gunTechAimMoved, headshotStage, headshotMult, headshotMeter, burstFanOffsets,
   scanBeatWithBoost, fastScanBeatMs, gunTechBlastPlan, gunTechStanceDepth, scanBeatPhaseWithBoost, type GunTechChargeCtx, type GunTechCharge,
+  bellSpeed, bellProgress, lobTarget, lobPoint, meteorRingPoints, stepShotPlan, stepShotVelocity, stepShotOffset, stayGoldDir, stayGoldVelocity,
+  stayGoldPose, stayGoldShotTimes, gazeBeamParams, insideCircle,
 } from './weaponTechniques';
 
 const FIRST_BATCH: WeaponTechniqueKey[] = [
   'headshot', 'full-burst', 'finishing-shot', 'quick-swap', 'charge-slash', 'impact-shot', 'ground-shot', 'curse-kill', 'fast-scan',
+];
+const SECOND_BATCH: WeaponTechniqueKey[] = [
+  'incendiary', 'frost-shot', 'meteor-drop', 'black-hole', 'meteor', 'gaze', 'step-shot', 'stay-gold',
 ];
 const ctx = (o: Partial<GunTechChargeCtx> = {}): GunTechChargeCtx => ({
   tech: 'headshot', cdReady: true, magazine: 3, noAmmoGun: false, reloading: false, locked: false, moveInput: false, ...o,
@@ -33,15 +39,17 @@ describe('台帳', () => {
     for (const [k, t] of Object.entries(WEAPON_TECHNIQUE_TABLE)) expect(WEAPON_TECHNIQUES[t], k).toBeDefined();
     for (const t of WEAPON_TECHNIQUE_KEYS) expect(Object.values(WEAPON_TECHNIQUE_TABLE)).toContain(t);
   });
-  it('第1便で出る技は9つ(残りは「まだ出ない」)', () => {
+  it('第1便の9つと第2便の8つ=17の技すべてが出る', () => {
     const impl = WEAPON_TECHNIQUE_KEYS.filter(k => WEAPON_TECHNIQUES[k].implemented).sort();
-    expect(impl).toEqual([...FIRST_BATCH].sort());
+    expect(impl).toEqual([...FIRST_BATCH, ...SECOND_BATCH].sort());
+    expect(impl.length).toBe(17);
   });
   it('体勢値の削りの数値は削りの台帳と同じ・1回の技で1回(待ちを見ない)', () => {
     expect(POSTURE_ATTACK_PCT['gun-tech-finishing']).toBe(WT_FINISHING_POSTURE_PCT);
     expect(POSTURE_ATTACK_PCT['gun-tech-blast']).toBe(WT_BLAST_POSTURE_PCT);
     expect(POSTURE_ATTACK_PCT['gun-tech-charge-slash']).toBe(WT_SLASH_POSTURE_PCT);
-    for (const k of ['gun-tech-blast', 'gun-tech-finishing', 'gun-tech-charge-slash'] as const) expect(POSTURE_ATTACK_NO_CD.has(k)).toBe(true);
+    expect(POSTURE_ATTACK_PCT['gun-tech-meteor']).toBe(WT_BLAST_POSTURE_PCT); // 流星も §5 #3 の線(1つごと5%)
+    for (const k of ['gun-tech-blast', 'gun-tech-finishing', 'gun-tech-charge-slash', 'gun-tech-meteor'] as const) expect(POSTURE_ATTACK_NO_CD.has(k)).toBe(true);
   });
 });
 
@@ -58,7 +66,7 @@ describe('解放(§1・受け入れ1)', () => {
     expect(Object.keys(all).length).toBe(Object.keys(WEAPON_TECHNIQUE_TABLE).length);
     const p = { weaponTechniques: { 'handgun-t1': 'step-shot' as const, 'handgun-t1-crossbow': 'headshot' as const } };
     expect(weaponTechniqueOf(p, 'handgun-t1')).toBe('step-shot');
-    expect(gunTechUsable(p, 'handgun-t1')).toBeNull(); // 第2便=まだ出ない
+    expect(gunTechUsable(p, 'handgun-t1')).toBe('step-shot'); // 第2便も出る
     expect(gunTechUsable(p, 'handgun-t1-crossbow')).toBe('headshot');
     expect(gunTechUsable({ weaponTechniques: {} }, 'handgun-t1-crossbow')).toBeNull(); // 練習・疑似プレイヤー=空
   });
@@ -240,5 +248,89 @@ describe('溜めの構え(絵だけ・抉り打ちと同じ沈み)', () => {
     for (let t = 0; t <= backMs; t += 1) min = Math.min(min, gunTechStanceDepth(null, end, N0 + t));
     expect(min).toBeCloseTo(-0.08, 2);
     expect(gunTechStanceDepth(null, end, N0 + Math.ceil(backMs))).toBe(0);
+  });
+});
+
+describe('第2便の技の形(§2 第2便)', () => {
+  it('加減速の形: 出だしと終わりは速さ0・積むと1', () => {
+    expect(bellSpeed(0)).toBe(0);
+    expect(bellSpeed(1)).toBe(0);
+    let acc = 0;
+    const n = 2000;
+    for (let i = 0; i < n; i++) acc += bellSpeed((i + 0.5) / n) / n;
+    expect(acc).toBeCloseTo(1, 4);
+    expect(bellProgress(0.5)).toBeCloseTo(0.5);
+    expect(bellProgress(1)).toBe(1);
+  });
+  it('焼夷弾・凍結弾: 敵の足元へ・居なければ前方200px・放物線は両端で高さ0', () => {
+    expect(lobTarget({ x: 0, y: 0 }, { x: 50, y: 60 }, { x: 1, y: 0 })).toEqual({ x: 50, y: 60 });
+    expect(lobTarget({ x: 10, y: 10 }, null, { x: 0, y: -3 })).toEqual({ x: 10, y: 10 - WT_LOB_FORWARD_PX });
+    expect(lobTarget({ x: 0, y: 0 }, null, null)).toEqual({ x: WT_LOB_FORWARD_PX, y: 0 });
+    expect(lobPoint(0, 0, 100, 0, 0, 90).h).toBe(0);
+    expect(lobPoint(0, 0, 100, 0, 1, 90)).toEqual({ x: 100, y: 0, h: 0 });
+    expect(lobPoint(0, 0, 100, 0, 0.5, 90).h).toBeCloseTo(90);
+  });
+  it('流星: 12発・半径220の輪に等間隔・向いている方から', () => {
+    const pts = meteorRingPoints(100, 100, { x: 0, y: 1 });
+    expect(pts.length).toBe(WT_METEOR_COUNT);
+    for (const q of pts) expect(Math.hypot(q.x - 100, q.y - 100)).toBeCloseTo(WT_METEOR_RING_PX);
+    expect(pts[0].x).toBeCloseTo(100);
+    expect(pts[0].y).toBeCloseTo(100 + WT_METEOR_RING_PX);
+    for (let i = 1; i < pts.length; i++) expect(pts[i].a - pts[i - 1].a).toBeCloseTo((Math.PI * 2) / WT_METEOR_COUNT);
+  });
+  it('ステップ撃ち: 敵を中心に時計回り(画面の向き)に弧の長さ160・動く距離は200px以下・出だしと終わりは止まっている', () => {
+    const plan = stepShotPlan({ x: 200, y: 100 }, { x: 100, y: 100 }, { x: -1, y: 0 });
+    expect(plan.kind).toBe('arc');
+    if (plan.kind !== 'arc') return;
+    expect(plan.r * plan.dTheta).toBeCloseTo(WT_STEP_ARC_PX);
+    // 右(角度0)から時計回り=画面の下(y が増える)へ回る
+    const mid = stepShotOffset(plan, 0.5);
+    expect(mid.y).toBeGreaterThan(100);
+    const end = stepShotOffset(plan, 1);
+    expect(Math.hypot(end.x - 200, end.y - 100)).toBeLessThanOrEqual(200);
+    expect(Math.hypot(end.x - 100, end.y - 100)).toBeCloseTo(100); // 半径は保つ
+    const v0 = stepShotVelocity(plan, 0, WT_STEP_MS), v1 = stepShotVelocity(plan, 1, WT_STEP_MS);
+    expect(Math.hypot(v0.vx, v0.vy)).toBe(0);
+    expect(Math.hypot(v1.vx, v1.vy)).toBe(0);
+    // 速さを gameTime で積むと弧の終点に着く(移動の経路が積む形と同じ)
+    let x = 200, y = 100;
+    const n = 4000, dt = WT_STEP_MS / 1000 / n;
+    for (let i = 0; i < n; i++) { const v = stepShotVelocity(plan, (i + 0.5) / n, WT_STEP_MS); x += v.vx * dt; y += v.vy * dt; }
+    expect(x).toBeCloseTo(end.x, 0);
+    expect(y).toBeCloseTo(end.y, 0);
+  });
+  it('ステップ撃ち: 敵が居ない時は向いている方の右(時計回り)へ160px まっすぐ', () => {
+    const plan = stepShotPlan({ x: 0, y: 0 }, null, { x: 1, y: 0 });
+    expect(plan.kind).toBe('line');
+    if (plan.kind === 'line') { expect(Math.abs(plan.dirX)).toBe(0); expect(plan.dirY).toBe(1); expect(plan.dist).toBe(WT_STEP_ARC_PX); }
+    const end = stepShotOffset(plan, 1);
+    expect(Math.hypot(end.x, end.y)).toBeCloseTo(WT_STEP_ARC_PX);
+    expect(WT_STEP_ARC_PX).toBeLessThanOrEqual(200);
+  });
+  it('STAY GOLD: 向いている方の逆へ200px(200px以下)・加減速・宙の間に80msごとの連射・1回転', () => {
+    const dir = stayGoldDir({ x: 1, y: 0 });
+    expect(dir.x).toBe(-1);
+    expect(Math.abs(dir.y)).toBe(0);
+    let x = 0;
+    const n = 4000, dt = WT_STAY_GOLD_AIR_MS / 1000 / n;
+    for (let i = 0; i < n; i++) x += stayGoldVelocity(dir, (i + 0.5) / n).vx * dt;
+    expect(x).toBeCloseTo(-WT_STAY_GOLD_DIST_PX, 0);
+    expect(WT_STAY_GOLD_DIST_PX).toBeLessThanOrEqual(200);
+    expect(Math.abs(stayGoldVelocity(dir, 0).vx)).toBe(0);
+    expect(stayGoldShotTimes()).toEqual([0, 80, 160, 240, 320, 400, 480, 560]);
+    expect(stayGoldPose(0).h).toBe(0);
+    expect(Math.abs(stayGoldPose(0).spin)).toBe(0);
+    expect(stayGoldPose(1).spin).toBeCloseTo(-Math.PI * 2);
+    expect(stayGoldPose(0.5).h).toBeGreaterThan(0);
+  });
+  it('凝視: 太さ・届く距離×2・威力×1.5', () => {
+    expect(gazeBeamParams(7, 400, 20)).toEqual({ halfWidth: 14, range: 800, pulseDamage: 30 });
+  });
+  it('円の中(冷気・ブラックホールの判定と絵が同じ式)', () => {
+    expect(insideCircle(0, 0, 90, 90, 0)).toBe(true);
+    expect(insideCircle(0, 0, 90, 91, 0)).toBe(false);
+  });
+  it('STAY GOLD の着弾・凍結弾の冷気(plain): 区分によらず止めない・浮かせない・体勢値を削らない', () => {
+    for (const cls of ['mob', 'strong', 'boss'] as const) expect(gunTechBlastPlan(cls, true, 'plain')).toEqual({ interrupt: false, lift: 'none', posturePct: 0 });
   });
 });

@@ -130,7 +130,8 @@ import { kenkiLevelLook } from '../utils/kenkiLevel'; // 孫悟空のレベル�
 import * as BRW from '../utils/brawler'; // 格闘の絵(状態から描くだけ・判定は持たない)
 import { brawlerShakeAmpMul } from '../utils/brawlerFinishStop'; // 格闘の決め技の震えの幅(research/HITSTOP.md §7)
 import * as WTU from '../utils/weaponTechniques'; // 武器の技の溜めの光・段階メーター(状態から描くだけ)
-import { getGunTechView, gunTechStanceSink, gunTechSwingVisPlayer } from '../utils/gunTechRun';
+import { getGunTechView, gunTechStanceSink, gunTechSwingVisPlayer, gunTechStayGoldPose } from '../utils/gunTechRun';
+import { WT_GAZE_WIDTH_MULT } from '../data/weaponTechniques';
 import { WT_GLOW_DELAY_MS } from '../data/weaponTechniques';
 import * as BRGO from '../utils/brawlerGouge'; // 抉り打ちの溜めの光(状態から描くだけ・research/BRAWLER.md §37)
 import { BRAWLER_WEAK_GUARD_ALPHA } from '../utils/brawlerGuard'; // 弱い構え(払えずに出た構え)の光の薄さ
@@ -387,6 +388,7 @@ import { EYE_LASER_WEAPON_KEY, FLAMER_WEAPON_KEY, RAILGUN_WEAPON_KEY, CROSSBOW_W
 import { FLAMER_RANGE_PX, FLAMER_HALF_ANGLE_RAD, FLAMER_PULSE_MS, PHANTOM_FLAMER_WINDUP_MS, phantomFlamerPhase } from '../utils/flamerCone';
 import { FLAMER_SPRAY_SLOTS, FLAMER_SPRAY_LIFE_MAX_MS, FLAMER_MUZZLE_PX, flamerSprayBirth, flamerSprayParticleAt, flamerSprayStopAt, type FlamerSprayOrigin } from '../utils/flamerSpray';
 import { NewGunsFx } from './newGunsFx';
+import { GunTechFx } from './gunTechFx'; // ★武器の技 第2便の絵(research/WEAPON_TECHNIQUES.md §2)
 import { PileDriverFx } from './pileDriverFx';
 import { wraithScreamRisePx, wraithGrowthRise, isWraithGrave, WRAITH_GROWTH_FRAMES, WRAITH_GROWTH_SINK_MS, wraithWarpState, wraithLiftPx, wraithScreamFrame, wraithFloatFrame, wraithScreamBodyH, WRAITH_SCREAM_FRAMES, WRAITH_FLOAT_FRAMES, WRAITH_SCREAM_ALIGN_X, WRAITH_FLOAT_ALIGN_X, WRAITH_SCREAM_FRAME_W, WRAITH_FLOAT_FRAME_W, WRAITH_SCREAM_WINDUP_MS, WRAITH_SUMMON_WINDUP_MS, WRAITH_SCREAM_RADIUS, WRAITH_POINT_FRAMES, WRAITH_POINT_FRAME_W, WRAITH_POINT_ALIGN_X, wraithPointFrame, WRAITH_CURSE_HOVER_PX, WRAITH_GRAVE_STONE_KEEP, wraithBattleActive, wraithFlingLiftPx, WRAITH_FLING_LIFT_PX, wraithCameraSubject, wraithWideZoom } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md // research/NEW_GUNS.md: 塊弾・衛星弾・スキャンセンサーの絵
 import { SATELLITE_WEAPON_KEY } from '../utils/satelliteOrbit';
@@ -5859,6 +5861,7 @@ export class PixiScene {
   private phantomFlamerGfx = new Graphics();   // 幻影の炎の紫の扇(予告/噴射中の縁)
   private playerBurnGfx = new Graphics();      // 燃えているプレイヤーの炎
   private newGunsFx: NewGunsFx | null = null; // research/NEW_GUNS.md: 新しい銃3挺の絵
+  private gunTechFx: GunTechFx | null = null; // research/WEAPON_TECHNIQUES.md §2: 武器の技 第2便の絵(冷気・投げ弾・流星・隕石・ブラックホール・STAY GOLD の筋)
   private pileDriverFx: PileDriverFx | null = null; // パイルドライバーの弾=鋼の杭(社長指示2026-11-13)
   // §6.28-19(バッチM63): アクラシエルの結晶の槍(acrasielSpears)。設置中の槍スプライト+T5円テレグラフ
   // (ジブリル火=syncBossFiresと同型の「共有Graphics1枚+スプライトプール」方式)。
@@ -15300,6 +15303,7 @@ export class PixiScene {
     // research/NEW_GUNS.md(第4版): 塊弾・衛星弾・スキャンの扇と印(描くだけ・判定は utils/newGunsTick.ts)。
     (this.newGunsFx ??= new NewGunsFx(this.L.groundLayer, this.L.effectLayer))
       .sync(s.enemies, s.player, s.projectiles, s.gameTime, now, fy => this.depthScaleEnemy(fy), this.projFrame); // ?proj=1(段階3・B10): 投影の枠(null=今の描き方)
+    (this.gunTechFx ??= new GunTechFx(this.L.groundLayer, this.L.effectLayer)).sync(s.player, s.signalStrikes, s.gameTime, this.projFrame); // ★武器の技 第2便(描くだけ・判定は utils/gunTechRun.ts)
     this.syncRescueAllies(s.rescueAllies, s.player, s.gameTime); // スキル 救難信号: 飛来する援護アライ(着地位置は発生時固定)
     this.syncThrownBags(s.thrownBags, s.enemies, s.gameTime); // 救急鞄: 空鞄投擲(プレイヤー→対象敵への直線飛行)
     // ステージ4: 隊を離れたジュン(junDeparture)も進軍NPCと同じ絵の経路で描く(影・立ち絵)。判定には混ぜない=描く列だけ。
@@ -25536,8 +25540,9 @@ export class PixiScene {
     const BEAM_APPEAR_MS = 100; // §19-4と同じ中央値(80〜120msレンジ)
     const appearT = Math.max(0, Math.min(1, (gameTime - (gun.eyeLaserPhaseAt ?? gameTime)) / BEAM_APPEAR_MS));
     const core = this.eyeLaserCore, halo = this.eyeLaserHalo!;
-    const coreH = Math.max(0.5, 7 * 0.7 * appearT);
-    const haloH = Math.max(0.5, 7 * 2.6 * appearT);
+    const gazeW = gun.eyeLaserGaze ? WT_GAZE_WIDTH_MULT : 1; // ★武器の技「凝視」: 判定の太さと同じ倍率で太く
+    const coreH = Math.max(0.5, 7 * gazeW * 0.7 * appearT);
+    const haloH = Math.max(0.5, 7 * gazeW * 2.6 * appearT);
     // 先端(金環と同じ部品・プレイヤー側の光線なので細りは判定の端の内側)。追尾で終点が動くので毎フレーム今の端に付く。
     const tipIn: BeamTipInput = {
       len, haloW: haloH, coreW: coreH, haloAlpha: 0.5 * appearT * fadeMul, coreAlpha: 0.95 * appearT * fadeMul,
@@ -29941,6 +29946,17 @@ export class PixiScene {
       if (Math.abs(gk) > 0.001) { // 戻りの行き過ぎ(負)も描く
         actOffY += BRW.BRAWLER_GOUGE_STANCE_SINK_PX * gk * dsc;
         actOffX += -6 * gk * dsc * ((p.lastDirection?.x ?? 1) < 0 ? -1 : 1);
+      }
+      // ★武器の技「STAY GOLD」のバク宙(絵だけ): 体の中心で1回転しながら宙へ(蹴りバク宙と同じ補い方)。足元・判定・移動は地面の座標のまま。
+      const sgPose = gunTechStayGoldPose(gameTime);
+      if (sgPose) {
+        const faceSg = (p.lastDirection?.x ?? 1) < 0 ? -1 : 1;
+        const th = faceSg * sgPose.spin;
+        const hh = Math.abs(view.sprite.height) * 0.5;
+        actLean += th;
+        actOffX += -hh * Math.sin(th);
+        actOffY += hh * (Math.cos(th) - 1);
+        brawlerJumpPx += sgPose.h * dsc;
       }
     }
     // ★空中の敵を近接で殴った時、プレイヤーの絵も宙へ浮かせて敵の高さを追う(社長指示2026-11-10・research/BRAWLER.md §18・クリエイティブ監査反映)。
@@ -43521,6 +43537,7 @@ export class PixiScene {
     const seen = new Set<string>();
     for (const strike of strikes) {
       if (gameTime >= strike.dueAt) continue;
+      if (strike.meteorAt !== undefined) continue; // ★武器の技「隕石落とし」は pixi/gunTechFx.ts が隕石と印を描く(爆弾の絵は出さない)
       seen.add(strike.id);
       let sprite = this.signalBombSprites.get(strike.id);
       if (!sprite) {

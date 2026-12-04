@@ -6,7 +6,9 @@
 import {
   WEAPON_TECHNIQUES, WEAPON_TECHNIQUE_TABLE, WEAPON_TECHNIQUE_UNLOCK_LEVEL, WT_CHARGE_MS, WT_GLOW_DELAY_MS, WT_COOLDOWN_MS,
   WT_PC_AIM_MOVE_PX, WT_HEADSHOT_STAGE_MS, WT_HEADSHOT_STAGE_MULT, WT_BURST_HALF_ANGLE_DEG, WT_NO_AMMO_TECHNIQUES,
-  WT_FAST_SCAN_RATE, WT_BLAST_POSTURE_PCT, type WeaponTechniqueKey,
+  WT_FAST_SCAN_RATE, WT_BLAST_POSTURE_PCT, WT_LOB_FORWARD_PX, WT_METEOR_COUNT, WT_METEOR_RING_PX, WT_STEP_ARC_PX,
+  WT_STAY_GOLD_DIST_PX, WT_STAY_GOLD_AIR_MS, WT_STAY_GOLD_SHOT_MS, WT_STAY_GOLD_PEAK_PX, WT_GAZE_WIDTH_MULT, WT_GAZE_RANGE_MULT,
+  WT_GAZE_DAMAGE_MULT, type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import type { Player } from '../types/game';
 import { BRAWLER_GOUGE_STANCE_EASE_MS, brawlerStepSpeed } from './brawler';
@@ -247,8 +249,13 @@ export interface GunTechBlastPlan {
   lift: 'force' | 'none';
   posturePct: number;
 }
-export const gunTechBlastPlan = (cls: 'mob' | 'strong' | 'boss', wantLift: boolean): GunTechBlastPlan =>
-  cls === 'mob'
+/**
+ * mode='plain'(第2便の STAY GOLD の着弾・凍結弾の冷気の刻み): ダメージだけ。区分によらず技を止めず・浮かせず・体勢値も削らない
+ * (§5 #3 の線は衝撃弾・地面撃ち・流星・呪い殺す だけに引く)。
+ */
+export const gunTechBlastPlan = (cls: 'mob' | 'strong' | 'boss', wantLift: boolean, mode: 'tech' | 'plain' = 'tech'): GunTechBlastPlan =>
+  mode === 'plain' ? { interrupt: false, lift: 'none', posturePct: 0 }
+  : cls === 'mob'
     ? { interrupt: true, lift: wantLift ? 'force' : 'none', posturePct: 0 }
     : { interrupt: false, lift: 'none', posturePct: WT_BLAST_POSTURE_PCT };
 
@@ -310,6 +317,11 @@ export const gunTechChargeColors = (tech: WeaponTechniqueKey): { glow: number; c
     case 'curse-kill': return { glow: 0xe8b25a, core: 0xf6dcaa }; // 濁った琥珀
     case 'fast-scan': return { glow: 0x9fd8d0, core: 0xdcf5f1 }; // スキャンの燐光
     case 'headshot': return { glow: 0x7cc4ff, core: 0xdff1ff }; // 段階メーターと同じ青
+    case 'frost-shot': return { glow: 0xa5e6ff, core: 0xeefaff }; // 氷槍の冷気
+    case 'meteor': case 'meteor-drop': return { glow: 0x9fd8ff, core: 0xe8f6ff }; // 星の光
+    case 'stay-gold': return { glow: 0xf2c75c, core: 0xfff1c4 }; // 金
+    case 'black-hole': return { glow: 0xcfd6dc, core: 0xffffff }; // 吸い込む白(紫は敵の色なので使わない)
+    case 'gaze': return { glow: 0xff8a5a, core: 0xfff0e6 }; // 眼の光線と同じ橙
     default: return { glow: 0xffcf7a, core: 0xfff3d6 }; // 銃火
   }
 };
@@ -344,3 +356,114 @@ export const headshotSegmentFx = (i: number, heldMs: number): { white: number; s
   const alpha = last && since >= 180 ? 0.875 + 0.125 * Math.cos(((since - 180) / 350) * Math.PI * 2) : 1;
   return { white, scaleY, alpha };
 };
+
+// ── 第2便の技の形(§2 第2便・すべて純関数) ─────────────────────────────────
+
+const unitOr = (d: { x: number; y: number } | null | undefined, fx = 1, fy = 0): { x: number; y: number } => {
+  const x = d?.x ?? fx, y = d?.y ?? fy;
+  const l = Math.hypot(x, y);
+  return l > 1e-6 ? { x: x / l, y: y / l } : { x: fx, y: fy };
+};
+
+/** 加速→減速の速さの形(0..1 の進み u に対する速さの倍率・0→π/2→0・0..1 で積むと1)。 */
+export const bellSpeed = (u: number): number => (u <= 0 || u >= 1 ? 0 : (Math.PI / 2) * Math.sin(Math.PI * u));
+/** bellSpeed を積んだ進み(0..1・加減速つき)。 */
+export const bellProgress = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : (1 - Math.cos(Math.PI * u)) / 2);
+
+/** 焼夷弾・凍結弾の投げる先: 一番近い敵の足元。居なければ向いている方の前方 WT_LOB_FORWARD_PX。 */
+export const lobTarget = (
+  from: { x: number; y: number }, enemyFoot: { x: number; y: number } | null, face: { x: number; y: number } | null | undefined,
+): { x: number; y: number } => {
+  if (enemyFoot) return { x: enemyFoot.x, y: enemyFoot.y };
+  const u = unitOr(face);
+  return { x: from.x + u.x * WT_LOB_FORWARD_PX, y: from.y + u.y * WT_LOB_FORWARD_PX };
+};
+
+/** 放物線の点(地面の点と高さ)。u=0..1。地面の上は等速で進み、高さは 4·peak·u(1−u)(上がる時は減速・落ちる時は加速)。 */
+export const lobPoint = (
+  sx: number, sy: number, tx: number, ty: number, u: number, peakPx: number,
+): { x: number; y: number; h: number } => {
+  const k = Math.max(0, Math.min(1, u));
+  return { x: sx + (tx - sx) * k, y: sy + (ty - sy) * k, h: 4 * peakPx * k * (1 - k) };
+};
+
+/** 円の中か(冷気・ブラックホールの判定と、絵の大きさを同じ式で持つ)。 */
+export const insideCircle = (cx: number, cy: number, r: number, x: number, y: number): boolean => (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
+
+/** 流星の落ちる所: 自分の周り 360° に等間隔(向いている方から始める)。 */
+export const meteorRingPoints = (
+  cx: number, cy: number, face: { x: number; y: number } | null | undefined, n = WT_METEOR_COUNT, r = WT_METEOR_RING_PX,
+): { x: number; y: number; a: number }[] => {
+  const u = unitOr(face);
+  const a0 = Math.atan2(u.y, u.x);
+  return Array.from({ length: Math.max(0, n) }, (_, i) => {
+    const a = a0 + (Math.PI * 2 * i) / n;
+    return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, a };
+  });
+};
+
+/** ステップ撃ちの道筋。arc=敵を中心に時計回り(画面の向き)/ line=敵が居ない時は向いている方の右(時計回り)へまっすぐ。 */
+export type StepShotPlan =
+  | { kind: 'arc'; cx: number; cy: number; r: number; a0: number; dTheta: number }
+  | { kind: 'line'; dirX: number; dirY: number; dist: number };
+/** 回り込みの半径の下限(敵に重なっている時に角度が開き過ぎないように)。 */
+export const WT_STEP_MIN_RADIUS_PX = 60;
+export const stepShotPlan = (
+  self: { x: number; y: number }, enemy: { x: number; y: number } | null, face: { x: number; y: number } | null | undefined,
+): StepShotPlan => {
+  if (enemy) {
+    const dx = self.x - enemy.x, dy = self.y - enemy.y;
+    const d = Math.hypot(dx, dy);
+    if (d > 1e-3) {
+      const r = Math.max(WT_STEP_MIN_RADIUS_PX, d);
+      // 弧の長さ=WT_STEP_ARC_PX(半径が小さい時も半周まで)。画面は y が下向きなので、角度を増やす向き=時計回り。
+      return { kind: 'arc', cx: enemy.x, cy: enemy.y, r, a0: Math.atan2(dy, dx), dTheta: Math.min(Math.PI, WT_STEP_ARC_PX / r) };
+    }
+  }
+  const u = unitOr(face);
+  return { kind: 'line', dirX: -u.y, dirY: u.x, dist: WT_STEP_ARC_PX };
+};
+/** ステップ撃ちの、進み u(0..1)の時の速さ(px/秒・gameTime)。durMs=全体の長さ。弧は接線の向き・加速→減速。 */
+export const stepShotVelocity = (plan: StepShotPlan, u: number, durMs: number): { vx: number; vy: number } => {
+  const k = bellSpeed(u) / Math.max(1e-3, durMs / 1000);
+  if (plan.kind === 'line') return { vx: plan.dirX * plan.dist * k, vy: plan.dirY * plan.dist * k };
+  const a = plan.a0 + plan.dTheta * bellProgress(u);
+  const sp = plan.r * plan.dTheta * k;
+  return { vx: -Math.sin(a) * sp, vy: Math.cos(a) * sp };
+};
+/** ステップ撃ちの、進み u の時の位置(弧なら中心からの位置・line なら出発からのずれ)。テストと絵の先読み用。 */
+export const stepShotOffset = (plan: StepShotPlan, u: number): { x: number; y: number } => {
+  const s = bellProgress(u);
+  if (plan.kind === 'line') return { x: plan.dirX * plan.dist * s, y: plan.dirY * plan.dist * s };
+  const a = plan.a0 + plan.dTheta * s;
+  return { x: plan.cx + Math.cos(a) * plan.r, y: plan.cy + Math.sin(a) * plan.r };
+};
+
+/** STAY GOLD: 下がる向き(向いている方の逆)。 */
+export const stayGoldDir = (face: { x: number; y: number } | null | undefined): { x: number; y: number } => {
+  const u = unitOr(face);
+  return { x: -u.x, y: -u.y };
+};
+/** STAY GOLD の、進み u(0..1)の時の速さ(px/秒・gameTime)。加速→減速で WT_STAY_GOLD_DIST_PX 下がる。 */
+export const stayGoldVelocity = (dir: { x: number; y: number }, u: number, airMs = WT_STAY_GOLD_AIR_MS): { vx: number; vy: number } => {
+  const k = (WT_STAY_GOLD_DIST_PX * bellSpeed(u)) / Math.max(1e-3, airMs / 1000);
+  return { vx: dir.x * k, vy: dir.y * k };
+};
+/** STAY GOLD の宙の姿(絵だけ): 高さ(px)と体の回り(ラジアン・1回転・前半で加速/後半で減速)。 */
+export const stayGoldPose = (u: number): { h: number; spin: number } => {
+  const k = Math.max(0, Math.min(1, u));
+  return { h: 4 * WT_STAY_GOLD_PEAK_PX * k * (1 - k), spin: -Math.PI * 2 * bellProgress(k) };
+};
+/** STAY GOLD の連射の時刻(宙に上がってからの ms)。0, 80, … 宙の長さ未満。 */
+export const stayGoldShotTimes = (airMs = WT_STAY_GOLD_AIR_MS, stepMs = WT_STAY_GOLD_SHOT_MS): number[] => {
+  const out: number[] = [];
+  for (let t = 0; t < airMs; t += stepMs) out.push(t);
+  return out;
+};
+
+/** 凝視: アイレーザーの照射の太さ(半幅)・届く距離・1回の威力を、技の倍率にした値。 */
+export const gazeBeamParams = (halfWidth: number, range: number, pulseDamage: number): { halfWidth: number; range: number; pulseDamage: number } => ({
+  halfWidth: halfWidth * WT_GAZE_WIDTH_MULT,
+  range: range * WT_GAZE_RANGE_MULT,
+  pulseDamage: Math.max(1, Math.round(pulseDamage * WT_GAZE_DAMAGE_MULT)),
+});

@@ -74,6 +74,7 @@ export const POSTURE_ATTACK_PCT = {
   'gun-tech-blast': 5, // 衝撃弾・地面撃ち・呪い殺す が強個体・ボスに当たった1発ごと
   'gun-tech-finishing': 15, // 画竜点睛
   'gun-tech-charge-slash': 10, // 溜め斬り
+  'gun-tech-meteor': 5, // 流星(第2便・§5 #3 の線): 強個体・ボスに落ちた光弾1つごと
   // 弱点の銃種(research/GUN_WEAKNESS.md §1-2・§4-1/§4-2・いまは弱点実験室だけ=utils/weaknessLab): 体勢値持ちに弱点で当たった1発(散弾は1粒・延焼は1回の刻み)ごと。
   // 待ちを見ない(下の POSTURE_ATTACK_NO_CD)。銃の当たりの既存の削り(会心・爆風)とは大きい方を取る(weaknessPostureChip)。
   'gun-weakness-shotgun': 1,
@@ -97,7 +98,7 @@ export const POSTURE_ATTACK_NO_CD: ReadonlySet<PostureAttackKey> = new Set<Postu
   'whip-swing-bump', // 鞭の振り回しのぶつかり(1回ごと)
   'brawler-stomp', // 地割り
   'brawler-mogura', // 土竜(カウンターマスターの返しも)
-  'gun-tech-blast', 'gun-tech-finishing', 'gun-tech-charge-slash', // 武器の技(1回の技で1回)
+  'gun-tech-blast', 'gun-tech-finishing', 'gun-tech-charge-slash', 'gun-tech-meteor', // 武器の技(1回の技で1回)
   // 弱点の銃種(§4-2「1発ごとに必ず入る」=0.3秒の待ちを掛けない)。
   'gun-weakness-shotgun', 'gun-weakness-handgun', 'gun-weakness-rifle', 'gun-weakness-glauncher', 'gun-weakness-phill', 'gun-weakness-burn',
 ]);

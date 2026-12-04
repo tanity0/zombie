@@ -7,6 +7,10 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6113', items: [
+    '残り八つの技が使える。焼夷弾、凍結弾、隕石落とし、ブラックホール、流星、凝視、ステップ撃ち、STAY GOLD',
+    'ステップ撃ちは敵の周りを回り込み、STAY GOLD は宙返りしながら真下へ撃ち込む',
+  ]},
   { version: '0.25.6112', items: ['練習の棚から試験用の「手触り実験室」がなくなった。そこで決まった手触りは本編にそのまま残る']},
   { version: '0.25.6111', items: [
     '敵ごとに効く銃と効きにくい銃がある。弱点を突くと数字が跳ね、血が派手に飛ぶ',

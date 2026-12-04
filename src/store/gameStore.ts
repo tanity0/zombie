@@ -12973,7 +12973,9 @@ interface GameState {
    * 雑魚は技を止め(lift=浮かせる)、強個体・ボスは技を止めず浮かせず・体勢値を1発5%。pushMult=反射神経の押しの倍率(0=押さない)。
    * 熟練度・統計は gunKey(その銃)。スローは出さない(連続撃破のスローも許さない)。当てた数を返す。
    */
-  gunTechBlast: (cx: number, cy: number, radius: number, dmg: number, gunKey: string, opts: { lift: boolean; pushMult: number }) => number;
+  gunTechBlast: (cx: number, cy: number, radius: number, dmg: number, gunKey: string, opts: GunTechBlastOpts) => number;
+  /** ★武器の技「隕石落とし」(research/WEAPON_TECHNIQUES.md §2): シグナルランチャーの空爆の予約を、半径・遅れ・威力の倍率を変えて積む(発射の倍率の合流点は fireSignalLauncher と同じ)。積めたら true。 */
+  queueSignalMeteor: (x: number, y: number, radius: number, delayMs: number, damageMult: number) => boolean;
   /** ★武器の技「溜め斬り」(§5 #4): 近くの敵へ追撃なしの強い近接の一撃(近接の威力 ×2.5・体勢値10%・止めとズームは通常より強め)。当たったら true(音は呼び手)。 */
   gunTechChargeSlash: (gunKey: string) => boolean;
   /** ★浮かせる攻撃でプレイヤーが浮く(research/BRAWLER.md §36-0)。move=当たった技・dmg=その当たりの量(スーパーアーマーの判定)。浮いたら true。 */
@@ -13831,6 +13833,30 @@ export const travelDestinationsOf = (s: Pick<GameState, 'player' | 'weaponMercha
   });
 };
 
+/** シグナルランチャーの空爆1発の素ダメージ(発射時点で確定・既存武器と同じ倍率合流点=firePhillShotと同型)。隕石落としも同じ合流点を通る。 */
+const signalStrikeDamageOf = (weapon: Weapon, player: Player, gameTime: number): number =>
+  weapon.damage * scavengerGunMult(player, gameTime) * skillAttackShooterGunMult(player)
+    * consumableAttackMult(player, gameTime) * (player.equipBonus?.damageMult ?? 1)
+    * skillLastMagazineMult(player, weapon.magazine ?? 0)
+    * masteryMultOf(player, SIGNAL_WEAPON_KEY); // 熟練度: シグナルランチャー(武器ごと。空爆の当たり=useGameLoop で同じキーに包む)
+
+/**
+ * ★武器の技の範囲の当たり(store.gunTechBlast)の決め。
+ *  - lift=雑魚を浮かせる・pushMult=押し返し(反射神経の押しの倍率・0=押さない)。
+ *  - mode='plain'=ダメージだけ(技を止めない・浮かせない・体勢値を削らない・第2便の STAY GOLD の着弾・凍結弾の冷気)。既定 'tech'=§5 #3 の線。
+ *  - pushFrom=押し返す向きの起点(未指定=爆心。流星は自分の中心から外へ)。
+ *  - slow=鈍足(凍結弾・ボスは強さ半分=アイスショットと同じ)。
+ *  - noNumber=ダメージの数字を出さない(数字は呼び手がまとめる時)。
+ */
+export interface GunTechBlastOpts {
+  lift: boolean;
+  pushMult: number;
+  mode?: 'tech' | 'plain';
+  pushFrom?: { x: number; y: number };
+  slow?: { pct: number; ms: number };
+  /** 強個体・ボスの体勢値の削りの行(既定 'gun-tech-blast'=衝撃弾・地面撃ち・呪い殺す / 流星は 'gun-tech-meteor')。 */
+  chipKey?: 'gun-tech-blast' | 'gun-tech-meteor';
+}
 export const shieldPlayableCtx = (): PlayableAreaCtx => {
   const s = useGameStore.getState();
   return {
@@ -14599,6 +14625,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         // ★格闘の 'accel'(§8-2): 加速して最大速度のまま当たる(拳が止まりかけで当たると軽い=慣性は当たった後の反動で守る)。
         const shapeF = player.lungeShape === 'accel' ? BR.accelLungeFactor(1 - d)
           : player.lungeShape === 'step' || player.lungeShape === 'push' ? BR.brawlerStepFactor(1 - d) // 格闘のステップ(§12-3)・構えで押される(§12-3d): 加速→減速
+          : player.lungeShape === 'tech' ? 1 // 武器の技の動き(ステップ撃ち・STAY GOLD): 速さは技の側(gunTechRun)が gameTime の進みで毎フレーム書く
           : d;
         // ★踏み込みも「移動」なのでトラップ効果中は7割(上の moveSpeed と同じ理屈・社長指示2026-10-10)。
         // 被弾ノックバック(上の枝)は**掛けられている力**なので対象外=そのまま飛ぶ。
@@ -14638,7 +14665,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       // 止められた刻みで移動を打ち切る(残りの速度も0)。刀の一閃は別件(触らない)。
       // ★刀の一閃(katana-dash)も同じく刻む(社長指示2026-11-07「一閃側をむしろ直せるとこ直す」・横向き17msで幹を抜けていた)。
       // 一閃は押し出されても刻みを続ける(壁沿いに滑る=1回で解いた時と同じ動き)。距離・速さ・時間・硬直は何も変えない。
-      const brawlerSweep = !warpTo && lungeActive && (player.lungeShape === 'accel' || player.lungeShape === 'step' || player.lungeShape === 'push');
+      const brawlerSweep = !warpTo && lungeActive && (player.lungeShape === 'accel' || player.lungeShape === 'step' || player.lungeShape === 'push' || player.lungeShape === 'tech');
       const katanaSweep = !warpTo && dashing;
       let brawlerSweepStopped = false;
       let katanaSweepPushed = false;
@@ -14781,7 +14808,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       let lastDirection = player.lastDirection;
       // ★攻撃の後で体が止まっている間も向きを変えない(utils/facingLock・社長指示2026-11-27)。被弾の吹き飛び・振りの踏み込みは今どおり速度の向きへ。
       const afterAttackFacingLocked = !kbActive && !lungeActive && playerFacingLockedAfterAttack(player, nowMs);
-      if (speedNow > 1 && !swingFrozen && !lungePushed && !afterAttackFacingLocked) { // 振っている間は向きを変えない(残りの速度で向きが揺れないように)。構えで押されている間も相手を向いたまま(§12-3d)
+      const techMoveFacingLocked = lungeActive && player.lungeShape === 'tech'; // 武器の技の動き(STAY GOLD は後ろへ跳ぶ)の間は向きを変えない
+      if (speedNow > 1 && !swingFrozen && !lungePushed && !afterAttackFacingLocked && !techMoveFacingLocked) { // 振っている間は向きを変えない(残りの速度で向きが揺れないように)。構えで押されている間も相手を向いたまま(§12-3d)
         lastDirection = { x: vx / speedNow, y: vy / speedNow };
         direction = Math.abs(vx) > Math.abs(vy)
           ? (vx > 0 ? 'right' : 'left')
@@ -15231,10 +15259,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (dist > radius) continue;
       const pre = get().enemies.find(x => x.id === e.id);
       if (!pre) continue;
-      const plan = gunTechBlastPlan(BRC.brawlerEnemyClass(pre), opts.lift);
+      const plan = gunTechBlastPlan(BRC.brawlerEnemyClass(pre), opts.lift, opts.mode ?? 'tech');
       const killed = withMastery(gunKey as MasteryKey, () => get().damageEnemy(
         e.id, dmg, false, false, false, 'gun', 'player', null, 1, null, false, undefined,
-        { chip: plan.posturePct > 0 ? attackChip('gun-tech-blast') : NO_POSTURE_CHIP },
+        { chip: plan.posturePct > 0 ? attackChip(opts.chipKey ?? 'gun-tech-blast') : NO_POSTURE_CHIP },
       ));
       n++;
       get().spawnDamageNumber(e.x + e.width / 2, e.y, dmg, false, { enemyId: e.id });
@@ -15250,9 +15278,20 @@ export const useGameStore = create<GameState>((set, get) => ({
             : null;
         if (patch) set(state => ({ enemies: state.enemies.map(x => (x.id === e.id ? freezeLiftInStop({ ...x, ...patch }, now) : x)) }));
       }
+      if (opts.slow) {
+        // 凍結弾の鈍足(アイスショットと同じ欄・ボスは強さ半分)。長い方を残す。
+        const sl = opts.slow;
+        set(state => ({
+          enemies: state.enemies.map(x => (x.id === e.id
+            ? { ...x, iceSlowUntil: Math.max(x.iceSlowUntil ?? 0, gt + sl.ms), iceSlowPct: isBossType(x.type) ? sl.pct * ICE_SHOT_BOSS_EFFECT_MULT : sl.pct }
+            : x)),
+        }));
+      }
       if (kb > 0) {
-        const m = Math.max(0.001, dist);
-        get().knockbackEnemy(e.id, dist > 0.5 ? dx / m : 1, dist > 0.5 ? dy / m : 0, kb, kb);
+        const fx0 = opts.pushFrom?.x ?? cx, fy0 = opts.pushFrom?.y ?? cy;
+        const pdx = a.x - fx0, pdy = a.y - fy0;
+        const m = Math.max(0.001, Math.hypot(pdx, pdy));
+        get().knockbackEnemy(e.id, m > 0.5 ? pdx / m : 1, m > 0.5 ? pdy / m : 0, kb, kb);
       }
     }
     // 卵を割る(強個体・ボスは浮かせない=爆発の浮きの待ち行列には入れない)。
@@ -20889,10 +20928,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const strikeX = pcx + player.phillReticleDX;
     const strikeY = pcy + player.phillReticleDY;
     // 発射時点でダメージを確定させる(既存武器と同じ倍率合流点=firePhillShotと同型)。
-    const strikeDamage = weapon.damage * scavengerGunMult(player, gameTime) * skillAttackShooterGunMult(player)
-      * consumableAttackMult(player, gameTime) * (player.equipBonus?.damageMult ?? 1)
-      * skillLastMagazineMult(player, weapon.magazine ?? 0)
-      * masteryMultOf(player, SIGNAL_WEAPON_KEY); // 熟練度: シグナルランチャー(武器ごと。空爆の当たり=useGameLoop で同じキーに包む)
+    const strikeDamage = signalStrikeDamageOf(weapon, player, gameTime);
     get().spawnRing(strikeX, strikeY, 10, SIGNAL_STRIKE_RADIUS_PX, 'rgba(251,191,36,0.55)', 3, SIGNAL_STRIKE_DELAY_MS, false, true);
     get().spawnGlow(strikeX, strikeY, 30, 'rgba(251,191,36,', SIGNAL_STRIKE_DELAY_MS);
     // 戦闘の手触り③(v0.25.4269): 砲身式=反動キックだけ(薬莢なし)。向き=レティクルの逆。
@@ -20911,6 +20947,21 @@ export const useGameStore = create<GameState>((set, get) => ({
     const nextMag = Math.max(0, (weapon.magazine ?? 0) - 1);
     set(state => ({ player: { ...state.player, weapons: state.player.weapons.map(w => w.id === weapon.id ? { ...w, lastFired: now, magazine: nextMag } : w) } }));
     if (nextMag <= 0) get().autoSwitchIfDry();
+  },
+
+  queueSignalMeteor: (x, y, radius, delayMs, damageMult) => {
+    const { player, gameTime } = get();
+    const weapon = getActiveGun(player);
+    if (!weapon || weapon.key !== SIGNAL_WEAPON_KEY) return false;
+    const now = Date.now();
+    const damage = signalStrikeDamageOf(weapon, player, gameTime) * damageMult;
+    set(state => ({
+      signalStrikes: [
+        ...state.signalStrikes,
+        { id: `signal-meteor-${now}-${Math.random().toString(36).slice(2, 6)}`, x, y, dueAt: gameTime + delayMs, damage, radius, meteorAt: gameTime },
+      ],
+    }));
+    return true;
   },
 
   // UNIQUE_WEAPONS.md §16-2/§16-5c(バッチD検収A-1是正・錬金砲): 指を離した瞬間、石

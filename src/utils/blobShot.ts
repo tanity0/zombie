@@ -68,7 +68,19 @@ export interface BlobShot {
   tickDamage: number;
   /** 引き寄せている敵(敵id → 捕まえた gameTime)。社長指示2026-10-29「当たった敵を真ん中にジワジワ引き寄せる」。 */
   captured?: Readonly<Record<string, number>>;
+  /**
+   * ★武器の技「ブラックホール」(research/WEAPON_TECHNIQUES.md §2): 前方へ減速しながら出て、そこに留まる塊。
+   * ox,oy=出た所・travelPx を travelMs で(減速しながら)進んで止まる・lifeMs=寿命・pullRadius=引き寄せの半径(中心から)・pullMult=引き寄せの強さの倍率。
+   * 未指定=今までの塊(進み続ける・触れた敵を引き寄せる)。
+   */
+  hold?: { ox: number; oy: number; travelPx: number; travelMs: number; lifeMs: number; pullRadius: number; pullMult: number };
 }
+
+/** 塊の寿命(ms)。留まる塊は自分の長さ。 */
+export const blobLifeMs = (b: Pick<BlobShot, 'hold'>): number => b.hold?.lifeMs ?? BLOB_LIFE_MS;
+/** 留まる塊の出ていく進み(0..1・減速しながら止まる)。 */
+export const blobHoldTravel = (h: NonNullable<BlobShot['hold']>, ageMs: number): number =>
+  1 - Math.pow(1 - Math.max(0, Math.min(1, ageMs / Math.max(1, h.travelMs))), 3);
 
 export interface BlobRect { x: number; y: number; width: number; height: number }
 
@@ -110,25 +122,25 @@ export const blobSpeedAt = (ageMs: number): number =>
   BLOB_SPEED_PX_PER_SEC * (1 + BLOB_LAUNCH_KICK * Math.exp(-Math.max(0, ageMs) / BLOB_LAUNCH_TAU_MS));
 
 /** 消えかけ(最後の0.4秒)か。この間はダメージ無し。 */
-export const isBlobFading = (b: Pick<BlobShot, 'bornAt'>, gameTime: number): boolean =>
-  gameTime - b.bornAt >= BLOB_LIFE_MS - BLOB_FADE_MS;
+export const isBlobFading = (b: Pick<BlobShot, 'bornAt' | 'hold'>, gameTime: number): boolean =>
+  gameTime - b.bornAt >= blobLifeMs(b) - BLOB_FADE_MS;
 
 /** 寿命が尽きたか。 */
-export const isBlobExpired = (b: Pick<BlobShot, 'bornAt'>, gameTime: number): boolean =>
-  gameTime - b.bornAt >= BLOB_LIFE_MS;
+export const isBlobExpired = (b: Pick<BlobShot, 'bornAt' | 'hold'>, gameTime: number): boolean =>
+  gameTime - b.bornAt >= blobLifeMs(b);
 
 /** 描画の大きさ(0..1)。出る時は減速しながら膨らみ、消える時は加速しながら縮む(慣性)。 */
-export const blobVisualScale = (b: Pick<BlobShot, 'bornAt'>, gameTime: number): number => {
+export const blobVisualScale = (b: Pick<BlobShot, 'bornAt' | 'hold'>, gameTime: number): number => {
   const age = gameTime - b.bornAt;
   const grow = Math.max(0, Math.min(1, age / 180));
   const growE = 1 - Math.pow(1 - grow, 3);
-  const fade = Math.max(0, Math.min(1, (age - (BLOB_LIFE_MS - BLOB_FADE_MS)) / BLOB_FADE_MS));
+  const fade = Math.max(0, Math.min(1, (age - (blobLifeMs(b) - BLOB_FADE_MS)) / BLOB_FADE_MS));
   const fadeE = fade * fade;
   return (0.35 + 0.65 * growE) * (1 - fadeE);
 };
 
 /** 当たりの半径(絵の大きさと同じ=blobVisualScale)。 */
-export const blobHitRadius = (b: Pick<BlobShot, 'bornAt'>, gameTime: number): number => BLOB_RADIUS_PX * blobVisualScale(b, gameTime);
+export const blobHitRadius = (b: Pick<BlobShot, 'bornAt' | 'hold'>, gameTime: number): number => BLOB_RADIUS_PX * blobVisualScale(b, gameTime);
 /** 「触れている」の余白(押し出した直後・接して止まった直後は重なり0)。 */
 export const BLOB_TOUCH_SLACK_PX = 2;
 /**
@@ -144,12 +156,13 @@ export const BLOB_PULL_RAMP_MS = 300;
 export const BLOB_PULL_ESCAPE_PX = 70;
 /** 1 step で敵の中心を塊の真ん中へ寄せる量(真ん中を越えない)。carry=塊がこの step で動いた量(連れて行く)。 */
 export const blobPullStep = (
-  ex: number, ey: number, bx: number, by: number, dtSec: number, sinceCaptureMs: number, carryX = 0, carryY = 0,
+  ex: number, ey: number, bx: number, by: number, dtSec: number, sinceCaptureMs: number, carryX = 0, carryY = 0, mult = 1,
 ): { dx: number; dy: number } => {
   const vx = bx - ex, vy = by - ey, d = Math.hypot(vx, vy);
   const ramp = Math.min(1, Math.max(0, sinceCaptureMs) / BLOB_PULL_RAMP_MS);
   const rampE = ramp * ramp * (3 - 2 * ramp);
-  const speed = Math.min(BLOB_PULL_MAX_PX_PER_S, BLOB_PULL_MIN_PX_PER_S + d * BLOB_PULL_RATE_PER_S) * rampE;
+  // mult=引き寄せの強さの倍率(ブラックホール=×2・上限も同じ倍率)。
+  const speed = Math.min(BLOB_PULL_MAX_PX_PER_S, BLOB_PULL_MIN_PX_PER_S + d * BLOB_PULL_RATE_PER_S) * mult * rampE;
   const step = d > 1e-6 ? Math.min(d, speed * dtSec) : 0;
   return { dx: carryX + (d > 1e-6 ? (vx / d) * step : 0), dy: carryY + (d > 1e-6 ? (vy / d) * step : 0) };
 };
@@ -182,10 +195,18 @@ export const stepBlobShot = (
   // ★当たりの大きさ=絵の大きさ(出る180ms・消える0.4秒の膨らみ/縮みと揃える)。消える間は引き寄せない。
   const R = blobHitRadius(b, gameTime);
   const fading = isBlobFading(b, gameTime);
-  {
+  if (b.hold) {
+    // ★ブラックホール: 前方へ減速しながら出て、そこに留まる(位置は出た所からの道のりで決める=誤差を積まない)。
+    const k = blobHoldTravel(b.hold, gameTime - b.bornAt) * b.hold.travelPx;
+    b = { ...b, x: b.hold.ox + b.dirX * k, y: b.hold.oy + b.dirY * k };
+  } else {
     const speed = blobSpeedAt(gameTime - b.bornAt);
     b = { ...b, x: b.x + b.dirX * speed * dtSec, y: b.y + b.dirY * speed * dtSec };
   }
+  // 捕まえる/放す半径: 留まる塊は中心から pullRadius(引き寄せの範囲)、今までの塊は触れた所から。
+  const capR = b.hold ? b.hold.pullRadius : R + BLOB_TOUCH_SLACK_PX;
+  const escR = b.hold ? b.hold.pullRadius + BLOB_PULL_ESCAPE_PX : R + BLOB_PULL_ESCAPE_PX;
+  const pullMult = b.hold?.pullMult ?? 1;
   // 引き寄せ(社長指示2026-10-29「当たった敵を真ん中にジワジワ引き寄せる」=旧「押しのけ」を置き換え)。
   // 触れた押せる敵を捕まえ、塊の真ん中へ寄せる(進んでいる塊は連れて行く)。消える0.4秒は放す。
   if (!fading) {
@@ -193,16 +214,16 @@ export const stepBlobShot = (
     const cap: Record<string, number> = { ...(b.captured ?? {}) };
     for (const e of enemies) {
       if (!isPushable(e)) continue;
-      if (cap[e.id] === undefined && circleOverlapsRect(b.x, b.y, R + BLOB_TOUCH_SLACK_PX, e)) cap[e.id] = gameTime;
+      if (cap[e.id] === undefined && circleOverlapsRect(b.x, b.y, capR, e)) cap[e.id] = gameTime;
     }
     const present = new Set<string>();
     for (const e of enemies) {
       const at = cap[e.id];
       if (at === undefined || !isPushable(e)) continue;
       // 塊の縁から遠く離れたら放す(壁で動けない・別の押しで弾き出された)。
-      if (!circleOverlapsRect(b.x, b.y, R + BLOB_PULL_ESCAPE_PX, e)) continue;
+      if (!circleOverlapsRect(b.x, b.y, escR, e)) continue;
       present.add(e.id);
-      const p = blobPullStep(e.x + e.width / 2, e.y + e.height / 2, b.x, b.y, dtSec, gameTime - at, carryX, carryY);
+      const p = blobPullStep(e.x + e.width / 2, e.y + e.height / 2, b.x, b.y, dtSec, gameTime - at, carryX, carryY, pullMult);
       if (Math.abs(p.dx) + Math.abs(p.dy) > 1e-4) pushes.push({ id: e.id, dx: p.dx, dy: p.dy });
     }
     const kept: Record<string, number> = {};

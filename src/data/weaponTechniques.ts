@@ -5,7 +5,7 @@
 //   ・出撃中の進行(押す/離す/毎フレーム/技を出す) = src/utils/gunTechRun.ts
 //   ・出撃時の焼き込み = src/store/gameStore.ts(resetGame → player.weaponTechniques)
 // ★数値はすべて叩き台(§2「数値は仮」=実機で詰める)。
-// ★第1便で出る技は `implemented: true` の9つ。残り8つは台帳にだけ載る(押しても溜めの光は出ず、今までどおりの押下になる)。
+// ★第1便(9つ)と第2便(8つ)で17の技すべてが `implemented: true`(false の技は押しても溜めの光は出ず、今までどおりの押下になる)。
 
 /** 技のキー(17)。 */
 export type WeaponTechniqueKey =
@@ -17,26 +17,26 @@ export interface WeaponTechniqueDef {
   name: string;
   /** 短い言い切りの説明(表の効果)。 */
   desc: string;
-  /** 第1便で出る技か(false=まだ出ない=溜めの光も出さない)。 */
+  /** 出る技か(false=まだ出ない=溜めの光も出さない)。 */
   implemented: boolean;
 }
 
 export const WEAPON_TECHNIQUES: Readonly<Record<WeaponTechniqueKey, WeaponTechniqueDef>> = {
   headshot: { name: 'ヘッドショット', desc: '溜めるほど重い、敵を貫く一撃。', implemented: true },
   'full-burst': { name: '全弾発射', desc: '残った弾を前へ一気に撃ち切る。', implemented: true },
-  incendiary: { name: '焼夷弾', desc: '着弾した所が燃え続ける。', implemented: false },
+  incendiary: { name: '焼夷弾', desc: '着弾した所が燃え続ける。', implemented: true },
   'finishing-shot': { name: '画竜点睛', desc: '重い一発。体勢を大きく崩し、撃った後は装填に入る。', implemented: true },
   'impact-shot': { name: '衝撃弾', desc: '着弾した周りの敵を浮かせる。', implemented: true },
   'ground-shot': { name: '地面撃ち', desc: '足元を撃ち、周りの敵を押し返す。', implemented: true },
-  'step-shot': { name: 'ステップ撃ち', desc: '撃ちながら回り込み、着いた所でもう一発。', implemented: false },
+  'step-shot': { name: 'ステップ撃ち', desc: '撃ちながら回り込み、着いた所でもう一発。', implemented: true },
   'charge-slash': { name: '溜め斬り', desc: '溜めた重い一撃。体勢も崩す。', implemented: true },
   'quick-swap': { name: '早替え', desc: '弾が残っていても素早く装填する。', implemented: true },
-  gaze: { name: '凝視', desc: '太く長い光線を放つ。', implemented: false },
-  'frost-shot': { name: '凍結弾', desc: '着弾した所に冷気が残り、敵が鈍る。', implemented: false },
-  'meteor-drop': { name: '隕石落とし', desc: '狙った所へ遅れて隕石が落ちる。', implemented: false },
-  'stay-gold': { name: 'STAY GOLD', desc: '宙返りしながら地面へ撃ち込む。', implemented: false },
-  'black-hole': { name: 'ブラックホール', desc: '留まる弾が周りの敵を引き寄せる。', implemented: false },
-  meteor: { name: '流星', desc: '周りへ星を降らせ、敵を押し返す。', implemented: false },
+  gaze: { name: '凝視', desc: '太く長い光線を放つ。', implemented: true },
+  'frost-shot': { name: '凍結弾', desc: '着弾した所に冷気が残り、敵が鈍る。', implemented: true },
+  'meteor-drop': { name: '隕石落とし', desc: '狙った所へ遅れて隕石が落ちる。', implemented: true },
+  'stay-gold': { name: 'STAY GOLD', desc: '宙返りしながら地面へ撃ち込む。', implemented: true },
+  'black-hole': { name: 'ブラックホール', desc: '留まる弾が周りの敵を引き寄せる。', implemented: true },
+  meteor: { name: '流星', desc: '周りへ星を降らせ、敵を押し返す。', implemented: true },
   'curse-kill': { name: '呪い殺す', desc: '回っている弾をその場で爆ぜさせる。', implemented: true },
   'fast-scan': { name: '高速スキャン', desc: 'しばらくの間、速くスキャンする。', implemented: true },
 };
@@ -136,3 +136,49 @@ export const WT_CURSE_PUSH_MULT = 1;
 /** 高速スキャン: 続く長さ(ms・gameTime)と拍の間隔の割り(÷1.5)。 */
 export const WT_FAST_SCAN_MS = 5000;
 export const WT_FAST_SCAN_RATE = 1.5;
+
+// ── 第2便の技の数値(§2 の叩き台・§5・数値はすべて仮) ───────────────────────
+/** 焼夷弾・凍結弾: 投げる先(敵が居ない時の前方の距離・px)・飛ぶ長さ(ms・gameTime)・放物線の頂点の高さ(px・絵だけ)。 */
+export const WT_LOB_FORWARD_PX = 200;
+export const WT_LOB_FLIGHT_MS = 520;
+export const WT_LOB_PEAK_PX = 90;
+/** 焼夷弾: 着弾で置く火炎瓶の床の広がり切る半径(px・火炎瓶Lv3と同じ)。 */
+export const WT_INCENDIARY_SPREAD_PX = 90;
+/** 凍結弾: 冷気の半径(px)・続く長さ(ms・gameTime)・ダメージの間隔(ms)・1回の量(通常の1発分への割合)・鈍足(割合・続く ms)。ボスは鈍足の強さ半分(アイスショットと同じ)。 */
+export const WT_FROST_RADIUS_PX = 90;
+export const WT_FROST_LIFE_MS = 3000;
+export const WT_FROST_TICK_MS = 500;
+export const WT_FROST_TICK_FRAC = 0.25;
+export const WT_FROST_SLOW_PCT = 0.4;
+export const WT_FROST_SLOW_MS = 700;
+/** 隕石落とし: 遅れ(ms・gameTime)・半径(px)・威力(空爆の倍率)。 */
+export const WT_METEOR_DROP_DELAY_MS = 2000;
+export const WT_METEOR_DROP_RADIUS_PX = 130;
+export const WT_METEOR_DROP_DAMAGE_MULT = 3;
+/** ブラックホール: 前方の距離(px)・出ていく長さ(ms)・留まる長さ(ms)・引き寄せの半径(px)・引き寄せの強さ(塊弾の倍率)。 */
+export const WT_BLACK_HOLE_FORWARD_PX = 120;
+export const WT_BLACK_HOLE_TRAVEL_MS = 260;
+export const WT_BLACK_HOLE_LIFE_MS = 3000;
+export const WT_BLACK_HOLE_PULL_RADIUS_PX = 160;
+export const WT_BLACK_HOLE_PULL_MULT = 2;
+/** 流星: 数・輪の半径(px)・打ち上げてから落ちるまで(ms・gameTime)・1つの着弾の半径(px)・押し返し(反射神経の押しの倍率)・光弾の頂点(px・絵だけ)。 */
+export const WT_METEOR_COUNT = 12;
+export const WT_METEOR_RING_PX = 220;
+export const WT_METEOR_FLIGHT_MS = 1000;
+export const WT_METEOR_HIT_RADIUS_PX = 56;
+export const WT_METEOR_PUSH_MULT = 1;
+export const WT_METEOR_PEAK_PX = 260;
+/** 凝視: 太さ・届く距離・威力の倍率(照射の長さは通常と同じ)。 */
+export const WT_GAZE_WIDTH_MULT = 2;
+export const WT_GAZE_RANGE_MULT = 2;
+export const WT_GAZE_DAMAGE_MULT = 1.5;
+/** ステップ撃ち: 回り込む道のり(px)・長さ(ms・gameTime)。動いている間は無敵。 */
+export const WT_STEP_ARC_PX = 160;
+export const WT_STEP_MS = 280;
+/** STAY GOLD: 下がる距離(px)・宙の長さ(ms・gameTime)・連射の間隔(ms)・1発の着弾の半径(px)・宙の頂点(px・絵だけ)・スローの倍率。 */
+export const WT_STAY_GOLD_DIST_PX = 200;
+export const WT_STAY_GOLD_AIR_MS = 600;
+export const WT_STAY_GOLD_SHOT_MS = 80;
+export const WT_STAY_GOLD_HIT_RADIUS_PX = 48;
+export const WT_STAY_GOLD_PEAK_PX = 70;
+export const WT_STAY_GOLD_SLOW_SCALE = 0.4;

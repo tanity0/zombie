@@ -141,7 +141,8 @@ import {
   retaliationReadyTarget, // レッドカウンターのチュートリアル: 矢印が出ている時だけ出す(矢印の描画と同じ1本)
   isEnemyInCritState, type DamagePostureSpec, // ★体勢の削り(research/dps-sim/POSTURE_SPEC.md)
 } from '../store/gameStore';
-import { tickGunTech, isGunTechHoldingFire, gunTechImpactAt } from '../utils/gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
+import { tickGunTech, isGunTechHoldingFire, gunTechImpactAt, consumeGunTechGazeStart } from '../utils/gunTechRun';
+import { WT_GAZE_RANGE_MULT, WT_GAZE_WIDTH_MULT } from '../data/weaponTechniques'; // ★武器の技「凝視」 // ★武器の技(research/WEAPON_TECHNIQUES.md)
 import { attackChip, reflectChip, gunShotChip, type PostureChip } from '../utils/postureChip'; // ★体勢の削りの台帳(research/dps-sim/POSTURE_SPEC.md)
 import { gunShotPostureChip, GHOST_GUN_WEAPON_KEY, ghostFiredGunKey } from '../utils/weaponUtils';
 import { shieldBlocksArea, shieldBlocksLine, splitBeamAtShield, beamStripsHit } from '../world/shieldBlock'; // research/SHIELD_BLOCK.md
@@ -16950,8 +16951,14 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 sgState.setSignalStrikes(sgState.signalStrikes.filter(s => gameTime < s.dueAt));
                 const sgAimable = sgState.enemies.filter(e => !(isReaperFamily(e.type) && !isTerminalReaper(e)));
                 // 武器の熟練度スキル「爆風拡大」(シグナルの空爆=その銃の爆発)。
-                const sgR = SIGNAL_STRIKE_RADIUS_PX * wsBlastRadiusMult(sgState.player, SIGNAL_WEAPON_KEY);
+                const sgR0 = SIGNAL_STRIKE_RADIUS_PX * wsBlastRadiusMult(sgState.player, SIGNAL_WEAPON_KEY);
                 for (const strike of due) {
+                  // ★武器の技「隕石落とし」: 半径は積んだ時に確定(落ちる所の印と同じ値)。隕石は着弾で大きく揺らす。
+                  const sgR = strike.radius ?? sgR0;
+                  if (strike.meteorAt !== undefined) {
+                    useGameStore.getState().triggerShake(320, undefined, 0, 1);
+                    playSfx('heavy-impact', 0.8);
+                  }
                   playSfx('bomb');
                   spawnRing(strike.x, strike.y, 12, sgR, 'rgba(251,146,60,0.85)', 5, GRENADE_LAUNCHER_EXPLOSION_EFFECT_MS, false, true);
                   spawnBurst(strike.x, strike.y, '#f97316', 24);
@@ -17040,7 +17047,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   player: {
                     ...elPlayer,
                     weapons: elPlayer.weapons.map(w => (w.id === elGun.id
-                      ? { ...w, eyeLaserPhase: undefined, eyeLaserTargetId: undefined, ...(wasFiring ? { eyeLaserEndedAt: gameTime } : {}) }
+                      ? { ...w, eyeLaserPhase: undefined, eyeLaserTargetId: undefined, eyeLaserGaze: undefined, ...(wasFiring ? { eyeLaserEndedAt: gameTime } : {}) }
                       : w)),
                   },
                 });
@@ -17109,6 +17116,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                             eyeLaserPhase: 'firing', eyeLaserPhaseAt: gameTime, eyeLaserTargetId: target.id,
                             eyeLaserPulseDamage: pulseDamage,
                             eyeLaserEndedAt: undefined,
+                            eyeLaserGaze: undefined,
                           } : w)),
                         },
                       });
@@ -17121,6 +17129,12 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                     }
                   }
                 } else { // 'firing'
+                  // ★武器の技「凝視」(research/WEAPON_TECHNIQUES.md §2): 技が照射を始めた回は、振りの向きとパルスの時計をここで合わせる。
+                  // 凝視の照射は太さ・届く距離が技の倍率(威力は eyeLaserPulseDamage に掛け済み)。
+                  const elGazeStart = consumeGunTechGazeStart();
+                  if (elGazeStart) { eyeLaserAimRef.current = { angle: elGazeStart.angle, vel: 0 }; eyeLaserNextPulseRef.current = gameTime; }
+                  const elGazeRangeMult = elGun.eyeLaserGaze ? WT_GAZE_RANGE_MULT : 1;
+                  const elHalfW = EYE_LASER_HALFWIDTH * (elGun.eyeLaserGaze ? WT_GAZE_WIDTH_MULT : 1);
                   const target = elGun.eyeLaserTargetId ? elState.enemies.find(e => e.id === elGun.eyeLaserTargetId) : undefined;
                   const targetGone = !target || isCorpse(target) || (isReaperFamily(target.type) && !isTerminalReaper(target));
                   const fireDone = gameTime >= (elGun.eyeLaserPhaseAt ?? gameTime) + EYE_LASER_FIRE_MS;
@@ -17131,7 +17145,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   // (空へ撃ち続けるのは「時間までは」という指示のとおり=途中で消さない)。
                   let elTarget = target;
                   if (targetGone && !fireDone) {
-                    const elRangeR = gunEffectiveRangePx(elGun, elPlayer);
+                    const elRangeR = gunEffectiveRangePx(elGun, elPlayer) * elGazeRangeMult;
                     const next = pickNearestTarget(elPcx, elPcy, elAimable, gameTime, elRangeR * elRangeR);
                     if (next) {
                       elTarget = next; // 振りは特別扱いしない(下の同じ1本の慣性で向きを変える)
@@ -17151,7 +17165,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                       player: {
                         ...st.player,
                         weapons: st.player.weapons.map(w => (w.id === elGun.id
-                          ? { ...w, eyeLaserPhase: undefined, eyeLaserTargetId: undefined, eyeLaserEndedAt: gameTime }
+                          ? { ...w, eyeLaserPhase: undefined, eyeLaserTargetId: undefined, eyeLaserEndedAt: gameTime, eyeLaserGaze: undefined }
                           : w)),
                       },
                     }));
@@ -17163,7 +17177,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                     // (角速度を持ち加速→減速・最大≈69°/s)で向きを動かす。標的に張り付く(直接狙う)経路は無い。
                     // 合った後も標的が動けば同じ慣性で追い直し、横切る標的には光線が遅れる(外れたパルスは当たらない)。
                     // 標的が居ない時は null を渡す=同じ慣性で減速して止まり、その向きのまま撃ち切る。
-                    const elRange2 = gunEffectiveRangePx(elGun, elPlayer);
+                    const elRange2 = gunEffectiveRangePx(elGun, elPlayer) * elGazeRangeMult;
                     const wantAngle = elTarget
                       ? Math.atan2(elTarget.y + elTarget.height / 2 - elPcy, elTarget.x + elTarget.width / 2 - elPcx)
                       : null;
@@ -17175,8 +17189,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                     const elPad2 = elRange2 + 40;
                     const end2 = shortenSegmentAtWalls(elPcx, elPcy, rawEndX2, rawEndY2, beamWalls(elPcx, elPcy, elPad2));
                     if (gameTime >= eyeLaserNextPulseRef.current) {
-                      const hits = pickBeamHits(elPcx, elPcy, end2.x, end2.y, EYE_LASER_HALFWIDTH, elAimable);
-                      useGameStore.getState().breakEggsWhere(egg => eggInBeam(egg, elPcx, elPcy, end2.x, end2.y, EYE_LASER_HALFWIDTH)); // ★卵も割る(2026-11-09)
+                      const hits = pickBeamHits(elPcx, elPcy, end2.x, end2.y, elHalfW, elAimable);
+                      useGameStore.getState().breakEggsWhere(egg => eggInBeam(egg, elPcx, elPcy, end2.x, end2.y, elHalfW)); // ★卵も割る(2026-11-09)
                       applyBeamPulse(hits, elGun.eyeLaserPulseDamage ?? 0, undefined, gunMasteryKeyOfWeaponKey(EYE_LASER_WEAPON_KEY) ?? 'none', '#ff8a3d', 'pickup-xp-eyelaser', { x: elPcx, y: elPcy }, true);
                       eyeLaserNextPulseRef.current += EYE_LASER_PULSE_MS;
                     }
