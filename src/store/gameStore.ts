@@ -617,7 +617,7 @@ import { stunnedMeleeOutcome, usesBossStunnedMelee, ELITE_MELEE_STUN_MULT, resol
 // 案山子(変異体対策室の練習枠): 体力を減らす合流点はこの1本を通す=案山子だけ倒れない(utils/scarecrow.ts)。
 import { enemyHealthAfterHit, isScarecrow, survivesEnemySweeps } from '../utils/scarecrow';
 import { feelLabIncomingDamage, feelLabNoteHurt, feelLabMeleeMul, isFeelLabRun } from '../utils/feelLabRuntime'; // FEEL_LAB 手触り実験室
-import { weakHit, withWeakKind, weaknessLabPostureChip, WEAK_NUMBER_COLOR, WEAK_NUMBER_OUTLINE } from '../utils/weaknessLab'; // WEAKNESS_LAB 弱点実験室(research/GUN_WEAKNESS.md §5)
+import { weakHit, withWeakKind, weaknessLabPostureChip, WEAK_NUMBER_OUTLINE } from '../utils/weaknessLab'; // WEAKNESS_LAB 弱点実験室(research/GUN_WEAKNESS.md §5)
 import { WEAK_NUMBER_BOUNCE, weakNumberScale, weakNumberJitter, weakNumberStaggerY } from '../utils/weakNumberBounce'; // WEAKNESS_LAB
 // WEAKNESS_LAB: 同じ敵に続けて出た弱点の数字を縦にずらすための数え(敵のid → 何番目・最後に出た時刻)。見た目だけ。
 const weakNumberStaggerByEnemy = new Map<string | number, { n: number; at: number }>();
@@ -32885,7 +32885,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // LEVEL_GROWTH.md §11 代替b: 攻撃が変わるカードの後の**最初の1発**(非クリ)だけ白→金に光る。消費したら窓を閉じる。
     const flash = !crit && get().levelUpFlashArmed && get().gameTime < get().levelUpEmphasisUntil;
     if (flash) set({ levelUpFlashArmed: false });
-    const weakNum = opts?.weak === true; // WEAKNESS_LAB: 弱点の数字(色は会心・印・大車輪より優先・大きさは大きい方・跳ねる)
+    const weakNum = opts?.weak === true; // WEAKNESS_LAB: 弱点の数字(色は普段の数字のまま・大きさは大きい方・跳ねる・暗い縁取り)
     const effect0: VisualEffect = {
       kind: 'damageNumber',
       id: `fx-dmg-${now}-${Math.random().toString(36).slice(2, 6)}`,
@@ -32921,7 +32921,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       effect = {
         ...effect0,
         y: effect0.y - WEAK_NUMBER_BOUNCE.spawnLiftPx + stagger,
-        color: WEAK_NUMBER_COLOR,
+        // 色は普段の数字のまま(普段=元の色・会心=元の会心の色・社長指示「弱点の数字の文字の色はいままで通りで」)。跳ね・大きさ・暗い縁取りだけ弱点の見せ方。
         scale: weakNumberScale(shown, crit),
         outline: WEAK_NUMBER_OUTLINE, popFrom: undefined, popMs: undefined, flash: undefined,
         duration: jit.durationMs,

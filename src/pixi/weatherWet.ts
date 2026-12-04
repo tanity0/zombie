@@ -56,6 +56,7 @@ import {
 } from '../utils/weatherWet';
 import { buildWetGradeMatrixMix, mixMatrixFromIdentity } from '../utils/stage7Weather';
 import { easeInOutSine } from '../utils/weatherWet';
+import { combineRainLevel, type MaelRainBoost } from '../utils/roamingPresence'; // research/ROAMING_PRESENCE.md(湖の気配の雨)
 import { lakeIdleRipple, lakeWaterTexAlpha, lakeWaterBox, LAKE_SPLASHES, LAKE_SPLASH_MS, LAKE_APPEAR_MS } from '../utils/lakeRare';
 import { mirrorBelowFoot } from '../utils/mirrorPlace'; // 水面の映りの置き方(下を切った絵も切り口に合わせる)
 import { ImageSource } from 'pixi.js';
@@ -406,6 +407,16 @@ export interface WetHost {
   lake?: WetLake | null;
   /** true=晴れの湖だけの入口: 野の水たまり・雨粒・雫・濡れた地面の照り・松明の筋を出さない(湖と、その波紋・映りだけ)。 */
   lakeOnly?: boolean;
+  /**
+   * research/ROAMING_PRESENCE.md §2-2(c)(d): 湖の気配の雨(湖がある出撃だけ・無ければ null/省略=今のまま)。
+   * level=雨の強さ(utils/roamingPresence の presenceRainLevel)。boost=メイルシュトロームの激しい雨(上限・1フレームに生む数は
+   * 既存の倍率=?proj=1 の面積の比を掛ける前の基準値・落下の速さ・線の長さ・斜めの倍率)。
+   * lakeOnly でも雨粒(syncRain)と水面の雨の波紋(syncPuddleRain)だけは回す(雫・照り・松明の筋・色は連れてこない)。
+   * 既に雨の出撃では、予定表の強さと level の大きい方。
+   */
+  presenceRain?: { level: number; boost: MaelRainBoost; /** 雨粒の色と濃さの倍率(雪の出撃=雪原の上で読める暗めの青灰)。無し=今の色 */ look?: { tint: number; alphaMul: number } | null } | null;
+  /** 雨の斜めの向き(1=右=今まで・-1=左=雪の出撃の横風にそろえる)。野の雨・湖の上だけの雨の両方。省略=1。 */
+  rainDir?: 1 | -1;
 }
 /** 湖1つ(store の lake から pixiScene が作る・広がる途中の値は utils/lakeRare)。 */
 export interface WetLake {
@@ -692,6 +703,7 @@ export class WeatherWetLayer {
 
   sync(h: WetHost): void {
     if (!this.visible) return;
+    this.rainDir = h.rainDir ?? 1; // 湖の上だけの雨(syncLakeRain)もこのフレームの向きで
     this.projFrameNow = h.projGrid ?? null;
     this.depthNow = h.depthScale;
     this.projAmbNow = null; this.projAmbK = 1;
@@ -747,13 +759,22 @@ export class WeatherWetLayer {
     this.scaledPuddles.length = 0;
     for (const pv of this.views.values()) this.scaledPuddles.push({ x: pv.p.x, y: pv.p.y, rx: pv.p.rx * pv.d, ry: pv.p.ry * pv.d, waterOnly: pv.p.waterOnly });
     this.syncSteps(h, boxes);
+    const pr = h.presenceRain ?? null;
+    this.rainBoost = pr ? pr.boost : null;
+    this.rainLook = pr?.look ?? null;
     if (!lakeOnly) {
       if (h.rainRun !== undefined && h.rainRun !== this.rainRun) { this.rainRun = h.rainRun; this.rainSched = null; }
       this.syncRainLevel(h.now, h.rainScale ?? 1, h.rainStart);
+      if (pr) this.rainLevel = combineRainLevel(this.rainLevel, pr.level); // 既に雨の出撃: 大きい方(足し算しない)
       this.syncDrips(h);
       this.syncRain(h);
       this.syncPuddleRain(h);
-    }
+    } else if ((pr && pr.level > 0) || this.rainDropsOn) {
+      // 晴れの湖(ステージ4): 気配の雨の雨粒と水面の雨の波紋だけ。降り止んでも落ちている粒は落ち切らせる。
+      this.rainLevel = pr ? pr.level : 0;
+      this.syncRain(h);
+      this.syncPuddleRain(h);
+    } else this.rainLevel = 0;
     this.syncRipples(h);
   }
 
@@ -1674,6 +1695,15 @@ export class WeatherWetLayer {
     this.dripLevel = followLag(this.dripLevel, this.rainLevel, dt, DRIP_LAG_TAU_MS);
   }
 
+  /** メイルシュトロームの激しい雨の倍率(このフレーム・無ければ今のまま)。 */
+  private rainBoost: MaelRainBoost | null = null;
+  /** 気配の雨の粒の色と濃さの倍率(雪の出撃だけ)。 */
+  private rainLook: { tint: number; alphaMul: number } | null = null;
+  /** 雨の斜めの向き(1=右・-1=左)。 */
+  private rainDir: 1 | -1 = 1;
+  /** 落ちている途中の雨粒があるか(気配の雨が止んでも、落ちている粒をその場で消さないために層を出し続ける)。 */
+  get rainDropsOn(): boolean { return this.rain.some(d => d.on); }
+
   /** 開発用: 今の雨の強さと雫の強さ。 */
   get rainIntensity(): { rain: number; drip: number } { return { rain: this.rainLevel, drip: this.dripLevel }; }
 
@@ -1758,10 +1788,14 @@ export class WeatherWetLayer {
     const v = amb ?? v0;
     const w = Math.max(0, v.right - v.left), hh = Math.max(0, v.bottom - v.top);
     const area = amb ? Math.max(0, v0.right - v0.left) * Math.max(0, v0.bottom - v0.top) * k : w * hh;
-    const rainMax = amb ? Math.round(RAIN_MAX * k) : RAIN_MAX;
+    const bo = this.rainBoost;
+    const rainMax0 = bo ? bo.maxDrops : RAIN_MAX; // 渦の間だけ上限が上がる(既存の倍率はこの後に掛ける)
+    const rainMax = amb ? Math.round(rainMax0 * k) : rainMax0;
     // 遅れが1秒を超えたら追いかけない(タブ復帰・重いフレームで一度に降らせない)。
     if (now - this.nextRainAt > 1000) this.nextRainAt = now;
-    let budget = amb ? Math.round(RAIN_SPAWN_PER_FRAME * k) : RAIN_SPAWN_PER_FRAME;
+    const perFrame0 = bo ? bo.perFrame : RAIN_SPAWN_PER_FRAME;
+    let budget = amb ? Math.round(perFrame0 * k) : perFrame0;
+    const gust = rainGust(now, bo ? bo.slantMul : 1) * this.rainDir, fallMul = bo ? bo.fallMul : 1, lenMul = bo ? bo.lenMul : 1;
     while (now >= this.nextRainAt && budget-- > 0) {
       const spawn = !this.rainRecheck;
       const ev = rainNextEvent(rainNextGapMs(area * this.rainLevel, Math.random)); // 今の雨の強さぶん
@@ -1789,14 +1823,14 @@ export class WeatherWetLayer {
           px = v.left + Math.random() * w; py = v.top + Math.random() * (hh + 60);
         }
         if (projShapeOutside(pf, px, py, 0, 40) || fade(px, py) <= 0.02) continue;
-        d.at = now; d.x = px; d.y = py; d.spec = rainDropSpec(Math.random, rainGust(now)); d.on = true;
+        d.at = now; d.x = px; d.y = py; d.spec = rainDropSpec(Math.random, gust, fallMul, lenMul); d.on = true; d.sp.tint = this.rainLook ? this.rainLook.tint : RAIN_TINT;
         continue;
       }
       const x = v.left + Math.random() * w;
       let y = v.top + Math.random() * (hh + 60);
       for (let k = 0; k < 4 && h.horizonAlpha(y) <= 0.02; k++) y = v.top + Math.random() * (hh + 60);
       if (h.horizonAlpha(y) <= 0.02) continue;
-      d.at = now; d.x = x; d.y = y; d.spec = rainDropSpec(Math.random, rainGust(now)); d.on = true;
+      d.at = now; d.x = x; d.y = y; d.spec = rainDropSpec(Math.random, gust, fallMul, lenMul); d.on = true; d.sp.tint = this.rainLook ? this.rainLook.tint : RAIN_TINT;
     }
     for (const d of this.rain) this.stepRainDrop(d, h, now, false);
   }
@@ -1835,6 +1869,7 @@ export class WeatherWetLayer {
         d.sp.height = pose.len * kf;
         d.sp.alpha = d.spec.alpha * pose.alpha * (h.projFade ? h.projFade(d.x, d.y) : q.alpha);
       }
+      if (!lakeRain && this.rainLook) d.sp.alpha = Math.min(1, d.sp.alpha * this.rainLook.alphaMul); // 雪原の上の気配の雨は濃いめ
       if (lakeRain) { // 湖の上の雨: 長く・太く・濃く(上端は湖の楕円の型で切る=lakeRainMask)
         d.sp.width *= LAKE_RAIN_W_MULT;
         d.sp.height *= LAKE_RAIN_LEN_MULT;
@@ -1887,7 +1922,7 @@ export class WeatherWetLayer {
         const x = lk.x + Math.cos(a) * u * rx, y = lk.y + Math.sin(a) * u * ry;
         if (pf ? projShapeOutside(pf, x, y, 0, 40) : h.horizonAlpha(y) <= 0.02) continue; // 映らない所には降らせない
         // 落ち始めの高さは通常の雨のまま(尾が湖の奥の陸へ伸びる分は湖の楕円の型で切る)。
-        d.at = now; d.x = x; d.y = y; d.spec = rainDropSpec(Math.random, 1); d.on = true;
+        d.at = now; d.x = x; d.y = y; d.spec = rainDropSpec(Math.random, this.rainDir); d.on = true; // 斜めの向きは野の雨と同じ(雪の出撃は左)
       }
     } else this.lakeRainAcc = 0;
     for (const d of this.lakeRainDrops) this.stepRainDrop(d, h, now, true);
@@ -1911,6 +1946,7 @@ export class WeatherWetLayer {
       if (budget <= 0) break;
       if (pv.alpha < 0.05) continue;
       const p = pv.p;
+      if (pv.lake) { budget = this.lakeRainRipples(pv, v, pf, dt, now, budget, busy); continue; } // 湖: 映っている部分に立てる(ROAMING_PRESENCE §2-2 c)
       // ?proj=1: 画面に映っているか=中心を投影して測る(旧い矩形で測ると奥の見えている水たまりに雨の輪が立たない)
       if (pf ? projShapeOutside(pf, p.x, p.y, 0, 0)
         : (p.x < v.left || p.x > v.right || p.y < v.top || p.y > v.bottom + 20)) continue;
@@ -1929,6 +1965,41 @@ export class WeatherWetLayer {
         this.spawnRipple(p.x + Math.cos(ang) * rx * rr, p.y + Math.sin(ang) * ry * rr, true, 0.28 + Math.random() * 0.14, now, a, p.id, true);
       }
     }
+  }
+
+  /**
+   * research/ROAMING_PRESENCE.md §2-2(c): 湖の水面の雨の波紋。湖の「画面に映っている部分」(楕円の外接矩形と可視の矩形の重なり)から
+   * 点を選び、楕円の水面の中の点だけに立てる=中心が画面外でも映っている縁の上に立つ。数は映っている水面の広さで決める。残りの予算を返す。
+   */
+  private lakeRainRipples(
+    pv: PuddleView, v: { left: number; top: number; right: number; bottom: number }, pf: ProjFrame | null,
+    dt: number, now: number, budget: number, busy: Map<string, number>,
+  ): number {
+    const p = pv.p;
+    const rx = p.rx * (p.waterOnly ? 1 : WATER_FIT_X), ry = p.ry * (p.waterOnly ? 1 : WATER_FIT_Y); // 湖は水面だけの水たまり(縁の絵なし)
+    const box = pf && this.projAmbNow ? this.projAmbNow : v;
+    const l = Math.max(p.x - rx, box.left), r = Math.min(p.x + rx, box.right);
+    const t = Math.max(p.y - ry, box.top), b = Math.min(p.y + ry, box.bottom + 20);
+    if (!(r > l && b > t) || rx <= 0 || ry <= 0) return budget;
+    const rate = puddleRippleRate(this.rainLevel, (r - l) * (b - t) * (Math.PI / 4));
+    if (rate <= 0) return budget;
+    const lam = rate * dt;
+    const n = Math.min(2, Math.floor(lam) + (Math.random() < lam - Math.floor(lam) ? 1 : 0));
+    for (let i = 0; i < n && budget > 0; i++) {
+      for (let tries = 0; tries < 6; tries++) {
+        const x = l + Math.random() * (r - l), y = t + Math.random() * (b - t);
+        const k = ((x - p.x) / rx) ** 2 + ((y - p.y) / ry) ** 2;
+        if (k > 0.85 * 0.85) continue; // 水面(縁のぼかしの内側)だけ
+        if (pf && projShapeOutside(pf, x, y, 0, 0)) continue;
+        const c = busy.get(p.id) ?? 0;
+        busy.set(p.id, c + 1);
+        const a = PUDDLE_RIPPLE_ALPHA * Math.min(1, Math.sqrt(5 / Math.max(5, c)));
+        this.spawnRipple(x, y, true, 0.28 + Math.random() * 0.14, now, a, p.id, true);
+        budget--;
+        break;
+      }
+    }
+    return budget;
   }
 
   // ---- 霧・近景・月・空(毎フレームの最後に掛け、次のフレームの頭で戻す) ----

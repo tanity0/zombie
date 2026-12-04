@@ -18,6 +18,7 @@ import { clampRectToPlayableArea, type PlayableAreaCtx } from '../world/playable
 import { getRunPois } from '../world/pois';
 import { isCorpse, isMutantHero } from './enemyUtils';
 import { isPointInZoomedViewport, zoomedViewportBounds } from './cameraZoom';
+import { getRoamingPresence } from './roamingPresence';
 import { playSfx } from '../audio/audioManager';
 import { npcSfxDistGain } from './npcSfx';
 import { bossFaceWant, bossFaceDeadzonePx } from './bossFacing';
@@ -487,7 +488,7 @@ export const runAstroScatter = (gt: number): void => {
   const astro = a ? { x: a.x + a.width / 2, y: a.y + a.height } : null;
   // 建物・木・岩に埋まらない所だけ(立てる所の判定=レスキューの出現位置と同じ使い方)。
   const canPlace = (x: number, y: number) => { const r = resolveBountyMove(x - 20, y - 20, { width: 40, height: 40 }); return Math.hypot(r.x - (x - 20), r.y - (y - 20)) < 2; };
-  const next = astroRainStep(st.astroScatter, astro, { x: p.x + p.width / 2, y: p.y + p.height / 2 }, canPlace, gt, Math.random, rainState);
+  const next = astroRainStep(st.astroScatter, astro, { x: p.x + p.width / 2, y: p.y + p.height / 2 }, canPlace, gt, Math.random, rainState, getRoamingPresence('astro')); // 気配(FAR から近づくほど増える・ROAMING_PRESENCE §2-3)
   if (next === st.astroScatter) return;
   const old = new Set(st.astroScatter.map(q => q.id));
   const hits: AstroThrowEntry[] = a ? next.filter(q => !old.has(q.id)).map(q => ({

@@ -15,6 +15,20 @@ export const lakeEllipseK = (lake: LakeEllipse, x: number, y: number, margin = 0
   return dx * dx + dy * dy;
 };
 
+/**
+ * 点から湖の縁までの距離(px・中なら0)。research/ROAMING_PRESENCE.md §1: 中心から点への向き θ の楕円の半径
+ * rθ = 1 / √((cosθ/rx)² + (sinθ/ry)²) を引く=縦と横で同じ物差し(楕円の潰れで縦だけ近く/遠く測らない)。
+ */
+export const lakeEdgeDistance = (lake: LakeEllipse, x: number, y: number): number => {
+  const rx = Math.max(1, lake.r), ry = Math.max(1, lake.r * LAKE_AREA_ASPECT);
+  const dx = x - lake.cx, dy = y - lake.cy;
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-9) return 0;
+  const c = dx / d, s = dy / d;
+  const rTheta = 1 / Math.sqrt((c / rx) ** 2 + (s / ry) ** 2);
+  return Math.max(0, d - rTheta);
+};
+
 /** 点が湖の中か(margin=縁から外へ広げる幅・負なら内側へ狭める)。 */
 export const lakeContains = (lake: LakeEllipse, x: number, y: number, margin = 0): boolean =>
   lakeEllipseK(lake, x, y, margin) <= 1;

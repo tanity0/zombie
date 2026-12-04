@@ -1,7 +1,7 @@
 {
   "name": "zombie",
   "private": true,
-  "version": "0.25.6093",
+  "version": "0.25.6094",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -12,7 +12,7 @@
 // - 描く所: pixi/lakeLayer.ts(読むだけ・地面の層の一番下)。
 // ボス本体(湖の主)は utils/lakeLordScript・lakeLordTick。湖が出た瞬間に useGameLoop の spawnLakeRareBoss が出す。
 import { clampRectToPlayableArea, type PlayableAreaCtx } from '../world/playableArea';
-import { LAKE_AREA_ASPECT, lakeContains } from '../world/lakeArea';
+import { LAKE_AREA_ASPECT, lakeContains, lakeEdgeDistance } from '../world/lakeArea';
 
 /** 出られるステージ(ステージ4だけ)。 */
 export const LAKE_RARE_STAGES: readonly string[] = ['stage-4'];
@@ -100,6 +100,19 @@ export interface LakePlacementInput {
    * 湖がこれを含む時は反対側へ置き直し、それでも含むなら横へずらして外へ出す(社長指示2026-12-01「湖にはオブジェクトを置かないでください」)。
    */
   avoid?: readonly { x: number; y: number; halfW: number }[];
+  /**
+   * research/ROAMING_PRESENCE.md §2-2(a)(社長裁定「画面外で湖が現れておいてほしい」): 本番の徘徊の湖だけ渡す。
+   * 渡すと、縁までの距離が minEdgePx 以上・楕円の縁の16点がどれも seen で見えない所へ置く(北へは置かない)。
+   * 置けなければ今の置き方(プレイヤーの隣)に戻す。対策室・ボスメーカー・?lakenow=1 は渡さない(今の置き方のまま)。
+   */
+  offscreen?: {
+    /** プレイヤーの中心から湖の縁までの最小(world px)。 */
+    minEdgePx: number;
+    /** 点が画面に映るか(投影込み・その時のズーム)。呼ぶ側が projSeen 等で作って渡す(ここは純関数のまま)。 */
+    seen: (x: number, y: number) => boolean;
+    /** その時の可視の world 矩形(楕円の外接矩形がこれと交わる所には置かない)。 */
+    viewRect: { left: number; top: number; right: number; bottom: number };
+  };
 }
 /** 避ける物の周りに空ける余白(world px・縁のぼかしと絵の張り出しぶん)。 */
 export const LAKE_AVOID_PAD = 220;
@@ -112,7 +125,7 @@ export const LAKE_AVOID_PAD = 220;
  * 横: 進んでいる向きへ画面の幅×LAKE_SIDE_VIEW_W 寄せる(止まっていれば左右をランダムに)=反対側の端の弧が画面に入る。
  * 最後に上下左右の端を移動可能帯の中へ寄せる(clampRectToPlayableArea)。
  */
-export const lakePlacement = (i: LakePlacementInput): { cx: number; cy: number; r: number } => {
+export const lakePlacement = (i: LakePlacementInput): { cx: number; cy: number; r: number; offscreen: boolean } => {
   const r = LAKE_RADIUS_X;
   const { rx, ry } = lakeRadii(r);
   const side = Math.abs(i.vx) > 1 ? Math.sign(i.vx) : (i.rng() < 0.5 ? -1 : 1);
@@ -130,6 +143,10 @@ export const lakePlacement = (i: LakePlacementInput): { cx: number; cy: number; 
   const cy0 = i.py + ry + i.viewH * LAKE_GAP_VIEW_H;
   const at = (sd: number) => clampIn(i.px + sd * lakePortraitViewW(i.viewW, i.viewH) * LAKE_SIDE_VIEW_W, cy0);
   const hit = (c: { cx: number; cy: number }) => (i.avoid ?? []).find(a => lakeContains({ cx: c.cx, cy: c.cy, r }, a.x, a.y, a.halfW + LAKE_AVOID_PAD));
+  if (i.offscreen) {
+    const off = lakeOffscreenPlacement(i, side, cy0, clampIn, c => !!hit(c));
+    if (off) return { cx: off.cx, cy: off.cy, r, offscreen: true };
+  }
   let c = at(side);
   if (hit(c)) {
     const c2 = at(-side); // 反対側
@@ -141,7 +158,68 @@ export const lakePlacement = (i: LakePlacementInput): { cx: number; cy: number; 
       c = clampIn(a.x + dir * (rx + a.halfW + LAKE_AVOID_PAD + 1), c.cy);
     }
   }
-  return { cx: c.cx, cy: c.cy, r };
+  return { cx: c.cx, cy: c.cy, r, offscreen: false };
+};
+
+/** 画面外に置く時、縁の点を数える数(楕円の縁を等分)。 */
+export const LAKE_OFFSCREEN_EDGE_POINTS = 16;
+/** 縁までの距離を満たす所から、「映らない」を満たすまで遠くする刻み(world px)と上限(足す量)。それでも無理なら今の置き方へ戻す。 */
+export const LAKE_OFFSCREEN_STEP_PX = 100;
+export const LAKE_OFFSCREEN_EXTRA_MAX_PX = 1500;
+/** 縁までの距離を満たす所を探す細かい刻みと、探す一番遠い押し出し(world px)。 */
+const LAKE_OFFSCREEN_SEEK_STEP_PX = 10;
+const LAKE_OFFSCREEN_SEEK_MAX_PX = 12000;
+/** 楕円の縁の16点がどれも見えないか。 */
+export const lakeEdgeUnseen = (cx: number, cy: number, r: number, seen: (x: number, y: number) => boolean): boolean => {
+  const { rx, ry } = lakeRadii(r);
+  for (let k = 0; k < LAKE_OFFSCREEN_EDGE_POINTS; k++) {
+    const a = (k / LAKE_OFFSCREEN_EDGE_POINTS) * Math.PI * 2;
+    if (seen(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry)) return false;
+  }
+  return true;
+};
+/** 楕円の外接矩形が矩形と交わるか。 */
+const lakeBoxHits = (cx: number, cy: number, r: number, v: { left: number; top: number; right: number; bottom: number }): boolean => {
+  const { rx, ry } = lakeRadii(r);
+  return cx + rx >= v.left && cx - rx <= v.right && cy + ry >= v.top && cy - ry <= v.bottom;
+};
+/**
+ * 画面外の置き場所(§2-2 a)。候補の向きは「横移動の向き」「その逆」「南」の順。横の候補は今と同じ縦の位置(手前=cy0)のまま
+ * 横へ押し出し、南の候補は真下へ押し出す(=北(奥)へは置かない・Y方向の5つの副作用は今と同じ範囲)。
+ * 各候補で、まず縁までの距離が minEdgePx を満たす一番近い押し出しを探し、そこから「映らない」(縁の16点が見えない・
+ * 外接矩形が可視矩形と交わらない)を満たすまで 100px 刻みで最大 +1500px 遠くする。遊べる範囲へ寄せ(clampIn)、城を避ける。無ければ null。
+ */
+const lakeOffscreenPlacement = (
+  i: LakePlacementInput, side: number, cy0: number,
+  clampIn: (x: number, y: number) => { cx: number; cy: number }, hits: (c: { cx: number; cy: number }) => boolean,
+): { cx: number; cy: number } | null => {
+  const off = i.offscreen!;
+  const r = LAKE_RADIUS_X;
+  const cands: ((t: number) => { x: number; y: number })[] = [
+    t => ({ x: i.px + side * t, y: cy0 }),
+    t => ({ x: i.px - side * t, y: cy0 }),
+    t => ({ x: i.px, y: cy0 + t }),
+  ];
+  for (const at of cands) {
+    let t0 = -1;
+    for (let t = 0; t <= LAKE_OFFSCREEN_SEEK_MAX_PX; t += LAKE_OFFSCREEN_SEEK_STEP_PX) {
+      const q = at(t);
+      const c = clampIn(q.x, q.y);
+      if (lakeEdgeDistance({ cx: c.cx, cy: c.cy, r }, i.px, i.py) >= off.minEdgePx) { t0 = t; break; }
+    }
+    if (t0 < 0) continue;
+    for (let t = t0; t <= t0 + LAKE_OFFSCREEN_EXTRA_MAX_PX; t += LAKE_OFFSCREEN_STEP_PX) {
+      const q = at(t);
+      const c = clampIn(q.x, q.y);
+      if (c.cy < cy0 - 1e-6) continue; // 寄せで北へ上がった所は使わない
+      if (hits(c)) continue;
+      if (lakeEdgeDistance({ cx: c.cx, cy: c.cy, r }, i.px, i.py) < off.minEdgePx) continue;
+      if (lakeBoxHits(c.cx, c.cy, r, off.viewRect)) continue;
+      if (!lakeEdgeUnseen(c.cx, c.cy, r, off.seen)) continue;
+      return c;
+    }
+  }
+  return null;
 };
 
 const easeInOutCubic = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);

@@ -638,6 +638,7 @@ import { mimirLaserFill01 as lakeJetFill01 } from '../utils/mimirLaserTrack';
 import { lakeClearingNow, lakeSinkStartMs, lakeSinkK, LAKE_SINK_MS } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
 import { treesSunkByLake } from '../world/trees';
 import { cityPropsSunkByLake } from '../world/cityProps';
+import { getRoamingPresence, stepCriticalSpring, ROAMING_FOLLOW_TAU_S, wraithDarkTarget, presenceRainOn, presenceRainLevel, presenceSnowK, maelRainBoost, maelVeilAlpha, MAEL_VEIL_COLOR, rainBreath, snowMoteThreshold, stepSnowMoteFade, snowMoteAlpha, type SpringState } from '../utils/roamingPresence'; // research/ROAMING_PRESENCE.md(徘徊ボスの気配)
 import { LAKE_RARE_STAGES, LAKE_APPEAR_MS, lakeAppearPose, lakeDryPose, lakeDryReachMs, LAKE_DRY_CRACKS, LAKE_SWIM_CLIP_K, lakeRadii, lakeSkySway, LAKE_SKY_ALPHA, LAKE_SKY_ZOOM_OUT, LAKE_SKY_ZOOM_OUT_ADD } from '../utils/lakeRare'; // ステージ4の湖(水たまりと同じ道)
 import { StageFrameLayer } from './stageFrameLayer'; // 横長画面の左右の枠(research/STAGE_FRAMES.md)
 import { weatherWetActive, stepWetLightMix, wetLightMult, lerpRgb, easeInOutSine, wetSoilTint, shaftLightAt, type ShaftPoly, wetCloudShadowMult, RAIN_INTENSITY_LOW_MAX, wetNightGradeAlpha, wetNightEnvTint, stage1TreeTint, stage3TreeTint, stage4TreeTint, WET_MOON_SHAFT_MULT, WET_MOON_SHAFT_COLOR, stage1NightActive, s1nCloudShadowAlpha, S1N_MOON_SHAFT_MULT, S1N_MOON_SHAFT_COLOR, S1N_NIGHT_GRADE_ALPHA_MUL, S1N_MOON_POOL_ALPHA, S1N_MOON_POOL_COLOR, moonPoolPieces, TORCH_STREAK_EASE } from '../utils/weatherWet';
@@ -960,6 +961,15 @@ const tsNum = (key: string, def: number): number => {
   const n = v == null ? NaN : Number(v);
   return Number.isFinite(n) ? n : def;
 };
+// research/ROAMING_PRESENCE.md(クリエイティブ監査): 雪の出撃の気配の雨の色(暗めの青灰=雪原の上で読める)と濃さの倍率・渦の煙りの模様の大きさと流れ。
+const PRESENCE_SNOW_RAIN_TINT = 0x5d6b7e;
+/** 亡霊の気配の区間の浅い明滅(社長承認): 追従後の気配のしきい値・間隔(ms)・強さ(交戦中の明滅に対する割合)。 */
+const WRAITH_PRES_FLICK_MIN = 0.15;
+const WRAITH_PRES_FLICK_GAP_MS: readonly [number, number] = [6000, 12000];
+const WRAITH_PRES_FLICK_DEPTH = 0.4;
+const PRESENCE_SNOW_RAIN_ALPHA_MUL = 1.35;
+const MAEL_VEIL_TILE_SCREENS = 0.8;
+const MAEL_VEIL_FLOW_PX_S = 90;
 const S7W_ON = tsNum('s7weather', 1) > 0; // ?s7weather=0 でステージ7の天気(雨→第二形態で晴れの夜)を全部外す(見比べ用)
 const S1N_ON = tsNum('s1n', 1) > 0; // ?s1n=0 で通常のステージ1の夜の上乗せを全部外す(見比べ・計測用)
 const S1N_GRADE_ON = tsNum('s1ngrade', 1) > 0; // ?s1ngrade=0 で色行列だけ外す(計測用)
@@ -5072,6 +5082,8 @@ interface Firefly {
   phase: number; freq: number; base: number; size: number;
   snowFall: number;       // 雪モード時の落下速度(px/s)
   snowDrift: number;      // 雪モード時の横ドリフト(px/s)
+  /** 雪だけ: 湖の気配の雨で消える進み(1=見える・0=消えた・粒ごとのしきい値で約0.5秒の加減速・research/ROAMING_PRESENCE.md)。 */
+  snowFade?: number;
   /** ステージ2の火山灰だけ(syncLabAsh で初めて決める): 形(0=細かい粒/1=薄片/2=手前のぼけ)・奥行き z(0=奥〜1=手前)・大きさ・縦横比・濃さ・色・昇る速さ・漂い・回り・返り・湧いてからの時間・現れる時間・カメラへの追従。 */
   ash?: {
     kind: 0 | 1 | 2; z: number; size: number; aspect: number; alpha: number; r: number; g: number; b: number;
@@ -5098,7 +5110,7 @@ interface Firefly {
 const SNOW_TINT = 0xeaf2ff;
 const SNOW_WIND_FACTOR = 0.5; // プレイヤー速度に対する雪の流れ係数(逆向き=進む方向へ流れて見える)
 /** ?proj=1(段階3・★#31)の雪の層の粒(画面座標)。 */
-interface ProjSnowMote { sprite: Sprite; x: number; y: number; size: number; fall: number; drift: number; alpha: number }
+interface ProjSnowMote { sprite: Sprite; x: number; y: number; size: number; fall: number; drift: number; alpha: number; /** 湖の気配の雨で消える進み(1=見える・ROAMING_PRESENCE) */ snowFade?: number }
 /** ?proj=1(★#31): 雪の粒の絵=柔らかい丸(芯は平らに明るく・縁だけぼかす)と、手前の層の強くぼけた丸。線形補間で焼く(四角く見せない)。 */
 let projSnowFlakeTex: Texture | null = null;
 let projSnowBlurTex: Texture | null = null;
@@ -15271,6 +15283,7 @@ export class PixiScene {
     this.syncJibrilTrinityFx(s.gameTime, now); // 三位の槍: 光条(倒れても最後まで)と、倒れた時の偽物の預かり
     this.syncLockIndicators(s.enemies, s.homingLocks, now);
     this.syncSkadiHazards(s.skadiIceMarkers, s.skadiIceBlades, s.gameTime, now);
+    this.syncPresenceSprings(s); // 徘徊ボスの気配を2次のばねで追従(research/ROAMING_PRESENCE.md §1・描画側=暗さ・雨・雪が読む)
     this.syncWraithDarkness(s.enemies); // 亡霊と戦っている間は地面と遠景だけ暗く、切れかけの灯りのように明滅(WRAITH_MUTANT.md §12)
     this.syncSurielRing(s.enemies, s.gameTime, now); // §6.28-18: スリィエルの環(待機中も頭上に浮遊描画)
     this.syncAcrasielSpears(s.acrasielSpears, s.gameTime, now); // §6.28-19: アクラシエルの結晶の槍
@@ -16160,6 +16173,8 @@ export class PixiScene {
   // ---- ambient fireflies ---------------------------------------------------
 
   private snowTimeScale = 1;
+  /** 雪の濃さの倍率(湖の気配の雨・ROAMING_PRESENCE §2-2 c)。奥と手前の層(projSnowStep)も読む。 */
+  private snowKNow = 1;
   private syncFireflies(camera: { x: number; y: number }, now: number) {
     if (!this.fireflies.length) return;
     // 時計の切り替え(凍結時計⇔実時間)で戻らないよう負は0に。
@@ -16209,6 +16224,10 @@ export class PixiScene {
     const ember = this.stage5Stage; // ステージ5(戦場)=火の粉(暖色・ゆらめき上昇・明滅)
     let windX = 0, windY = 0;
     // 吹雪: 定常の強い横風(立ち止まっていても駆け抜ける)+落下加速(社長指示v0.25.1979「もっと吹雪かせたい」)。?snowwind= /?snowfall= で調整。
+    // 湖の気配の雨(ROAMING_PRESENCE §2-2 c・クリエイティブ監査): 雪が雨に変わる=粒ごとのしきい値を snowK が下回った粒だけ消える
+    // (数が減っていき、残る粒は白くくっきり)。定常の横風は絞らない(雨の斜めをこの風の向きへそろえる)。
+    const snowK = snow ? presenceSnowK(this.presNow('lake')) : 1;
+    this.snowKNow = snowK;
     const blizzardWind = snow ? tsNum('snowwind', -210) : 0; // 定常の横風(左へ駆ける・もっと吹雪く v0.25.1982)
     const fallBoost = snow ? tsNum('snowfall', 2.1) : 1;     // 落下速度の倍率(もっと吹雪く)
     // 火の粉: 上昇速度と横ゆらぎ振幅。?emberrise= / ?embersway= で調整。
@@ -16259,7 +16278,9 @@ export class PixiScene {
     // ?proj=1(段階3・★#31): 雪は地面の投影に乗せず、画面に奥行きの3層(中=今の雪・奥と手前は syncProjSnowLayers)。消失点は画面の点
     const snowVp = snow && this.projFrame ? this.projSnowVanish(this.projFrame) : null;
     const snowBaseTex = getSoftGlowTexture();
+    let snowIdx = -1;
     for (const f of this.fireflies) {
+      snowIdx++;
       if (f.extra) { f.sprite.visible = false; continue; }
       if (snow) {
         f.x += (f.snowDrift + windX + blizzardWind) * sec;
@@ -16294,7 +16315,8 @@ export class PixiScene {
         const mt = snowVp ? getProjSnowFlakeTex() : snowBaseTex;
         if (f.sprite.texture !== mt) f.sprite.texture = mt;
         f.sprite.tint = SNOW_TINT;
-        f.sprite.alpha = Math.min(1, f.base * 1.5); // 吹雪=はっきり見える白(瞬きなし・社長v0.25.1979)
+        f.snowFade = stepSnowMoteFade(f.snowFade ?? 1, snowK > snowMoteThreshold(snowIdx, 0), sec); // 湖の気配の雨: しきい値を下回った粒だけ消える
+        f.sprite.alpha = Math.min(1, f.base * 1.5) * snowMoteAlpha(f.snowFade); // 吹雪=はっきり見える白(瞬きなし・社長v0.25.1979)
         f.sprite.width = f.sprite.height = f.size * 1.05; // 粒を大きめに(吹雪の視認性)
       } else if (ember) {
         const flick = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now * f.freq * 3 + f.phase)); // 明滅
@@ -16950,7 +16972,8 @@ export class PixiScene {
       m.sprite.visible = true;
       m.sprite.position.set(m.x, m.y);
       m.sprite.width = m.sprite.height = m.size;
-      m.sprite.alpha = m.alpha;
+      m.snowFade = stepSnowMoteFade(m.snowFade ?? 1, this.snowKNow > snowMoteThreshold(i, layer === 'far' ? 1 : 2), sec); // 湖の気配の雨: しきい値を下回った粒だけ消える
+      m.sprite.alpha = m.alpha * snowMoteAlpha(m.snowFade);
     }
   }
 
@@ -18707,6 +18730,42 @@ export class PixiScene {
     if (v <= 0) this.lakeMaelFx = null;
     return v;
   }
+  /**
+   * research/ROAMING_PRESENCE.md §2-2(d)+整合監査3巡目: メイルシュトロームの間、地面が暗く煙る薄膜(紺灰・α 最大0.18)。
+   * 地面の層(groundLayer)の中で地面のタイルより上・予告の Graphics(地面の予告の並び=groundReflectionGfx 以降)より下に1枚
+   * =アクターと赤/紫の予告は暗くしない。大きさは毎フレームその時に映っている world の範囲(最大引きでも覆う)。判定は持たない。
+   */
+  private maelVeil: TilingSprite | null = null;
+  private syncMaelVeil(m: number, dir: 1 | -1, now: number): void {
+    const a = maelVeilAlpha(m);
+    if (a <= 0.001) { if (this.maelVeil) this.maelVeil.visible = false; return; }
+    // 素材は既存の霧のタイル(雪原の地平の霧・無ければ霧の層)を使い回す=平たい四角ではなく、雨の向きに流れる煙り。
+    const fogTex = [this.snowHorizonFog.texture, ...this.fogLayers.map(f => f.sp.texture)].find(t => t && t.width > 1) ?? Texture.WHITE;
+    if (!this.maelVeil) {
+      this.maelVeil = new TilingSprite({ texture: fogTex, width: 1, height: 1 });
+      this.maelVeil.tint = MAEL_VEIL_COLOR;
+      this.maelVeil.eventMode = 'none';
+    } else if (this.maelVeil.texture !== fogTex) this.maelVeil.texture = fogTex;
+    const v = this.maelVeil, gl = this.L.groundLayer;
+    const ref = this.groundReflectionGfx.parent === gl ? gl.getChildIndex(this.groundReflectionGfx) : -1;
+    if (v.parent !== gl) gl.addChildAt(v, Math.max(0, ref));
+    else if (ref >= 0 && gl.getChildIndex(v) !== ref - 1) gl.setChildIndex(v, Math.max(0, ref - 1));
+    // 映っている範囲(world の入れ物の座標=?proj=1 の投影後の表示座標でも同じ)。余白を少し足す。
+    const wg = this.L.worldGroup, wsc = wg.scale.x > 0 ? wg.scale.x : 1;
+    const wx = this.L.world.position.x, wy = this.L.world.position.y, pad = 64;
+    const left = -wg.position.x / wsc - wx - pad, top = -wg.position.y / wsc - wy - pad;
+    v.position.set(left, top);
+    v.width = this.screenW / wsc + pad * 2;
+    v.height = this.screenH / wsc + pad * 2; // proj-lift: exempt(not-height 画面を覆う薄膜の寸法)
+    // 模様は地面に貼り付け(カメラで滑らない)、雨の向きへ流す(斜めに下へ)。
+    const tw = fogTex.width || 1;
+    const k = Math.max(1, (this.screenW / wsc) * MAEL_VEIL_TILE_SCREENS / tw);
+    v.tileScale.set(k, k * 0.6);
+    const t = now / 1000;
+    v.tilePosition.set(-left + dir * t * MAEL_VEIL_FLOW_PX_S, -top + t * MAEL_VEIL_FLOW_PX_S * 0.5);
+    v.alpha = a;
+    v.visible = true;
+  }
   /** 雨の場面の雷(雨の層が初めて出た時に作る・utils/weatherThunder.ts)。 */
   private thunder: WeatherThunderLayer | null = null;
   /** 雷鳴を鳴らす口(PixiStage が audio へ繋ぐ=描画の層は音を直接 import しない)。 */
@@ -18788,13 +18847,27 @@ export class PixiScene {
     }
     // ステージ4の湖(晴れでも湖だけは出す=雨の層全体ではなく湖1つだけの入口・lakeOnly)。
     const lake = this.wetLakeOf(s);
+    // research/ROAMING_PRESENCE.md §2-2(c)(d): 湖の気配の雨(湖の手前から降る)とメイルシュトロームの激しい雨。湖が出ていない出撃では何もしない。
+    // 雨粒と水面の波紋だけを連れてくる(色行列・霧と空の色・雷・雲の影・夜の寒色・月明り・地面の色・雫・照り・松明の筋は連れてこない)。
+    const presP = this.presNow('lake');
+    const maelM = s.lake ? this.lakeMaelFxNow(s) : 0;
+    const presRainOn = presenceRainOn(!!s.lake, presP, maelM);
+    // 雪の出撃(ステージ4): 雨の斜めを雪の定常の横風の向き(左)へそろえ、雪原の上でも読めるよう暗めの青灰・濃いめ・上限を本降りの1.5倍に。
+    const snowRain = this.snowStage;
+    const rainDir: 1 | -1 = snowRain && tsNum('snowwind', -210) < 0 ? -1 : 1;
+    const presRain = s.lake ? {
+      level: presRainOn ? presenceRainLevel(presP, maelM, snowRain) * rainBreath(now) : 0, // 風の息で ±25%(波のように来る)
+      boost: maelRainBoost(maelM),
+      look: snowRain ? { tint: PRESENCE_SNOW_RAIN_TINT, alphaMul: PRESENCE_SNOW_RAIN_ALPHA_MUL } : null,
+    } : null;
+    this.syncMaelVeil(maelM, rainDir, now);
     if (!lake && !active && LAKE_RARE_STAGES.includes(getSelectedStageId() ?? '')) {
       // 湖が出る前に湖の絵を取りに行っておく(網・小さな2枚=出る瞬間に間に合わせる)。層はまだ作らない。
       getTexture('weather/puddle-r5'); getTexture('weather/puddle-r5-water');
       for (let i = 0; i < 3; i++) getTexture(`weather/ripple-water-${i}`);
     }
     if (!this.weatherWet) {
-      if (!active && !lake) return;
+      if (!active && !lake && !presRainOn) return;
       this.weatherWet = new WeatherWetLayer(this.L.groundLayer, this.L.danceUiLayer, { // 雨粒は被写界深度の外(細い線がボケて四角い靄にならない)
         bake: (w, h) => bakeRenderTexture('other', { width: w, height: h, resolution: 1 }), // 水たまりに映す風景の型
         release: rt => releaseBakedTexture('other', rt),
@@ -18808,8 +18881,11 @@ export class PixiScene {
       this.s7WetGradeOff = gradeOff;
       this.syncWorldGroupFilters();
     }
-    this.weatherWet.setVisible(active || !!lake); // 湖だけの時も層は出す(色行列・霧の色は weatherWetOn=雨の時だけ)
-    if (!active && !lake) return;
+    // 湖だけの時も層は出す(色行列・霧の色は weatherWetOn=雨の時だけ)。気配の雨が降っている間・降っている粒が残っている間も出す
+    // (湖が干上がり切っても、降っている雨粒をその場で消さない)。
+    const presLayer = presRainOn || this.weatherWet.rainDropsOn;
+    this.weatherWet.setVisible(active || !!lake || presLayer);
+    if (!active && !lake && !presLayer) return;
     const lakeOnly = !active; // 晴れの湖だけ: 雨粒・雫・照り・野の水たまり・霧/空の色は出さない
     let view = this.visibleWorldRect();
     if (this.projFrame) {
@@ -18889,6 +18965,8 @@ export class PixiScene {
       // ?proj=1 の時だけ(★#26=B): 雨粒・水たまりの雨の輪・地面の照りを見える world(台形の外接矩形)まで広げる(旧い矩形の上辺で水平に切れない)
       projAmbient: this.projFrame ? { ...this.projAmbientRect() } : undefined,
       lake, lakeOnly, // ステージ4の湖(無ければ null=今のまま)
+      presenceRain: presRain, // 湖の気配の雨(湖の無い出撃は null=今のまま)
+      rainDir, // 雨の斜めの向き(雪の出撃だけ左=雪の横風にそろえる・他のステージは今の右のまま)
     });
   }
 
@@ -51601,17 +51679,43 @@ export class PixiScene {
    * 1.5〜4秒おきに切れかけた灯りのように2〜4回すばやく明滅させる。キャラ・敵・エフェクト・HUD は暗くしない(画面ごとは暗くしない)。
    * 遠景の色は他の所(背景の切り替え・昼夜)も書くので、最後に自分が書いた値と違ったら「元の色」を取り直してから掛ける。
    */
+  /**
+   * research/ROAMING_PRESENCE.md §1: 徘徊ボスの気配(生の値=useGameLoop が roamingPresence に置く)を2次のばね(臨界減衰・時定数約1.0秒)で追従した値。
+   * 描画側(亡霊の暗さ・湖の雨・雪)はこれを読む(動き出しも止まり際も速度0から=慣性MUST)。ポーズ中は止める。新しい出撃(ゲーム時刻が戻った)で0へ戻す。
+   */
+  private presSpring: { wraith: SpringState; lake: SpringState } = { wraith: { x: 0, v: 0 }, lake: { x: 0, v: 0 } };
+  private presSpringAt = 0;
+  private presSpringGt = -1;
+  private syncPresenceSprings(s: ReturnType<typeof useGameStore.getState>): void {
+    const nowR = Date.now();
+    const dt = this.presSpringAt === 0 ? 0 : Math.min(0.1, Math.max(0, (nowR - this.presSpringAt) / 1000));
+    this.presSpringAt = nowR;
+    if (s.gameTime < this.presSpringGt) { // 新しい出撃
+      this.presSpring = { wraith: { x: 0, v: 0 }, lake: { x: 0, v: 0 } };
+      if (this.maelVeil) this.maelVeil.visible = false;
+    }
+    this.presSpringGt = s.gameTime;
+    if (s.isPaused) return;
+    for (const k of ['wraith', 'lake'] as const) {
+      const target = getRoamingPresence(k);
+      let n = stepCriticalSpring(this.presSpring[k], target, dt, ROAMING_FOLLOW_TAU_S[k]); // 亡霊 1.4秒(じわっと)・湖 0.8秒
+      if (target <= 0 && n.x < 1e-3 && Math.abs(n.v) < 1e-3) n = { x: 0, v: 0 }; // 止まり切ったら0(湖の雨・雪を完全に元へ)
+      this.presSpring[k] = n;
+    }
+  }
+  /** 追従後の気配(0..1)。 */
+  private presNow(k: 'wraith' | 'lake'): number { return Math.max(0, Math.min(1, this.presSpring[k].x)); }
   private wraithDarkK = 1;
   private wraithDarkAt = 0;
   /** 明滅: 残りの回数・次の1回の時刻・いまの1回の深さ(1=明滅なし)・暗/明の順番・最後の1回か。 */
-  private wraithFlick = { nextAt: 0, left: 0, pulseUntil: 0, val: 1, dark: true, wasBattle: false, lastWarp: -1, lastScreamHit: -1 };
+  private wraithFlick = { nextAt: 0, left: 0, pulseUntil: 0, val: 1, dark: true, wasBattle: false, lastWarp: -1, lastScreamHit: -1, depth: 1, presNextAt: 0 };
   /** 床・中景(地平の森・霧)・空の明るさ(0..1)。明滅は床に強く、遠いほど浅い(クリエイティブ監査#2#7)。 */
   private wraithDarkLayers = { ground: 1, mid: 1, sky: 1 };
   private wraithDarkOriginals = new Map<Sprite | TilingSprite, number>();
   /** 明滅の1回分を差し込む(型: 落ちる→一瞬つく→深く落ちる…と交互・最後が一番深く少し長い・揺らすのは長さと深さだけ=#6)。 */
-  private wraithFlickBurst(n: number, nowR: number): void {
+  private wraithFlickBurst(n: number, nowR: number, depth = 1): void {
     const fl = this.wraithFlick;
-    fl.left = n; fl.pulseUntil = nowR; fl.dark = true;
+    fl.left = n; fl.pulseUntil = nowR; fl.dark = true; fl.depth = depth;
   }
   /** 暗さの係数を進める(毎フレーム・色はまだ書かない)。 */
   private syncWraithDarkness(enemies: readonly Enemy[]): void {
@@ -51633,16 +51737,25 @@ export class PixiScene {
       const hitAt = w.wraithScreamAt !== undefined ? w.wraithScreamAt + WRAITH_SCREAM_WINDUP_MS : -1;
       if (hitAt > 0 && st.gameTime >= hitAt && hitAt !== fl.lastScreamHit) { fl.lastScreamHit = hitAt; this.wraithFlickBurst(3, nowR); }
     }
-    const target = battle ? 0.5 : 1;
+    // 目標: 交戦で0.5(今と同じ)・交戦の前は気配(ばねで追従した値)で0.75まで沈む(research/ROAMING_PRESENCE.md §2-1)。寄せ方は今のまま。
+    const target = wraithDarkTarget(battle, this.presNow('wraith'));
     const tau = battle ? 0.8 / 3 : 1.5 / 3; // 約0.8秒で沈み、約1.5秒で戻る(指数で近づく=止まり際がゆっくり)
     this.wraithDarkK += (target - this.wraithDarkK) * (1 - Math.exp(-dt / tau));
-    if (!battle && this.wraithDarkK > 0.999) this.wraithDarkK = 1;
+    if (!battle && target >= 1 && this.wraithDarkK > 0.999) this.wraithDarkK = 1;
     // 乱数の明滅(戦っている間だけ・1.5〜4秒おき)。区切りの明滅は戦いの外でも最後まで出し切る。
     if (battle && this.wraithDarkK < 0.85 && fl.left === 0 && nowR >= fl.nextAt) this.wraithFlickBurst(2 + Math.floor(Math.random() * 3), nowR);
+    // 気配の区間(交戦前・追従後の気配が WRAITH_PRES_FLICK_MIN 以上): ごくまれに浅い明滅を1回(6〜12秒に1回・強さは交戦中の約40%・社長承認)。
+    if (!battle && this.presNow('wraith') >= WRAITH_PRES_FLICK_MIN) {
+      if (fl.presNextAt === 0) fl.presNextAt = nowR + WRAITH_PRES_FLICK_GAP_MS[0] + Math.random() * (WRAITH_PRES_FLICK_GAP_MS[1] - WRAITH_PRES_FLICK_GAP_MS[0]);
+      else if (fl.left === 0 && nowR >= fl.presNextAt) {
+        this.wraithFlickBurst(1, nowR, WRAITH_PRES_FLICK_DEPTH);
+        fl.presNextAt = nowR + WRAITH_PRES_FLICK_GAP_MS[0] + Math.random() * (WRAITH_PRES_FLICK_GAP_MS[1] - WRAITH_PRES_FLICK_GAP_MS[0]);
+      }
+    } else fl.presNextAt = 0;
     if (fl.left > 0 && nowR >= fl.pulseUntil) {
       fl.left--;
       const last = fl.left === 0;
-      fl.val = fl.dark ? (last ? 0.3 : 0.5 + Math.random() * 0.15) : 1.45 + Math.random() * 0.3;
+      fl.val = 1 + ((fl.dark ? (last ? 0.3 : 0.5 + Math.random() * 0.15) : 1.45 + Math.random() * 0.3) - 1) * fl.depth; // depth<1=気配の区間の浅い明滅
       fl.pulseUntil = nowR + (last ? 90 + Math.random() * 50 : 35 + Math.random() * 45);
       fl.dark = !fl.dark;
       if (last) fl.nextAt = nowR + 1500 + Math.random() * 2500;

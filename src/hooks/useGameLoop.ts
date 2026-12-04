@@ -473,6 +473,7 @@ import { newMoveHistory, newMoveForced } from '../utils/newMovePreRoll';
 import { labZoneKey, LAB_START_SAFE_RADIUS } from '../world/labWalls';
 import { RESCUE_RADIUS, RESCUE_ATTACKERS } from '../world/rescue';
 import { bossLairPos, poiSectorIndex } from '../world/pois';
+import { computeRoamingPresence, setRoamingPresence, resetRoamingPresence, takePresenceAnnouncement, stepRoamingFollow, pickAreaSpeaker, noteSortieRoster, getSortieRoster, ROAMING_KINDS, ROAMING_PRESENCE_LINE, ROAMING_LAKE_SPAWN_MIN_EDGE_PX } from '../utils/roamingPresence'; // research/ROAMING_PRESENCE.md
 import { POLICE_ARENA_RADIUS, isPoliceRearmed, policeArenaCenter, touchesPolice, isApproachingPolice } from '../world/police';
 import { POLICE_REWARD_SKILLS, SKILLS } from '../data/campaign';
 import { alchemyChannelDurationMs } from '../utils/alchemyRhythm';
@@ -3374,6 +3375,24 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           const wPan = wNow ? ((wNow.x + wNow.width / 2) - (gs.player.x + gs.player.width / 2)) / 420 : 0; // 亡霊の左右(声を寄せる)
           setWraithAudioMix(wraithAudioMix(gs.enemies, gs.player), gs.isPaused, wPan); // 亡霊に近いほどBGMが下がり、声が入る(花と同じ距離感・§12-3)
         }
+        // research/ROAMING_PRESENCE.md §1/§3: 徘徊ボスの気配(生の値・Zustand に書かない)。描画側は pixiScene がばねで追従して読む。
+        // 追従後の値が初めて 0.05 を超えた瞬間に1回だけ、その区域の担当隊員が「この先、何かいる！」(練習ラン・ボスメーカーでは出さない)。
+        {
+          const pres = computeRoamingPresence({ enemies: gs.enemies, player: gs.player, lake: gs.lake });
+          for (const k of ROAMING_KINDS) setRoamingPresence(k, pres[k]);
+          stepRoamingFollow(gs.gameTime); // 通信の発火は追従後の値(最初の兆しが見えてから言う)
+          noteSortieRoster(gs.escorts.length ? gs.escorts : gs.pendingEscorts);
+          const annOpts = { practice: isPracticeRun(), bossMaker: isBossMakerRun() };
+          for (const k of ROAMING_KINDS) {
+            if (!takePresenceAnnouncement(k, annOpts)) continue;
+            const who = pickAreaSpeaker({
+              sector: poiSectorIndex({ x: gs.player.x + gs.player.width / 2, y: gs.player.y + gs.player.height / 2 }),
+              escorts: gs.escorts, baseSites: gs.baseSites, sortieRoster: getSortieRoster(),
+              excludeJun: getSelectedStageId() === 'stage-4', nameOf: baseSoldierName,
+            });
+            gs.enqueueNpcDialogue([{ name: who, text: ROAMING_PRESENCE_LINE }]);
+          }
+        }
       }
 
       // ステージ2(屋外ラボ廊下)BGMクロスフェード(社長指示): ゴール資料と反対方面(=idolの居る方向)へ
@@ -4041,6 +4060,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           lakeLordStateRef.current = createLakeLordTickState(); lakeLordDeathNotedRef.current = null; lakeSinkFxRef.current = []; lakeDryWallRef.current = null; lakeDryNotedRef.current = 0; lakeSteamAtRef.current = 0; // 湖の主(research/LAKE_LORD.md)
           runMutantBossRef.current = null; // 次のランで引き直す
           mutantOmenDoneRef.current = false;
+          resetRoamingPresence(); // 徘徊ボスの気配(生の値・通信の「1回だけ」・出撃時の隊員の控え)も出撃ごとに消す(research/ROAMING_PRESENCE.md §1)
           // ★SAME_ARENA O-5: 幻影の人格も新ランで捨てる。持ち越すと**前のランの他人**の癖・名前で
           // 戦うことになる(v0.25.3838のボスリラックス跨ぎと同型の"ラン跨ぎの漏れ")。
           clearPhantomIdentity();
@@ -10719,6 +10739,13 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 avoid: castlePresent({ stageId: getSelectedStageId() ?? '', farBackdrop: lst.farBackdrop, stageTheme: lst.stageTheme, corridorMode: lst.corridorMode })
                   && lst.castleEvent.collapsedAt === undefined
                   ? [{ x: lst.castleEvent.x, y: lst.castleEvent.y + CASTLE_FOOT_OFFSET_Y, halfW: CASTLE_ART_HALF_W }] : [],
+                // research/ROAMING_PRESENCE.md §2-2(a): 本番の徘徊の湖だけ画面外(投影込みで映らない・縁まで FAR+300 以上・北へは置かない)。
+                // 対策室・ボスメーカー・?lakenow=1(forceLake)は今の置き方のまま。置けなければ lakePlacement が今の置き方へ戻す。
+                offscreen: forceLake ? undefined : {
+                  minEdgePx: ROAMING_LAKE_SPAWN_MIN_EDGE_PX,
+                  seen: (x, y) => projSeen(x, y, 0, isPointInZoomedViewport(x, y, lst.camera, lst.gameBounds, lst.viewZoom)),
+                  viewRect: zoomedViewportBounds(lst.camera, lst.gameBounds, lst.viewZoom),
+                },
               });
               const lake: LakeState = { cx: at.cx, cy: at.cy, r: at.r, at: newGameTime };
               useGameStore.setState({ lake });
@@ -10731,7 +10758,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 lakeSinkFxRef.current = [...sunkTrees, ...sunkProps].map(o => ({ x: o.footX, y: o.footY, at: newGameTime + lakeSinkStartMs(lake, o.footX, o.footY, LAKE_APPEAR_MS) }));
               }
               // 出る瞬間の弱い揺れ(描画だけの画面の揺れ・400ms)。水の系統の SE は既存の素材に無いので鳴らさない。
-              useGameStore.getState().triggerShake(LAKE_APPEAR_SHAKE_MS, LAKE_APPEAR_SHAKE_MAG);
+              // 画面外に置いた時は鳴らさない(見えない場所の揺れは嘘になる・ROAMING_PRESENCE §2-2 b)。
+              if (!at.offscreen) useGameStore.getState().triggerShake(LAKE_APPEAR_SHAKE_MS, LAKE_APPEAR_SHAKE_MAG);
               spawnLakeRareBoss(lake);
             }
           }

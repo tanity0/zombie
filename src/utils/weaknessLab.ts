@@ -27,11 +27,11 @@ export const WEAK_CHAFF_CRIT_MULT = 1.5;
 export const WEAK_CHAFF_NON_WEAK_DAMAGE_MULT = 1 / 1.5;
 /** 弱点でない銃の当たりの血(量と飛ぶ距離)の割合(§5-3)。 */
 export const NON_WEAK_BLOOD_SCALE = 0.7;
-/** 弱点の数字の色(§4-6 の案=氷の青白。会心の金 #fbbf24・普段の淡い黄 #fef9c3 と被らない)と大きさ(会心 1.35 より一回り大きい)。 */
-export const WEAK_NUMBER_COLOR = '#a5f3fc';
+// 弱点の数字の色は普段の数字のまま(社長指示2026-12-04「弱点の数字の文字の色はいままで通りで」=専用の色 WEAK_NUMBER_COLOR は廃止)。
+/** 弱点の数字の大きさ(会心 1.35 より一回り大きい)。 */
 /** 大きさの下限(実際の大きさはダメージの値で 1.4〜1.8=utils/weakNumberBounce の weakNumberScale)。 */
 export const WEAK_NUMBER_SCALE = 1.4;
-/** 弱点の数字の外側の暗い縁(1〜2px・明るい背景でも青白が沈まないように)。 */
+/** 弱点の数字の外側の暗い縁(1〜2px・明るい背景でも数字が沈まないように)。 */
 export const WEAK_NUMBER_OUTLINE = 0x0b1220;
 
 /** 守護霊の銃の弾の weaponKey(weaponUtils.GHOST_GUN_WEAPON_KEY と同じ値=一致は weaknessLab.test が止める)。 */

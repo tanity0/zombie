@@ -1,5 +1,14 @@
 # Development Log
 
+## v0.25.6094 — 徘徊ボスの気配(research/ROAMING_PRESENCE.md)実装+弱点の数字の色を元に戻す【2026-12-04 17:36 JST】
+- 実装(opusサブ): 新規 src/utils/roamingPresence.ts(+test 47件)。変更: world/lakeArea(lakeEdgeDistance)・lakeRare(画面外配置)・astroScript/astroTick・utils/weatherWet・pixi/weatherWet・pixiScene・useGameLoop・gameStore・weaknessLab。DEVつまみ ?presence=wraith:0.5,lake:1。
+- クリエイティブ監査(opus)1巡: 指摘15。直した11(雪は粒ごとに減る・みぞれの帯・風を弱めない/雨も左・寒色の空気は残す・雪原の雨を青灰で濃く・雨量の息・渦の膜を霧タイルの流れに・渦の倍率m²・ばね亡霊1.4秒/湖0.8秒・通信は兆しが見えてから)。社長へ戻した4→裁定: 亡霊の交戦前の浅い明滅=採用(6〜12秒に1回・強さ0.4)/地面を湿らせる・ボスごとの台詞・人物も暗く=今のまま。2巡目は回さない(残りは仮の値のみ+雨粒はヘッドレス1fpsで写らず実機で見る方が速い)。
+- 弱点の数字(社長指示「文字の色はいままで通り」): 色の上書きをやめた(跳ね・大きさ・縁取りは残す)。WEAK_NUMBER_COLOR 削除。
+- 画で確認: 雪の減り方(p=0.5/0.9)・亡霊の暗さ。雨の降り方はヘッドレスで写らない(実機確認)。
+- 検証: typecheck OK / lint 0 errors / 関連テスト710通過・2失敗(projFxGuard syncM0Finale・projStage8Guard=HEADでも赤・既知)。負荷2/10。
+- ★仮の値: 距離(FAR/NEAR)・雪原の雨の色0x5d6b7e×1.35・渦の煙りの模様幅0.8画面/90px/秒・宇宙飛行群と拳鬼の追従1.0秒。
+- 自己点検: 憲法第4条・第5条に抵触なし(徘徊ボス周辺の演出のみ)。
+
 ## v0.25.6093 — 設計書: 徘徊ボスの気配 §4b 補足(整合監査3巡目)【2026-12-04 16:42 JST】
 - 3巡目(opus・整合の角度): (A)1件=薄膜の層(予告が groundLayer にあり「予告より下・アクターより上」が成り立たない)→groundLayer 内・予告より下(地面が煙る)に決定。(B)7・(C)7件も§4bへ反映し、実装中のサブへ同内容を送付。(A)は設計の穴で解消済み=4巡目は回さず実装の画で確かめる。文書のみ。
 

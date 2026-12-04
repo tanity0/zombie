@@ -164,11 +164,12 @@ export interface RainDropSpec {
 }
 
 /** 粒ごとの個性(尺・長さ・濃さ・斜め)。rnd は 0..1 の乱数(テストで固定できるように渡す)。 */
-export const rainDropSpec = (rnd: () => number, gust = 1): RainDropSpec => {
-  const fallMs = RAIN_FALL_MS_MIN + (RAIN_FALL_MS_MAX - RAIN_FALL_MS_MIN) * rnd();
+export const rainDropSpec = (rnd: () => number, gust = 1, fallMul = 1, lenMul = 1): RainDropSpec => {
+  // fallMul=落下の速さの倍率(尺を割る)・lenMul=線の長さの倍率(メイルシュトロームの激しい雨・research/ROAMING_PRESENCE.md §2-2 d。既定1=今のまま)。
+  const fallMs = (RAIN_FALL_MS_MIN + (RAIN_FALL_MS_MAX - RAIN_FALL_MS_MIN) * rnd()) / Math.max(0.1, fallMul);
   // 長い粒ほど少ない(二乗で短い側へ寄せる=全部同じ長さに見えない)。
   const lr = rnd();
-  const len = 22 + 30 * lr * lr; // 社長指示2026-11-26「雨、もっと目立つ様に」で 13+20 → 22+30
+  const len = (22 + 30 * lr * lr) * lenMul; // 社長指示2026-11-26「雨、もっと目立つ様に」で 13+20 → 22+30
   // 濃い粒は少し(手前の粒がたまに光る)。
   const ar = rnd();
   const alpha = 0.55 + 0.3 * ar * ar * ar; // 同上 0.34+0.42 → 0.55+0.3(背景が暗いので底上げ)
@@ -185,9 +186,10 @@ export const rainDropSpec = (rnd: () => number, gust = 1): RainDropSpec => {
  * 風の息(斜めの量に掛ける倍率・0.6..1.5 付近)。周期の違う正弦を重ねた滑らかな揺れ=吹き付けが強まって弱まる(急に向きが変わらない=慣性)。
  * 粒は生まれた時の値を持ち続ける(落ちている途中で曲がらない)。
  */
-export const rainGust = (nowMs: number): number => {
+export const rainGust = (nowMs: number, mul = 1): number => {
+  // mul=横風の倍率(メイルシュトロームで 1+m・向きは右のまま=正の倍率だけ。research/ROAMING_PRESENCE.md §2-2 d)。
   const t = nowMs / 1000;
-  return 1 + 0.28 * Math.sin(t * 0.37) + 0.14 * Math.sin(t * 1.13 + 1.7) + 0.06 * Math.sin(t * 2.9 + 0.4);
+  return (1 + 0.28 * Math.sin(t * 0.37) + 0.14 * Math.sin(t * 1.13 + 1.7) + 0.06 * Math.sin(t * 2.9 + 0.4)) * Math.max(0, mul);
 };
 
 /** 次の粒までの間隔(ms)。可視域の広さ(world px²)に比例して増やし、間隔は指数分布でばらつかせる(機械的な等間隔にしない)。 */

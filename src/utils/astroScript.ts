@@ -487,6 +487,18 @@ export interface AstroScatterPiece {
   sinkAt?: number;
 }
 
+/**
+ * research/ROAMING_PRESENCE.md §2-3(社長裁定「画面外に落ちていいですよ。危険だとわかるので。量が近づくと増える認識」):
+ * 気配(生の presence・FAR 1800 で0/NEAR 1000 以内で1)で残骸の間隔を補間する。FAR では約4秒に1枚、NEAR 以内は今の間隔(1〜1.5秒)。
+ */
+export const ASTRO_RAIN_FAR_GAP_MS = 4000;
+/** 次の1枚までの間隔(ms)。乱数は1回だけ引く(presence=1 の時は今の間隔と同じ引き方・同じ値)。 */
+export const astroRainGapMs = (presence: number, rng: () => number): number => {
+  const base = ASTRO_RAIN_GAP_MIN_MS + rng() * (ASTRO_RAIN_GAP_MAX_MS - ASTRO_RAIN_GAP_MIN_MS);
+  const p = Math.max(0, Math.min(1, presence));
+  return ASTRO_RAIN_FAR_GAP_MS + (base - ASTRO_RAIN_FAR_GAP_MS) * p;
+};
+
 /** nextAt=次に降らせる時刻・wasNear=前の回に近かったか・firstPending=次の1枚はプレイヤーのそば・lastAt=最後に降らせた時刻・lastSinkAt=離れた物を最後に沈めた時刻。 */
 export interface AstroRainState { nextAt: number; seq: number; wasNear?: boolean; firstPending?: boolean; lastAt?: number; lastSinkAt?: number }
 
@@ -499,6 +511,8 @@ export interface AstroRainState { nextAt: number; seq: number; wasNear?: boolean
 export const astroRainStep = (
   pieces: readonly AstroScatterPiece[], astro: { x: number; y: number } | null, player: { x: number; y: number },
   canPlace: (x: number, y: number) => boolean, gt: number, rng: () => number, st: AstroRainState,
+  /** 生の気配(0..1・roamingPresence)。省略=今のまま(NEAR の内だけ降る)。>0 の間は FAR から本体の周りにまばらに降る。 */
+  presence?: number,
 ): AstroScatterPiece[] => {
   let out: AstroScatterPiece[] | null = null;
   const edit = () => (out ??= pieces.slice());
@@ -513,10 +527,13 @@ export const astroRainStep = (
     st.nextAt = Math.max(gt, (st.lastAt ?? -Infinity) + ASTRO_RAIN_GAP_MIN_MS);
   }
   st.wasNear = near;
-  if (!near) { st.firstPending = false; st.nextAt = Math.max(st.nextAt, gt); }
+  // 気配(§2-3): NEAR の内は1(今と同じ)・外は渡された気配。気配が0なら今と同じく降らせない。
+  const pres = near ? 1 : astro ? Math.max(0, Math.min(1, presence ?? 0)) : 0;
+  if (!near) st.firstPending = false;
+  if (!(pres > 0)) st.nextAt = Math.max(st.nextAt, gt);
   else if (gt >= st.nextAt) {
-    const first = !!st.firstPending;
-    st.nextAt = gt + ASTRO_RAIN_GAP_MIN_MS + rng() * (ASTRO_RAIN_GAP_MAX_MS - ASTRO_RAIN_GAP_MIN_MS);
+    const first = near && !!st.firstPending; // 最初の1枚を足元近くに落とすのは、今どおり NEAR に入った時だけ
+    st.nextAt = gt + astroRainGapMs(pres, rng);
     for (let tries = 0; tries < 8; tries++) {
       const a = rng() * Math.PI * 2;
       // 1枚目はプレイヤーのそば(「近くにいる」を最初の一撃で知らせる)。以後は本体の周りの輪の中で面積に一様。
