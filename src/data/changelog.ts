@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6097', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6096', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6095', items: [
     'スケーターは2回目を押したまま動かした時だけ乗る。連打では乗らない。乗る時は目の前に落としたスケボーへ、しゃがんで跳び乗る',
