@@ -1,5 +1,9 @@
 # Development Log
 
+## v0.25.6080 — 敵の弱点の銃種: 体勢値持ちは全てボス扱い【2026-12-04 14:38 JST】
+- 社長決定「体勢値持ちは全てボスと同じ扱い」を research/GUN_WEAKNESS.md §1-2 に反映(雑魚=体勢値の無い敵)。
+- 変更: research/GUN_WEAKNESS.md / package.json / changelog.ts(文書のみ)
+
 ## v0.25.6079 — 敵の弱点の銃種: 効き目を社長決定に更新【2026-12-04 14:37 JST】
 - 社長決定: 雑魚=弱点でクリ率×1.5・ダメージ×1.5/ボス=1発ごとに体勢値をショットガン1(1粒=1発)・ハンドガン1・ライフル5・グレネード7・延焼1。research/GUN_WEAKNESS.md §1-2・§1-5 を更新(旧推薦「近接の半分」「延焼は削らない」を置き換え)。PHILLガンの値・ボスのダメージ/クリを上げるか・強個体の扱いは確認中。
 - 変更: research/GUN_WEAKNESS.md / package.json / changelog.ts(文書のみ)
