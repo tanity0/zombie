@@ -1,0 +1,272 @@
+// 武器の技(熟練度10)の純関数(research/WEAPON_TECHNIQUES.md §1・§1b・§2・§5)。台帳は src/data/weaponTechniques.ts。
+//
+// ★ここには store も weaponUtils も import しない(純関数・循環 import 回避)。player は型だけ受ける。
+// ★時計: 溜め(押してからの長さ)は実時間(Date.now・抉り打ちと同じ)。再使用の10秒・技の中の時間は gameTime。
+// ★入力(タッチ・PC・パッド)は同じ関数を通る=PC とタッチで同じ結果(テストで固定)。
+import {
+  WEAPON_TECHNIQUES, WEAPON_TECHNIQUE_TABLE, WEAPON_TECHNIQUE_UNLOCK_LEVEL, WT_CHARGE_MS, WT_GLOW_DELAY_MS, WT_COOLDOWN_MS,
+  WT_PC_AIM_MOVE_PX, WT_HEADSHOT_STAGE_MS, WT_HEADSHOT_STAGE_MULT, WT_BURST_HALF_ANGLE_DEG, WT_NO_AMMO_TECHNIQUES,
+  WT_FAST_SCAN_RATE, WT_BLAST_POSTURE_PCT, type WeaponTechniqueKey,
+} from '../data/weaponTechniques';
+import type { Player } from '../types/game';
+import { BRAWLER_GOUGE_STANCE_EASE_MS } from './brawler';
+
+type WithTechs = Pick<Player, 'weaponTechniques'>;
+
+// ── 解放(§1) ───────────────────────────────────────────────────────────────
+
+/** その銃の熟練度の段階で技が解放されているか(10以上)。台帳に無い銃は null。 */
+export const unlockedWeaponTechnique = (gunKey: string, level: number): WeaponTechniqueKey | null => {
+  const t = WEAPON_TECHNIQUE_TABLE[gunKey];
+  if (!t || !Number.isFinite(level) || level < WEAPON_TECHNIQUE_UNLOCK_LEVEL) return null;
+  return t;
+};
+
+/** 出撃開始(resetGame)で焼く表(銃キー→技キー)。解放が無い銃は載せない。 */
+export const weaponTechniquesForRun = (levels: Partial<Record<string, number>>): Record<string, WeaponTechniqueKey> => {
+  const out: Record<string, WeaponTechniqueKey> = {};
+  for (const k of Object.keys(WEAPON_TECHNIQUE_TABLE)) {
+    const t = unlockedWeaponTechnique(k, levels[k] ?? 1);
+    if (t) out[k] = t;
+  }
+  return out;
+};
+
+/** DEV の ?wskill=all: 台帳の銃の技を全部解放した表。 */
+export const weaponTechniquesAllUnlocked = (gunKeys: readonly (string | undefined)[]): Record<string, WeaponTechniqueKey> => {
+  const out: Record<string, WeaponTechniqueKey> = {};
+  for (const k of gunKeys) if (k && WEAPON_TECHNIQUE_TABLE[k]) out[k] = WEAPON_TECHNIQUE_TABLE[k];
+  return out;
+};
+
+/** その銃に解放されている技(未解放・台帳に無い銃は null)。まだ出ない技も返す(出るかは gunTechUsable)。 */
+export const weaponTechniqueOf = (p: WithTechs | undefined, gunKey: string | undefined | null): WeaponTechniqueKey | null =>
+  (p && typeof gunKey === 'string' ? p.weaponTechniques?.[gunKey] ?? null : null);
+
+/** その銃で、いま出せる種類の技(解放済み かつ 第1便で出る技)。出ない時は null。 */
+export const gunTechUsable = (p: WithTechs | undefined, gunKey: string | undefined | null): WeaponTechniqueKey | null => {
+  const t = weaponTechniqueOf(p, gunKey);
+  return t && WEAPON_TECHNIQUES[t].implemented ? t : null;
+};
+
+// ── 再使用までの待ち(§1・銃ごと10秒・gameTime) ───────────────────────────
+
+/** 溜まっているか(待ちが明けている)。出撃開始は記録が無い=溜まっている。 */
+export const gunTechCdReady = (readyAt: Partial<Record<string, number>> | undefined, gunKey: string, gameTime: number): boolean =>
+  gameTime >= (readyAt?.[gunKey] ?? -Infinity);
+/** 技を出した時に書く、次に溜まる時刻。 */
+export const gunTechNextReadyAt = (gameTime: number): number => gameTime + WT_COOLDOWN_MS;
+/** 弾倉を使うか(呪い殺す・高速スキャン・早替えは使わない)。 */
+export const gunTechUsesAmmo = (t: WeaponTechniqueKey): boolean => !WT_NO_AMMO_TECHNIQUES.includes(t);
+
+// ── 出せるか(§1「出せない時」・§1b・§5) ─────────────────────────────────
+
+export interface GunTechChargeCtx {
+  /** 構えている銃のいまの技(gunTechUsable の返り)。 */
+  tech: WeaponTechniqueKey | null;
+  /** 再使用の待ちが明けているか。 */
+  cdReady: boolean;
+  /** 構えている銃の弾倉。 */
+  magazine: number;
+  /** 弾を持たない銃(呪銃・スキャンセンサー=noAmmo)。 */
+  noAmmoGun: boolean;
+  /** 構えている銃が装填中。 */
+  reloading: boolean;
+  /** 銃を撃てない間(gunLocked:死亡・刀/格闘・シーカー・掴まれ・紫・被弾の復帰・スケボー・装備を外している)。 */
+  locked: boolean;
+  /** 移動の入力がある(タッチの指が遊びの外・PC の移動キー・パッドのスティック)。 */
+  moveInput: boolean;
+  /** アイレーザーが溜め・照射の途中(§1b)。 */
+  beamBusy?: boolean;
+  /** 呪い殺す: 回っている弾の数(0なら出せない)。 */
+  orbitBullets?: number;
+}
+
+/** 押した瞬間に溜めを始めてよいか。false なら溜めの光は出さない(押しても今まで通り)。 */
+export const canChargeGunTech = (c: GunTechChargeCtx): boolean => {
+  if (!c.tech || !c.cdReady || c.locked || c.moveInput || c.beamBusy) return false;
+  if (c.reloading) return false;
+  if (!c.noAmmoGun && !(c.magazine > 0)) return false;
+  if (c.tech === 'curse-kill' && !((c.orbitBullets ?? 0) > 0)) return false;
+  return true;
+};
+
+// ── 溜め(押す・毎フレーム・離す) ────────────────────────────────────────
+
+/** 溜めの状態(押している間だけ)。null=溜めていない(離せば今まで通り)。 */
+export interface GunTechCharge {
+  /** 押した時刻(実時間・Date.now)。 */
+  pressAt: number;
+  gunId: string;
+  gunKey: string;
+  tech: WeaponTechniqueKey;
+  /** 押した時の体力(被弾の検出)。 */
+  health: number;
+  /** PC: 押した時のカーソル(画面の座標)。null=カーソルを見ない(タッチ・パッド・キー)。 */
+  aim: { x: number; y: number } | null;
+  /** 溜めの途中で被弾・持ち替え・撃てなくなった・装填が始まった=消えた(離しは0.5秒以上なら何も出さない)。 */
+  dead: boolean;
+  /** 溜まった瞬間(実時間)。 */
+  readyAt?: number;
+}
+
+export const gunTechPress = (
+  ctx: GunTechChargeCtx, now: number, gun: { id: string; key: string }, health: number, aim: { x: number; y: number } | null,
+): GunTechCharge | null =>
+  canChargeGunTech(ctx) && ctx.tech ? { pressAt: now, gunId: gun.id, gunKey: gun.key, tech: ctx.tech, health, aim, dead: false } : null;
+
+/** PC: カーソルを狙いの分だけ動かしたか(24px 以上)。 */
+export const gunTechAimMoved = (from: { x: number; y: number } | null, to: { x: number; y: number } | null | undefined): boolean =>
+  !!from && !!to && Math.hypot(to.x - from.x, to.y - from.y) >= WT_PC_AIM_MOVE_PX;
+
+export interface GunTechTickCtx {
+  moveInput: boolean;
+  /** PC のいまのカーソル(画面の座標)。 */
+  aim?: { x: number; y: number } | null;
+  /** 構えている銃の id。 */
+  activeGunId: string | undefined;
+  health: number;
+  locked: boolean;
+  reloading: boolean;
+}
+
+/**
+ * 毎フレーム。ready=この瞬間に溜まった(合図を出す)。
+ *  - 動いた(移動の入力・PC はカーソルを 24px 以上)= 溜めは消える(null=離せば今まで通り)。
+ *  - 被弾・持ち替え・撃てなくなった・装填が始まった = 溜めは消える(dead・再使用は使わない)。
+ */
+export const gunTechTick = (c: GunTechCharge | null, now: number, t: GunTechTickCtx): { charge: GunTechCharge | null; ready: boolean } => {
+  if (!c) return { charge: null, ready: false };
+  if (t.moveInput || gunTechAimMoved(c.aim, t.aim)) return { charge: null, ready: false };
+  if (c.dead) return { charge: c, ready: false };
+  if (t.activeGunId !== c.gunId || t.health < c.health || t.locked || t.reloading) return { charge: { ...c, dead: true }, ready: false };
+  if (c.readyAt === undefined && now - c.pressAt >= WT_CHARGE_MS) return { charge: { ...c, readyAt: now }, ready: true };
+  return { charge: c, ready: false };
+};
+
+/**
+ * 離した時に何を出すか。
+ *  - 'tech'   = 技を出す(動かず0.5秒以上押した)。
+ *  - 'none'   = 何も出さない(溜めの途中で消えた押下を0.5秒以上押していた)。
+ *  - 'normal' = 今まで通り(0.5秒未満・溜めていない・動いた)。
+ */
+export type GunTechRelease = 'tech' | 'none' | 'normal';
+export const gunTechReleaseKind = (c: GunTechCharge | null, now: number): GunTechRelease => {
+  if (!c) return 'normal';
+  const held = now - c.pressAt;
+  if (held < WT_CHARGE_MS) return 'normal';
+  return c.dead ? 'none' : 'tech';
+};
+
+/** 溜め中(光と構えが出ている間)=オート射撃を止める。0.15秒未満の押下(タップ)では止めない。 */
+export const gunTechHoldsFire = (c: GunTechCharge | null, now: number): boolean =>
+  !!c && !c.dead && now - c.pressAt >= WT_GLOW_DELAY_MS;
+
+/**
+ * 溜めの光の強さ(0..1・絵だけ)。0.15秒までは0。そこから溜まるまで加減速つきで育ち、溜まった後は脈打つ(1以上)。
+ * 消えた溜め・溜めていない時は 0。
+ */
+export const gunTechGlow = (c: GunTechCharge | null, now: number): { level: number; ready: boolean } => {
+  if (!c || c.dead) return { level: 0, ready: false };
+  const el = now - c.pressAt;
+  if (el <= WT_GLOW_DELAY_MS) return { level: 0, ready: false };
+  if (el < WT_CHARGE_MS) {
+    const u = (el - WT_GLOW_DELAY_MS) / (WT_CHARGE_MS - WT_GLOW_DELAY_MS);
+    return { level: u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u), ready: false };
+  }
+  return { level: 1 + 0.15 * (0.5 + 0.5 * Math.sin((el - WT_CHARGE_MS) / 90)), ready: true };
+};
+
+// ── 各技の数値 ────────────────────────────────────────────────────────────
+
+/** ヘッドショットの段階(0=まだ・1〜3)。heldMs=押してからの長さ。 */
+export const headshotStage = (heldMs: number): number => {
+  let s = 0;
+  for (let i = 0; i < WT_HEADSHOT_STAGE_MS.length; i++) if (heldMs >= WT_HEADSHOT_STAGE_MS[i]) s = i + 1;
+  return s;
+};
+/** 段階の倍率(段階0は1)。 */
+export const headshotMult = (stage: number): number =>
+  stage <= 0 ? 1 : WT_HEADSHOT_STAGE_MULT[Math.min(WT_HEADSHOT_STAGE_MULT.length, stage) - 1];
+/** 段階のメーター(絵だけ): いまの段階と、次の段階までの進み(0..1・最終段は1)。 */
+export const headshotMeter = (heldMs: number): { stage: number; frac: number } => {
+  const s = headshotStage(heldMs);
+  if (s >= WT_HEADSHOT_STAGE_MS.length) return { stage: s, frac: 1 };
+  const from = s === 0 ? 0 : WT_HEADSHOT_STAGE_MS[s - 1];
+  const to = WT_HEADSHOT_STAGE_MS[s];
+  return { stage: s, frac: Math.max(0, Math.min(1, (heldMs - from) / (to - from))) };
+};
+
+/** 全弾発射: n 発の扇の角度(ラジアン・中心からのずれ)。端から端へ順に掃く。1発なら中心。 */
+export const burstFanOffsets = (n: number): number[] => {
+  if (!(n > 0)) return [];
+  if (n === 1) return [0];
+  const h = (WT_BURST_HALF_ANGLE_DEG * Math.PI) / 180;
+  return Array.from({ length: n }, (_, i) => -h + (2 * h * i) / (n - 1));
+};
+
+/** 向き (x,y) を rad 回す。 */
+export const rotateDir = (d: { x: number; y: number }, rad: number): { x: number; y: number } => {
+  const c = Math.cos(rad), s = Math.sin(rad);
+  return { x: d.x * c - d.y * s, y: d.x * s + d.y * c };
+};
+
+/** 高速スキャンの間の拍の間隔(ms)。 */
+export const fastScanBeatMs = (normalBeatMs: number): number => normalBeatMs / WT_FAST_SCAN_RATE;
+/**
+ * 拍の番号。高速スキャンの間(at〜until・gameTime)は、始めた時刻から速い間隔で数えた別の番号(通常の番号と重ならない大きい数)。
+ * 終わった後は通常の番号へ戻る。
+ */
+export const scanBeatWithBoost = (
+  gameTime: number, normalBeatMs: number, boost: { at: number; until: number; seq: number } | null,
+): number => {
+  const g = Math.max(0, gameTime);
+  if (boost && g >= boost.at && g < boost.until) return 1e9 + boost.seq * 1e5 + Math.floor((g - boost.at) / fastScanBeatMs(normalBeatMs));
+  return Math.floor(g / normalBeatMs);
+};
+
+/** 拍の中の位置(0..1)と、いまの拍の長さ(ms)。高速スキャンの間は始めた時刻から速い間隔で数える(HUD の目盛り・足元の拍の絵が読む)。 */
+export const scanBeatPhaseWithBoost = (
+  gameTime: number, normalBeatMs: number, boost: { at: number; until: number } | null,
+): { phase: number; beatMs: number } => {
+  const g = Math.max(0, gameTime);
+  if (boost && g >= boost.at && g < boost.until) {
+    const ms = fastScanBeatMs(normalBeatMs);
+    return { phase: ((g - boost.at) % ms) / ms, beatMs: ms };
+  }
+  return { phase: (g % normalBeatMs) / normalBeatMs, beatMs: normalBeatMs };
+};
+
+/**
+ * 衝撃弾・地面撃ち・呪い殺す の当たりの扱い(§5 #3)。
+ *  - 雑魚: 技を止める(取り消さない技=COUNTER_UNINTERRUPTIBLE_PHASES は呼び手が守る)。lift=浮かせる(被弾反撃と同じ強制の浮き)。押し返しはそのまま。
+ *  - 強個体・ボス: 技は止めない・浮かせない(技を出していなくても浮かない=設計チャット裁定)。体勢値を1発5%。押し返しは区分の耐性に任せる。
+ */
+export interface GunTechBlastPlan {
+  interrupt: boolean;
+  lift: 'force' | 'none';
+  posturePct: number;
+}
+export const gunTechBlastPlan = (cls: 'mob' | 'strong' | 'boss', wantLift: boolean): GunTechBlastPlan =>
+  cls === 'mob'
+    ? { interrupt: true, lift: wantLift ? 'force' : 'none', posturePct: 0 }
+    : { interrupt: false, lift: 'none', posturePct: WT_BLAST_POSTURE_PCT };
+
+// ── 溜めの構え(絵だけ・§1「0.15秒で溜めの光と構え」) ─────────────────────
+
+const easeInOutT = (x: number): number => (x < 0.5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x));
+/**
+ * 溜めの構えの深さ(0..1)。抉り打ちの brawlerGougeChargeSink と同じ式: 押してから 0.15 秒を超えたら加減速つきで構えに入り、
+ * 溜めが消えた・離した時は、その時の深さから加減速つきで戻す(end=消えた時刻と深さ)。now=実時間。
+ */
+export const gunTechStanceDepth = (c: GunTechCharge | null, end: { at: number; sink: number } | null, now: number): number => {
+  if (c && !c.dead) {
+    const el = now - c.pressAt - WT_GLOW_DELAY_MS;
+    return el <= 0 ? 0 : easeInOutT(Math.min(1, el / BRAWLER_GOUGE_STANCE_EASE_MS));
+  }
+  if (end && end.sink > 0) {
+    const q = (now - end.at) / BRAWLER_GOUGE_STANCE_EASE_MS;
+    if (q >= 0 && q < 1) return end.sink * (1 - easeInOutT(q));
+  }
+  return 0;
+};

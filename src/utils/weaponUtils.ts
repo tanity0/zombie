@@ -1140,7 +1140,7 @@ const nearestEnemyDistance = (player: Player, enemies: Enemy[]): number => {
 
 // Aim helper: point at the chosen target, falling back to the last movement
 // direction (then straight up) when the field is empty.
-const aimDirection = (player: Player, enemies: Enemy[]): { x: number; y: number } => {
+export const aimDirection = (player: Player, enemies: Enemy[]): { x: number; y: number } => {
   const closest = pickTarget(player, enemies);
   if (closest) {
     const pcx = player.x + player.width / 2;

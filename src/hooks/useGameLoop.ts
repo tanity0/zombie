@@ -141,6 +141,7 @@ import {
   retaliationReadyTarget, // レッドカウンターのチュートリアル: 矢印が出ている時だけ出す(矢印の描画と同じ1本)
   isEnemyInCritState, type DamagePostureSpec, // ★体勢の削り(research/dps-sim/POSTURE_SPEC.md)
 } from '../store/gameStore';
+import { tickGunTech, isGunTechHoldingFire, gunTechImpactAt } from '../utils/gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
 import { attackChip, reflectChip, gunShotChip, type PostureChip } from '../utils/postureChip'; // ★体勢の削りの台帳(research/dps-sim/POSTURE_SPEC.md)
 import { gunShotPostureChip, GHOST_GUN_WEAPON_KEY, ghostFiredGunKey } from '../utils/weaponUtils';
 import { shieldBlocksArea, shieldBlocksLine, splitBeamAtShield, beamStripsHit } from '../world/shieldBlock'; // research/SHIELD_BLOCK.md
@@ -12208,7 +12209,13 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         // UNIQUE_WEAPONS.md §16-3b(手動専用銃の掟): シグナルランチャーはPHILLと同じ「自動で撃たない銃」
         // (category='glauncher'なのでcategory!=='phill'だけでは除外できない=isManualOnlyGunKeyで除外)。
         const isManualOnlyGun = isManualOnlyGunKey(activeGun?.key);
-        if (activeGun && !meleeOnlyActive && !gunUnequipped && !skaterLocked && !attackLocked && !seekerLocked && !pvpLocked && !grabbedLocked && !hurtGunLocked && activeGun.category !== 'phill' && !isNonProjectileGun && !isManualOnlyGun) {
+        // ★武器の技(research/WEAPON_TECHNIQUES.md §1): 溜めの時計・全弾発射の撃ち出し。溜め中(光が出ている間)はオート射撃を止める。
+        {
+          const gtSwipe = useGameStore.getState().swipeDirection;
+          tickGunTech(gameTime, inputState.up || inputState.down || inputState.left || inputState.right || gtSwipe !== null);
+        }
+        const gunTechHolding = isGunTechHoldingFire();
+        if (activeGun && !gunTechHolding && !meleeOnlyActive && !gunUnequipped && !skaterLocked && !attackLocked && !seekerLocked && !pvpLocked && !grabbedLocked && !hurtGunLocked && activeGun.category !== 'phill' && !isNonProjectileGun && !isManualOnlyGun) {
           const newProjectiles = fireWeapon(activeGun, postReloadPlayer, enemies);
           if (newProjectiles.length > 0) {
             // 銃種別の発射音。★写像は weaponUtils の gunFireSfxKey が唯一の出どころ
@@ -17048,7 +17055,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                 || (isSeekerActive(elPlayer, gameTime) && skillLevel(elPlayer, 'seeker') < 3)
                 || isPvpIncapacitated(elPlayer.pvpPosture, gameTime)
                 || isHurtGunLocked(elPlayer, Date.now()) // ★被弾の復帰ディレイ(v0.25.4377・オート射撃と同じ扱い)
-                || (SKATER_LOCK_ENABLED && elPlayer.skaterRiding);
+                || (SKATER_LOCK_ENABLED && elPlayer.skaterRiding)
+                || (elGun.eyeLaserPhase === undefined && isGunTechHoldingFire()); // ★武器の技の溜め中は溜めを始めない(照射の途中は止めない)
               if (!elLocked && !isReloading(elPlayer, elGun.id)) {
                 const elPcx = elPlayer.x + elPlayer.width / 2;
                 const elPcy = elPlayer.y + elPlayer.height / 2;
@@ -17243,7 +17251,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               || isPvpIncapacitated(flPlayer.pvpPosture, gameTime)
               || isHurtGunLocked(flPlayer, Date.now()) // ★被弾の復帰ディレイ(v0.25.4377・オート射撃と同じ扱い)
               || (SKATER_LOCK_ENABLED && flPlayer.skaterRiding)
-              || isReloading(flPlayer, flGun.id) || (flGun.magazine ?? 0) <= 0;
+              || isReloading(flPlayer, flGun.id) || (flGun.magazine ?? 0) <= 0
+              || isGunTechHoldingFire(); // ★武器の技の溜め中はオート射撃を止める
             if (!flLocked) {
               const flPcx = flPlayer.x + flPlayer.width / 2;
               const flPcy = flPlayer.y + flPlayer.height / 2;
@@ -17596,6 +17605,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         }
         const projectilesRemovedThisFrame = new Set<string>();
         const grenadeExplodedThisFrame = new Set<string>();
+        const gunTechBlastDone = new Set<string>(); // ★武器の技「衝撃弾」: 1発で1回だけ
         // 背中の火破裂は「敵1体につき1フレーム1本」+「直近 FIRE_JET_DEDUP_MS は1本」に間引く。ショットガン等の
         // 複数弾(=見た目は単発)は近距離だと同一フレーム、遠距離だと数フレームに分かれて命中するので両方で抑える。
         const fireJetEnemiesThisFrame = new Set<string>();
@@ -17628,6 +17638,17 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // 宙の偶像(大ジャンプ)に当たった手応えの絵(火・血・火花・クリの輪)だけ体の高さへ。判定・爆心(hitPt)は床のまま
           // (品質/クリエイティブ監査#13・当てた敵が分かっているここでだけ持ち上げる=他の敵の絵は動かない)。
           const fxLiftY = idolAirLiftOf(enemyForFx, newGameTime);
+          // ★武器の技「衝撃弾」(research/WEAPON_TECHNIQUES.md §2・§5 #3・設計チャット裁定): 技の弾は運ぶだけ=直撃のダメージ・元の爆発(グレネードガンⅡ)は無し。
+          // 着弾した所で範囲の当たりを1回だけ(雑魚は止めて浮かせる・強個体/ボスは体勢5%)。爆発の絵は既存の爆発を流用(gunTechImpactAt)。
+          if (projectile?.techBlast) {
+            if (enemyForFx && !gunTechBlastDone.has(projectileId)) {
+              gunTechBlastDone.add(projectileId);
+              gunTechImpactAt(hitPt.x, hitPt.y, projectile.techBlast);
+            }
+            removeProjectile(projectileId);
+            projectilesRemovedThisFrame.add(projectileId);
+            return;
+          }
 
           // Apply the crit multiplier at hit time: bosses take 5× on a crit,
           // normal enemies 1.5×. `damage` is the projectile's base damage.
@@ -17832,6 +17853,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           };
           const gunPostureSpec: DamagePostureSpec | undefined = projectile?.reflected
             ? { chip: reflectChip(projectile.postureKey ?? projectile.srcMoveKey, (projectile.reflectGuardMult ?? 1) * (projectile.postureMult ?? 1)) }
+            : projectile?.techPostureKey ? { chip: wsPostureChip(attackChip(projectile.techPostureKey)) } // ★武器の技(画竜点睛)
             : isPiledriverHit ? { chip: wsPostureChip(gunShotPostureChip(PILEDRIVER_WEAPON_KEY, hitCrit, gunCritState)) }
             : directPlayerGun ? { chip: wsPostureChip(gunShotPostureChip(projectile?.weaponKey, hitCrit, gunCritState)) }
             : ghostGunShot ? { chip: gunShotPostureChip(ghostGunKey, hitCrit, ghostGunCritState) }

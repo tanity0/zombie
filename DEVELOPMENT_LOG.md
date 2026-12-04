@@ -1,5 +1,13 @@
 # Development Log
 
+## v0.25.6109 — 武器の技 第1便(共通の溜め・CD・HUD枠+9技)【2026-12-04 23:27 JST】
+- research/WEAPON_TECHNIQUES.md の第1便。opusサブ実装。新規: data/weaponTechniques.ts(17技の台帳・第1便9つ implemented)/ utils/weaponTechniques.ts / utils/gunTechRun.ts / components/GunTechReadyFrame.tsx(+test)。store・useGameLoop・pixiScene・newGunsFx・ScanBeatMeter・VirtualJoystick・pcPress・postureChip(技3行)ほか。
+- 裁定の反映: 強個体・ボスは浮かせず体勢値5%/衝撃弾は運ぶだけ+着弾の範囲1回/散弾は全粒/呪い殺すは素ダメ/溜めの沈み(抉り打ちと同式)/高速スキャン中はHUD拍と足元の弧も速拍。
+- 検証: typecheck・lint 0エラー、関係テスト113件緑。画で確認(溜め中メーター+黄枠・地面撃ち・溜め斬り)。構えの沈みは未撮影。
+- クリエイティブ監査(opus)1巡: 指摘12+補足2。見せ方の範囲は次版で直す。社長判断へ戻す3件=溜め斬りの踏み込み/待ち10秒の戻りゲージ/呪い殺すを順にずらして爆ぜる。
+- 自己点検: 熟練度10の技のみ=初心者ゾーン・緩の場面に新しい負荷を足していない。
+- 状態変化: 武器の技 → 第1便着地(残り: 監査の直し・第2便8技)
+
 ## v0.25.6108 — 設計書: 弱点の本編採用(research/GUN_WEAKNESS.md §6)【2026-12-04 22:39 JST】
 - 社長「弱点じゃないときの、血の量と飛距離を5割に削減 文字の白を少しグレー寄りに この状態で実装」。実装は技の1回目の後(触るファイルが重なるため)。文書のみ。
 

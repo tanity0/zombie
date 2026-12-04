@@ -129,6 +129,9 @@ import {
 import { kenkiLevelLook } from '../utils/kenkiLevel'; // 孫悟空のレベルの色(research/BRAWLER.md §36-1)
 import * as BRW from '../utils/brawler'; // 格闘の絵(状態から描くだけ・判定は持たない)
 import { brawlerShakeAmpMul } from '../utils/brawlerFinishStop'; // 格闘の決め技の震えの幅(research/HITSTOP.md §7)
+import * as WTU from '../utils/weaponTechniques'; // 武器の技の溜めの光・段階メーター(状態から描くだけ)
+import { getGunTechView, gunTechStanceSink } from '../utils/gunTechRun';
+import { WT_GLOW_DELAY_MS } from '../data/weaponTechniques';
 import * as BRGO from '../utils/brawlerGouge'; // 抉り打ちの溜めの光(状態から描くだけ・research/BRAWLER.md §37)
 import { BRAWLER_WEAK_GUARD_ALPHA } from '../utils/brawlerGuard'; // 弱い構え(払えずに出た構え)の光の薄さ
 import { brawlerHeldNow, brawlerJuggleHeightRel, brawlerAirSignal, brawlerAirborne, brawlerLiftVisBasePx } from '../utils/brawlerCombo';
@@ -29783,7 +29786,8 @@ export class PixiScene {
     // カウンター成立の演出(markMeleeSwingFx)が meleeSwingAt を書いても、ここで素振りの絵を止める。
     // ★ナイフの連撃の自分の振りの止め(ヒットストップの本体・utils/knifeCombo knifeSwingDrawSince): 当たった所で振りの時計を止める。
     // 体の姿勢・踏み込み・手のナイフ・手元の弧はすべてこの sinceSwing で進む=同じ時計で止まる。描画だけ(判定・移動・段の間隔・窓・隙は store のまま)。
-    const sinceSwingRaw = isBrawlerMode(p) ? Infinity : now - (p.meleeSwingAt || 0);
+    // ★武器の技と同じ離しで出たカウンターの振りは、振りの絵(姿勢・踏み込み・手の武器・弧)を描かない(research/WEAPON_TECHNIQUES.md §5 #5 訂正)。
+    const sinceSwingRaw = isBrawlerMode(p) || (p.meleeSwingHiddenAt !== undefined && p.meleeSwingHiddenAt === p.meleeSwingAt) ? Infinity : now - (p.meleeSwingAt || 0);
     const knifeHsAt = p.knifeHitstopAt ?? 0;
     // ★止める所は store が「刃先が当たった敵の体の中心に一番近づく時刻」で決めて渡す(utils/meleeHitstopTiming)=ここでは下限を足さない。
     // 鞭も同じ形(whipHitstopAt/Ms=体の姿勢と縄の絵を同じ時刻で止める)。
@@ -29961,6 +29965,14 @@ export class PixiScene {
       // 大踏み潰しの溜めの震え(体の位置だけ・影は体に重ねて描くので一緒に震える)。
       if (brPose.shakeX) actOffX += brPose.shakeX * dsc;
       if (brPose.shakeY) actOffY += brPose.shakeY * dsc;
+    }
+    // ★武器の技の溜めの構え(research/WEAPON_TECHNIQUES.md §1・抉り打ちと同じ沈み=深さ・加減速は brawlerGougeChargeSink と同じ式・位置だけ・伸縮しない)。
+    if (PLAYER_MOTION_FX && !pvpStunned && !brPose) {
+      const gk = gunTechStanceSink(Date.now());
+      if (gk > 0.001) {
+        actOffY += BRW.BRAWLER_GOUGE_STANCE_SINK_PX * gk * dsc;
+        actOffX += -2 * gk * dsc * ((p.lastDirection?.x ?? 1) < 0 ? -1 : 1);
+      }
     }
     // ★空中の敵を近接で殴った時、プレイヤーの絵も宙へ浮かせて敵の高さを追う(社長指示2026-11-10・research/BRAWLER.md §18・クリエイティブ監査反映)。
     // 絵の位置だけ上へずらす=足元(fb.footY=地面の値)・判定・移動・カメラは動かさない。地平線フェード・帯の外の減光・遠近スケール・可視域・移動可能帯は足元のまま。
@@ -30457,6 +30469,7 @@ export class PixiScene {
     }
     this.syncIaiAfterimage(view.container, view.sprite, p, now);
     this.drawBrawlerFx(p, fb.footX, fb.footY, dsc, view.sprite, now); // proj-lift: Z8(確かめた: 体に重ねる光 brawlerAura と技の影 brawlerStand は体の位置から置く=体の割り戻しに乗る/砂埃は地面の演出・ゲートは高さを読むだけ)
+    this.drawGunTechCharge(p, dsc, view.sprite); // ★武器の技の溜めの光(research/WEAPON_TECHNIQUES.md §1・抉り打ちと同じ文法・絵だけ)
     // シーカー発動中は半透明(通常敵から狙われない演出)。被弾無敵の点滅より優先。
     const seekerActive = p.seekerUntil > gameTime;
     // 死亡時: 立ち絵を1秒でフェードアウト(現状の死亡演出はそのまま)。health>0 で基準時刻をリセット。
@@ -54445,6 +54458,68 @@ export class PixiScene {
       m.visible = true;
     }
   }
+  /**
+   * ★武器の技の溜めの光(research/WEAPON_TECHNIQUES.md §1・絵だけ)。押してから 0.15 秒を超えたら銃の手元に光が集まり始める
+   * (抉り打ちと同じ文法: 周りから粒が加速しながら吸い込まれ、芯が育つ。溜まった後は脈打つ)。加算のスプライト=投影影は落とさない。
+   * まだ出ない技・出せない押下は溜めが無い=何も出さない。
+   */
+  private gunTechCore: Sprite | null = null;
+  private gunTechHalo: Sprite | null = null;
+  private gunTechMotes: Sprite[] = [];
+  private hideGunTechCharge(): void {
+    if (this.gunTechCore) this.gunTechCore.visible = false;
+    if (this.gunTechHalo) this.gunTechHalo.visible = false;
+    for (const m of this.gunTechMotes) m.visible = false;
+  }
+  private drawGunTechCharge(p: Player, dsc: number, body: Sprite): void {
+    const c = getGunTechView().charge;
+    const now = Date.now();
+    const gl = WTU.gunTechGlow(c, now);
+    if (!c || gl.level <= 0.001) { this.hideGunTechCharge(); return; }
+    if (!this.gunTechCore) { const sp = new Sprite(getSoftGlowTexture()); sp.anchor.set(0.5, 0.5); sp.blendMode = 'add'; this.gunTechCore = sp; }
+    if (!this.gunTechHalo) { const sp = new Sprite(getSoftGlowTexture()); sp.anchor.set(0.5, 0.5); sp.blendMode = 'add'; this.gunTechHalo = sp; }
+    while (this.gunTechMotes.length < BRGO.BRAWLER_GOUGE_MOTES) { const sp = new Sprite(getCircleTexture()); sp.anchor.set(0.5, 0.5); sp.blendMode = 'add'; this.gunTechMotes.push(sp); }
+    const core = this.gunTechCore, halo = this.gunTechHalo;
+    const parent = body.parent;
+    for (const sp of [halo, ...this.gunTechMotes, core]) {
+      if (parent && sp.parent !== parent) parent.addChild(sp);
+      this.projTag(sp, 'brawlerAura');
+    }
+    // 手元=体の中心の高さの少し上・向いている方へ少し前(体の倍率で世界へ)。
+    const face = (p.lastDirection?.x ?? 1) < 0 ? -1 : 1;
+    const fx = body.position.x + face * 14 * dsc;
+    const fy = body.position.y - Math.abs(body.height) * 0.55;
+    const texH = Math.max(1, core.texture.height);
+    const lv = gl.level;
+    // ヘッドショットは青(段階メーターと同じ色)・ほかは銃火の色。
+    const blue = c.tech === 'headshot';
+    const glowHex = blue ? 0x7cc4ff : 0xffcf7a;
+    const coreHex = blue ? 0xdff1ff : 0xfff3d6;
+    const haloPx = (gl.ready ? 34 * lv : 84 - 50 * lv) * dsc;
+    const corePx = (gl.ready ? 22 * lv : 5 + 17 * lv) * dsc;
+    halo.scale.set(haloPx / texH);
+    halo.alpha = Math.min(0.6, gl.ready ? 0.4 * lv : 0.12 + 0.28 * lv);
+    halo.tint = glowHex;
+    halo.position.set(fx, fy);
+    halo.visible = true;
+    core.scale.set(corePx / texH);
+    core.alpha = Math.min(1, gl.ready ? 0.9 : 0.25 + 0.65 * lv);
+    core.tint = coreHex;
+    core.position.set(fx, fy);
+    core.visible = true;
+    const el = now - c.pressAt - WT_GLOW_DELAY_MS;
+    const circTexH = Math.max(1, this.gunTechMotes[0].texture.height);
+    for (let i = 0; i < this.gunTechMotes.length; i++) {
+      const m = this.gunTechMotes[i];
+      const mo = BRGO.brawlerGougeMote(i, el, gl.ready);
+      if (!mo) { m.visible = false; continue; }
+      m.position.set(fx + mo.dx * dsc * face, fy + mo.dy * dsc);
+      m.scale.set((mo.size * dsc) / circTexH);
+      m.alpha = mo.alpha;
+      m.tint = glowHex;
+      m.visible = true;
+    }
+  }
   /** research/BRAWLER_PHANTOM.md §8: 格闘の幻影の動きの影と体の光(構え=1秒かけて絞る・秘奥義=脈打つ)。 */
   private drawPhantomBrawlerFx(e: Enemy, s: BRW.BrawlerState, gt: number, now: number, dsc: number, body: Sprite): void {
     this.drawBrawlerStand({ x: e.x, y: e.y, width: e.width, height: e.height, lastDirection: { x: s.dirX, y: s.dirY } }, s, gt, dsc, body, 'phantom');
@@ -55603,6 +55678,27 @@ export class PixiScene {
         g.rect(x, top, w, h).fill({ color: 0x000000, alpha: BAR_BG_ALPHA });
         g.rect(x, top, w * progress, h).fill({ color: STATUS_YELLOW });
         if (pf) projKeepFrom(g, projCmdCount(g) - 2); // 読ませる物の矩形(置く点だけ投影した=申告)
+      }
+    }
+    // ★武器の技「ヘッドショット」の段階メーター(research/WEAPON_TECHNIQUES.md §2・青・装填の線と同じ形・同じ所)。3つに区切り、溜まった段は塗り切る。
+    {
+      const htc = getGunTechView().charge;
+      if (htc && htc.tech === 'headshot' && !htc.dead && now - htc.pressAt > WT_GLOW_DELAY_MS) {
+        const m = WTU.headshotMeter(now - htc.pressAt);
+        const w = 30, h = 5, gap = 2, seg = (w - gap * 2) / 3;
+        const fb = playerFootBox(player);
+        const rq = pf ? projectInto(pf, fb.footX, fb.footY, this.projScratch2) : null;
+        const x = rq ? rq.x + (cx - fb.footX) * rq.s - w / 2 : cx - w / 2;
+        const d = this.depthScale(fb.footY);
+        const top = (rq ? rq.y - fb.boxH * rq.s - 10 : fb.footY - fb.boxH * d - 10) - 7;
+        const n0 = projCmdCount(g);
+        for (let i = 0; i < 3; i++) {
+          const sx = x + i * (seg + gap);
+          g.rect(sx, top, seg, h).fill({ color: 0x000000, alpha: BAR_BG_ALPHA });
+          const f = i < m.stage ? 1 : i === m.stage ? m.frac : 0;
+          if (f > 0) g.rect(sx, top, seg * f, h).fill({ color: i < m.stage ? 0x60a5fa : 0x93c5fd, alpha: i < m.stage ? 1 : 0.8 });
+        }
+        if (pf) projKeepFrom(g, n0);
       }
     }
   }

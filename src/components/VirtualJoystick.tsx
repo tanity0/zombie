@@ -20,6 +20,7 @@ import { isRetaliationWindowOpen } from '../utils/hitRetaliation'; // ★被弾�
 import { detectFlickFromSamples } from '../utils/brawler'; // フリック判定(格闘と共有)
 import { detectStickReversalFromSamples, STEP_REVERSAL_LEG_MAX_MS } from '../utils/brawlerStepInput'; // ★格闘のステップ(research/BRAWLER.md §12-3b)
 import { skaterPressResult, shouldMountSkaterTouch } from '../utils/brawlerSkaterMount'; // ★スケボー=2回目を押したまま動かすと乗る(全員)
+import { gunTechPressDown, gunTechReleaseHandled, gunTechClear } from '../utils/gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
 
 // Floating thumb-stick. The user can place a finger anywhere inside the
 // activation zone (the left half of the screen, below the HUD), and the
@@ -203,6 +204,10 @@ const VirtualJoystick: React.FC = () => {
         else if (flick) { flickFiredRef.current = true; useGameStore.getState().brawlerTech(flick.x, flick.y); }
         // ★抉り打ち(research/BRAWLER.md §37): 0.5秒溜めた指離しは抉り打ち(溜めの途中で被弾した押下は何も出さない)。それ以外は今までどおり通常攻撃。
         else if (useGameStore.getState().brawlerGougeRelease() === 'normal') beginMeleeSwing();
+      } else if (gunTechReleaseHandled()) {
+        // ★武器の技(research/WEAPON_TECHNIQUES.md §1・§1b): 動かず0.5秒押して離した=構えている銃の技が出た(または溜めが消えて何も出さない)。
+        // この指離しでは PHILL・シグナル・レールガン・錬金砲・ホーミング・一閃・ワイヤー・近接の振りを出さない。
+        // カウンターの窓が開いていた時だけ、振りを見た目なしで出す(カウンターの効果は全部乗る=§5 #5 訂正)。
       } else {
         // PHILL銃(研究所): 立ち止まってタップ(=移動せず指を離す)で狙いサークル方向へ1発。
         // 移動中(ドラッグ)に離した時は store 側の isMoving ガードで発砲しない。撃てたら発砲SE。
@@ -260,6 +265,7 @@ const VirtualJoystick: React.FC = () => {
     flickSamplesRef.current = [];
     // ★抉り打ち: 離した(撃たずに離した・別の入力に食われた離しも)=溜めを消す(出した時は上で消えている=何もしない)。
     if (pointerId !== null) useGameStore.getState().brawlerGougeClear();
+    if (pointerId !== null) gunTechClear(); // ★武器の技: 離した=溜めを消す(出した時はもう消えている)
     if (pointerId !== null && zoneRef.current?.hasPointerCapture(pointerId)) {
       zoneRef.current.releasePointerCapture(pointerId);
     }
@@ -300,6 +306,7 @@ const VirtualJoystick: React.FC = () => {
     flickSamplesRef.current = [{ x: e.clientX, y: e.clientY, t: nowT }];
     // ★抉り打ち(research/BRAWLER.md §37): 指を置いた瞬間に溜めを始める(格闘で、溜められる体の時だけ・store が判断)。押した時の攻撃は今までどおり何も出さない。
     if (isBrawlerMode(useGameStore.getState().player)) useGameStore.getState().brawlerGougePress();
+    else gunTechPressDown(null); // ★武器の技(research/WEAPON_TECHNIQUES.md §1): 構えている銃の技の溜めを始める(出せる時だけ・store を読んで判断)
     setOrigin(o);
     applyDelta({ x: 0, y: 0 });
     zoneRef.current?.setPointerCapture(e.pointerId);

@@ -6,6 +6,8 @@
 // 色: スキャン=彩度を落とした青白い燐光+白い芯 / 衛星弾=ランタンの炎の濁った琥珀 / 塊=紫の渦(支給の絵)と、周りの焦げ・火の粉・土埃も紫寄り
 // (絵の読み込み前の Graphics の塊だけは冷えかけの鉱滓の色のまま)。
 // 会心(#fbbf24)・レベルアップ(#fde68a)・弾薬回収(#67e8f9)・危険の赤/紫とは別の色にしてある。
+import { scanBeatPhaseWithBoost } from '../utils/weaponTechniques'; // ★高速スキャンの拍
+import { gunTechScanBoost } from '../utils/gunTechRun';
 import { projectInto, makeProjPoint, type ProjFrame, type ProjPoint } from '../utils/perspectiveProjection'; // 投影の段階3(?proj=1 の時だけ)
 import { projFxScale, projBulletScale, projFlatInto, makeProjFlatOut } from '../utils/projFx';
 import { projLine, projPoly, projSeg, projSimFrom, projAffineFrom } from './projDraw';
@@ -16,7 +18,7 @@ import { getNewGunsView, type NewGunsEvent } from '../utils/newGunsTick';
 import { BLOB_RADIUS_PX, BLOB_LIFE_MS, BLOB_FADE_MS, blobVisualScale, blobSpeedAt, BLOB_SPEED_PX_PER_SEC, BLOB_SHEET_FRAMES, blobSheetFrame, type BlobShot } from '../utils/blobShot';
 import { SAT_BULLET_RADIUS_PX, SAT_ORBIT_RADIUS_PX, SAT_SPAWN_EASE_MS, SATELLITE_WEAPON_KEY, satelliteOrbitPoint, type SatelliteOrbit } from '../utils/satelliteOrbit';
 import {
-  SCAN_FAN_HALF_ANGLE_RAD, SCAN_FAN_LENGTH_PX, SCAN_SWEEP_MS, scanFanSweepFrac, scanFanGroundAngle, scanFanScreenPoint, scanBeatPhase, SCAN_BEAT_MS, SCAN_WEAPON_KEY, SCAN_FAN_GROUND_Y_SCALE, isScanMarked, scanStackRemainFrac, scanStacksAt, SCAN_STACK_MAX,
+  SCAN_FAN_HALF_ANGLE_RAD, SCAN_FAN_LENGTH_PX, SCAN_SWEEP_MS, scanFanSweepFrac, scanFanGroundAngle, scanFanScreenPoint, SCAN_BEAT_MS, SCAN_WEAPON_KEY, SCAN_FAN_GROUND_Y_SCALE, isScanMarked, scanStackRemainFrac, scanStacksAt, SCAN_STACK_MAX,
   type ScanFan,
 } from '../utils/scanSensor';
 import { enemyFootBox, enemyHeadY, enemyHitStrip } from './renderSpec';
@@ -683,8 +685,10 @@ export class NewGunsFx {
     const k = this.footBeatK;
     const fx = player.x + player.width / 2, fy = player.y + player.height - 1;
     const rx = Math.max(16, player.width * 0.75), ry = rx * SCAN_FAN_GROUND_Y_SCALE;
-    const phase = scanBeatPhase(gameTime);
-    const since = phase * SCAN_BEAT_MS; // 直前の拍からの ms
+    // ★武器の技「高速スキャン」の間は速い拍に合わせる(research/WEAPON_TECHNIQUES.md §2)。
+    const bp = scanBeatPhaseWithBoost(gameTime, SCAN_BEAT_MS, gunTechScanBoost());
+    const phase = bp.phase;
+    const since = phase * bp.beatMs; // 直前の拍からの ms
     // 印の輪(閉じた燐光の輪)と見分けるため、閉じない: 足の前だけの短い弧(全周の約1/3)で、白寄りの色。
     const HALF = Math.PI / 3; // 前後 60° = 全周の1/3
     const arcPts = (span: number, sx: number, sy: number): number[] => {

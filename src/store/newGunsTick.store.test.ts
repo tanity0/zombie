@@ -121,20 +121,22 @@ describe('§7-2 衛星弾', () => {
     tick(16, { move: false, touch: false }); // 離した
     expect(satCount()).toBe(3);
   });
-  it('PC・コントローラー: 移動キーを離しても放たず、主ボタンを押した瞬間に放つ(動きながらでも・押しっぱなしで2度は放たない)', () => {
+  it('PC・コントローラー: 移動キーを離しても放たず、主ボタンを短く押して離した瞬間に放つ(動きながらでも・押しただけでは放たない)', () => {
+    // ★武器の技(research/WEAPON_TECHNIQUES.md §5 #6・社長裁定2026-12-04): 押した瞬間 → 離した瞬間に変えた(0.5秒押す「呪い殺す」を出せるように)。
     setupWith(SATELLITE_WEAPON_KEY);
     tick(SAT_ADD_MS * 3 + 20, { move: true, touch: false });
     tick(1000, { move: false, touch: false }); // キーを離して止まる
     expect(satCount()).toBe(0);
     tick(SAT_ADD_MS * 2 + 20, { move: true, touch: false });
     expect(getNewGunsView().orbit?.slots.length).toBe(5);
-    tick(16, { move: true, touch: false, click: true }); // 歩きながらクリック
+    tick(16, { move: true, touch: false, click: true }); // 歩きながら押す
+    expect(satCount()).toBe(0); // 押しただけでは放たない
+    tick(16, { move: true, touch: false, click: false }); // 離す
     expect(satCount()).toBe(5);
-    tick(SAT_ADD_MS * 2 + 20, { move: true, touch: false, click: true }); // 押しっぱなしで溜め直し
+    tick(SAT_ADD_MS * 2 + 20, { move: true, touch: false }); // 溜め直し
+    tick(16, { move: true, touch: false, click: true });
     expect(satCount()).toBe(5);
     tick(16, { move: true, touch: false, click: false });
-    expect(satCount()).toBe(5); // 離しでは放たない
-    tick(16, { move: true, touch: false, click: true });
     expect(satCount()).toBe(7);
   });
 });
@@ -281,5 +283,38 @@ describe('品質監査#4: 塊弾で倒した敵は、弾で倒した時と同じ
     advance(1200);
     expect(useGameStore.getState().enemies.find(e => e.id === 'weak' && e.health > 0)).toBeUndefined();
     expect(useGameStore.getState().pickups.some(p => p.id.startsWith('pickup-xp'))).toBe(true);
+  });
+});
+
+describe('武器の技(research/WEAPON_TECHNIQUES.md §2・§5 #6): 呪い殺す・高速スキャン', () => {
+  it('呪い殺す: 動かず0.5秒押して離す=回っている弾が全部その場で爆ぜる(放たない・近くの敵に当たる)', async () => {
+    const { gunTechPressDown, gunTechReleaseHandled, resetGunTechRun } = await import('../utils/gunTechRun');
+    resetGunTechRun();
+    setupWith(SATELLITE_WEAPON_KEY);
+    useGameStore.setState(st => ({ player: { ...st.player, weaponTechniques: { [SATELLITE_WEAPON_KEY]: 'curse-kill' }, gunTechReadyAt: {} } }));
+    let g = gt;
+    const step = (ms: number, move: boolean, touch: boolean) => {
+      for (let t = 0; t < ms; t += 16) {
+        g += 16; now += 16;
+        useGameStore.setState({ gameTime: g });
+        tickNewGuns({ gameTime: g, dtSec: 0.016, moveInput: move, touchHeld: touch });
+      }
+    };
+    step(SAT_ADD_MS * 3 + 20, true, true);
+    expect(getNewGunsView().orbit?.slots.length).toBe(3);
+    useGameStore.setState({ enemies: [zombieAt(64, 0, 'near')], swipeDirection: null });
+    const hp0 = useGameStore.getState().enemies[0].health;
+    const realNow = Date.now;
+    let clock = realNow();
+    Date.now = () => clock;
+    try {
+      gunTechPressDown(null);
+      clock += 600;
+      expect(gunTechReleaseHandled()).toBe(true);
+    } finally { Date.now = realNow; }
+    step(32, false, false); // 指を離した step(放たずに爆ぜる)
+    expect(useGameStore.getState().projectiles.filter(p => p.weaponKey === SATELLITE_WEAPON_KEY).length).toBe(0);
+    expect(getNewGunsView().orbit?.slots.length ?? 0).toBe(0);
+    expect(useGameStore.getState().enemies.find(e => e.id === 'near')!.health).toBeLessThan(hp0);
   });
 });

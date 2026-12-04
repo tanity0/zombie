@@ -550,7 +550,7 @@ const startSession = (gameTime: number): Session => ({
  * 赤点滅の始まり**なので、機会の開始は台本の開始に取る(反応の速さを測るための起点)。
  * 距離は既存の `OPPORTUNITY_RANGE` を流用=新しい間合いを発明しない。
  */
-const counterOpportunityOpen = (
+export const counterOpportunityOpen = (
   enemies: readonly Enemy[], pcx: number, pcy: number, gameTime: number,
 ): boolean => enemies.some(e => {
   const ecx = e.x + e.width / 2, ecy = e.y + e.height / 2;

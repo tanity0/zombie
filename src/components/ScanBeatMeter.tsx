@@ -8,7 +8,9 @@
 // ★持っていない時は何も描かない(DOM を1つも足さない=スマホの配置は1pxも動かない)。
 import React from 'react';
 import { useGameStore } from '../store/gameStore';
-import { SCAN_WEAPON_KEY, SCAN_BEAT_MS, scanBeatPhase } from '../utils/scanSensor';
+import { SCAN_WEAPON_KEY, SCAN_BEAT_MS } from '../utils/scanSensor';
+import { scanBeatPhaseWithBoost } from '../utils/weaponTechniques'; // ★武器の技「高速スキャン」の間は速い拍に合わせる
+import { gunTechScanBoost } from '../utils/gunTechRun';
 
 const BAR_W = 140;
 const LINE_H = 4;          // 線の太さ(拍の直前で 7px まで太る)
@@ -28,6 +30,7 @@ const ScanBeatMeter: React.FC = () => {
   const fillRef = React.useRef<HTMLDivElement>(null);
   const collapseRef = React.useRef<HTMLDivElement>(null);
   const popRef = React.useRef<HTMLDivElement>(null);
+  const preRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (!owns) return;
     let raf = 0;
@@ -35,14 +38,16 @@ const ScanBeatMeter: React.FC = () => {
     let beatAt = -1e9;
     const loop = () => {
       const gt = useGameStore.getState().gameTime;
-      const ph = scanBeatPhase(gt);
+      const bp = scanBeatPhaseWithBoost(gt, SCAN_BEAT_MS, gunTechScanBoost());
+      const ph = bp.phase;
+      if (preRef.current) preRef.current.style.left = `${fillOf(1 - PRE_MS / bp.beatMs) * 100}%`;
       if (prevPhase >= 0 && ph < prevPhase) beatAt = performance.now(); // 拍を跨いだ
       prevPhase = ph;
       const since = performance.now() - beatAt;
       // 伸びる線: 拍に近づくほど明るく太く。拍の後は左からにじみ出る(不透明度が0から立ち上がる)。
       const f = fillOf(ph);
       const near = ph * ph;
-      const bleed = Math.min(1, Math.max(0, (ph * SCAN_BEAT_MS) / BLEED_MS));
+      const bleed = Math.min(1, Math.max(0, (ph * bp.beatMs) / BLEED_MS));
       const thick = (LINE_H + 3 * near) / LINE_H;
       if (fillRef.current) {
         fillRef.current.style.transform = `scaleX(${f.toFixed(3)}) scaleY(${thick.toFixed(3)})`;
@@ -78,7 +83,7 @@ const ScanBeatMeter: React.FC = () => {
         {/* 地の線 */}
         <div className="absolute inset-x-0" style={{ top: 3, height: LINE_H, background: `rgba(${PHOSPHOR},0.16)` }} />
         {/* 拍の直前300msを示す目盛り(1本だけ) */}
-        <div className="absolute" style={{ left: `${preX}%`, top: 0, width: 1, height: 10, marginLeft: -0.5, background: `rgba(${PHOSPHOR},0.55)` }} />
+        <div ref={preRef} className="absolute" style={{ left: `${preX}%`, top: 0, width: 1, height: 10, marginLeft: -0.5, background: `rgba(${PHOSPHOR},0.55)` }} />
         {/* 伸びる線 */}
         <div
           ref={fillRef}

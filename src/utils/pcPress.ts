@@ -8,6 +8,7 @@ import { useGameStore, isAttackLocked, isInputLocked, isWorldFrozen, isBrawlerMo
 import { mouseSetsAim } from './weaponUtils';
 import { isRetaliationWindowOpen } from './hitRetaliation';
 import { skaterPressResult, shouldMountSkaterPc, SKATER_MOUNT_DOUBLETAP_MS } from './brawlerSkaterMount';
+import { gunTechPressDown, gunTechReleaseHandled, gunTechClear } from './gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
 
 export const PC_SKATER_DOUBLETAP_MS = SKATER_MOUNT_DOUBLETAP_MS; // 1回目の離し→2回目の押下 までの許容間隔(300ms・タッチと同値)
 export const PC_SKATER_TAP_MAX_MS = 220;   // 「タップ」とみなす最大の押下時間(タッチと同値)
@@ -69,6 +70,8 @@ export const pcPressDown = (src: PressSource): void => {
   if (skaterPress === 'arm') { disarmSkater(); skaterArmUnsub = useGameStore.subscribe(tryMountSkater); }
   // ★抉り打ち(research/BRAWLER.md §37): 押した瞬間に溜めを始める(格闘で、移動の入力が無い溜められる体の時だけ・store が判断)。
   if (isBrawlerMode(gs.player)) gs.brawlerGougePress();
+  // ★武器の技(research/WEAPON_TECHNIQUES.md §1・§1b): 構えている銃の技の溜めを始める(タッチと同じ関数)。カーソルを 24px 以上動かした押下は狙いを付けた=技にしない。
+  else gunTechPressDown(gs.mouseAim ? { x: gs.mouseAim.x, y: gs.mouseAim.y } : null);
 };
 
 /**
@@ -109,6 +112,8 @@ export const pcPressUp = (src: PressSource | 'any', fire = true): void => {
       // ★格闘(research/BRAWLER.md §2-1): 今の近接ボタン=通常攻撃(銃・他のサブは使えない)。技は方向+技ボタン(performFlickAction)。
       // ★抉り打ち(§37): 0.5秒溜めて離した=抉り打ち(溜めの途中で被弾した押下は何も出さない)。それ以外は今までどおり通常攻撃。
       if (gs.brawlerGougeRelease() === 'normal') gs.beginMeleeSwing();
+    } else if (gunTechReleaseHandled()) {
+      // ★武器の技: 技が出た離し(または溜めが消えて何も出さない離し)では、他の働きを全部止める(タッチと同じ・§1b)。
     } else {
       const gun = gs.player.weapons.find(w => w.id === gs.player.activeWeaponId);
       if (gun?.key === 'phill-revolver') {
@@ -138,6 +143,7 @@ export const pcPressUp = (src: PressSource | 'any', fire = true): void => {
     }
     gs.dismountSkater();
   }
+  gunTechClear(); // ★武器の技: 離した=溜めを消す(出した時はもう消えている)
   useGameStore.getState().brawlerGougeClear(); // 撃たずに離した・別の入力に食われた離しも溜めを消す(出した時は上で消えている)
   useGameStore.getState().setTouchActive(false);
 };

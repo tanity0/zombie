@@ -270,6 +270,8 @@ import { isPlayerShield, noteShieldBlockMastery, resetShieldBlockMastery } from 
 import { beginMasteryRun, withMastery, currentMasterySource, currentMasteryExecute, currentMasteryAppliedMult, noteMasteryDamage } from '../utils/masteryRun';
 import { gunMasteryKeyOfWeaponKey, isGrowingMasteryKey, MASTERY_GUN_KEYS, MASTERY_MAXED_GUNS, type MasteryKey } from '../data/mastery';
 import { WEAPON_SKILL_TABLE, WS_RELOAD_KICK_KB_SCALE, WS_RELOAD_SIGNAL_FRAC } from '../data/weaponSkills'; // 武器の熟練度スキル(research/WEAPON_SKILLS.md)
+import { WEAPON_TECHNIQUE_TABLE, WT_SLASH_MELEE_MULT, WT_SLASH_REACH_MULT, WT_SLASH_HITSTOP_MS, WT_SLASH_ZOOM_MAG, WT_SLASH_ZOOM_MS, WT_SLASH_ZOOM_HOLD_MS } from '../data/weaponTechniques'; // 武器の技(research/WEAPON_TECHNIQUES.md)
+import { weaponTechniquesForRun, weaponTechniquesAllUnlocked, gunTechBlastPlan } from '../utils/weaponTechniques';
 import { weaponSkillsForRun, weaponSkillsAllUnlocked, wsDamageMult, wsBlastRadiusMult, weaponSkillOf, ownsWeaponSkill, ownedGunsWithSkill, refundOneRound, wsReadShotReady, wsRevengeMult, wsBurnMs, wsSlowMs, wsBreedingMult, rescaleSummonHp, wsQuickDrawRounds, wsQuickDrawNextReadyAt } from '../utils/weaponSkills';
 import { isBotRun } from '../utils/botFlag';
 // §6.38 B4(クリーンアップ): 実効難易度倍率の式はbountyValue.ts(依存ゼロに近い葉。詳細はファイル冒頭の
@@ -12967,6 +12969,14 @@ interface GameState {
   brawlerGougeRelease: () => 'gouge' | 'none' | 'normal';
   /** ★抉り打ち: 撃たずに離した(blur・pointercancel・別の入力に食われた離し)。溜めを消すだけ(何も出さない)。 */
   brawlerGougeClear: () => void;
+  /**
+   * ★武器の技(research/WEAPON_TECHNIQUES.md §2・§5 #3): 衝撃弾・地面撃ち・呪い殺す の範囲の当たり。中心 (cx,cy)・半径 radius の敵へ dmg。
+   * 雑魚は技を止め(lift=浮かせる)、強個体・ボスは技を止めず浮かせず・体勢値を1発5%。pushMult=反射神経の押しの倍率(0=押さない)。
+   * 熟練度・統計は gunKey(その銃)。スローは出さない(連続撃破のスローも許さない)。当てた数を返す。
+   */
+  gunTechBlast: (cx: number, cy: number, radius: number, dmg: number, gunKey: string, opts: { lift: boolean; pushMult: number }) => number;
+  /** ★武器の技「溜め斬り」(§5 #4): 近くの敵へ追撃なしの強い近接の一撃(近接の威力 ×2.5・体勢値10%・止めとズームは通常より強め)。当たったら true(音は呼び手)。 */
+  gunTechChargeSlash: (gunKey: string) => boolean;
   /** ★浮かせる攻撃でプレイヤーが浮く(research/BRAWLER.md §36-0)。move=当たった技・dmg=その当たりの量(スーパーアーマーの判定)。浮いたら true。 */
   launchPlayer: (move: BR.BrawlerMoveKey, dmg: number, stopMs?: number) => boolean; // stopMs=浮きの時計を止める長さ(雑魚が同じ当たりで受ける止め=雑魚と同じ時計・未指定=0)
   // 毎フレーム(useGameLoop)。格闘を持たない時は即 return。
@@ -15206,6 +15216,82 @@ export const useGameStore = create<GameState>((set, get) => ({
     const s = get().player.brawler;
     if (!s || s.gougePressAt === undefined) return;
     setBrawler(set, BRGO.brawlerGougeClear(s, Date.now()));
+  },
+  gunTechBlast: (cx, cy, radius, dmg, gunKey, opts) => {
+    const st0 = get();
+    const gt = st0.gameTime;
+    const now = Date.now();
+    // 押し返し=反射神経の反撃爆発と同じ強さ(実距離の基準)× 技の倍率。区分の耐性は knockbackEnemy の側の決まりのまま。
+    const kb = opts.pushMult > 0 ? knockbackSpeedFor(SKILL_BLAST_KB_PX, KNOCKBACK_DURATION) / BULLET_KNOCKBACK_SPEED * opts.pushMult : 0;
+    let n = 0;
+    for (const e of st0.enemies) {
+      if (isCorpse(e) || isUntouchable(e) || e.aiPhase === 'jump' || (isReaperFamily(e.type) && !isTerminalReaper(e))) continue;
+      const a = blastAnchorOf(e, cx, cy);
+      const dx = a.x - cx, dy = a.y - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > radius) continue;
+      const pre = get().enemies.find(x => x.id === e.id);
+      if (!pre) continue;
+      const plan = gunTechBlastPlan(BRC.brawlerEnemyClass(pre), opts.lift);
+      const killed = withMastery(gunKey as MasteryKey, () => get().damageEnemy(
+        e.id, dmg, false, false, false, 'gun', 'player', null, 1, null, false, undefined,
+        { chip: plan.posturePct > 0 ? attackChip('gun-tech-blast') : NO_POSTURE_CHIP },
+      ));
+      n++;
+      get().spawnDamageNumber(e.x + e.width / 2, e.y, dmg, false, { enemyId: e.id });
+      if (killed) continue;
+      const after = get().enemies.find(x => x.id === e.id);
+      if (!after) continue;
+      if (plan.interrupt) {
+        // 雑魚: 技を止める(取り消さない技=尻尾の叩きつけは守る=retaliateLiftPlan が 'none')。浮かせる技は被弾反撃と同じ強制の浮き。
+        const patch: Partial<Enemy> | null = plan.lift === 'force'
+          ? retaliateLiftPatch(pre, after, gt, now, false)
+          : retaliateLiftPlan(after, after.health, gt) === 'cancel-lift'
+            ? { ...counterInterruptPatch(after, gt), biteRecoverUntil: undefined, rootUntil: undefined }
+            : null;
+        if (patch) set(state => ({ enemies: state.enemies.map(x => (x.id === e.id ? freezeLiftInStop({ ...x, ...patch }, now) : x)) }));
+      }
+      if (kb > 0) {
+        const m = Math.max(0.001, dist);
+        get().knockbackEnemy(e.id, dist > 0.5 ? dx / m : 1, dist > 0.5 ? dy / m : 0, kb, kb);
+      }
+    }
+    // 卵を割る(強個体・ボスは浮かせない=爆発の浮きの待ち行列には入れない)。
+    get().breakEggsInBlast(cx, cy, radius);
+    return n;
+  },
+  gunTechChargeSlash: (gunKey) => {
+    const st = get();
+    const p = st.player;
+    const gt = st.gameTime;
+    const pcx = p.x + p.width / 2, pcy = p.y + p.height / 2;
+    const reach = MELEE_RADIUS * WT_SLASH_REACH_MULT;
+    const target = pickNearestTarget(pcx, pcy, st.enemies.filter(e => !isCorpse(e) && !isUntouchable(e) && !(isReaperFamily(e.type) && !isTerminalReaper(e))), gt, reach * reach);
+    const face = p.lastDirection ?? { x: 1, y: 0 };
+    if (!target) {
+      // 空振り: 前へ斬撃の絵だけ(判定なし)。
+      get().spawnSlash(pcx + face.x * 40, pcy + face.y * 40, 'rgba(226,232,240,0.95)');
+      return false;
+    }
+    const tcx = target.x + target.width / 2, tcy = target.y + target.height / 2;
+    const dl = Math.max(0.001, Math.hypot(tcx - pcx, tcy - pcy));
+    const melee = p.weapons.find(w => w.isMelee);
+    const dmg = meleeSwingBaseDamage(melee, p) * WT_SLASH_MELEE_MULT * skillOutgoingDamageMult(p) * masteryMultOf(p, gunKey as MasteryKey);
+    const killed = withMastery(gunKey as MasteryKey, () => get().damageEnemy(
+      target.id, dmg, false, false, false, 'other', 'player', 'heavy', 1, 'melee', false, undefined,
+      { chip: attackChip('gun-tech-charge-slash') },
+    ));
+    get().spawnDamageNumber(tcx, target.y, dmg, false, { enemyId: target.id });
+    get().spawnSlash(tcx, tcy, 'rgba(255,243,196,0.98)');
+    get().spawnSlash(tcx, tcy, 'rgba(226,232,240,0.9)');
+    get().spawnMeleeBlood(tcx, tcy, target.width);
+    if (!killed) get().knockbackEnemy(target.id, (tcx - pcx) / dl, (tcy - pcy) / dl, 2);
+    else void import('../audio/audioManager').then(m => m.playEnemyDeath());
+    // 止めとズームは通常の近接より強め(社長裁定 §5 #4)。
+    get().triggerHitstop(WT_SLASH_HITSTOP_MS);
+    get().triggerZoom(WT_SLASH_ZOOM_MAG, WT_SLASH_ZOOM_MS, WT_SLASH_ZOOM_HOLD_MS, tcx, tcy, 'counter');
+    get().triggerShake(160, undefined, (tcx - pcx) / dl, (tcy - pcy) / dl);
+    return true;
   },
   brawlerTech: (dirX, dirY, neutral = false) => {
     if (playerAirLocked(get().player, Date.now())) return false; // ★浮いている間は攻撃できない(research/BRAWLER.md §36-0)
@@ -31431,6 +31517,17 @@ export const useGameStore = create<GameState>((set, get) => ({
           for (const k of MASTERY_GUN_KEYS) if (!MASTERY_MAXED_GUNS.includes(k)) levels[k] = masteryLevelFor(k, mxp[k]);
           return weaponSkillsForRun(levels);
         })();
+    // ── 武器の技の焼き込み(research/WEAPON_TECHNIQUES.md §1): 熟練度10の銃。練習など熟練度を無視する出撃・DPS計測は空・?wskill=all で全部解放。
+    const bakedWeaponTechniques = wskillAll
+      ? weaponTechniquesAllUnlocked(Object.keys(WEAPON_TECHNIQUE_TABLE))
+      : (masteryIgnored || simInj)
+        ? {}
+        : (() => {
+          const mxp = loadMastery(masteryMeleeKey).xp;
+          const levels: Partial<Record<string, number>> = {};
+          for (const k of MASTERY_GUN_KEYS) if (!MASTERY_MAXED_GUNS.includes(k)) levels[k] = masteryLevelFor(k, mxp[k]);
+          return weaponTechniquesForRun(levels);
+        })();
     // 熟練度を無視する出撃(練習など)も中立=収束の3丁は今の広がり(本番の出撃でスキル未解放の時だけ広がる)。
     const bakedWeaponSkillsNeutral = isBotRun() || !!simInj || masteryIgnored;
     // ── 永続育成「強化」の焼き込み(research/GROWTH.md v4「★焼き込みの原則」) ──────────────────
@@ -31953,6 +32050,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           // 武器の熟練度スキル(research/WEAPON_SKILLS.md §2)。出撃の間は変えない。
           weaponSkills: bakedWeaponSkills,
           weaponSkillsNeutral: bakedWeaponSkillsNeutral,
+          weaponTechniques: bakedWeaponTechniques,
+          gunTechReadyAt: {},
           weaponSkillReadShotAt: undefined,
           weaponSkillQuickDrawReadyAt: undefined,
           // 守護霊の記録へ写す値(無視する出撃のうちボット・ベンチ以外だけ。それ以外は未設定=焼き値を写す)。

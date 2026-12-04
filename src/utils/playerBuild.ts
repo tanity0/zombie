@@ -162,6 +162,9 @@ export const buildPseudoPlayer = (
     weaponSkillsNeutral: true,
     weaponSkillReadShotAt: undefined,
     weaponSkillQuickDrawReadyAt: undefined,
+    // 武器の技(research/WEAPON_TECHNIQUES.md §1「疑似プレイヤーは空」)。
+    weaponTechniques: {},
+    gunTechReadyAt: undefined,
     // ハンティングの溜まり・カウンターマスター覚醒は本人の今の状態=写さない(記録が無く本人をそのまま返す道も含めて)。
     // ビルドは召喚1体につき1回作って使い回すので、写すと召喚した瞬間に本人が溜めていれば守護霊・幻影の近接が永久に伸び、
     // 覚醒の+30%も本人の分を借りる。守護霊・幻影の覚醒は自分のカウンター成立で付く分だけ(ghostActorPlayer が重ねる)。

@@ -7,6 +7,7 @@ import type { AcrasielPlan } from '../utils/acrasielScript';
 import type { FirstAidKitState } from '../utils/firstAidKit';
 import type { MasteryKey } from '../data/mastery'; // 熟練度のキー(依存ゼロの純データモジュール・型だけ)
 import type { WeaponSkillKey } from '../data/weaponSkills'; // 武器の熟練度スキルのキー(依存ゼロの純データモジュール・型だけ)
+import type { WeaponTechniqueKey } from '../data/weaponTechniques'; // 武器の技のキー(依存ゼロの純データモジュール・型だけ)
 import type { AvatarId } from '../data/avatars'; // アバターシステム(試験・第1弾)。依存ゼロの純データモジュール(循環しない)。
 import type { BrawlerJuggleFields } from '../utils/brawlerJuggleTypes'; // ★プレイヤーの浮き(research/BRAWLER.md §36-0・型だけ)
 import type { BrawlerState, KenkiPrepTex } from '../utils/brawlerTypes'; // サブウェポン「格闘」の状態機械(research/BRAWLER.md・型だけ)
@@ -298,6 +299,13 @@ export interface Player extends DashLocomotionState {
   weaponSkillsNeutral?: boolean;
   /** 見切り: 最後に弾倉へ1発入れた gameTime(0.3秒に1度まで)。 */
   weaponSkillReadShotAt?: number;
+  /**
+   * 武器の技(research/WEAPON_TECHNIQUES.md §1): 銃キー→技(熟練度10)。resetGame が1回だけ焼く(出撃の間は変えない)。
+   * 熟練度を無視する出撃・疑似プレイヤー(守護霊・幻影)は空。読み口は utils/weaponTechniques.ts。
+   */
+  weaponTechniques?: Partial<Record<string, WeaponTechniqueKey>>;
+  /** 武器の技の再使用: 銃キー→次に溜まる gameTime(銃ごと10秒)。記録が無い銃は溜まっている(出撃開始は全部溜まった状態)。 */
+  gunTechReadyAt?: Partial<Record<string, number>>;
   /** 抜き撃ち: 銃キー→次に詰められる gameTime(待ち10秒・銃ごと)。 */
   weaponSkillQuickDrawReadyAt?: Partial<Record<string, number>>;
   /**
@@ -344,6 +352,8 @@ export interface Player extends DashLocomotionState {
   // 近接スイング演出用タイムスタンプ(Date.now)。描画のみ=スイングの二次モーション(踏み込み/振り抜き)の起点。
   // 0=未スイング。判定・射程には不干渉(renderer が読むだけ)。
   meleeSwingAt: number;
+  /** ★武器の技(research/WEAPON_TECHNIQUES.md §5 #5 訂正): 技と同じ離しで出たカウンターの振り(この meleeSwingAt の振り)は、振りの絵・動作を描かない(効果・文字・止めはそのまま)。 */
+  meleeSwingHiddenAt?: number;
   /**
    * ★**近接スイングが確定した瞬間の打刻(単位 = `Date.now()` のエポックms)**。
    * research/THOR_ISSEN_REWORK.md §1-3(必中一閃)の引き金**専用**。0=未スイング。
@@ -3272,6 +3282,10 @@ export interface Projectile {
   // 渡すノックバック倍率。既定undefined=従来どおり弾はノックバックしない(全銃には入れない・
   // パイルドライバーの弾だけに付ける=社長裁定#U9)。
   knockbackMult?: number;
+  /** ★武器の技(research/WEAPON_TECHNIQUES.md §2): この弾の体勢の削りの行(画竜点睛=15%)。命中側(useGameLoop)が銃の会心の行より先に読む。 */
+  techPostureKey?: 'gun-tech-finishing';
+  /** ★武器の技「衝撃弾」: 命中した所で範囲の当たり(store.gunTechBlast)を起こす。damage=範囲の1体ごとの量・gunKey=熟練度のキー。 */
+  techBlast?: { radius: number; damage: number; lift: boolean; gunKey: string };
   // explodeOnHit: 命中時に小爆発を起こす弾(ファイアシューター/ボムカウンター)。
   // explodeRadius/explodeDamageMult で爆発半径・周囲ダメージ倍率を指定。
   explodeOnHit?: boolean;

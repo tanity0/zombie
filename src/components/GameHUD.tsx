@@ -21,6 +21,7 @@ import BrawlerPointsBadge from './BrawlerPointsBadge'; // サブウェポン「�
 import BrawlerHitCount from './BrawlerHitCount'; // 格闘のヒット数(research/BRAWLER.md §11-4)
 import type { AmmoType, SubWeaponKey } from '../types/game';
 import './hudPulse.css';
+import GunTechReadyFrame from './GunTechReadyFrame'; // ★武器の技の溜まりの枠
 import { subWeaponIconName } from '../data/subWeaponIcons'; // P15: 副武装の名前の札はレベルが上がった瞬間だけ出る
 import { comboMilestoneCrossed, comboMilestoneAmp } from '../utils/comboMilestone';
 import DirectorLine from './DirectorLine';
@@ -541,6 +542,8 @@ const GameHUD: React.FC = () => {
                     {hasWeaponIcon(gun.key)
                       ? <img src={spritePath(weaponIconName(gun.key!))} alt="" className="w-8 h-8 object-contain" style={{ imageRendering: 'pixelated' }} draggable={false} />
                       : <span className="text-lg">🔫</span>}
+                    {/* ★武器の技の溜まり(research/WEAPON_TECHNIQUES.md §1): 溜まると枠が黄色・溜まった瞬間にポップ。配置を動かさない重ね描き。 */}
+                    <GunTechReadyFrame gunKey={gun.key} />
                     {/* 弾数バッジ(右下・小さく)。装填/リザーブ。弾倉の無い銃は出さない。 */}
                     {!gun.noAmmo && <span
                       className={`absolute bottom-0 right-0.5 text-[9px] font-bold tabular-nums leading-none gt-solid ${

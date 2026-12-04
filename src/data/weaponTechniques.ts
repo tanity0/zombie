@@ -1,0 +1,138 @@
+// 武器の技の台帳(research/WEAPON_TECHNIQUES.md §1・§1b・§2・§5)。熟練度10(3段目)で解放。
+//
+// ★このファイルは何も import しない(葉)。キー・名前・説明・割り当て(銃キー→技キー)・数値だけを持つ。
+//   ・解放・溜め・待ち・各技の数値の純関数 = src/utils/weaponTechniques.ts
+//   ・出撃中の進行(押す/離す/毎フレーム/技を出す) = src/utils/gunTechRun.ts
+//   ・出撃時の焼き込み = src/store/gameStore.ts(resetGame → player.weaponTechniques)
+// ★数値はすべて叩き台(§2「数値は仮」=実機で詰める)。
+// ★第1便で出る技は `implemented: true` の9つ。残り8つは台帳にだけ載る(押しても溜めの光は出ず、今までどおりの押下になる)。
+
+/** 技のキー(17)。 */
+export type WeaponTechniqueKey =
+  | 'headshot' | 'full-burst' | 'incendiary' | 'finishing-shot' | 'impact-shot' | 'ground-shot' | 'step-shot'
+  | 'charge-slash' | 'quick-swap' | 'gaze' | 'frost-shot' | 'meteor-drop' | 'stay-gold' | 'black-hole'
+  | 'meteor' | 'curse-kill' | 'fast-scan';
+
+export interface WeaponTechniqueDef {
+  name: string;
+  /** 短い言い切りの説明(表の効果)。 */
+  desc: string;
+  /** 第1便で出る技か(false=まだ出ない=溜めの光も出さない)。 */
+  implemented: boolean;
+}
+
+export const WEAPON_TECHNIQUES: Readonly<Record<WeaponTechniqueKey, WeaponTechniqueDef>> = {
+  headshot: { name: 'ヘッドショット', desc: '溜めるほど重い、敵を貫く一撃。', implemented: true },
+  'full-burst': { name: '全弾発射', desc: '残った弾を前へ一気に撃ち切る。', implemented: true },
+  incendiary: { name: '焼夷弾', desc: '着弾した所が燃え続ける。', implemented: false },
+  'finishing-shot': { name: '画竜点睛', desc: '重い一発。体勢を大きく崩し、撃った後は装填に入る。', implemented: true },
+  'impact-shot': { name: '衝撃弾', desc: '着弾した周りの敵を浮かせる。', implemented: true },
+  'ground-shot': { name: '地面撃ち', desc: '足元を撃ち、周りの敵を押し返す。', implemented: true },
+  'step-shot': { name: 'ステップ撃ち', desc: '撃ちながら回り込み、着いた所でもう一発。', implemented: false },
+  'charge-slash': { name: '溜め斬り', desc: '溜めた重い一撃。体勢も崩す。', implemented: true },
+  'quick-swap': { name: '早替え', desc: '弾が残っていても素早く装填する。', implemented: true },
+  gaze: { name: '凝視', desc: '太く長い光線を放つ。', implemented: false },
+  'frost-shot': { name: '凍結弾', desc: '着弾した所に冷気が残り、敵が鈍る。', implemented: false },
+  'meteor-drop': { name: '隕石落とし', desc: '狙った所へ遅れて隕石が落ちる。', implemented: false },
+  'stay-gold': { name: 'STAY GOLD', desc: '宙返りしながら地面へ撃ち込む。', implemented: false },
+  'black-hole': { name: 'ブラックホール', desc: '留まる弾が周りの敵を引き寄せる。', implemented: false },
+  meteor: { name: '流星', desc: '周りへ星を降らせ、敵を押し返す。', implemented: false },
+  'curse-kill': { name: '呪い殺す', desc: '回っている弾をその場で爆ぜさせる。', implemented: true },
+  'fast-scan': { name: '高速スキャン', desc: 'しばらくの間、速くスキャンする。', implemented: true },
+};
+
+export const WEAPON_TECHNIQUE_KEYS = Object.keys(WEAPON_TECHNIQUES) as readonly WeaponTechniqueKey[];
+
+/** 技が解放される熟練度。 */
+export const WEAPON_TECHNIQUE_UNLOCK_LEVEL = 10;
+
+/** 割り当て(表「武器スキル」G列・rev434 の写し・正は表)。PHILLガンには付けない。 */
+export const WEAPON_TECHNIQUE_TABLE: Readonly<Record<string, WeaponTechniqueKey>> = {
+  'handgun-t1': 'step-shot',
+  'handgun-t1-derringer': 'charge-slash',
+  'handgun-t1-crossbow': 'headshot',
+  'handgun-t2': 'full-burst',
+  'handgun-t2-handcannon': 'headshot',
+  'handgun-t2-dualrange': 'stay-gold',
+  'handgun-t2-scan': 'fast-scan',
+  'handgun-t3': 'impact-shot',
+  'handgun-t3-piledriver': 'finishing-shot',
+  'handgun-t3-gunblade': 'charge-slash',
+  'shotgun-t1': 'ground-shot',
+  'shotgun-t1-focus': 'full-burst',
+  'shotgun-t1-cycle': 'quick-swap',
+  'shotgun-t2': 'charge-slash',
+  'shotgun-t2-suppress': 'frost-shot',
+  'shotgun-t2-coil': 'meteor',
+  'shotgun-t2-satellite': 'curse-kill',
+  'shotgun-t3': 'impact-shot',
+  'shotgun-t3-flamer': 'incendiary',
+  'shotgun-t3-homing': 'ground-shot',
+  'rifle-t1': 'full-burst',
+  'rifle-t1-bolt': 'full-burst',
+  'rifle-t1-deserttech': 'quick-swap',
+  'rifle-t2': 'finishing-shot',
+  'rifle-t2-heavysniper': 'finishing-shot',
+  'rifle-t2-icelance': 'frost-shot',
+  'rifle-t3': 'finishing-shot',
+  'rifle-t3-eyelaser': 'gaze',
+  'rifle-t3-railgun': 'ground-shot',
+  'glauncher-t1': 'incendiary',
+  'glauncher-t1-rocket': 'step-shot',
+  'glauncher-t2': 'impact-shot',
+  'glauncher-t2-alchemy': 'quick-swap',
+  'glauncher-t2-blob': 'black-hole',
+  'glauncher-t3': 'quick-swap',
+  'glauncher-t3-signal': 'meteor-drop',
+};
+
+/** 弾倉を使わない技(早替え・呪い殺す・高速スキャン)。全弾発射は残り全部を使う(§5 #2)。 */
+export const WT_NO_AMMO_TECHNIQUES: readonly WeaponTechniqueKey[] = ['quick-swap', 'curse-kill', 'fast-scan'];
+
+// ── 共通の数値(§1・§1b) ────────────────────────────────────────────────
+/** 溜まるまでの長さ(ms・実時間=抉り打ちと同じ)。 */
+export const WT_CHARGE_MS = 500;
+/** 溜めの光と構えを出し始めるまで(ms・実時間・抉り打ちの BRAWLER_GOUGE_GLOW_DELAY_MS と同じ値)。この長さ未満の押下ではオート射撃も止めない。 */
+export const WT_GLOW_DELAY_MS = 150;
+/** 再使用までの待ち(ms・gameTime・銃ごと)。 */
+export const WT_COOLDOWN_MS = 10000;
+/** PC: 押している間にカーソルをこれ以上動かした押下は「狙いを付けた」=技の溜めにしない(px)。 */
+export const WT_PC_AIM_MOVE_PX = 24;
+/** HUD のポップ: 1.0 → 1.25 → 1.0 の長さ(ms)。 */
+export const WT_HUD_POP_SCALE = 1.25;
+export const WT_HUD_POP_MS = 360;
+
+// ── 技ごとの数値(§2 の叩き台・§1b・§5) ─────────────────────────────────
+/** ヘッドショット: 段階の時刻(押してからの ms)と倍率。 */
+export const WT_HEADSHOT_STAGE_MS: readonly number[] = [500, 1100, 1700];
+export const WT_HEADSHOT_STAGE_MULT: readonly number[] = [3, 5, 8];
+/** 全弾発射: 1発ごとの間隔(ms・gameTime)・扇の片側(度)・弾速の倍率。 */
+export const WT_BURST_INTERVAL_MS = 60;
+export const WT_BURST_HALF_ANGLE_DEG = 25;
+export const WT_BURST_SPEED_MULT = 1.5;
+/** 画竜点睛: 威力の倍率・体勢値の削り(%)。 */
+export const WT_FINISHING_MULT = 6;
+export const WT_FINISHING_POSTURE_PCT = 15;
+/** 衝撃弾: 着弾の半径(px)。 */
+export const WT_IMPACT_RADIUS_PX = 90;
+/** 地面撃ち: 半径(px)と押し返しの強さ(反射神経の押しの倍率)。 */
+export const WT_GROUND_RADIUS_PX = 140;
+export const WT_GROUND_PUSH_MULT = 2;
+/** 強個体・ボスへの、衝撃弾・地面撃ち・呪い殺す の体勢値の削り(%・1発ごと・§5 #3)。 */
+export const WT_BLAST_POSTURE_PCT = 5;
+/** 溜め斬り: 近接の威力の倍率・体勢値(%)・届く距離(近接の範囲の倍率)・止めとズーム。 */
+export const WT_SLASH_MELEE_MULT = 2.5;
+export const WT_SLASH_POSTURE_PCT = 10;
+export const WT_SLASH_REACH_MULT = 1.25;
+export const WT_SLASH_HITSTOP_MS = 110;
+export const WT_SLASH_ZOOM_MAG = 0.22;
+export const WT_SLASH_ZOOM_MS = 360;
+export const WT_SLASH_ZOOM_HOLD_MS = 90;
+/** 早替え: 装填の時間の倍率。 */
+export const WT_QUICK_SWAP_RELOAD_MULT = 0.7;
+/** 呪い殺す: 1発ごとの爆発の半径(px)と押し返し(反射神経の押しの倍率)。 */
+export const WT_CURSE_RADIUS_PX = 60;
+export const WT_CURSE_PUSH_MULT = 1;
+/** 高速スキャン: 続く長さ(ms・gameTime)と拍の間隔の割り(÷1.5)。 */
+export const WT_FAST_SCAN_MS = 5000;
+export const WT_FAST_SCAN_RATE = 1.5;

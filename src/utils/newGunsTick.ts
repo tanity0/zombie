@@ -25,6 +25,8 @@ import {
   sniperGunMult, skillComboMasterMult, bossCritStopPatch, takeAirNumberMult,
 } from '../store/gameStore';
 import { isPvpIncapacitated } from './pvpPosture';
+import { isGunTechHoldingFire, gunTechScanBoost, consumeGunTechCurse, gunTechReleaseConsumed, noteGunTechOrbitCount, setGunTechLockedFn, gunTechCurseBurstAt } from './gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
+import { scanBeatWithBoost } from './weaponTechniques';
 import { playerAutoFireAllowed } from './autoFireToggle';
 import { isHurtGunLocked } from './playerHurt';
 import { isPlayerGrabbed } from './chaffMoves';
@@ -52,7 +54,7 @@ import {
   satelliteTouchesRect, satelliteContactReady, assignSatelliteTargets, SAT_BULLET_RADIUS_PX, type SatelliteOrbit, type SatelliteBulletPose,
 } from './satelliteOrbit';
 import {
-  SCAN_WEAPON_KEY, SCAN_SWEEP_MS, pickScanFanHits, pickScanAutoAimDir, scanBeatIndex,
+  SCAN_WEAPON_KEY, SCAN_SWEEP_MS, SCAN_BEAT_MS, pickScanFanHits, pickScanAutoAimDir,
   isScanMarked, scanStacksAt, scanMarkAddStack, scanStackReachedFull, SCAN_STACK_MAX, isScanCrit, SCAN_CRIT_MS, SCAN_DETONATED, drainScanDetonations, type ScanFan,
 } from './scanSensor';
 
@@ -146,6 +148,7 @@ export const gunLocked = (p: Player, gameTime: number, gameWon: boolean, meleeOk
   || isPlayerGrabbed(p, gameTime)
   || isHurtGunLocked(p, Date.now())
   || (SKATER_LOCK_ENABLED && p.skaterRiding);
+setGunTechLockedFn((p, gameTime, gameWon) => gunLocked(p, gameTime, gameWon)); // 武器の技の「撃てない間」も同じ並び(循環 import を作らない差し込み)
 
 /** 狙える敵(死神の徘徊体・死体を除く)。 */
 const aimableEnemies = (enemies: readonly Enemy[]): Enemy[] =>
@@ -246,9 +249,10 @@ export const tickNewGuns = (input: NewGunsTickInput): void => {
   // 銃の装備を外している間(装備中の銃の枠タップ・utils/autoFireToggle)は、刀・格闘と同じく撃てない扱い。
   const unequipped = !playerAutoFireAllowed(st0);
   const locked = unequipped || gunLocked(p0, gameTime, st0.gameWon);
-  tickBlob(gameTime, dtSec, active?.key === BLOB_WEAPON_KEY && !locked);
+  const techHold = isGunTechHoldingFire(); // ★武器の技の溜め中はオート射撃を止める(§1)
+  tickBlob(gameTime, dtSec, active?.key === BLOB_WEAPON_KEY && !locked && !techHold);
   tickSatellite(gameTime, dtSec, active?.key === SATELLITE_WEAPON_KEY, locked, input.moveInput, input.touchHeld ?? input.moveInput, input.clickHeld ?? false);
-  tickScan(gameTime, active?.key === SCAN_WEAPON_KEY, unequipped || gunLocked(p0, gameTime, st0.gameWon, true));
+  tickScan(gameTime, active?.key === SCAN_WEAPON_KEY, unequipped || gunLocked(p0, gameTime, st0.gameWon, true), techHold);
   refreshView();
 };
 
@@ -383,8 +387,11 @@ const tickSatellite = (
 ): void => {
   // 放つきっかけ: スマホ=画面から指を離した瞬間 / PC・コントローラー=主ボタンを押した瞬間(押下の他の用途はそのまま=ここは読むだけ)。
   // 画面に指を置き直したら(離した分の持ち越しを)取り消す。
-  if ((satPrevTouch && !touchHeld) || (!satPrevClick && clickHeld)) satReleasePending = true;
-  else if (touchHeld && !satPrevTouch) satReleasePending = false;
+  // ★武器の技(research/WEAPON_TECHNIQUES.md §5 #6): PC・パッドも「短く押して離した瞬間に放つ」(押した瞬間から変えた=0.5秒押す呪い殺すを出せるように)。
+  // 技(呪い殺す)に使われた離しでは放たない。
+  const released = (satPrevTouch && !touchHeld) || (satPrevClick && !clickHeld);
+  if (released && !gunTechReleaseConsumed()) satReleasePending = true;
+  else if ((touchHeld && !satPrevTouch) || (clickHeld && !satPrevClick)) satReleasePending = false;
   satPrevTouch = touchHeld;
   satPrevClick = clickHeld;
   const st = useGameStore.getState();
@@ -399,8 +406,19 @@ const tickSatellite = (
     orbit = null; satNeedsMove = false; satReleasePending = false;
     return;
   }
-  if (!holding && !orbit) return;
+  if (!holding && !orbit) { noteGunTechOrbitCount(0); consumeGunTechCurse(); return; }
   if (!orbit) orbit = emptySatelliteOrbit();
+  // ★武器の技「呪い殺す」: 回っている弾を全部その場で爆ぜさせる(1発ごとに範囲の当たり)。弾は無くなる。
+  if (consumeGunTechCurse() && orbit.slots.length > 0) {
+    const cursePoses = satelliteBulletPoses(orbit, pcx, pcy, gameTime);
+    const cdmg = Math.max(1, Math.round(gunShotBaseDamage({ damage: SAT_SHOT_DAMAGE, magazine: undefined, key: SATELLITE_WEAPON_KEY }, p, gameTime)
+      * skillOutgoingDamageMult(p) * skillBloodAwakenDamageMult(p) * masteryMultOf(p, SATELLITE_WEAPON_KEY)));
+    orbit = emptySatelliteOrbit();
+    satReleasePending = false;
+    for (const ps of cursePoses) gunTechCurseBurstAt(ps.x, ps.y, cdmg, SATELLITE_WEAPON_KEY);
+    playSfx('bomb', 0.7);
+  }
+  noteGunTechOrbitCount(orbit.slots.length);
   // 持ち替えている間は増えない・放たない(指を離しても/クリックしても放たない)。持ち直してから一度動き、指を離した(クリックした)瞬間に放つ。
   if (!holding) satNeedsMove = true;
   else if (moveInput) satNeedsMove = false;
@@ -493,7 +511,7 @@ const releaseSatellites = (poses: SatelliteBulletPose[], angVel: number, gameTim
 // スキャンセンサー
 const SCAN_FAN_FADE_MS = 260;
 
-const tickScan = (gameTime: number, holding: boolean, locked: boolean): void => {
+const tickScan = (gameTime: number, holding: boolean, locked: boolean, techHold = false): void => {
   // 手動の近接で起爆した敵の重ねを消す(前のフレームの近接の各経路が予約した分・§4-2)。弾ける輪と音。
   const det = drainScanDetonations();
   if (det) {
@@ -506,13 +524,13 @@ const tickScan = (gameTime: number, holding: boolean, locked: boolean): void => 
     }
     playSfx('homing-fire', 0.45, undefined, 1.25);
   }
-  const beat = scanBeatIndex(gameTime);
+  const beat = scanBeatWithBoost(gameTime, SCAN_BEAT_MS, gunTechScanBoost()); // ★武器の技「高速スキャン」の間は拍が速い
   if (scanLastBeat < 0) scanLastBeat = beat; // ランの頭(または初めて見た拍)は拍としない
   const st = useGameStore.getState();
   const p = st.player;
   if (beat !== scanLastBeat) {
     scanLastBeat = beat;
-    if (holding && !locked) {
+    if (holding && !locked && !techHold) {
       // ★届く範囲で一番近い敵へ自動で向ける(社長指示2026-11-07)。居なければ向いている方(照準の慣性ベクトル→無ければ最後の向き)。
       // 候補は掃き終わりの判定と同じ(狙える敵・クリティカル状態は除く=印が入らない敵へ向けない)。
       const auto = pickScanAutoAimDir(p.x + p.width / 2, p.y + p.height, projLabAimable(aimableEnemies(st.enemies)).filter(e => !isScanCrit(e, gameTime))); // ?proj=1 研究所の門
