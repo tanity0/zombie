@@ -1,5 +1,9 @@
 # Development Log
 
+## v0.25.6086 — 敵の弱点の銃種: 雑魚のダメージは今の値が弱点の値【2026-12-04 15:01 JST】
+- 社長「いまあるダメージ値を弱点値にしてほしいかも」→ research/GUN_WEAKNESS.md §5-7(弱点=今のダメージ・弱点でない=今の÷1.5・比は定数1つ)。作業中の実装サブエージェントへ伝達済み。
+- 変更: research/GUN_WEAKNESS.md / package.json / changelog.ts(文書のみ)
+
 ## v0.25.6085 — 敵の弱点の銃種: 資料室は判明した弱点を載せていく【2026-12-04 14:52 JST】
 - 社長「後に、資料の方にも判明した弱点は載せていくスタイルにする」→ research/GUN_WEAKNESS.md §5-6(弱点で一度当てた弱点だけ資料に載る・テスト部屋の後の段階)。弱点実験室の実装はサブエージェント(opus)へ発注済み。
 - 変更: research/GUN_WEAKNESS.md / package.json / changelog.ts(文書のみ)
