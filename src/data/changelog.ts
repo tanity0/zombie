@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6091', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6090', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6089', items: [
     'グレネードガン、ロケットランチャー、錬金砲、シグナルランチャーの威力を下げた。1体を撃つならライフル、群れならグレネード',
