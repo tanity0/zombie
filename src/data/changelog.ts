@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6115', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6114', items: [
     'ステージ6の洋館で、敵や味方の左右の動きが速く見えていたのを直した',
     '技の着弾がそれぞれ違う。焼夷弾は炎が立ち、凍結弾は氷が砕け、隕石落としは焦げ跡が残る',
