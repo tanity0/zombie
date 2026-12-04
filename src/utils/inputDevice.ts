@@ -25,12 +25,29 @@ export const TABLET_MIN_SHORT_SIDE = 600;
 //   短い辺だけで見るとスマホ扱いで横持ちが止まっていた(同じ端末の Chrome は止まらない)。スマホは細長い(短い辺÷長い辺が
 //   16:9 で 0.5625・それより細長い機種ばかり)ので、四角に近い(0.6 以上)画面は短い辺が小さくても止めない。
 export const PHONE_MAX_ASPECT = 0.6;
-export const blocksLandscape = (touchPrimary: boolean, screenShortSide: number, screenLongSide?: number): boolean =>
+// ★折りたたみ(社長実機2026-12-04・v0.25.6041 の後もまだ出た): 開いた状態でも screen が細長い値を伝える端末がある。
+//   窓(innerWidth/innerHeight)の比も見て、**画面か窓のどちらかが四角に近ければ止めない**。スマホの横持ちは窓も細長い(0.46 前後)。
+const squarish = (shortSide?: number, longSide?: number): boolean =>
+  shortSide !== undefined && longSide !== undefined && longSide > 0 && shortSide / longSide >= PHONE_MAX_ASPECT;
+export const blocksLandscape = (
+  touchPrimary: boolean, screenShortSide: number, screenLongSide?: number,
+  windowShortSide?: number, windowLongSide?: number,
+): boolean =>
   touchPrimary && screenShortSide < TABLET_MIN_SHORT_SIDE
-  && !(screenLongSide !== undefined && screenLongSide > 0 && screenShortSide / screenLongSide >= PHONE_MAX_ASPECT);
-export const isLandscapeBlocked = (): boolean =>
-  typeof window !== 'undefined' &&
-  blocksLandscape(isTouchPrimary(), Math.min(window.screen?.width ?? 0, window.screen?.height ?? 0), Math.max(window.screen?.width ?? 0, window.screen?.height ?? 0));
+  && !squarish(screenShortSide, screenLongSide)
+  && !squarish(windowShortSide, windowLongSide);
+export const isLandscapeBlocked = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  const sw = window.screen?.width ?? 0, sh = window.screen?.height ?? 0;
+  const ww = window.innerWidth ?? 0, wh = window.innerHeight ?? 0;
+  return blocksLandscape(isTouchPrimary(), Math.min(sw, sh), Math.max(sw, sh), Math.min(ww, wh), Math.max(ww, wh));
+};
+/** 切り分け用(OrientationGuard の最下行に出す): 判定に使った値。 */
+export const landscapeGuardDiag = (): string => {
+  if (typeof window === 'undefined') return '';
+  const o = window.screen?.orientation?.type ?? '-';
+  return `touch=${isTouchPrimary() ? 1 : 0} screen=${window.screen?.width ?? 0}x${window.screen?.height ?? 0} window=${window.innerWidth}x${window.innerHeight} orient=${o}`;
+};
 
 // ---- いま使っている操作の種類(タッチ/マウス) ----
 // タッチとマウスの両方がある端末(Surface・タブレット+マウス等)は、**最後に触れた入力**で操作層を切り替える

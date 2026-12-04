@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useGameStore } from '../store/gameStore';
-import { isLandscapeBlocked } from '../utils/inputDevice';
+import { isLandscapeBlocked, landscapeGuardDiag } from '../utils/inputDevice';
 
 // 縦持ち専用ガード: タッチ端末を横向きにしたら「縦にしてください」を全面表示してプレイを止める。
 // 本作は縦持ち前提のレイアウト/遠近なので、横向きの崩れを丸ごと無効化する(社長指示)。
@@ -10,6 +10,7 @@ import { isLandscapeBlocked } from '../utils/inputDevice';
 // 表示中はゲームをポーズし、縦に戻したら元の状態へ復帰(メニュー等で元々ポーズ中なら据え置き)。
 const OrientationGuard: React.FC = () => {
   const [show, setShow] = useState(false);
+  const [diag, setDiag] = useState('');
   const wasPausedRef = useRef(false);
   const pausedByGuardRef = useRef(false);
 
@@ -26,7 +27,10 @@ const OrientationGuard: React.FC = () => {
       if (typeof t === 'string') return t.startsWith('landscape');
       return window.innerWidth > window.innerHeight;
     };
-    const check = () => setShow(isLandscapeBlocked() && !typing() && landscapeNow());
+    const check = () => {
+      setShow(isLandscapeBlocked() && !typing() && landscapeNow());
+      setDiag(landscapeGuardDiag()); // 切り分け用(社長の実機で読む)
+    };
     check();
     window.addEventListener('resize', check);
     window.addEventListener('orientationchange', check);
@@ -63,6 +67,7 @@ const OrientationGuard: React.FC = () => {
       <div className="text-5xl" style={{ transform: 'rotate(90deg)' }}>📱</div>
       <div className="text-lg font-bold tracking-wide">画面を縦にしてください</div>
       <div className="text-sm text-white/55">Please rotate your device to portrait</div>
+      <div className="absolute bottom-2 left-0 right-0 text-center text-[10px] text-white/35">{diag}</div>
     </div>
   );
 };

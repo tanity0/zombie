@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6107', items: ['折りたたみ端末を開いた横持ちで「画面を縦にしてください」が出て遊べない時があったのを直した']},
   { version: '0.25.6106', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6105', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6104', items: ['ゲーム内容の変更はありません']},

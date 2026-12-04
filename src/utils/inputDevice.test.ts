@@ -18,6 +18,15 @@ describe('横持ちを止めるか', () => {
     expect(blocksLandscape(true, 466, 678)).toBe(false); // 社長の実機・Safari(2026-12-02)
     expect(blocksLandscape(true, 540, 720)).toBe(false);
   });
+  it('折りたたみ: 画面は細長く伝えても窓が四角に近ければ止めない', () => {
+    expect(blocksLandscape(true, 360, 800, 600, 800)).toBe(false);
+    expect(blocksLandscape(true, 344, 882, 540, 720)).toBe(false);
+  });
+  it('スマホの横持ちは窓も細長いので止める', () => {
+    expect(blocksLandscape(true, 430, 932, 430, 932)).toBe(true);
+    expect(blocksLandscape(true, 390, 844, 360, 780)).toBe(true); // 0.46 前後
+    expect(blocksLandscape(true, 375, 667, 320, 667)).toBe(true);
+  });
   it('マウスのある端末は大きさに関係なく止めない', () => {
     expect(blocksLandscape(false, 390)).toBe(false);
     expect(blocksLandscape(false, 1080)).toBe(false);
