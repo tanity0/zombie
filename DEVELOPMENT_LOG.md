@@ -1,5 +1,8 @@
 # Development Log
 
+## v0.25.6090 — 設計書: 徘徊ボスの気配(research/ROAMING_PRESENCE.md 新規)【2026-12-04 16:20 JST】
+- 社長承認の案(気配0..1で亡霊の暗さ・湖の雨・宇宙飛行群の残骸を薄く始める/メイルシュトロームは激しい雨/共通通信「この先、何かいる！」=区域担当の隊員)。品質監査(opus)に出し中。文書のみ。
+
 ## v0.25.6089 — 弱点実験室(試作)+グレネード系の威力×0.75【2026-12-04 16:19 JST】
 - 弱点実験室(research/GUN_WEAKNESS.md §5): 練習の最後に部屋。雑魚6種+体勢値持ち4体。弱点の数字はFF型の飛び出し・跳ね(utils/weakNumberBounce)。
   - 新規: src/data/gunWeakness.ts, src/utils/weaknessLab.ts(+test), weaknessLabTick.ts, weakNumberBounce.ts。変更: App/BossRush/PauseMenu/useGameLoop/pixiScene/gameStore/types/bossPractice(+test)/gauntlet/newGunsTick/postureChip(+test)/scarecrow.test。
