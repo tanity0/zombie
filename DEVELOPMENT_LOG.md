@@ -1,5 +1,9 @@
 # Development Log
 
+## v0.25.6081 — 敵の弱点の銃種: PHILLガンの体勢値は5【2026-12-04 14:38 JST】
+- 社長決定「PHILLガンは５」を research/GUN_WEAKNESS.md §1-2 に反映。残る確認はボスのダメージ/クリ率を上げるか(推薦=上げない)。
+- 変更: research/GUN_WEAKNESS.md / package.json / changelog.ts(文書のみ)
+
 ## v0.25.6080 — 敵の弱点の銃種: 体勢値持ちは全てボス扱い【2026-12-04 14:38 JST】
 - 社長決定「体勢値持ちは全てボスと同じ扱い」を research/GUN_WEAKNESS.md §1-2 に反映(雑魚=体勢値の無い敵)。
 - 変更: research/GUN_WEAKNESS.md / package.json / changelog.ts(文書のみ)
