@@ -2,7 +2,8 @@
 // utils/newGunsTick.ts(留まる塊=ブラックホール)・store(signalStrikes の隕石)を読む。
 //
 // 2分類(CLAUDE.md):
-//  - 判定を持つ床・落ちる所(凍結弾の冷気・ブラックホールの本体と引き寄せの範囲・流星と隕石の落ちる所の印)は、判定と同じ半径で描く。
+//  - 判定を持つ床・落ちる所(凍結弾の冷気・ブラックホールの引き寄せの範囲・流星と隕石の落ちる所の印)は、判定と同じ半径で描く。
+//    ブラックホールの本体だけは塊弾の弾と同じ絵を少し大きく(pixi/newGunsFx.ts・社長指示2026-12-04)。
 //    判定は世界の真円(中心からの距離)なので、投影(既定)では頂点ごとに投影する厳密な円(projCircle)、`?proj=0` では真円で描く。
 //    落ちる所の印は、落ちる時刻(=当たる時刻)に消える(リストから消えた瞬間に描かなくなる)。プレイヤーの技なので赤い予告・流星の文法は使わない
 //    (中の輪は「外→内へ縮む」形を使わず、中から外へ広がって消える脈の形)。
@@ -20,7 +21,8 @@ import { projFxScale } from '../utils/projFx';
 import { projLiftPointInto, makeProjLiftPoint } from '../utils/projLift';
 import { getGunTechView, type GunTechFxEvent } from '../utils/gunTechRun';
 import { getNewGunsView } from '../utils/newGunsTick';
-import { blobHitRadius, blobLifeMs, BLOB_FADE_MS, type BlobShot } from '../utils/blobShot';
+import { blobHitRadius, blobLifeMs, BLOB_FADE_MS, BLOB_RADIUS_PX, type BlobShot } from '../utils/blobShot';
+import { HOLD_BLOB_DRAW_SCALE } from './newGunsFx';
 import { lobPoint } from '../utils/weaponTechniques';
 import { WT_LOB_PEAK_PX, WT_METEOR_PEAK_PX, WT_METEOR_HIT_RADIUS_PX, WT_STAY_GOLD_PEAK_PX } from '../data/weaponTechniques';
 import type { SignalStrike } from '../utils/signalLauncher';
@@ -48,7 +50,6 @@ const FIRE_DEEP = 0xd9531e;
 const GLASS = 0x6b4a22;
 const STAR = 0xffe2a6;
 const STAR_HI = 0xfffbf0;
-const HOLE = 0x07080c;
 const HOLE_RIM = 0xf4f1ea;
 const HOLE_PULL = 0xcfd6dc;
 const HOLE_WARM = 0xffb070;
@@ -441,8 +442,9 @@ export class GunTechFx {
   }
 
   /**
-   * ブラックホール: 地面に黒い芯(触れて削られる当たりと同じ半径=影)・引き寄せの範囲(半径そのもの)・中から外へ脈打つ輪。
-   * 宙(高さ32px前後)に特異点(黒い球+回る白い縁の弧+暖色の降着光)。回りは最初の 350ms で 0→最高へ加速、最後の BLOB_FADE_MS で縁が芯へ吸い込まれる。
+   * ブラックホール: 本体は通常の塊弾と同じ絵を HOLD_BLOB_DRAW_SCALE 倍で pixi/newGunsFx.ts が描く(最後の BLOB_FADE_MS で加速しながら縮む)。
+   * ここは本体の周り: 引き寄せの範囲(半径そのもの)・本体の縁から外へ脈打つ輪・外から本体へ吸い込まれる渦の粒。
+   * 回りは最初の 350ms で 0→最高へ加速、最後の BLOB_FADE_MS で範囲・脈・粒が薄れる。
    */
   private drawHole(g: Graphics, f: Graphics, b: BlobShot, gameTime: number): void {
     const hd = b.hold;
@@ -455,27 +457,27 @@ export class GunTechFx {
     const a = inK;
     if (a <= 0.001) return;
     const R = blobHitRadius(b, gameTime);
+    const Rb = Math.max(R, 6) * HOLD_BLOB_DRAW_SCALE; // 本体の絵の半径(塊弾の絵の当たり相当×倍率)
     const P = hd.pullRadius;
     const seed = seedOf(b.id, 0);
-    const H = 32 + 3 * Math.sin(age / 420);
-    this.holeSeen.set(b.id, { x: b.x, y: b.y - 0, r: Math.max(R, 6), at: gameTime, seed });
+    this.holeSeen.set(b.id, { x: b.x, y: b.y, r: BLOB_RADIUS_PX * HOLD_BLOB_DRAW_SCALE, at: gameTime, seed });
     // 回りの時計(最初の 350ms は角速度が 0→最高へ easeIn で上がる=その積分)。
     const T = 350;
-    const tau = age < T ? (age * age * age) / (3 * T * T) : T / 3 + (age - T);
     const ramp = easeIn(age / T);
     const keep = 1 - suck;
     // 引き寄せの範囲(判定と同じ半径)。
     this.hitCircle(g, b.x, b.y, P, { color: HOLE_PULL, alpha: 0.12 * a * keep }, { width: 2, color: HOLE_PULL, alpha: 0.45 * a * keep });
-    // 脈: 芯の縁から外へ広がって消える輪(周期 700〜1100ms・太さ 1〜3px)。
+    // 脈: 本体の縁から外へ広がって消える輪(周期 700〜1100ms・太さ 1〜3px)。
     for (let i = 0; i < 3; i++) {
       const per = 700 + 400 * seedOf(b.id, 20 + i);
       const ph = ((age + seedOf(b.id, 30 + i) * per) % per) / per;
-      this.flatCircle(g, b.x, b.y, R + (P - R) * easeOut(ph), undefined, { width: 1 + 2 * seedOf(b.id, 40 + i), color: HOLE_RIM, alpha: 0.4 * Math.pow(1 - ph, 1.5) * a * keep });
+      this.flatCircle(g, b.x, b.y, Rb + (P - Rb) * easeOut(ph), undefined, { width: 1 + 2 * seedOf(b.id, 40 + i), color: HOLE_RIM, alpha: 0.4 * Math.pow(1 - ph, 1.5) * a * keep });
     }
-    // 地面: 黒い芯(当たりの半径)と柔らかい影。
-    this.flatCircle(g, b.x, b.y, R * 1.4, { color: 0x000000, alpha: 0.22 * a });
-    this.hitCircle(g, b.x, b.y, R, { color: HOLE, alpha: 0.92 * a * (1 - easeIn(fk)) });
-    // 渦の粒: 外から中へ寄りながら回り(内ほど速い)、寄るほど宙の特異点へ吸い上げられる。尾を引く短い線。
+    // 渦の粒: 外から中へ寄りながら回り(内ほど速い)、本体の縁へ吸い込まれる。
+    // 尾=同じ軌道の式で少し前(最大 55ms 前)の点までの短い弧(折れ線)。内ほど速い=尾が長いが、画面で TAIL_MAX px に頭打ち。
+    // 本体の縁より内へ入った粒は尾を描かず、縁から内へ向けて薄れて消える(本体の上に線を重ねない)。
+    const TAIL_MS = 55, TAIL_N = 6, TAIL_MAX = 14;
+    const rIn = Rb * 0.7;
     const nS = 14 + Math.floor(seed * 7);
     for (let i = 0; i < nS; i++) {
       const sd = seedOf(b.id, 100 + i);
@@ -483,47 +485,44 @@ export class GunTechFx {
       const tt = age + sd * cyc;
       const ph = (tt % cyc) / cyc;
       const idx = Math.floor(tt / cyc);
+      const radAt = (w: number) => P * 0.95 - (P * 0.95 - rIn) * easeIn(w);
       const pos = (w: number) => {
-        const rr = P * 0.95 - (P * 0.95 - R * 1.05) * easeIn(w);
+        const rr = radAt(w);
         const ang = sd * Math.PI * 2 + idx * 2.1 + ramp * w * cyc * 0.0042 * (1 + 2.5 * w * w);
-        return this.airPos(b.x + Math.cos(ang) * rr, b.y + Math.sin(ang) * rr, H * easeIn(w));
+        return this.airPos(b.x + Math.cos(ang) * rr, b.y + Math.sin(ang) * rr, 0);
       };
-      const al = 0.8 * Math.pow(ph, 0.7) * (1 - easeIn((ph - 0.85) / 0.15)) * a * keep;
+      const rNow = radAt(ph);
+      const inside = clamp01((rNow - rIn) / Math.max(1, Rb - rIn)); // 縁=1 → 内=0
+      const al = 0.8 * Math.pow(ph, 0.7) * (1 - easeIn((ph - 0.85) / 0.15)) * a * keep * inside * inside;
       if (al <= 0.01) continue;
-      const p0 = pos(ph), p1 = pos(Math.max(0, ph - 0.05 - 0.05 * ph));
+      const p0 = pos(ph);
       const size = 2 + 2 * seedOf(b.id, 200 + i);
-      f.moveTo(p1.x, p1.y).lineTo(p0.x, p0.y).stroke({ width: size * 0.7 * p0.k, color: HOLE_RIM, alpha: al * 0.6 * p0.a, cap: 'round' });
+      if (rNow >= Rb) {
+        // 尾の弧: 今の点から過去へ遡り、画面の長さが TAIL_MAX を超えた所で切る(遡るのは同じ周回の中だけ)。
+        const back = Math.min(TAIL_MS / cyc, ph);
+        const pts: number[] = [p0.x, p0.y];
+        let len = 0, px = p0.x, py = p0.y;
+        const cap = TAIL_MAX * p0.k;
+        for (let j = 1; j <= TAIL_N; j++) {
+          const q = pos(ph - (back * j) / TAIL_N);
+          const d = Math.hypot(q.x - px, q.y - py);
+          if (len + d >= cap) {
+            const u = d > 0 ? (cap - len) / d : 0;
+            pts.push(px + (q.x - px) * u, py + (q.y - py) * u);
+            break;
+          }
+          len += d; px = q.x; py = q.y; pts.push(q.x, q.y);
+        }
+        if (pts.length >= 4) f.poly(pts, false).stroke({ width: size * 0.7 * p0.k, color: HOLE_RIM, alpha: al * 0.6 * p0.a, cap: 'round', join: 'round' });
+      }
       f.circle(p0.x, p0.y, size * 0.5 * p0.k).fill({ color: HOLE_RIM, alpha: al * p0.a });
     }
-    // 宙の特異点。
-    const C = this.airPos(b.x, b.y, H);
-    const rimR = R * 1.12 * (1 - 0.85 * suck) * C.k;
-    const ry = 0.42;
-    f.ellipse(C.x, C.y, rimR * 1.45, rimR * 1.45 * 0.8).fill({ color: HOLE_RIM, alpha: 0.14 * a * keep * C.a });
-    f.circle(C.x, C.y, R * 0.72 * (1 - 0.9 * suck) * C.k).fill({ color: HOLE, alpha: 0.96 * a * C.a });
-    // 暖色の降着光(手前の半分)。
-    const warmPts: number[] = [];
-    for (let i = 0; i <= 14; i++) { const ph = (i / 14) * Math.PI; warmPts.push(C.x + Math.cos(ph) * rimR * 1.15, C.y + Math.sin(ph) * rimR * 1.15 * ry); }
-    f.poly(warmPts, false).stroke({ width: 4.5 * C.k, color: HOLE_WARM, alpha: 0.32 * a * keep * C.a, cap: 'round' });
-    // 回る白い縁の弧(厚さが 3→6px で変わる)。
-    const spin = tau / 150;
-    const arc = (p0: number, span: number, alpha: number) => {
-      const M = 16;
-      for (let i = 0; i < M; i++) {
-        const q0 = p0 + (span * i) / M, q1 = p0 + (span * (i + 1)) / M;
-        const w = 3 + 3 * (0.5 + 0.5 * Math.sin(q0 * 2 + age / 210));
-        f.moveTo(C.x + Math.cos(q0) * rimR, C.y + Math.sin(q0) * rimR * ry).lineTo(C.x + Math.cos(q1) * rimR, C.y + Math.sin(q1) * rimR * ry)
-          .stroke({ width: w * C.k * (1 - 0.5 * suck), color: HOLE_RIM, alpha: alpha * a * C.a, cap: 'round' });
-      }
-    };
-    arc(spin, Math.PI * 1.2, 0.88);
-    arc(spin + Math.PI * 1.45, Math.PI * 0.4, 0.6);
   }
 
-  /** ブラックホールが消えた瞬間: 宙の特異点から白い輪が外へ1つ(180ms)+粒が弾ける。 */
+  /** ブラックホールが消えた瞬間: 縮み切った本体の所から白い輪が外へ1つ(180ms)+粒が弾ける。 */
   private drawHolePop(f: Graphics, h: HolePop, gameTime: number): void {
     const t = gameTime - h.at;
-    const C = this.airPos(h.x, h.y, 32);
+    const C = this.airPos(h.x, h.y, 0);
     if (t < 180) {
       const k = t / 180;
       const r = h.r * (0.4 + (1.1 + 0.5 * h.seed) * easeOut(k)) * C.k;

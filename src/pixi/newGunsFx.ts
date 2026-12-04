@@ -15,7 +15,7 @@ import { Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
 import { getTexture } from './pixiTextures';
 import type { Enemy, Player, Projectile } from '../types/game';
 import { getNewGunsView, type NewGunsEvent } from '../utils/newGunsTick';
-import { BLOB_RADIUS_PX, BLOB_LIFE_MS, BLOB_FADE_MS, blobVisualScale, blobSpeedAt, BLOB_SPEED_PX_PER_SEC, BLOB_SHEET_FRAMES, blobSheetFrame, type BlobShot } from '../utils/blobShot';
+import { BLOB_RADIUS_PX, BLOB_FADE_MS, blobLifeMs, blobVisualScale, blobSpeedAt, BLOB_SPEED_PX_PER_SEC, BLOB_SHEET_FRAMES, blobSheetFrame, type BlobShot } from '../utils/blobShot';
 import { SAT_BULLET_RADIUS_PX, SAT_ORBIT_RADIUS_PX, SAT_SPAWN_EASE_MS, SATELLITE_WEAPON_KEY, satelliteOrbitPoint, type SatelliteOrbit } from '../utils/satelliteOrbit';
 import {
   SCAN_FAN_HALF_ANGLE_RAD, SCAN_FAN_LENGTH_PX, SCAN_SWEEP_MS, scanFanSweepFrac, scanFanGroundAngle, scanFanScreenPoint, SCAN_BEAT_MS, SCAN_WEAPON_KEY, SCAN_FAN_GROUND_Y_SCALE, isScanMarked, scanStackRemainFrac, scanStacksAt, SCAN_STACK_MAX,
@@ -44,6 +44,8 @@ const VOID_DUST = 0x8a7f9c;   // 土埃(灰に紫を混ぜる=地面の土の色
 const VOID_SMOKE = 0xaba3ba;  // 発射の煙
 
 // 塊弾の弾の絵: コマの決め方は utils/blobShot.ts の blobSheetFrame(1ドット=世界1px・ループのコマの中身≈62px が当たりの直径52より少し外へ)。
+/** 武器の技「ブラックホール」(hold の塊)の本体の絵の大きさ=通常の塊弾の絵の何倍か(絵だけ・判定は blobHitRadius のまま)。社長指示2026-12-04「弾と同じにして、それを少し大きく」。 */
+export const HOLD_BLOB_DRAW_SCALE = 1.3;
 
 const MARK_DRAW_MAX = 24;
 const MARK_POP_MS = 240;
@@ -170,7 +172,7 @@ export class NewGunsFx {
     this.drawMarks(enemies, gameTime, now, depthEnemy, g, f, v.scanMarkedAt, v.scanSweptIds, v.scanSweptAt);
     if (v.scanFan) this.drawFan(pcx, player.y + player.height, gameTime, fan, v.scanFan); // 根元=足元(判定と同じ)
     this.drawFootBeat(player, gameTime, now, g);
-    this.drawBlobs(gameTime, g, f, v.blobs.some(b => b.hold) ? v.blobs.filter(b => !b.hold) : v.blobs); // 技のブラックホール(hold)は pixi/gunTechFx.ts が描く
+    this.drawBlobs(gameTime, g, f, v.blobs); // 技のブラックホール(hold)の本体も同じ塊の絵(HOLD_BLOB_DRAW_SCALE 倍)。引き寄せの範囲・渦の粒・弾けは pixi/gunTechFx.ts
     this.drawScorches(gameTime, g);
     this.drawContacts(gameTime, f, g, v.blobContacts, v.blobPushed);
     for (const ev of v.events) this.drawEvent(gameTime, g, f, ev);
@@ -308,8 +310,8 @@ export class NewGunsFx {
         if (!sp) { sp = new Sprite(frames[0]); sp.anchor.set(0.5); this.blobLayer.addChild(sp); this.blobSprites.set(b.id, sp); }
         const age = gameTime - b.bornAt;
         sp.texture = frames[blobSheetFrame(age)];
-        const fade = clamp01((age - (BLOB_LIFE_MS - BLOB_FADE_MS)) / BLOB_FADE_MS);
-        const k = 1 - fade * fade;
+        const fade = clamp01((age - (blobLifeMs(b) - BLOB_FADE_MS)) / BLOB_FADE_MS);
+        const k = (1 - fade * fade) * (b.hold ? HOLD_BLOB_DRAW_SCALE : 1); // 最後は加速しながら縮んで消える(留まる塊は技の弾けへ繋がる)
         const flip = b.dirX < 0 ? -1 : 1;
         sp.scale.set(flip * k, k);
         sp.rotation = Math.atan2(b.dirY, Math.abs(b.dirX)) * flip;
@@ -363,7 +365,7 @@ export class NewGunsFx {
   private prepBlob(gameTime: number, g: Graphics, b: BlobShot, st: BlobFxState): BlobDraw | null {
     const age = gameTime - b.bornAt;
     const sc = blobVisualScale(b, gameTime);
-    const coolT = smooth((age - (BLOB_LIFE_MS - BLOB_FADE_MS)) / BLOB_FADE_MS); // 消える間に冷える(段差なし)
+    const coolT = smooth((age - (blobLifeMs(b) - BLOB_FADE_MS)) / BLOB_FADE_MS); // 消える間に冷える(段差なし)
     // 焦げ線(進んだ跡)。
     for (let i = 1; i < st.trail.length; i++) {
       const a = st.trail[i - 1], c = st.trail[i];
@@ -381,7 +383,7 @@ export class NewGunsFx {
         .stroke({ width: 2.2 * k, color: VOID_EMBER, alpha: 0.55 * k * k, cap: 'round' });
     }
     if (sc <= 0.01) return null;
-    const R = BLOB_RADIUS_PX * sc;
+    const R = BLOB_RADIUS_PX * sc * (b.hold ? HOLD_BLOB_DRAW_SCALE : 1);
     // 足元の潰れた影。
     const nSh = this.n(g);
     g.ellipse(b.x, b.y + R * 0.55, R * 1.1, R * 1.1 * 0.35).fill({ color: 0x000000, alpha: 0.35 * (1 - coolT * 0.5) });

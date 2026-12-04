@@ -1,5 +1,10 @@
 # Development Log
 
+## v0.25.6121 — ブラックホールの本体を塊弾と同じ絵×1.3【2026-12-05 03:38 JST】
+- 社長「グラヴィティガンのブラックホールの絵は弾と同じにして、、それを少し大きく」。opusサブ。newGunsFx.ts(hold の塊も drawBlobs で描く・HOLD_BLOB_DRAW_SCALE=1.3・消え始めを塊ごとの寿命 blobLifeMs に)/gunTechFx.ts(宙の黒い球・白い弧・降着光・地面の芯をやめる。範囲の塗りと脈・渦の粒・回りの慣性・最後の弾けは残し本体の位置と大きさへ合わせる)。
+- 設計チャットの差し戻し1回: 渦の粒の尾が本体を貫く長い放射線に見えた→軌道の式で55ms前まで遡る短い弧(画面14pxで頭打ち)+本体の内側では尾を描かず薄れる。画: 投影あり/`?proj=0` で確認。typecheck・lint 0。負荷1/10(Graphics が減る)。
+- 自己点検: 熟練度10の技の絵のみ=初心者ゾーン・緩に影響なし。
+
 ## v0.25.6120 — 技: リロード中も溜められる+呪銃は溜め中も弾が増える【2026-12-05 02:54 JST】
 - 社長「呪銃、長押しため中も弾溜まるようにして」「全部リロード中も溜めれるようにして、発動しないだけ」。opusサブ。satelliteOrbit.satelliteGrowInput(移動 or 呪銃の溜め中=増える)/newGunsTick.tickSatellite/weaponTechniques(canChargeGunTech から装填中・弾倉0を外す・装填で溜めを消さない・gunTechReleaseBlocked)/gunTechRun.gunTechReleaseUp(離した瞬間に装填中・弾倉0なら 'normal'=発動・待ち・弾なし)。弾切れの自動リロードは溜め中も毎フレーム走る(useGameLoop の autoSwitchIfDry)ことを確認。
 - 検証: typecheck・lint 0、テスト102件緑(溜め中の増え/静止は増えない/装填中に溜め→装填中に離す=不発/装填後に離す=発動)。WEAPON_TECHNIQUES.md §1b に更新を追記。負荷1/10。

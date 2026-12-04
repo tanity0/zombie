@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6121', items: ['グラヴィティガンのブラックホールは、撃つ弾と同じ紫の渦を大きくした姿になった']},
   { version: '0.25.6120', items: [
     '技はリロード中や弾切れでも溜められる。離した時にまだ撃てなければ技は出ない',
     '呪銃は技を溜めている間も回る弾が増える',
