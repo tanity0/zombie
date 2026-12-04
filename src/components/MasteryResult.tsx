@@ -44,8 +44,11 @@ const HOLD_FADE_MS = 120;
 const LEVEL_UP_GAIN = 0.35;
 const MAX_GAIN = 0.6;
 const TICK_GAIN = 0.2;
-/** 武器の熟練度スキルの「会得」: 段階が上がる光からこの分だけ遅れて出す。 */
-const UNLOCK_DELAY_MS = 160;
+/** 武器の熟練度スキルの「会得」: 段階が上がる光(棒が白く飽和する)と同時に出す。 */
+const UNLOCK_DELAY_MS = 0;
+/** 「会得」のスキル名: 一度大きく出してから(この倍率)、今の大きさへ縮めて収まる。 */
+const UNLOCK_POP_SCALE = 1.4;
+const UNLOCK_POP_MS = 760;
 
 const easeInOutCubic = (x: number): number => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 /** 止まる区間: 早めに乗って、長く減速して止まる(出だしと終わりの速さは 0)。 */
@@ -223,7 +226,8 @@ const MasteryResult: React.FC<{ commit: MasteryCommitResult | null; debugRun?: M
         );
       }
       playSfx('level-up', max ? MAX_GAIN : LEVEL_UP_GAIN);
-      // 武器の熟練度スキル: この段階で解放されたスキルの「会得」を、棒の光より少し遅れて下から慣性つきで出す。
+      // 武器の熟練度スキル: この段階で解放されたスキルの「会得」を、棒の光に合わせて出す。
+      // スキル名は一度大きく(UNLOCK_POP_SCALE)浮かび上がり、溜めてから今の大きさへ縮んで収まる(わずかに行き過ぎて戻る)。「会得」の字は名前が縮み始めてから入る。
       const box = e?.unlock;
       for (const u of rows[i].unlocks) {
         if (u.level !== level || !box) continue;
@@ -231,11 +235,28 @@ const MasteryResult: React.FC<{ commit: MasteryCommitResult | null; debugRun?: M
           const line = document.createElement('div');
           line.className = 'mt-1 text-[11px] leading-tight tracking-[0.06em]';
           line.style.color = MASTERY_GOLD;
-          line.textContent = `会得\u3000${u.name}`;
+          const head = document.createElement('span');
+          head.textContent = '会得\u3000';
+          const name = document.createElement('span');
+          name.style.display = 'inline-block';
+          name.style.transformOrigin = 'left center';
+          name.textContent = u.name;
+          line.append(head, name);
           box.appendChild(line);
-          line.animate?.(
-            [{ transform: 'translateY(7px)', opacity: 0 }, { transform: 'translateY(-1px)', opacity: 1, offset: 0.72 }, { transform: 'translateY(0)', opacity: 1 }],
-            { duration: 380, easing: 'cubic-bezier(.2,.7,.3,1)' },
+          const big = `scale(${UNLOCK_POP_SCALE})`;
+          name.animate?.(
+            [
+              { transform: `translateY(5px) ${big}`, opacity: 0, easing: 'cubic-bezier(.2,.7,.3,1)' },
+              { transform: `translateY(0) ${big}`, opacity: 1, offset: 0.2, easing: 'cubic-bezier(.4,0,.6,1)' },
+              { transform: `translateY(0) scale(${UNLOCK_POP_SCALE - 0.03})`, opacity: 1, offset: 0.42, easing: 'cubic-bezier(.5,0,.25,1)' },
+              { transform: 'translateY(0) scale(0.97)', opacity: 1, offset: 0.84, easing: 'cubic-bezier(.3,0,.3,1)' },
+              { transform: 'translateY(0) scale(1)', opacity: 1 },
+            ],
+            { duration: UNLOCK_POP_MS },
+          );
+          head.animate?.(
+            [{ opacity: 0 }, { opacity: 0, offset: 0.42, easing: 'cubic-bezier(.3,0,.3,1)' }, { opacity: 1, offset: 0.8 }, { opacity: 1 }],
+            { duration: UNLOCK_POP_MS },
           );
         }, UNLOCK_DELAY_MS));
       }

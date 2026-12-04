@@ -34,6 +34,7 @@ import { masteryBadgeOf, masteryKeyOfGun, masteryKeyOfMelee } from '../utils/mas
 import { MasteryTag } from './MasteryBadge';
 import { WeaponSkillLines } from './WeaponSkillLines'; // 武器の熟練度スキル(research/WEAPON_SKILLS.md §4)
 import { weaponSkillLabelsForRun } from '../utils/weaponSkills';
+import type { WeaponSkillKey } from '../data/weaponSkills';
 
 // ★B2: 地図を出すステージ=区域の輪と拠点があるステージだけ(研究所・洋館の通路・訓練・EX・ステージ7は出さない)。ボスメーカー/1対1も出さない。
 const PAUSE_MAP_STAGES = new Set(['stage-1', 'stage-3', 'stage-4', 'stage-5']);
@@ -148,6 +149,14 @@ const readPauseSnapshot = () => {
 const PauseMenu: React.FC<PauseMenuProps> = ({ onResume, onQuit }) => {
   // 開いた時に1回だけ読む(state化はするがsetterは使わない=以後は不変のスナップショット)。
   const [snap] = useState(readPauseSnapshot);
+  // 武器の熟練度スキル: 説明が開いている物(`銃のid|スキル`)。一度に開くのは1つだけ。押した時だけ変わる(毎フレームの再描画なし)。
+  const [openSkill, setOpenSkill] = useState<string | null>(null);
+  const toggleSkill = (gunId: string, key: WeaponSkillKey) => {
+    const id = `${gunId}|${key}`;
+    const closing = openSkill === id;
+    playSfx(closing ? 'ui-back' : 'ui-select');
+    setOpenSkill(closing ? null : id);
+  };
   // 再開の案内は今遊んでいる機器で(パッドで遊んでいる人に ESC / P を出さない)。
   // キーボード=下の1行「ESC / P でも再開」(今どおり)/ パッド=「続ける」の右に一時停止のボタンの札(系統ごと)を出し、下の1行は出さない。
   const padKind = usePadKindActive();
@@ -278,7 +287,8 @@ const PauseMenu: React.FC<PauseMenuProps> = ({ onResume, onQuit }) => {
             {/* 装備: 銃(●=いま手にしている)と近接。名前だけ・数値は出さない(HUDの弾数と二重にしない)。 */}
             <div>
               <div className="mb-1 tracking-[0.16em] text-white/35">装備</div>
-              <div className="flex flex-col gap-0.5">
+              {/* スキル名の行はパッド/キーの十字移動の対象(1本の縦の並び)。 */}
+              <div data-nav-group="pause-weapon-skills" data-nav-kind="list" className="flex flex-col gap-0.5">
                 {snap.guns.map(g => (
                   <div key={g.id}>
                     <div className={`flex items-center gap-1.5 ${g.active ? 'text-white/90' : 'text-white/50'}`}>
@@ -286,7 +296,12 @@ const PauseMenu: React.FC<PauseMenuProps> = ({ onResume, onQuit }) => {
                       <span className="min-w-0 truncate">{g.name}</span>
                       <MasteryTag badge={g.mastery} className="ml-auto" />
                     </div>
-                    <WeaponSkillLines skills={g.skills} className="pl-3" />
+                    <WeaponSkillLines
+                      skills={g.skills}
+                      className="pl-3"
+                      openKey={openSkill?.startsWith(`${g.id}|`) ? (openSkill.slice(g.id.length + 1) as WeaponSkillKey) : null}
+                      onToggle={k => toggleSkill(g.id, k)}
+                    />
                   </div>
                 ))}
                 {snap.melee && (

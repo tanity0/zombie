@@ -1,5 +1,11 @@
 # Development Log
 
+## v0.25.6099 — 武器スキル表示: 一時停止で説明を開く/持つだけで効く印/会得の演出(社長承認)【2026-12-04 21:04 JST】
+- 実装(opusサブ): WeaponSkillLines(印=金の小さな輪・押すと説明が開く・高さとαを加減速)・PauseMenu(1つだけ開く・menuNav の十字移動に乗る・ui-select/ui-back)・MasteryResult(1.4倍で浮かんで0.97へ行き過ぎて1へ・760ms・棒の光と同時)・weaponSkills.ts(kind を表示へ)+test。
+- 画で確認: 一時停止で「装填蹴り」を開いた状態(輪の印・「持っているだけで効く」・説明)。会得の演出は未撮影(実機)。
+- 検証: typecheck OK / lint 0 errors / 関連テスト120件緑。負荷1/10。
+- クリエイティブ監査: 前回の監査で社長へ戻した3件の実装=新しい見え方は前回の監査の推薦どおり。追加の巡は回さない。
+
 ## v0.25.6098 — 武器の熟練度スキル1〜2段目 実装(research/WEAPON_SKILLS.md 第2版)【2026-12-04 20:49 JST】
 - 実装(opusサブ): 新 src/data/weaponSkills.ts(台帳)・src/utils/weaponSkills.ts(+test)・src/components/WeaponSkillLines.tsx。変更: types/game・weaponUtils・gameStore・useGameLoop・newGunsTick・combatTick・counterMaster・flamerCone・playerBuild・MissionSelect・PauseMenu・MasteryResult・テスト数件。30スキル×全経路(§3)。疑似プレイヤーは空。DEV ?wskill=all。
 - ★未決の裁定(設計チャット): ボスの鈍足窓は延ばさない(クリティカル判定を兼ねるため)/練習など熟練度無視の出撃は収束を中立に/状態系の倍率は爆風にも敵ごとに。

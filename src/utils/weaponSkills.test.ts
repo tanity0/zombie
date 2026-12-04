@@ -94,6 +94,12 @@ describe('解放の段階(§5-1・§5-2)', () => {
     expect(l.map(x => [x.name, x.unlocked, x.unlockLevel])).toEqual([['威力アップ', true, 3], ['抜き撃ち', false, 6]]);
     expect(weaponSkillLabelsForRun('handgun-t1', { weaponSkills: { 'handgun-t1': ['quick-draw'] } }).map(x => x.unlocked)).toEqual([false, true]);
   });
+  it('見せ方: 効き方(銃の攻撃にだけ/持っているだけ)を台帳どおりに渡す', () => {
+    expect(weaponSkillLabelsForLevel('handgun-t1', 6).map(x => x.kind)).toEqual(['gun', 'held']);
+    for (const k of Object.keys(WEAPON_SKILL_TABLE)) {
+      for (const l of weaponSkillLabelsForLevel(k, 6)) expect(l.kind).toBe(WEAPON_SKILLS[l.key].kind);
+    }
+  });
 });
 
 describe('銃の性能はその銃の攻撃にだけ・持っているだけの効果は所持の間だけ(§5-3)', () => {

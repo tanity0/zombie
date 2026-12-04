@@ -11,7 +11,7 @@ import {
   WS_POWER_UP_MULT, WS_QUICK_DRAW_WAIT_MS, WS_QUICK_RELOAD_MULT, WS_RAPID_FIRE_COOLDOWN_MULT, WS_READ_SHOT_INTERVAL_MS,
   WS_REVENGE_MULT, WS_RICOCHET_CHAIN_ADD, WS_RICOCHET_CHAIN_MAX, WS_SCORCH_BURN_MULT, WS_SHATTER_MULT,
   WS_STILL_SHOT_CRIT, WS_STILL_SHOT_MIN_MS, WS_WEAK_SPOT_BOSS_DMG_MULT, WS_WEAK_SPOT_CHAFF_CRIT_MULT,
-  type WeaponSkillKey,
+  type WeaponSkillKey, type WeaponSkillKind,
 } from '../data/weaponSkills';
 import type { Player, SummonKind, Weapon } from '../types/game';
 
@@ -255,6 +255,8 @@ export interface WeaponSkillLabel {
   key: WeaponSkillKey;
   name: string;
   desc: string;
+  /** 効き方(gun=その銃の攻撃にだけ / held=持っているだけで効く)。見せ方で印を分ける。 */
+  kind: WeaponSkillKind;
   unlocked: boolean;
   unlockLevel: number;
 }
@@ -263,7 +265,7 @@ const labelsOf = (gunKey: string | undefined, unlocked: (i: number, k: WeaponSki
   const row = gunKey ? WEAPON_SKILL_TABLE[gunKey] : undefined;
   if (!row) return [];
   return row.map((k, i) => ({
-    key: k, name: WEAPON_SKILLS[k].name, desc: WEAPON_SKILLS[k].desc,
+    key: k, name: WEAPON_SKILLS[k].name, desc: WEAPON_SKILLS[k].desc, kind: WEAPON_SKILLS[k].kind,
     unlocked: unlocked(i, k), unlockLevel: WEAPON_SKILL_UNLOCK_LEVELS[i],
   }));
 };
