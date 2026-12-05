@@ -2663,6 +2663,7 @@ const ENEMY_LIGHT_TINT: Partial<Record<Enemy['type'], number>> = {
 // 一族)で 緑(健全)/黄(注意・リロード)/赤(危険)/青(味方) を統一。背景は共通の半透明黒。単一の出所に集約。
 const BAR_BG_ALPHA = 0.5;       // 数値連動バー共通の半透明黒背景
 const LAKE_LORD_BAR_BELOW_FOOT_PX = 14; // 湖の主の体力メーター=足元からこれだけ下(社長指示2026-12-05「下の方にして」)
+const HIDDEN_BOSS_MARK_COLOR = 0xb26bff; // 裏ボスの画面外マーク・巣の矢印の色(紫・社長指示2026-12-05・賞金首の赤と分ける)
 const PLAYER_HIT_HP_BAR_MS = 1000;     // ★C6: 被弾後に頭上の体力の線を出す長さ
 const PLAYER_HIT_HP_BAR_FADE_MS = 300; // そのうち最後のフェード
 const PLAYER_HIT_HP_BAR_IN_MS = 70;    // 入りの立ち上がり(慣性)
@@ -56273,7 +56274,7 @@ export class PixiScene {
     // ARROW_NEAR_RADIUS=500の距離足切りを写すと、見失って勝てなくなる状態を作ってしまう)。
     rescuePoints: { x: number; y: number }[] = [],
     // 交戦中のボス(社長指示v0.25.2657)。位置決めは utils/bossMarker.ts の純関数、ここは描くだけ。
-    bossMark: { targets: { x: number; y: number; width: number; height: number }[]; showDistance: boolean }
+    bossMark: { targets: { x: number; y: number; width: number; height: number; type?: Enemy['type'] }[]; showDistance: boolean }
       = { targets: [], showDistance: false }
   ) {
     const g = this.arrowGfx;
@@ -56781,8 +56782,8 @@ export class PixiScene {
       const boss = kind === 'boss';
       const lm = boss ? rec.liveMix * rec.liveMix * (3 - 2 * rec.liveMix) : 1; // 巣0→本人1
       const hospital = kind === 'hospital', armory = kind === 'armory', police = kind === 'police', shrine = kind === 'shrine';
-      // 裏ボス: 巣=乾いた血の暗赤 / 本人=赤(目覚めで移る) / 病院=緑 / 武器庫=琥珀 / 警察署=青 / 武将の祠=紫がかった桃 / 洞窟=琥珀
-      const color = boss ? lerpC(0x8c2626, 0xef4444, lm) : hospital ? 0x4ade80 : armory ? 0xfbbf24 : police ? 0x38bdf8 : shrine ? 0xf0abfc : 0xf59e0b;
+      // 裏ボス: 巣=暗い紫 / 本人=紫(目覚めで移る・社長指示2026-12-05「裏ボスのマーク色を紫か金とかにして。しょうきんくびと被って分かりづらい」=旧 暗赤→赤) / 病院=緑 / 武器庫=琥珀 / 警察署=青 / 武将の祠=紫がかった桃 / 洞窟=琥珀
+      const color = boss ? lerpC(0x4c2a78, HIDDEN_BOSS_MARK_COLOR, lm) : hospital ? 0x4ade80 : armory ? 0xfbbf24 : police ? 0x38bdf8 : shrine ? 0xf0abfc : 0xf59e0b;
       const first = this.poiFirstShownAt.get(key);
       const since = first === undefined ? Infinity : poiNow - first;
       // 出だしは輪が大きく、行き過ぎて元の大きさへ(easeOutBack)。膨らんでいる間は中心を内側へ寄せる(矢印の先を画面の外へ切らさない)。
@@ -56795,12 +56796,12 @@ export class PixiScene {
         const tt = (since - st) / POI_RIPPLE_MS;
         if (tt < 0 || tt >= 1) continue;
         const e = 1 - (1 - tt) ** 3; // 減速しながら広がる
-        g.circle(ex, ey, 12 + (rEnd - 12) * e).stroke({ width: 4 - 3 * e, color: boss ? 0xff8a7a : color, alpha: am * a0 * (1 - tt) });
+        g.circle(ex, ey, 12 + (rEnd - 12) * e).stroke({ width: 4 - 3 * e, color: boss ? 0xd4a8ff : color, alpha: am * a0 * (1 - tt) });
       }
       // 目覚め(巣→本人)の一撃: 強い輪が1発だけ広がる。
       if (boss && rec.wakeAt !== null && poiNow - rec.wakeAt < POI_WAKE_MS) {
         const tw = (poiNow - rec.wakeAt) / POI_WAKE_MS, ew = 1 - (1 - tw) ** 3;
-        g.circle(ex, ey, 12 + 40 * ew).stroke({ width: 3.5 - 2.5 * ew, color: 0xef4444, alpha: am * (1 - tw) });
+        g.circle(ex, ey, 12 + 40 * ew).stroke({ width: 3.5 - 2.5 * ew, color: HIDDEN_BOSS_MARK_COLOR, alpha: am * (1 - tw) });
       }
       g.circle(ex, ey, R(11)).fill({ color: 0x020617, alpha: 0.9 * am });
       g.circle(ex, ey, R(10)).stroke({ width: 1.5, color, alpha: (boss ? 0.85 + 0.1 * lm : 0.95) * am });
@@ -57045,7 +57046,9 @@ export class PixiScene {
           : weaponSpawnEase(Infinity, Math.max(0, WEAPON_SPAWN_EASE_MS - elapsed));
         if (ease.alphaMul > 0.01) {
           const ex = st.lastX, ey = st.lastY - ease.dy; // 出現=下から/消滅=下へ抜ける(§7-15と同型)
-          const color = 0xef4444; // ボス=赤(裏ボスPOI/城マーカーと同じ「危険」の色)
+          // ボス=赤(裏ボスPOI/城マーカーと同じ「危険」の色)。★裏ボス(湖の主を含む)だけ紫(社長指示2026-12-05「裏ボスのマーク色を紫か金とかにして。しょうきんくびと被って分かりづらい」)。
+          // 金は武器庫・洞窟の矢印(琥珀)と被るので濃い紫(武将の祠の淡い桃とは明るさで分かれる)。賞金首・英雄・群れ等は赤のまま。
+          const color = b.type && isHiddenBossClass(b.type) ? HIDDEN_BOSS_MARK_COLOR : 0xef4444;
           const a = ease.alphaMul;
           g.circle(ex, ey, 13).fill({ color: 0x020617, alpha: 0.92 * a });
           g.circle(ex, ey, 12).stroke({ width: 2, color, alpha: (0.75 + 0.25 * pulse) * a });

@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6151', items: ['裏ボスの方角を示す印と巣の矢印が紫になった。賞金首の赤い印と見分けがつく']},
   { version: '0.25.6150', items: [
     '湖の主が紫の気絶の時に鞭を当てると「一本釣り」。潜った主と引っ張り合い、振り上げて吊り上げ、水面へ叩きつける',
     '鞭のハリケーンに巻き込まれた湖の主は水面へ引きずり出され、ハリケーンが終わるまで潜れない',
