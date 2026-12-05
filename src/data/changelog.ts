@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6123', items: ['変異体対策室の練習でも、会得した武器の技と武器スキルが使える']},
   { version: '0.25.6122', items: ['弱点実験室では、全部の武器の技と武器スキルが使える']},
   { version: '0.25.6121', items: ['グラヴィティガンのブラックホールは、撃つ弾と同じ紫の渦を大きくした姿になった']},
   { version: '0.25.6120', items: [

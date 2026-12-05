@@ -31555,16 +31555,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     beginMasteryRun({ ignored: masteryIgnored });
     // ── 武器の熟練度スキルの焼き込み(research/WEAPON_SKILLS.md §2) ─────────────────────
     // 熟練度の段階(保存)から各銃の解放済みスキルを焼く(3以上で1段目・6以上で2段目)。出撃中は変えない。
-    // 熟練度を無視する出撃・DPS計測は空。DEV の ?wskill=all は台帳の全部の銃を2段とも解放(本番では効かない)。
+    // 熟練度を無視する出撃(練習の枠を除く)・DPS計測は空。DEV の ?wskill=all は台帳の全部の銃を2段とも解放(本番では効かない)。
     // 収束が売りの3丁は、ボット・DPS計測では今の広がりのまま(weaponSkillsNeutral=「収束あり」扱い)。
     const wskillAll = import.meta.env.DEV && typeof window !== 'undefined'
       && new URLSearchParams(window.location.search).get('wskill') === 'all';
     // 弱点実験室の出撃も全部解放(社長指示「弱点実験室では武器の技を常に使えるように」・熟練度の加算/記録は masteryIgnored のまま)。
+    // 変異体対策室の練習(練習の枠あり)は本番と同じ熟練度どおり(社長「熟練度は本番でも一緒だけど?」)。ボット・計測路・DPS計測は空。
     const weaponUnlockMode = runWeaponUnlockMode({
       wskillAll,
       practiceSlotKey: practiceActiveSlot()?.slotKey ?? null,
       masteryIgnored,
       sim: !!simInj,
+      measurement: isBotRun() || isBossMakerRun() || isGauntletRun() || state.pendingFarBackdrop === 'tutorial' || state.benchmarkRun,
     });
     const bakedWeaponSkills = weaponUnlockMode === 'all'
       ? weaponSkillsAllUnlocked(Object.keys(WEAPON_SKILL_TABLE))
@@ -31576,7 +31578,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           for (const k of MASTERY_GUN_KEYS) if (!MASTERY_MAXED_GUNS.includes(k)) levels[k] = masteryLevelFor(k, mxp[k]);
           return weaponSkillsForRun(levels);
         })();
-    // ── 武器の技の焼き込み(research/WEAPON_TECHNIQUES.md §1): 熟練度10の銃。練習など熟練度を無視する出撃・DPS計測は空・?wskill=all で全部解放。
+    // ── 武器の技の焼き込み(research/WEAPON_TECHNIQUES.md §1): 熟練度10の銃。練習の枠は熟練度どおり・ボット等の計測路・DPS計測は空・?wskill=all で全部解放。
     const bakedWeaponTechniques = weaponUnlockMode === 'all'
       ? weaponTechniquesAllUnlocked(Object.keys(WEAPON_TECHNIQUE_TABLE))
       : weaponUnlockMode === 'none'
