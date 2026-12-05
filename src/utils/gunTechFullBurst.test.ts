@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useGameStore } from '../store/gameStore';
 import { createWeapon, effectiveMagSize, SIGNAL_WEAPON_KEY, ROCKET_WEAPON_KEY } from './weaponUtils';
-import { gunTechPressDown, gunTechReleaseUp, tickGunTech, isGunTechHoldingFire, resetGunTechRun, fullBurstEligible } from './gunTechRun';
+import { gunTechPressDown, gunTechReleaseUp, tickGunTech, isGunTechHoldingFire, resetGunTechRun, fullBurstEligible, gunTechReleaseBlockedFor, fullBurstReloadAll } from './gunTechRun';
 import { getNewGunsView, resetNewGunsTick } from './newGunsTick';
 import { BLOB_WEAPON_KEY } from './blobShot';
 import { SCAN_WEAPON_KEY } from './scanSensor';
@@ -154,5 +154,55 @@ describe('全弾発射: 発動で満たしてから順に撃ち尽くす', () =>
     run(500);
     expect(useGameStore.getState().projectiles.length).toBe(shot);
     expect(gunOf('shotgun-t1').magazine).toBe(mag('shotgun-t1')); // 撃たなかった銃は満ちたまま
+  });
+});
+
+describe('全弾発射: 弾倉0・装填中でも出す(社長裁定2026-12-05・他の技は今どおり出ない)', () => {
+  it('弾倉0で離す=出る(一括装填してから撃つ)', () => {
+    setup(['handgun-t2', 'rifle-t1']);
+    release();
+    expect(gunOf('handgun-t2').magazine).toBe(mag('handgun-t2') - 1);
+    expect(shotsOf('handgun-t2')).toBe(2);
+    expect(useGameStore.getState().player.gunTechReadyAt?.['handgun-t2']).toBeGreaterThan(0);
+  });
+  it('装填中に離す=出る・装填は一括装填で終わる', () => {
+    const p = setup(['handgun-t2', 'rifle-t1'], { mags: { 'handgun-t2': 2 } });
+    useGameStore.setState({ player: { ...p, reloadingWeaponId: p.activeWeaponId, reloadEndsAt: now + 5000 } });
+    release();
+    const st = useGameStore.getState().player;
+    expect(st.reloadingWeaponId).toBe('');
+    expect(gunOf('handgun-t2').magazine).toBe(mag('handgun-t2') - 1);
+    run((mag('handgun-t2') + mag('rifle-t1')) * WT_BURST_INTERVAL_MS + 100);
+    expect(shotsOf('rifle-t1')).toBe(mag('rifle-t1'));
+  });
+  it('発動した銃が空でも、他の銃に弾があれば出る(その銃は飛ばして撃つ)', () => {
+    setup(['handgun-t2', 'rifle-t1'], { ammo: { ammoHandgun: 0 } });
+    release();
+    run(mag('rifle-t1') * WT_BURST_INTERVAL_MS + 100);
+    expect(shotsOf('handgun-t2')).toBe(0);
+    expect(shotsOf('rifle-t1')).toBe(mag('rifle-t1'));
+  });
+  it('撃てる銃が1つも無い(予備も弾倉も0)=出ない・待ちも使わない・普通の離し', () => {
+    setup(['handgun-t2', 'rifle-t1'], { ammo: { ammoHandgun: 0, ammoRifle: 0 } });
+    gunTechPressDown(null); now += 700;
+    expect(gunTechReleaseUp().kind).toBe('normal');
+    expect(useGameStore.getState().player.gunTechReadyAt?.['handgun-t2']).toBeUndefined();
+    expect(useGameStore.getState().projectiles.length).toBe(0);
+  });
+  it('判定(純関数): 全弾発射だけ弾倉0・装填中を通す・他の技は止める', () => {
+    const p = setup(['handgun-t2', 'rifle-t1']);
+    const id = p.activeWeaponId;
+    const reloading: Player = { ...p, reloadingWeaponId: id, reloadEndsAt: now + 5000 };
+    expect(gunTechReleaseBlockedFor(p, id, 'full-burst')).toBe(false);
+    expect(gunTechReleaseBlockedFor(reloading, id, 'full-burst')).toBe(false);
+    expect(gunTechReleaseBlockedFor(p, id, 'headshot')).toBe(true);
+    expect(gunTechReleaseBlockedFor(reloading, id, 'finishing-shot')).toBe(true);
+    expect(gunTechReleaseBlockedFor({ ...p, ammoHandgun: 0, ammoRifle: 0 }, id, 'full-burst')).toBe(true);
+  });
+  it('予備0で弾倉に残りがある装填中の銃も、一括装填で装填は終わる(装填中のまま撃たない)', () => {
+    const p = setup(['handgun-t2'], { mags: { 'handgun-t2': 2 }, ammo: { ammoHandgun: 0 } });
+    const q = fullBurstReloadAll({ ...p, reloadingWeaponId: p.activeWeaponId, reloadEndsAt: now + 5000 }, [p.activeWeaponId]);
+    expect(q.reloadingWeaponId).toBe('');
+    expect(q.weapons.find(w => w.id === p.activeWeaponId)?.magazine).toBe(2);
   });
 });

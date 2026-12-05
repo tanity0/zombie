@@ -264,10 +264,8 @@ export const gunTechReleaseUp = (): { kind: GunTechRelease; counter: boolean } =
   const kind = gunTechReleaseKind(c, now);
   if (kind === 'normal' || !c) return { kind: 'normal', counter: false };
   // 溜めは装填中・弾倉0でも入れる。離した瞬間に撃てない(装填中・弾倉0)なら技は出さない=普通の離し(待ちも弾も使わない・社長指示2026-12-04)。
-  if (kind === 'tech') {
-    const g = st.player.weapons.find(w => w.id === c.gunId);
-    if (g && gunTechReleaseBlocked({ noAmmoGun: !!g.noAmmo, reloading: isReloading(st.player, g.id), magazine: g.magazine ?? 0 })) return { kind: 'normal', counter: false };
-  }
+  // 全弾発射だけは弾倉0・装填中でも出す(強制的に装填してから撃つ技・社長裁定2026-12-05)。撃てる銃が1つも無い時だけ出さない。
+  if (kind === 'tech' && gunTechReleaseBlockedFor(st.player, c.gunId, c.tech)) return { kind: 'normal', counter: false };
   releaseConsumedAt = now;
   if (kind === 'none') return { kind, counter: false };
   const fired = fireGunTech(c, now - c.pressAt);
@@ -472,7 +470,7 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
     case 'full-burst': {
       // 発動の瞬間に、対象の銃(発動した銃→持っている銃の並び)をみな通常のリロードと同じ量だけ満たし(予備弾も同じ式で減る)、
       // 弾倉に弾がある銃だけを順に撃ち尽くす(社長指示2026-12-05)。
-      const ids = [gun, ...getGuns(p).filter(w => w.id !== gun.id)].filter(fullBurstEligible).map(w => w.id);
+      const ids = fullBurstTargetIds(p, gun);
       useGameStore.setState(s => ({ player: fullBurstReloadAll(s.player, ids) }));
       const filled = live();
       const order = ids.filter(id => (filled.weapons.find(w => w.id === id)?.magazine ?? 0) > 0);
@@ -890,6 +888,30 @@ const stepMove = (gameTime: number): void => {
 export const fullBurstEligible = (w: Weapon): boolean =>
   !w.isMelee && !!w.ammoType && !w.noAmmo && !isManualOnlyGunKey(w.key) && (!w.nonProjectile || w.key === BLOB_WEAPON_KEY);
 
+/** 全弾発射の対象の銃の並び(発動した銃→持っている銃の並び・対象外は除く)。 */
+export const fullBurstTargetIds = (p: Player, gun: Weapon): string[] =>
+  [gun, ...getGuns(p).filter(w => w.id !== gun.id)].filter(fullBurstEligible).map(w => w.id);
+
+/** 全弾発射で撃てる銃が1つでもあるか(一括装填した後に弾倉に弾が残る銃がある)。無ければ技は出さない(空振りで待ちを使わない)。 */
+export const fullBurstCanFire = (p: Player, gunId: string): boolean => {
+  const gun = p.weapons.find(w => w.id === gunId);
+  if (!gun) return false;
+  const ids = fullBurstTargetIds(p, gun);
+  const q = fullBurstReloadAll(p, ids);
+  return ids.some(id => (q.weapons.find(w => w.id === id)?.magazine ?? 0) > 0);
+};
+
+/**
+ * 離した瞬間に技を出せないか(true=普通の離しに戻す)。全技共通は gunTechReleaseBlocked(装填中・弾倉0なら出さない)。
+ * 全弾発射だけは弾倉0・装填中でも出す(一括装填で装填を終わらせる)。撃てる銃が1つも無い時だけ出さない(社長裁定2026-12-05)。
+ */
+export const gunTechReleaseBlockedFor = (p: Player, gunId: string, tech: WeaponTechniqueKey): boolean => {
+  const g = p.weapons.find(w => w.id === gunId);
+  if (!g) return false;
+  if (tech === 'full-burst') return !fullBurstCanFire(p, gunId);
+  return gunTechReleaseBlocked({ noAmmoGun: !!g.noAmmo, reloading: isReloading(p, g.id), magazine: g.magazine ?? 0 });
+};
+
 /**
  * 全弾発射の「リロード済みとする」: ids の銃の弾倉を、通常のリロードと同じ式(refillWeaponMagazine・予備弾の減り方も同じ・
  * 無限弾の銃は予備弾を書き戻さない)で満たした Player を返す。予備弾を同じ種類で分け合う銃は並びの順に取る。装填中だった銃は装填を終える。
@@ -902,7 +924,11 @@ export const fullBurstReloadAll = (p: Player, ids: readonly string[]): Player =>
     const t = weaponAmmoTypeFor(w, q);
     const field = t ? AMMO_FIELD[t] : undefined;
     const filled = refillWeaponMagazine(w, q, weaponReloadReserve(w, q));
-    if (filled.moved <= 0) continue;
+    // 弾が1発も動かなくても(予備0で弾倉に残りがある銃)、装填中なら装填は終わらせる=装填中のまま撃ち出しに加わらない。
+    if (filled.moved <= 0) {
+      if (q.reloadingWeaponId === id) q = { ...q, reloadingWeaponId: '', reloadEndsAt: 0 };
+      continue;
+    }
     q = {
       ...q,
       weapons: q.weapons.map(x => (x.id === id ? filled.weapon : x)),
