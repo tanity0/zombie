@@ -413,7 +413,7 @@ describe('不変条件1: 実効DPS帯(レールガン・UNIQUE_WEAPONS.md §16-1
 // コイル/誘導散弾は「弾がどう飛ぶか」(位相・旋回)が式に現れない副次要素(§5-2の思想と同型)なので、
 // 通常のカウント式ショットガンと同じ汎用式でそのまま帯を測れる。ガンブレードは通常銃モード
 // (CATALOGの静的値)だけを測る——近接モードは§17-5の代償として設計された別軸で、帯の対象外
-// (32DPS<38.10=遠距離より低い、という設計そのものが代償。gunbladeMelee.test.tsで別途固定)。
+// (2026-12-05 社長指示で近接50/秒>遠距離へ反転。近接はgunbladeMelee.test.tsで別途固定)。
 describe('不変条件1: 実効DPS帯(バッチC-2・UNIQUE_WEAPONS.md §16-1)', () => {
   const band = (defaultKey: string, uniqueKey: string) => {
     const base = effectiveDps(createWeapon(defaultKey));
@@ -428,11 +428,12 @@ describe('不変条件1: 実効DPS帯(バッチC-2・UNIQUE_WEAPONS.md §16-1)',
   // 2026-12-05 社長指示「0.10は0.15にして その分ダメージを上げて」: 既定(マシンピストル)が 7/100ms→10.5/150ms。
   // 毎秒の威力は同じだが、弾倉30発を撃ち切る時間が伸びてリロードの比重が下がり、実効DPSは 37.50→44.37。
   // その結果ガンブレードは既定比 +1.6%→約-14%(±10%帯の外)。帯へ戻すかは社長の判断待ち=いまは値そのものを固定する。
-  it('ガンブレード(通常銃モード=CATALOGの静的値): 既定比 約-14%(2026-12-05 既定の間隔変更で帯の外)', () => {
+  // 同日 社長指示「ガンブレードは0.2にしつつ、近い時のダメージ上げて」: 銃の間隔110→200ms で実効DPS 38.10→26.67(既定比 約-40%)。
+  it('ガンブレード(通常銃モード=CATALOGの静的値): 既定比 約-40%(2026-12-05 銃の間隔0.2秒で帯の外)', () => {
     const { base, unique, ratio } = band('handgun-t3', 'handgun-t3-gunblade');
     expect(base).toBeCloseTo(44.37, 1);
-    expect(unique).toBeCloseTo(38.10, 1);
-    expect(ratio).toBeCloseTo(0.859, 2);
+    expect(unique).toBeCloseTo(26.67, 1);
+    expect(ratio).toBeCloseTo(0.601, 2);
   });
 
   it('コイルショットガン: 既定比+7.1%', () => {

@@ -337,7 +337,7 @@ describe('バッチC-2: 近接切替・弾の軌道の3挺の配線(fireWeapon)'
       expect(stored?.magazine).toBe((gun.magazine ?? 0) - 1); // 通常どおり弾薬を消費する
     });
 
-    it('至近(≤90px)は弾を作らず即時に近接判定を解決する(ダメージ×1.6・弾薬/リロード不消費・gunbladeMeleeMode=trueで持ち越す)', () => {
+    it('至近(≤90px)は弾を作らず即時に近接判定を解決する(ダメージ×2.5・弾薬/リロード不消費・gunbladeMeleeMode=trueで持ち越す)', () => {
       const randSpy = vi.spyOn(Math, 'random').mockReturnValue(0.999); // クリを外して決定的にする
       try {
         const player = useGameStore.getState().player;
@@ -352,9 +352,9 @@ describe('バッチC-2: 近接切替・弾の軌道の3挺の配線(fireWeapon)'
         const meleeShots = fireWeapon(gun, useGameStore.getState().player, [nearTarget]);
         // ★A-2: 弾を1つも作らない。
         expect(meleeShots).toEqual([]);
-        // ダメージは即時に適用される(素ダメージ12.8=ranged8×1.6、非クリなので等倍)。
+        // ダメージは即時に適用される(素ダメージ20=ranged8×2.5、非クリなので等倍)。
         const hitTarget = useGameStore.getState().enemies.find(e => e.id === nearTarget.id)!;
-        expect(healthBefore - hitTarget.health).toBeCloseTo(12.8, 5);
+        expect(healthBefore - hitTarget.health).toBeCloseTo(20, 5);
         // 弾薬・リロードは一切消費しない。
         const stored = useGameStore.getState().player.weapons.find(w => w.id === gun.id);
         expect(stored?.magazine).toBe(magazineBefore);

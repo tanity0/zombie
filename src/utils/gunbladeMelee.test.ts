@@ -25,16 +25,16 @@ describe('GUNBLADE_MODE_STATS', () => {
     expect(GUNBLADE_MODE_STATS.ranged.knockbackMult).toBeUndefined();
   });
 
-  it('meleeはダメージ×1.6・間隔400ms・ノックバック×1.5(UNIQUE_WEAPONS.md §16-2/§17-5)', () => {
-    expect(GUNBLADE_MODE_STATS.melee.damage).toBeCloseTo(GUNBLADE_RANGED_DAMAGE * 1.6, 6);
-    expect(GUNBLADE_MODE_STATS.melee.damage).toBeCloseTo(12.8, 6);
+  it('meleeはダメージ×2.5・間隔400ms・ノックバック×1.5(UNIQUE_WEAPONS.md §16-2/§17-5)', () => {
+    expect(GUNBLADE_MODE_STATS.melee.damage).toBeCloseTo(GUNBLADE_RANGED_DAMAGE * 2.5, 6);
+    expect(GUNBLADE_MODE_STATS.melee.damage).toBeCloseTo(20, 6);
     expect(GUNBLADE_MODE_STATS.melee.cooldown).toBe(400);
     expect(GUNBLADE_MODE_STATS.melee.knockbackMult).toBe(1.5);
   });
 
-  it('近接モードの瞬間レート(damage/cooldown)は32DPS(§17-5の代償値と一致・遠距離38.10より低い)', () => {
+  it('近接モードの瞬間レート(damage/cooldown)は50DPS(2026-12-05 社長指示で近接を強化・遠距離より高い)', () => {
     const instantDps = (GUNBLADE_MELEE_DAMAGE / GUNBLADE_MELEE_COOLDOWN_MS) * 1000;
-    expect(instantDps).toBeCloseTo(32, 6);
+    expect(instantDps).toBeCloseTo(50, 6);
   });
 
   it('定数の再エクスポートが値と一致する', () => {
