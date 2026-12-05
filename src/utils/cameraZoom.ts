@@ -188,6 +188,8 @@ export interface BossFramingTuning {
   fitIn: boolean;
   /** 寄りの上限(fitIn の時だけ効く)。 */
   maxIn: number;
+  /** ボスを収めるための引きの最大(この値より引かない・BOSS_FRAME_PULL_MAX_ZOOM)。0=上限なし(profile.far まで・従来)。 */
+  pullMaxZoom: number;
 }
 export const BOSS_FRAMING_TUNING: BossFramingTuning = {
   farPx: BOSS_DISTANCE_ZOOM_FAR_PX,
@@ -206,11 +208,12 @@ export const BOSS_FRAMING_TUNING: BossFramingTuning = {
   // (スマホで足元のラフィの絵が画面幅の35%・幻影は20%)。上限は BOSS_ZOOM_IN_MAX。
   fitIn: true,
   maxIn: 1.5, // = BOSS_ZOOM_IN_MAX(下で定義・同値をテストで固定)
+  pullMaxZoom: 1 / 1.4, // = BOSS_FRAME_PULL_MAX_ZOOM(下で定義・同値をテストで固定)
 };
 // 詰める前(2026-11-26 以前)の画角の式。カメラの見え方には使わない=ゲームの判定(帰巣・銃の射程)だけが読む。
 export const BOSS_LEGACY_FRAMING_TUNING: BossFramingTuning = {
   farPx: 1200, pullFloor: 0, vertFit: false, edgeFrac: 0.28, marginXPx: 40, bandFrac: 0.45, farHalfFrac: 1, fullHalfPx: 0, useArtHalfW: false,
-  fitIn: false, maxIn: 1,
+  fitIn: false, maxIn: 1, pullMaxZoom: 0,
 };
 
 // ★2026-12-01(社長指示「見切れるか見切れないかくらい寄って」): ボス戦の寄りの上限。等倍(1.0)を超えて寄る。
@@ -224,6 +227,15 @@ export const BOSS_FRAME_TOP_AVAIL_FRAC = 0.5;
 // 2人(プレイヤーとボス)を画面に収めるための引きは、ここより深く引かない。これ以上離れたら、ボスは画面の外へ出てよい
 // (画面端のボスの方角マークが受け持つ)。技で決まる引き(bossWideShotZoom・湖の主の渦・亡霊の指差し/叫び・隕石)はこの床の外。
 export const BOSS_FRAME_PULL_FLOOR = 0.62;
+// ★2026-12-05(社長裁定「戦闘範囲の考えは変えず、カメラの仕様のみ」): ボスを収めるための引きの最大=1.4倍(ズーム 1/1.4≈0.714)。
+// 上下・横・ボスの大きさ(profile.far の giant/standard/compact)・引きの床(BOSS_FRAME_PULL_FLOOR)のどれでも、ボスを収めるための引きはここで止める
+// (これより離れたボスは画面の外へ出てよい=画面端の方角マークの受け持ち)。カメラの見え方だけ: 判定(帰巣・銃の射程)が読む
+// BOSS_LEGACY_FRAMING_TUNING には掛けない(pullMaxZoom=0)。技で決まる引き(bossWideShotZoom・湖の主の渦・亡霊の指差し/叫び・隕石=呼び手が後から
+// min で掛ける物、と技の範囲を被写体にする間 fullHalfW)はこの上限の外。ZOOM_MIN_ABS(0.40)はそれらのために残す。
+export const BOSS_FRAME_PULL_MAX_ZOOM = 1 / 1.4;
+/** ボスを収めるための引きの最大を掛ける(tuning.pullMaxZoom・技の範囲を被写体にしている間 fullHalfW は掛けない)。 */
+const capBossPull = (z: number, framing: BossFramingInput | undefined, tuning: BossFramingTuning): number =>
+  (tuning.pullMaxZoom > 0 && framing?.fullHalfW !== true ? Math.max(tuning.pullMaxZoom, z) : z);
 // ★2026-12-03(社長合意「近い時は大きいボスの全身を入れに引かない。見切れてよい=大きさを見せる」): 近接の段。
 // プレイヤーとボスの体の隙間がここ以内に入ったら近接(抜けるのは EXIT を超えた時=境目でばたつかない)。
 // 近接の間は等倍より引かない(小さいボスの寄り=bossFitZoom が 1 を超えるならそちら)。絵は画面の端で切れてよい。
@@ -398,6 +410,54 @@ const bossVerticalFitZoomSolve = (framing: BossFramingInput, v: BossVertFrame, H
   for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; }
   return lo;
 };
+/**
+ * ★下にボス(2026-12-05・社長「プレイヤーが上でボスや敵が下の場合、カメラの画角、もう少し上をプレイヤーに詰めれるのでは?」):
+ * 下側の引きの要求を、**縦の先読み(bossCameraLeadY)でプレイヤーを上げた後の**実際の画面位置で解く。
+ * 旧式(見える帯の式 y1・下の余り y3)はプレイヤーが均衡構図(≈0.63H)に居る前提で下の高さを測っていたため、
+ * 先読みでプレイヤーを上げて空いた下の余白を数えず、必要以上に引いていた。
+ * 条件: ボスの足元(下の被写体の下端)が画面高×この比より上(手前の霧に掛からない線=プレイヤーの足元の線 BOSS_FRAME_PLAYER_FOOT_MAX_FRAC と同じ)。
+ */
+export const BOSS_FRAME_SOUTH_FEET_MAX_FRAC = 0.85;
+// 解の作り置き(縦の収まりと同じ作り)。
+const southFitMemo = new Map<string, number>();
+/**
+ * 下の被写体の下端(判定の帯の中心から downPx 下・world px)の画面位置が limitPx 以内に収まる一番寄ったズーム(≤maxIn)。
+ * ★先読みとズームの循環: 先読みは z を引数に取り、z は先読み後の位置で決まる。ここでは z ごとに「その z の先読みを入れた画面位置」
+ * (縦の写し方 v.screenAt/bossVerticalScreen の at(z)=描画とカメラの推定が読む同じ式)を評価し、条件を満たす一番大きい z を探す。
+ * 下のボスでは、z を上げると先読み(上限まで)でプレイヤーが上がっても下端の画面位置は単調に画面の下へ動く(画面Y が増える。先読みの量はボスの中心を
+ * 目標ラインへ寄せる分=下端との差は z と共に広がる)ので、上から粗く探して二分で詰める解き方で一致点が1つに決まる(反復なし=循環しない)。
+ * 渡した縦の写し方が無い(屋内・研究所=先読み無し)時は Infinity(呼び手は従来の式のまま)。
+ */
+const bossSouthBottomFitZoom = (framing: BossFramingInput, downPx: number, limitPx: number, maxIn: number): number => {
+  const v = framing.vert;
+  if (!v) return Infinity;
+  const H = framing.viewport.height;
+  const top = Math.max(0, framing.artTopUp ?? 0);
+  const rq = v.screenAt ? camLensQuantR() : undefined;
+  const key = `${Math.round(framing.dyCenter / 2)}|${downPx.toFixed(1)}|${limitPx.toFixed(1)}|${top.toFixed(1)}|${framing.viewport.width.toFixed(1)}|${H.toFixed(1)}|${v.pivotY.toFixed(1)}|${v.footLocal.toFixed(1)}|${v.fadePx}|${v.downBase}|${v.screenAt ? 1 : 0}|${maxIn}${rq === undefined ? '' : `|r${rq.toFixed(2)}`}`;
+  const hit = southFitMemo.get(key);
+  if (hit !== undefined) return hit;
+  const bottomAt = (z: number): number => (v.screenAt
+    ? v.screenAt(framing.dyCenter, top, downPx, z, rq).feet
+    : bossVerticalScreen(framing.dyCenter, top, downPx, H, v, z).feet);
+  const ok = (z: number): boolean => bottomAt(z) <= limitPx;
+  let res: number;
+  if (ok(maxIn)) res = maxIn;
+  else {
+    const MIN = ZOOM_MIN_ABS, STEP = 0.05;
+    let z = maxIn - STEP;
+    while (z > MIN && !ok(z)) z -= STEP;
+    if (z <= MIN) res = MIN;
+    else {
+      let lo = z, hi = Math.min(maxIn, z + STEP);
+      for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; }
+      res = lo;
+    }
+  }
+  if (southFitMemo.size > 256) southFitMemo.clear();
+  southFitMemo.set(key, res);
+  return res;
+};
 // 縦: プレイヤーの中心から被写体の下端までに使ってよい高さ(画面高の比)。均衡構図のプレイヤーの画面比(≈0.63)の下の余り。
 export const BOSS_FRAME_BOTTOM_AVAIL_FRAC = 1 - (1 + 0.26) / 2; // = 1 − (1+CAMERA_HORIZON_FRAC)/2(下で定義・同値をテストで固定)
 
@@ -431,12 +491,20 @@ export const bossVerticalNeedZoom = (framing: BossFramingInput, tuning: BossFram
   const topUp = -framing.dyCenter + Math.max(0, framing.artTopUp ?? 0); // プレイヤーの中心から絵の上端まで(上=正)
   const y2raw = topUp > 1 ? (H * BOSS_FRAME_TOP_AVAIL_FRAC) / topUp : Infinity;
   // ★2026-12-03: 縦の写し方が渡された時は、上側(絵の上端・足元)を実際の画面位置で解く(bossVerticalFitZoom)。
-  // 下にボスが居る時の下側は見える帯の式(y1)のまま。
+  // ★2026-12-05: 下にボスが居る時の下側も、縦の先読みでプレイヤーを上げた後の実際の画面位置で解く(bossSouthBottomFitZoom)。
+  // 旧式(y1raw・y3raw)より引くことは無い(max)=下のボスは以前と同じか浅い引き。北・横(dyCenter ≤ 0)は従来のまま。
   const vertFit = tuning.vertFit && framing.vert != null;
-  const y1 = vertFit && framing.dyCenter < 0 ? Infinity : y1raw;
+  const south = vertFit && framing.dyCenter > 0;
+  const y1 = vertFit && framing.dyCenter < 0 ? Infinity
+    : south ? Math.max(y1raw, bossSouthBottomFitZoom(framing, Math.max(0, framing.feetDown ?? 0), H * BOSS_FRAME_SOUTH_FEET_MAX_FRAC, tuning.maxIn))
+      : y1raw;
   const y2 = vertFit ? bossVerticalFitZoom(framing, tuning.maxIn) : y2raw;
   const downB = framing.artBottomDown == null ? 0 : framing.dyCenter + Math.max(0, framing.artBottomDown); // プレイヤーの中心から被写体の下端まで(下=正)
-  const y3 = downB > 1 ? Math.max(0.01, H * BOSS_FRAME_BOTTOM_AVAIL_FRAC - BOSS_FRAME_EDGE_MARGIN_PX) / downB : Infinity;
+  const y3raw = downB > 1 ? Math.max(0.01, H * BOSS_FRAME_BOTTOM_AVAIL_FRAC - BOSS_FRAME_EDGE_MARGIN_PX) / downB : Infinity;
+  // 下の被写体(亡霊の叫びの円)の下端=画面の下端から余白の内側(旧式の下の余り 0.37H の基準と同じ線)。
+  const y3 = south && downB > 1
+    ? Math.max(y3raw, bossSouthBottomFitZoom(framing, Math.max(0, framing.artBottomDown ?? 0), H - BOSS_FRAME_EDGE_MARGIN_PX, tuning.maxIn))
+    : y3raw;
   return Math.min(y1, y2, y3);
 };
 
@@ -456,7 +524,7 @@ export const bossDistanceZoomTarget = (
   }
   const profile = BOSS_ZOOM_PROFILES[bossZoomClassFor(type, isStoryBoss)];
   if (framing && tuning.fitIn && FIT_ONLY_BOSS_TYPES.has(type)) {
-    return Math.max(profile.far, Math.min(tuning.maxIn, bossFitZoom(framing, tuning)));
+    return capBossPull(Math.max(profile.far, Math.min(tuning.maxIn, bossFitZoom(framing, tuning))), framing, tuning);
   }
   const core = bossDistanceZoomCore(profile, bodyDistancePx, framing, tuning);
   if (tuning.pullFloor <= 0 && !tuning.vertFit) return core; // 従来の式(帰巣・射程)
@@ -469,7 +537,7 @@ export const bossDistanceZoomTarget = (
   let z = Math.max(core, Math.min(floorH, zV));
   // 縦の写し方がある時は、縦の要求より寄らない(足元が地平線フェードに沈んだまま画面に残らない)。
   if (tuning.vertFit && framing?.vert) z = Math.min(z, zV);
-  return Math.max(profile.far, z);
+  return capBossPull(Math.max(profile.far, z), framing, tuning);
 };
 
 /** 従来の合成(距離の曲線+横の可視条件+縦の帯+収まる所までの寄り)。床は profile.far。 */
@@ -684,7 +752,10 @@ export const BOSS_LEAD_SOUTH_TARGET_SCREEN_FRAC = 0.76; // 南側: ボスをこ�
 // v0.25.3045(社長指示・スクショ赤丸「地平線とプレイヤーの間の空きフィールドにプレイヤーを置いて、
 // その分ボスとの距離(下の視界)を広げる」): 0.50→0.40。DoFのシャープ帯はプレイヤー追従(v1758)
 // なのでボケない。地平線フェード帯(森1の足元+画面px幅)には掛からない下限として0.40を採用。
-export const BOSS_LEAD_PLAYER_MIN_FRAC = 0.40;          // 南側: プレイヤーをこの画面高さまでしか上げない
+// ★2026-12-05(社長「プレイヤーが上でボスが下の場合、もう少し上をプレイヤーに詰めれるのでは?」): 0.40→0.33。
+// 0.33/0.36 を実写で撮り比べ(スマホ 430×932・ステージ1/5)、0.33 でもプレイヤーは地平線のフェード帯(森の足元・CAMERA_HORIZON_FRAC 0.26 付近)に
+// 掛からなかった(投影の写しでは平らな近似の 0.33 より下=画面高の 0.36〜0.46 に来る)。
+export const BOSS_LEAD_PLAYER_MIN_FRAC = 0.33;          // 南側: プレイヤーをこの画面高さまでしか上げない
 // v0.25.3015(社長指示): ①ターゲットは寄り引きに関わらず遠景・被写界深度に掛からない位置へ
 // (0.36=ギリギリ掛かる→0.44へ下げ) ②かなり引いた時のプレイヤーが近景(手前の茂み)に隠れるため、
 // 下限を少し上へ(0.84→0.78)。
