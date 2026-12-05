@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6153', items: ['一本釣りの引っ張り合いで、暴れる主に鞭が左右へ持っていかれる']},
   { version: '0.25.6152', items: ['湖の主の触手を近接で叩いて引きずり出す回数は、一秒に一回までしか数えない']},
   { version: '0.25.6151', items: ['裏ボスの方角を示す印と巣の矢印が紫になった。賞金首の赤い印と見分けがつく']},
   { version: '0.25.6150', items: [

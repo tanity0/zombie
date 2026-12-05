@@ -4,7 +4,7 @@ import {
   lakeFishSlamDamage, lakeFishCanStart, lakeHurricaneCatches, noteLakeLordFishHook, takeLakeLordFishHook, lakeFishFrame,
   LAKE_FISH_DIVE_MS, LAKE_FISH_TUG_MS, LAKE_FISH_HOIST_MS, LAKE_FISH_HANG_MS, LAKE_FISH_FALL_MS, LAKE_FISH_TOTAL_MS,
   LAKE_FISH_LIFT_PX, LAKE_FISH_SLAM_HP_RATIO, LAKE_FISH_TILT_UP,
-  lakeFishSlamSurf, lakeFishSwimRot, lakeFishNearZoomMag, LAKE_FISH_NEAR_ZOOM, LAKE_FISH_PLAYER_LEAD_MS, LAKE_FISH_END_DECAY_MS, LAKE_FISH_BOUNCE_MS,
+  lakeFishSlamSurf, lakeFishSwimRot, lakeFishNearZoomMag, LAKE_FISH_NEAR_ZOOM, lakeFishRodSway, lakeFishRodAngles, LAKE_FISH_ROD_SWAY_MAX_PX, LAKE_FISH_PLAYER_LEAD_MS, LAKE_FISH_END_DECAY_MS, LAKE_FISH_BOUNCE_MS,
 } from './lakeLordFish';
 import { lakeLordHidden, lakeLordSplashOnPhase, lakeLordSplashOnFishStage, lakeLordStandAlpha, lakeLordLook, lakeTween } from './lakeLordScript';
 import type { LakeLordFields } from './lakeLordTypes';
@@ -172,6 +172,38 @@ describe('引っ張り合いの寄りの量(監査 N1)', () => {
     expect(m).toBeGreaterThan(0); expect(m).toBeLessThan(LAKE_FISH_NEAR_ZOOM.mag); expect(fits(m, 90, 340)).toBe(true);
     expect(lakeFishNearZoomMag(W, 20, 410)).toBe(0);
     for (const [a, b] of [[150, 280], [100, 200], [250, 330]] as const) { const q = lakeFishNearZoomMag(W, a, b); if (q > 0) expect(fits(q, a, b)).toBe(true); }
+  });
+});
+
+describe('引っ張り合いで竿が左右へ振られる(社長指示2026-12-05)', () => {
+  it('引っ張り合いの間だけ・大きく(十数px以上)・上限つき・振り上げの直前で戻し切る', () => {
+    expect(lakeFishRodSway(LAKE_FISH_DIVE_MS - 1)).toEqual({ x: 0, y: 0 });
+    expect(lakeFishRodSway(LAKE_FISH_DIVE_MS + LAKE_FISH_TUG_MS + 10)).toEqual({ x: 0, y: 0 });
+    let mx = 0;
+    for (let t = LAKE_FISH_DIVE_MS; t < LAKE_FISH_DIVE_MS + LAKE_FISH_TUG_MS; t += 10) mx = Math.max(mx, Math.hypot(lakeFishRodSway(t).x, lakeFishRodSway(t).y));
+    expect(mx).toBeGreaterThan(12);
+    expect(mx).toBeLessThanOrEqual(LAKE_FISH_ROD_SWAY_MAX_PX + 1e-9);
+    expect(Math.abs(lakeFishRodSway(LAKE_FISH_DIVE_MS + LAKE_FISH_TUG_MS - 1).x)).toBeLessThan(1);
+  });
+  it('主が走った側へ引かれる(少し前の一点の振れと同じ側が多い)', () => {
+    let same = 0, n = 0;
+    for (let t = LAKE_FISH_DIVE_MS + 200; t < LAKE_FISH_DIVE_MS + LAKE_FISH_TUG_MS - 150; t += 10) {
+      const d = lakeFishThrash(t - 30).x; // 少し前の一点の振れ
+      const sw = lakeFishRodSway(t).x;
+      if (Math.abs(d) > 15 && Math.abs(sw) > 2) { n++; if (Math.sign(d) === Math.sign(sw)) same++; }
+    }
+    expect(n).toBeGreaterThan(10);
+    expect(same / n).toBeGreaterThan(0.6);
+  });
+  it('曲がりの形: 両端は軸の上・中ほどより手前で横へ振れる量に届く', () => {
+    const n = 15, len = 300;
+    const ang = lakeFishRodAngles(new Array(n).fill(0), 20, len);
+    let y = 0, peak = 0, peakAt = 0;
+    ang.forEach((a, i) => { y += Math.sin(a) * len / n; if (y > peak) { peak = y; peakAt = (i + 1) / n; } });
+    expect(Math.abs(y)).toBeLessThan(1.5);
+    expect(peak).toBeGreaterThan(17); expect(peak).toBeLessThan(23);
+    expect(peakAt).toBeLessThan(0.5);
+    expect(lakeFishRodAngles([0.1, 0.2], 0, 100)).toEqual([0.1, 0.2]);
   });
 });
 

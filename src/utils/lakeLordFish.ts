@@ -260,3 +260,50 @@ export const lakeFishNearZoomMag = (screenW: number, playerSx: number, hookSx: n
   }
   return 0;
 };
+
+// ---- 引っ張り合いで竿(張った鞭)が左右へ振られる(社長指示2026-12-05「少し左右に竿を振られる演出」) ----
+/** 竿の中ほどが横へ持っていかれる最大(px)。 */
+export const LAKE_FISH_ROD_SWAY_MAX_PX = 34; // 設計チャット: 26 では張りのたわみに紛れて差が中程度=「動きは大きく」で 34
+/** 刺さった一点の横の振れ(px)→竿の振れ(px)の掛け。 */
+export const LAKE_FISH_ROD_SWAY_K = 0.7;
+/** 持っていかれる遅れ(ms)と、踏ん張って戻す遅さ(戻りの時定数 ms)。 */
+export const LAKE_FISH_ROD_ATTACK_MS = 30;
+export const LAKE_FISH_ROD_RELEASE_MS = 180;
+/**
+ * 竿の振れ(world px のベクトル)。主(刺さった一点)が走った側へ引かれる: 一点の振れを少し遅れて追い(急に持っていかれる)、
+ * 反対へ走り出しても前の側の引きは時定数 LAKE_FISH_ROD_RELEASE_MS でゆっくり抜ける(左右それぞれの「減衰つきの最大」を足す)。
+ * 状態を持たない純関数=どのフレームから読んでも同じ。引っ張り合いの間だけ(振り上げの直前で戻し切る)。
+ */
+export const lakeFishRodSway = (t: number): { x: number; y: number } => {
+  const { stage, u } = lakeFishStageAt(t);
+  if (stage !== 'tug') return { x: 0, y: 0 };
+  const peak = (axis: 'x' | 'y'): number => {
+    let pos = 0, neg = 0;
+    for (let tau = 0; tau <= LAKE_FISH_ROD_RELEASE_MS * 3; tau += 10) {
+      const d = lakeFishThrash(t - LAKE_FISH_ROD_ATTACK_MS - tau)[axis] * Math.exp(-tau / LAKE_FISH_ROD_RELEASE_MS);
+      if (d > pos) pos = d; else if (d < neg) neg = d;
+    }
+    return pos + neg;
+  };
+  const env = inOutCubic(Math.min(1, (1 - u) / 0.1)); // 振り上げの直前で戻し切る(振り上げ以降は今のまま)
+  let x = peak('x') * LAKE_FISH_ROD_SWAY_K * env, y = peak('y') * LAKE_FISH_ROD_SWAY_K * env;
+  const m = Math.hypot(x, y);
+  if (m > LAKE_FISH_ROD_SWAY_MAX_PX) { x *= LAKE_FISH_ROD_SWAY_MAX_PX / m; y *= LAKE_FISH_ROD_SWAY_MAX_PX / m; }
+  return { x, y };
+};
+/** 竿の曲がりの形 f(x)(x=手元0〜先1・手元から中ほどが大きく・両端0)。最大1へ正規化。 */
+const rodBend = (x: number): number => Math.sin(Math.PI * x) * (1 - x) ** 0.6;
+const ROD_BEND_MAX = (() => { let m = 0; for (let i = 0; i <= 200; i++) m = Math.max(m, rodBend(i / 200)); return m; })();
+/**
+ * 線の各区間の向き(rad・whipTetherShape の angles)に、横へ swayPx 持っていかれる曲がりを足す。両端は軸の上のまま(先は刺さった一点・手元は手)。
+ * swayPx の符号=線の局所の y の向き(描画の drawWhipTetherLine の局所座標)。len=線の長さ(px)。
+ */
+export const lakeFishRodAngles = (angles: readonly number[], swayPx: number, len: number): number[] => {
+  const n = angles.length;
+  if (!(len > 1) || n === 0 || swayPx === 0) return [...angles];
+  return angles.map((a, i) => {
+    const x0 = i / n, x1 = (i + 1) / n;
+    const slope = ((rodBend(x1) - rodBend(x0)) / ROD_BEND_MAX) * swayPx / (len / n);
+    return a + Math.atan(slope);
+  });
+};

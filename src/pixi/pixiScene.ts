@@ -672,7 +672,7 @@ import { TREE_VISUAL_SCALE, TREE_BOX_W, TREE_BOX_H, LEAFY_TREE_SKINS, STAGE3_TRE
 import { cityPropsInRegion, cityPropDef, STAGE_PROPS, CITY_ZONE } from '../world/cityProps';
 import { forestFlowersInRegion, FLOWER_ZONE, FLOWER_DISPLAY_H } from '../world/forestDecor';
 import { WeatherWetLayer, type WetActor, type WetLake, type WetLandscape, type WetLight, type WetTree } from './weatherWet';
-import { lakeFishPlayerPose, lakeFishLiftPx, lakeFishBow, lakeFishTension, lakeFishStageAt, lakeFishSwimRot, LAKE_FISH_HAND_UP_PX, LAKE_FISH_END_DECAY_MS } from '../utils/lakeLordFish'; // 湖の主の鞭の釣り上げ(research/LAKE_LORD.md §9-1・読むだけ)
+import { lakeFishPlayerPose, lakeFishLiftPx, lakeFishBow, lakeFishTension, lakeFishStageAt, lakeFishSwimRot, lakeFishRodSway, lakeFishRodAngles, LAKE_FISH_HAND_UP_PX, LAKE_FISH_END_DECAY_MS } from '../utils/lakeLordFish'; // 湖の主の鞭の釣り上げ(research/LAKE_LORD.md §9-1・読むだけ)
 import { lakeLordSplashOnFishStage, lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields, type LakeLordPhase, LAKE_SPLASH_RISE, LAKE_SPLASH_SWIM, LAKE_SPLASH_DIVE, LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES, LAKE_SPLASH_FRAME_MS, LAKE_SPLASH_W, LAKE_SPLASH_UPPER_MULT, LAKE_SPLASH_DASH_MULT, lakeLordSplashOnPhase, lakeSplashSwimLook, lakeLordStillOnSurface, type LakeSplashOneShot, lakeSwimWaveOriginX, LAKE_SPLASH_SWIM_LEAD_U, lakeLordTurnLook, LAKE_LORD_TURN_MS, LAKE_LORD_TENT_FOLLOW_TAU_S } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
 import { mimirLaserFill01 as lakeJetFill01 } from '../utils/mimirLaserTrack';
 import { lakeClearingNow, lakeSinkStartMs, lakeSinkK, LAKE_SINK_MS } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
@@ -48898,7 +48898,17 @@ export class PixiScene {
     const vRelX = prev && dg > 0 ? (relX - prev.relX) / dg : prev?.vRelX ?? 0;
     const vRelY = prev && dg > 0 ? (relY - prev.relY) / dg : prev?.vRelY ?? 0;
     this.whipTetherLast = { tipX: tx, tipY: ty, tipH: th, dir, reach, bow, glowK, relX, relY, vRelX, vRelY, gt: gameTime, drawnAt: Date.now() };
-    this.drawWhipTetherLine(ax, ay, tx, ty, th, whipTetherShape(bow, dir, 1), reach, tex, glowK);
+    // 引っ張り合いで竿(張った鞭)が左右へ振られる(社長指示2026-12-05): 主が走った向きへ、手元〜中ほどが糸に垂直な向きへ持っていかれる(絵だけ)。
+    const shape = whipTetherShape(bow, dir, 1);
+    const sway = lakeFishRodSway(t);
+    if (sway.x !== 0 || sway.y !== 0) {
+      const len = Math.hypot(tx - ax, ty - ay), ang = Math.atan2(ty - ay, tx - ax);
+      const sideward = sway.x * -Math.sin(ang) + sway.y * Math.cos(ang); // 局所の y(=世界の (-sin, cos))へ写す
+      const angles = lakeFishRodAngles(shape.angles, sideward, len);
+      shape.angles = angles;
+      shape.lenK = angles.length / Math.max(1e-6, angles.reduce((q, a) => q + Math.cos(a), 0));
+    }
+    this.drawWhipTetherLine(ax, ay, tx, ty, th, shape, reach, tex, glowK);
     return true;
   }
   private syncWhipTether(sw: WhipSwingState | null, player: Pick<Player, 'x' | 'y' | 'width' | 'height'>, enemies: readonly Enemy[], gameTime: number) {
