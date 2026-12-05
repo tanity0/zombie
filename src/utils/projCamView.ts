@@ -10,6 +10,7 @@ import { farBackdropHeightFor } from './spawnRefill';
 import { horizonForestFootLocalY } from './horizonForestLine';
 import { PROJ_ZREF, projNearFor, projCamOn, PROJ_FAR_START, PROJ_FAR_END } from './projFlag';
 import { projFarFadeFor, projGroundPersp, type ProjFrameBaseParams, type ProjScene } from './projGameView';
+import { camLensRFor } from './camLensLink';
 
 /** 屋外のゲームの画面の地平線の値(useGameLoop.rebuildProjGameViews・bossFraming.bossVertFrameFor と同じ式)。 */
 export const projOutdoorHorizon = (
@@ -36,14 +37,15 @@ export const projCamTriple = (
 ) => {
   if (!projCamOn(camScene)) {
     // カメラでない場面: 今の値そのもの(地平線の値は読まない)。
-    return { persp: projGroundPersp(camScene), near: projNearFor(camScene), farStart: PROJ_FAR_START, farEnd: PROJ_FAR_END };
+    return { persp: projGroundPersp(camScene), near: projNearFor(camScene), farStart: PROJ_FAR_START, farEnd: PROJ_FAR_END, rNow: undefined };
   }
   const hz = projOutdoorHorizon(g.viewW, g.viewH, g.farKey, g.upPx);
   const far = projFarFadeFor(camScene, {
     viewW: g.viewW, viewH: g.viewH, farH: hz.farH, playerH: g.playerH, camZoom: g.camZoom, viewZoom: g.viewZoom,
     camDown: g.camDown, zref: PROJ_ZREF, horizonLocal: hz.horizonLocal, fadePx: hz.fadePx,
   });
-  return { persp: projGroundPersp(camScene), near: projNearFor(camScene), farStart: far.farStart, farEnd: far.farEnd };
+  // 画角の演出(TRUE_CAMERA.md §9-2b): 今の r は描画・ゲームの画面が同じここから受け取る(`?camfx` が無い時は undefined=基準 r)。
+  return { persp: projGroundPersp(camScene), near: projNearFor(camScene), farStart: far.farStart, farEnd: far.farEnd, rNow: camLensRFor(camScene) };
 };
 
 /** 描画の組み立ての入力(pixiScene の状態の写し)。 */
@@ -85,5 +87,6 @@ export const projFrameBaseParamsFor = (i: ProjFrameBaseParamsForInput): ProjFram
     camZoom: i.camZoom, camDown: i.camDown, zref: PROJ_ZREF, near: t.near,
     downFracAt: i.downFracAt,
     att: i.att, farRefY: i.farRefY, farStart: t.farStart, farEnd: t.farEnd, overscan: i.overscan,
+    ...(t.rNow !== undefined ? { rNow: t.rNow } : {}),
   };
 };

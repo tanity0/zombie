@@ -15,6 +15,7 @@
 //    werewolf定数)を複製して使う(=誤学習防止。複製である旨は各定数のコメントに明記)。
 //  - ★v0.25.3558: 数値は bountyScript.ts の可変テーブル(BR_T/BM_T/BB_T/MK_T)へ移した。werewolf/
 //    pumpkin 由来の値は**テーブル側で複製**し、実体との一致を bountyScript.test.ts が機械検査する。
+import { noteCounterCam } from './camLensLink'; // 画角の演出(research/TRUE_CAMERA.md §9)
 import { bossLowHpCdMult } from './bossLowHpCd';
 import { counterMoveKeyOf } from './postureChip'; // ★体勢の削り: カウンターの技のキー(research/dps-sim/POSTURE_SPEC.md)
 import { brawlerHeldNow, brawlerLiftHoldNow } from './brawlerCombo'; // 格闘の食らいの固まり(ボス級も・research/BRAWLER.md §11-1)
@@ -603,6 +604,7 @@ const bountyCounterHit = (bounty: Enemy, hx: number, hy: number, sfx: BountySfx)
     g.spawnRing(hx, hy, 14, 135, 'rgba(56,189,248,0.9)', 3, 360);
     g.spawnBurst(hx, hy, '#38bdf8', 14);
     g.spawnCallout(hx, hy - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb, holdMs: MELEE_FINISH_SLOW_HOLD_MS, duration: MELEE_FINISH_SLOW_MS });
+    noteCounterCam(hx, hy); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
     { const cl = counterClashPoint(cp.x + cp.width / 2, cp.y + cp.height / 2, hx, hy); g.spawnCounterShatter(cl.x, cl.y); } // カウンターした地点
   }
   useGameStore.setState(stt => ({ player: {

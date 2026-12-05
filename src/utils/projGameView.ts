@@ -176,6 +176,8 @@ export interface ProjFrameBaseParams {
   farEnd: number;
   /** 帯の敷き方の引きの余裕(ZOOM_OVERSCAN=1/ZOOM_MIN_ABS)。 */
   overscan: number;
+  /** 画角の演出の今の r(research/TRUE_CAMERA.md §9-2a)。省略=基準 r(persp.camR)=段1とビット単位で同じ。 */
+  rNow?: number;
 }
 
 /**
@@ -214,7 +216,7 @@ export const projFrameBase = (
     const a = projAttentionRef(wRef, p.att.y, p.att.env, p.camY, p.farH);
     wRef = a.wRef; lRef = a.lRef;
     // 本物のカメラ版(TRUE_CAMERA.md §4-7・C8): 基準行が浅い時に手前(主人公)が今より大きくならないよう、ℓ_refAtt を下から押さえる。
-    const camR = p.persp.camR;
+    const camR = p.persp.camR === undefined ? undefined : (p.rNow ?? p.persp.camR); // §9-2a: 下限の r も今の r
     if (camR !== undefined) {
       const lNearToday = p.near ? lRef : NaN;
       todayTable = updateProjTable(prevToday, p.persp.cloth ?? p.persp, band.stripH, band.stripCount, PROJ_REF_STRIP_COUNT, PROJ_TABLE_SUBDIV, lNearToday);
@@ -233,6 +235,7 @@ export const projFrameBase = (
       table, camX: p.camX, camY: p.camY, farH: p.farH, screenW: p.screenW, screenH: p.screenH,
       wRef, lRef, tStd: projTOfL(lRef1, band.stripH, PROJ_REF_STRIP_COUNT),
       farRefY: p.farRefY ?? p.playerFootY, farStart: p.farStart, farEnd: p.farEnd,
+      ...(p.rNow !== undefined ? { rNow: p.rNow } : {}),
     },
   };
 };
@@ -251,6 +254,11 @@ export interface ProjGameView {
   horizonLocal: number;
   /** 地平線フェードの帯の幅(画面px・renderSpec.horizonActorFadePx)。 */
   fadePx: number;
+  /**
+   * 画角の演出(research/TRUE_CAMERA.md §9-4c): 直近3秒の r の最小/最大で組んだ同じ枠(r だけ違う)。湧き・回収の「見えている」は
+   * この枠のどれかに掛かっていれば見えている。省略・空=1枚(既定は1ビットも同じ)。
+   */
+  alts?: readonly ProjGameView[];
 }
 
 /** ゲームの画面を組む(作り置きの表 prev を使い回す)。 */
@@ -278,6 +286,11 @@ export const projGameAlphaAt = (gv: ProjGameView, p: ProjPoint): number => {
  * 定義域の外・描く距離のフェード/地平線フェードの濃さ 0.5 未満=false。
  */
 export const projGameViewContains = (gv: ProjGameView, x: number, y: number, marginPx = 0, minAlpha = PROJ_GAME_VISIBLE_ALPHA): boolean => {
+  if (projGameViewContains1(gv, x, y, marginPx, minAlpha)) return true;
+  if (gv.alts) for (const a of gv.alts) if (projGameViewContains1(a, x, y, marginPx, minAlpha)) return true;
+  return false;
+};
+const projGameViewContains1 = (gv: ProjGameView, x: number, y: number, marginPx: number, minAlpha: number): boolean => {
   const f = gv.f;
   const p = projectInto(f, x, y, scratchP);
   if (!p.inDomain) return false;
@@ -294,6 +307,14 @@ export const projGameViewContains = (gv: ProjGameView, x: number, y: number, mar
 export const projGameBoxOnScreen = (
   gv: ProjGameView, footX: number, footY: number, artW: number, artH: number, marginPx = 0, minAlpha = PROJ_GAME_VISIBLE_ALPHA,
   scaleOf?: (s: number) => number, // 描画の倍率が s と違う物(研究所の変異塊=頭打ち)。省略=s
+): boolean => {
+  if (projGameBoxOnScreen1(gv, footX, footY, artW, artH, marginPx, minAlpha, scaleOf)) return true;
+  if (gv.alts) for (const a of gv.alts) if (projGameBoxOnScreen1(a, footX, footY, artW, artH, marginPx, minAlpha, scaleOf)) return true;
+  return false;
+};
+const projGameBoxOnScreen1 = (
+  gv: ProjGameView, footX: number, footY: number, artW: number, artH: number, marginPx: number, minAlpha: number,
+  scaleOf?: (s: number) => number,
 ): boolean => {
   const f = gv.f;
   const p = projectInto(f, footX, footY, scratchP);
@@ -644,6 +665,10 @@ export interface ProjGameViewsInput {
   fadePx: number;
   /** 場面(省略=屋外)。研究所は縦の下げ量を字の 0 で組む(projCamDownFracFor('lab')=pixiScene の研究所の枠と同じ)。 */
   scene?: ProjGameScene;
+  /** 画角の演出の今の r(§9-2b・camLensLink.camLensRFor)。省略=基準 r。 */
+  rNow?: number;
+  /** 湧き・回収の保持の r(§9-4c・camLensLink.camLensHoldAlts)。省略・空=1枚。 */
+  rAlts?: readonly number[];
 }
 
 const labDownFrac = (): number => 0;
@@ -663,6 +688,7 @@ export const rebuildProjGameViews = (i: ProjGameViewsInput, farH: number): ProjG
     persp: projGroundPersp(scene), screenW: i.viewW, screenH: i.viewH, farH, viewH: i.viewH, playerH: i.playerH, playerFootY: i.playerFootY,
     camZoom: i.camZoom, camDown: i.camDown, zref: i.zref, near: i.near, farStart: i.farStart, farEnd: i.farEnd, overscan: PROJ_GAME_OVERSCAN,
     ...(scene === 'lab' ? { downFracAt: labDownFrac } : {}), // 研究所=字の 0(屋外は省略=今の式・1ビットも同じ)
+    ...(i.rNow !== undefined ? { rNow: i.rNow } : {}), // 画角の演出(§9-2b): 省略=基準 r
   };
   const bc = projFrameBase(tableCam, { ...common, camX: i.camX, camY: i.camY, att: i.att }, tableCamToday);
   tableCam = bc.table;
@@ -671,12 +697,20 @@ export const rebuildProjGameViews = (i: ProjGameViewsInput, farH: number): ProjG
   tablePlayer = bp.table;
   const wg = projGameZoomPlacement(i.viewZoom, i.viewW, i.viewH, farH);
   const v: ProjGameViews = {
-    cam: { f: makeProjFrame({ ...bc.input, ...wg, shakeX: 0, shakeY: 0 }), horizonLocal: i.horizonLocal, fadePx: i.fadePx },
-    player: { f: makeProjFrame({ ...bp.input, ...wg, shakeX: 0, shakeY: 0 }), horizonLocal: i.horizonLocal, fadePx: i.fadePx },
+    cam: projGameViewWithAlts({ f: makeProjFrame({ ...bc.input, ...wg, shakeX: 0, shakeY: 0 }), horizonLocal: i.horizonLocal, fadePx: i.fadePx }, i.rAlts),
+    player: projGameViewWithAlts({ f: makeProjFrame({ ...bp.input, ...wg, shakeX: 0, shakeY: 0 }), horizonLocal: i.horizonLocal, fadePx: i.fadePx }, i.rAlts),
     scene,
   };
   place(v);
   return v;
+};
+
+/**
+ * 画角の演出(§9-4c): 同じ枠を r だけ変えて組んだ物を alts に足す(表は同じ参照・作り直さない)。rs が空・省略なら gv そのまま。
+ */
+export const projGameViewWithAlts = (gv: ProjGameView, rs?: readonly number[]): ProjGameView => {
+  if (!rs || rs.length === 0 || gv.f.table.p.camR === undefined) return gv;
+  return { ...gv, alts: rs.map(r => ({ f: makeProjFrame({ ...gv.f, rNow: r }), horizonLocal: gv.horizonLocal, fadePx: gv.fadePx })) };
 };
 
 /**
@@ -709,6 +743,14 @@ export const projGameRowAlpha = (gv: ProjGameView, worldY: number): number =>
 export const projGameSideEdgeX = (
   gv: ProjGameView, side: 1 | -1, yTop: number, yBot: number, minAlpha = PROJ_GAME_DRAWN_ALPHA,
 ): number | null => {
+  let best = projGameSideEdgeX1(gv, side, yTop, yBot, minAlpha);
+  if (gv.alts) for (const a of gv.alts) best = outerX(best, projGameSideEdgeX1(a, side, yTop, yBot, minAlpha), side);
+  return best;
+};
+/** 2つの横の端のうち外側(片方が null ならもう片方)。 */
+const outerX = (a: number | null, b: number | null, side: 1 | -1): number | null =>
+  (a === null ? b : b === null ? a : side > 0 ? Math.max(a, b) : Math.min(a, b));
+const projGameSideEdgeX1 = (gv: ProjGameView, side: 1 | -1, yTop: number, yBot: number, minAlpha: number): number | null => {
   const n = PROJ_SIDE_EDGE_ROWS;
   let best: number | null = null;
   for (let k = 0; k < n; k++) {
@@ -730,6 +772,11 @@ export const projGameSideEdgeX = (
 export const projGameRowOutsideFootX = (
   gv: ProjGameView, side: 1 | -1, footY: number, artW: number, minAlpha = PROJ_GAME_DRAWN_ALPHA,
 ): number | null => {
+  let best = projGameRowOutsideFootX1(gv, side, footY, artW, minAlpha);
+  if (gv.alts) for (const a of gv.alts) best = outerX(best, projGameRowOutsideFootX1(a, side, footY, artW, minAlpha), side);
+  return best;
+};
+const projGameRowOutsideFootX1 = (gv: ProjGameView, side: 1 | -1, footY: number, artW: number, minAlpha: number): number | null => {
   const p = projectInto(gv.f, gv.f.cxw, footY, scratchP);
   if (!p.inDomain || projGameAlphaAt(gv, p) < minAlpha) return null;
   const r = projGameRowSpan(gv, p.l);

@@ -291,6 +291,11 @@ export interface ProjFrameInput {
   farRefY?: number;
   farStart?: number;
   farEnd?: number;
+  /**
+   * 画角の演出(research/TRUE_CAMERA.md §9-2a)の今の r。NaN/省略=表の基準 r(p.camR)を使う。camR が無い枠(カメラでない場面)は見ない。
+   * 表(G)は r に依らない=ここで渡しても表は作り直さない(syRef に掛ける1か所だけ)。
+   */
+  rNow?: number;
 }
 
 /**
@@ -343,14 +348,16 @@ export const makeProjFrame = (i: ProjFrameInput): ProjFrame => {
   const p = i.table.p;
   const tRef = projTOfL(i.lRef, i.table.stripH, i.table.refCount);
   return {
-    wgScale: 1, wgX: 0, wgY: 0, shakeX: 0, shakeY: 0, farRefY: 0, farStart: 0, farEnd: 0,
+    wgScale: 1, wgX: 0, wgY: 0, shakeX: 0, shakeY: 0, farRefY: 0, farStart: 0, farEnd: 0, rNow: NaN,
     ...i,
     kind: 'ground', m7: null, noHorizonFade: false,
     cxw: i.camX + i.screenW / 2,
     gRef: projG(i.table, i.lRef),
     // 地面の帯・延長の傾きと同じ表の値(手前を抑える案でも ℓ_near===ℓ_ref なら抑えない値=監査 B-2)。
     // 本物のカメラ版(TRUE_CAMERA.md C4): 縦の詰めを r 倍(ΔW = r·syRef·(G − G_ref))。camR が無い時(今)は掛けない=1ビットも同じ。
-    syRef: p.camR === undefined ? projTableScaleY(i.table, i.lRef) : projTableScaleY(i.table, i.lRef) * p.camR,
+    // 画角の演出(§9-2a): 今の r(rNow)が数なら基準 r の代わりに掛ける(省略・NaN=基準 r=段1とビット単位で同じ)。
+    syRef: p.camR === undefined ? projTableScaleY(i.table, i.lRef)
+      : projTableScaleY(i.table, i.lRef) * (i.rNow !== undefined && Number.isFinite(i.rNow) ? i.rNow : p.camR),
     convRef: Math.max(1e-6, projConvAt(tRef, p)),
     // 模様の密度は今の曲線で測る(cloth・カメラ版だけ。無い時は p=今と同じ)。
     convStd: Math.max(1e-6, projConvAt(i.tStd, p.cloth ?? p)),

@@ -24,6 +24,7 @@
 //    `knockbackShoveUntil` / `liftUntil` / decideGhost の内部CD・リロードは `Date.now()`。
 //    **混ぜて比較しない**。このファイルは両方を引数で受け取り、それぞれの世界の中だけで比較する。
 //  - 慣性: 振りの絵(踏み込み→戻り)は描画側(pixiScene)がイーズで出す。判定は即発の1回。
+import { noteCounterCam } from './camLensLink'; // 画角の演出(research/TRUE_CAMERA.md §9)
 import { brawlerHeldNow, brawlerHoldRemainMs } from './brawlerCombo'; // 格闘の食らいの固まり(ボス級も・research/BRAWLER.md §11-1)
 import { withMastery } from './masteryRun';
 import { counterClashPoint } from './counterClash';
@@ -832,6 +833,7 @@ const counteredByPlayer = (
     g.spawnBurst(bcx, bcy, '#38bdf8', 14);
     g.spawnGlow(bcx, bcy, 43, 'rgba(56,189,248,', 360);
     g.spawnCallout(bcx, bcy - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb, holdMs: MELEE_FINISH_SLOW_HOLD_MS, duration: MELEE_FINISH_SLOW_MS });
+    noteCounterCam(bcx, bcy); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
     { const cl = counterClashPoint(pcx, pcy, bcx, bcy); g.spawnCounterShatter(cl.x, cl.y); } // カウンターした地点
     g.triggerHitImpact(COUNTER_HITSTOP_MS, COUNTER_SHAKE_MS, COUNTER_SHAKE_MAG, COUNTER_ZOOM_MAG, bcx, bcy);
   }

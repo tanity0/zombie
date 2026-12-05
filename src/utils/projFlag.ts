@@ -57,6 +57,29 @@ export const CAM_R: number = (() => {
   const r = projTsNum('camr', NaN);
   return Number.isFinite(r) && r > 0 ? r : parseCamFovR(typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('camfov'));
 })();
+/**
+ * 画角の演出(research/TRUE_CAMERA.md §9-5)。`camfx` は文字列で読む(projTsBool は 'demo' を false と読むため)。
+ * '1'/'true'/'on'=台本・'demo'=試し(基準↔2.2 を4秒ごとに往復)・それ以外/省略=切る。`?cam` が立たない所では常に 'off'。
+ */
+export const parseCamFxMode = (v: string | null): 'off' | 'on' | 'demo' =>
+  (v === '1' || v === 'true' || v === 'on' ? 'on' : v === 'demo' ? 'demo' : 'off');
+export const CAM_FX_MODE: 'off' | 'on' | 'demo' = CAM_ON ? parseCamFxMode(urlParam('camfx')) : 'off';
+/**
+ * 画角の演出の「ふだんの r」(★#6=A 広角 1.0)。`?camr=`/`?camfov=` を明示した時はその値を基準にする(試しで基準を変えるため)。
+ * `?camfx` が切れている時は読まない(=段1の CAM_R のまま)。
+ */
+export const CAM_FX_BASE_R: number = urlParam('camr') !== null || urlParam('camfov') !== null ? CAM_R : CAM_FOV_R.wide;
+/**
+ * ★#18=B: 遠景の帯を r の何乗で拡大するか(地平線の行を支点)。`?camfxbg=1`/`true`=0.3・数(0〜1・1 以外)=その指数・省略/0=拡大しない。
+ * `?camfx` が切れている時は 0。
+ */
+export const CAM_FX_BG_EXP: number = (() => {
+  if (CAM_FX_MODE === 'off') return 0;
+  const v = urlParam('camfxbg');
+  if (v === '1' || v === 'true') return 0.3;
+  const n = v == null || v === '' ? NaN : Number(v);
+  return Number.isFinite(n) && n > 0 && n <= 1 ? n : 0;
+})();
 /** ★#2: 'match'=今のゲームの画面の濃さ 0.5 の線に合わせる(A)/数=その数を farEnd・0.8 倍を farStart(B を試す `?camfar=<数>`)。 */
 export const CAM_FAR: 'match' | number = (() => {
   const n = projTsNum('camfar', NaN);

@@ -15,6 +15,7 @@
 //
 // 時間の単位(重要・§6.28-1-0): このファイルの天使勢は「壁時計系」。定数はそのまま実効msで書く
 // (giantbatのようにENEMY_ATTACK_SPEED_MULTを掛けも割りもしない)。
+import { noteCounterCam } from './camLensLink'; // 画角の演出(research/TRUE_CAMERA.md §9)
 import { bossLowHpCdMult } from './bossLowHpCd';
 import { counterMoveKeyOf } from './postureChip'; // ★体勢の削り: カウンターの技のキー(research/dps-sim/POSTURE_SPEC.md)
 import { brawlerStopOnlyNow } from './brawlerCombo'; // 格闘の食らいの固まり(ボス級も・research/BRAWLER.md §11-1)
@@ -360,6 +361,7 @@ const angelCounterHit = (boss: Enemy, bcx: number, hitX: number, hitY: number, s
     st.spawnRing(hitX, hitY, 14, 135, 'rgba(56,189,248,0.9)', 3, 360);
     st.spawnBurst(hitX, hitY, '#38bdf8', 14);
     st.spawnCallout(hitX, hitY - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb, holdMs: MELEE_FINISH_SLOW_HOLD_MS, duration: MELEE_FINISH_SLOW_MS });
+    noteCounterCam(hitX, hitY); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
     { const cl = counterClashPoint(cp.x + cp.width / 2, cp.y + cp.height / 2, hitX, hitY); st.spawnCounterShatter(cl.x, cl.y); } // カウンターした地点
   }
     useGameStore.setState(stt => ({ player: {

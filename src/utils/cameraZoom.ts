@@ -1,5 +1,6 @@
 import type { EnemyType } from '../types/game';
 import { DPS_SIM_URL, isDpsSimRun } from './dpsSimFlag'; // 依存ゼロの葉(循環importにならない)
+import { camLensQuantR } from './camLensLink'; // 画角の演出の今の r(projFlag だけを読む葉)
 
 // 文脈カメラズーム: 敵が多い/大型がいるほど「少し」引く。当たり/射程は変えないが、スポーンと
 // ボスの交戦・離脱・画面外判定は、引いた分の実可視域に合わせる(=同じ target をゲームロジックも読む)。
@@ -314,7 +315,7 @@ export interface BossVertFrame {
   /** 地平線フェードの帯の幅(画面px・renderSpec.horizonActorFadePx)。 */
   fadePx: number;
   /** 投影(?proj=1・既定)の時の画面の縦(bossFraming.bossVertFrameFor が描画と同じ投影の1本で作る)。省略=平らな写し方(bossVerticalScreen)。 */
-  screenAt?: (dyCenter: number, artTopUp: number, feetDown: number, z: number) => BossVertScreen;
+  screenAt?: (dyCenter: number, artTopUp: number, feetDown: number, z: number, rNow?: number) => BossVertScreen;
 }
 /** 縦の画面位置(画面px)と足元の濃さ。player=プレイヤーの中心・playerFoot=プレイヤーの足元。 */
 export interface BossVertScreen { player: number; playerFoot: number; top: number; feet: number; feetAlpha: number }
@@ -350,21 +351,34 @@ export const bossVerticalScreen = (
  */
 // 解の作り置き(描画・推定・同じ呼び出しの中の2回目が同じ答えを引く)。縦の差は 2px 刻みに丸めて引く(解の揺れ ≤ 2px の差)。
 const vertFitMemo = new Map<string, number>();
+/** 計器・テスト: 縦の収まりを解き直した回数(作り置きに無かった回数)。 */
+let vertFitSolves = 0;
+export const bossVerticalFitSolveCount = (): number => vertFitSolves;
 export const bossVerticalFitZoom = (framing: BossFramingInput, maxIn: number): number => {
   const v = framing.vert;
   if (!v) return Infinity;
   const H = framing.viewport.height;
   const top = Math.max(0, framing.artTopUp ?? 0), feet = Math.max(0, framing.feetDown ?? 0);
-  const key = `${Math.round(framing.dyCenter / 2)}|${top.toFixed(1)}|${feet.toFixed(1)}|${framing.viewport.width.toFixed(1)}|${H.toFixed(1)}|${v.pivotY.toFixed(1)}|${v.footLocal.toFixed(1)}|${v.fadePx}|${v.downBase}|${v.screenAt ? 1 : 0}|${maxIn}`;
+  // 画角の演出(TRUE_CAMERA.md §9-4e): 投影の写し方の時だけ、今の r を 0.02 刻みに丸めて鍵に足し、解く時もその丸めた r で枠を組む
+  // (`?camfx` が無い時は undefined=鍵は今と1文字も同じ)。
+  const rq = v.screenAt ? camLensQuantR() : undefined;
+  const key = `${Math.round(framing.dyCenter / 2)}|${top.toFixed(1)}|${feet.toFixed(1)}|${framing.viewport.width.toFixed(1)}|${H.toFixed(1)}|${v.pivotY.toFixed(1)}|${v.footLocal.toFixed(1)}|${v.fadePx}|${v.downBase}|${v.screenAt ? 1 : 0}|${maxIn}${rq === undefined ? '' : `|r${rq.toFixed(2)}`}`;
   const hit = vertFitMemo.get(key);
   if (hit !== undefined) return hit;
-  const res = bossVerticalFitZoomSolve(framing, v, H, top, feet, maxIn);
+  vertFitSolves++;
+  const res = bossVerticalFitZoomSolve(framing, v, H, top, feet, maxIn, rq);
   if (vertFitMemo.size > 256) vertFitMemo.clear();
   vertFitMemo.set(key, res);
   return res;
 };
-const bossVerticalFitZoomSolve = (framing: BossFramingInput, v: BossVertFrame, H: number, top: number, feet: number, maxIn: number): number => {
-  const at = (z: number): BossVertScreen => (v.screenAt ? v.screenAt(framing.dyCenter, top, feet, z) : bossVerticalScreen(framing.dyCenter, top, feet, H, v, z));
+/** テスト用: 作り置きを通さず、与えた r でそのまま解く(画角の演出の受け入れ条件 §9-5 段A-11 の「直接の解」)。 */
+export const bossVerticalFitZoomDirect = (framing: BossFramingInput, maxIn: number, r?: number): number => {
+  const v = framing.vert;
+  if (!v) return Infinity;
+  return bossVerticalFitZoomSolve(framing, v, framing.viewport.height, Math.max(0, framing.artTopUp ?? 0), Math.max(0, framing.feetDown ?? 0), maxIn, r);
+};
+const bossVerticalFitZoomSolve = (framing: BossFramingInput, v: BossVertFrame, H: number, top: number, feet: number, maxIn: number, rq?: number): number => {
+  const at = (z: number): BossVertScreen => (v.screenAt ? v.screenAt(framing.dyCenter, top, feet, z, rq) : bossVerticalScreen(framing.dyCenter, top, feet, H, v, z));
   // プレイヤーの足元の下限(寄り>1 の時だけ): 画面高×BOSS_FRAME_PLAYER_FOOT_MAX_FRAC か、等倍の時の構図の低い方まで。
   // 引き(≤1)のプレイヤーの高さは従来の構図(縦の先読みの上限 BOSS_LEAD_PLAYER_MAX_FRAC)のまま=ここでは縛らない
   // (先読みの上限は画面pxで一定=引いても足元の高さはほぼ変わらない)。寄りでは先読みが z 倍に効いて沈むのを止める。

@@ -29,6 +29,9 @@ import {
   GROUND_TILE_SCALE_X, GROUND_TILE_SCALE_Y_NEAR, GROUND_TILE_SCALE_Y_FAR, GROUND_PERSPECTIVE_CURVE,
   GROUND_TRAPEZOID, GROUND_TRAPEZOID_FAR, GROUND_TRAPEZOID_CURVE,
 } from '../utils/projFlag'; // 投影の旗・地面の曲線の定数(§3-9d「utils へ移す物」=値は1本)
+import { CAM_FX_MODE, CAM_FX_BG_EXP, CAM_FX_BASE_R } from '../utils/projFlag'; // 画角の演出(research/TRUE_CAMERA.md §9)
+import { getCamLensLink, camLensRFor } from '../utils/camLensLink';
+import { camLensAudit } from '../utils/camLensTick';
 import { labFlickerLevel, smoothFlicker, easeToward } from '../utils/labFlicker'; // ステージ2の切れかけの蛍光灯
 import { LAB_LAMP_SPACING_PX, labLampLevel, labLampScale } from '../world/labLamps'; // 非常灯の並び(塊の置き場所と同じ1本)
 import { labPitchLights, labEaseReveals, stepLabFlash, labFlashLevel, LAB_ALWAYS_REVEAL_TYPES, type LabLight, type LabFlashState } from '../utils/labDarkness'; // ステージ2の闇と懐中電灯(research/LAB_DARKNESS.md)
@@ -10867,6 +10870,23 @@ export class PixiScene {
     this.projAfterFrame(s, wg, shakeY);
   }
 
+  /**
+   * 画角の演出 ★#18=B(research/TRUE_CAMERA.md §9-6・`?camfxbg=`): 遠景の帯(farGroup=森・城・空・月)を、地平線の行(遠景の帯の下端)を
+   * 支点に (r/基準 r)^指数 倍する(描画だけ)。屋外の枠の時だけ(それ以外は等倍に戻す)。等倍の時は変形を素の値へ戻す。
+   */
+  private syncCamLensFarBg(s: ReturnType<typeof useGameStore.getState>): void {
+    const scene = this.projSceneOf(s);
+    const r = camLensRFor(scene === 'outdoor' && s.farBackdrop !== 'tutorial' ? 'outdoor' : null);
+    const k = r === undefined ? 1 : Math.pow(Math.max(1e-3, r / CAM_FX_BASE_R), CAM_FX_BG_EXP);
+    const g = this.farGroup;
+    if (Math.abs(k - 1) < 1e-6) {
+      if (g.scale.x !== 1 || g.pivot.y !== 0) { g.scale.set(1); g.pivot.set(0, 0); g.position.set(0, 0); }
+      return;
+    }
+    const px = this.screenW / 2, py = this.farBackdropHeight();
+    g.pivot.set(px, py); g.position.set(px, py); g.scale.set(k);
+  }
+
   /** 枠を作った後の共通の後始末(画面の下端の行・回収の範囲・透け・段階4の記録・計器)。 */
   private projAfterFrame(s: ReturnType<typeof useGameStore.getState>, wg: Container, shakeY: number) {
     if (!this.projFrame) return;
@@ -11348,6 +11368,7 @@ export class PixiScene {
       `actor leak=${aa.leakMax.toFixed(2)}${aa.leakName ? '@' + aa.leakName : ''} uncls now=${aa.unclassifiedNow} max:${[...aa.unclassified].map(([k, n]) => `${k}=${n}`).join(' ') || '0'}`,
       `player s=${aa.playerS.toFixed(3)} ds/frame max=${aa.playerDsMax.toFixed(4)} spawn da/frame max=${aa.spawnDaMax.toFixed(3)}`,
       (() => { const t = this.projTableStats; return `table builds=${t.builds} (south-only ${t.partial}) last=${t.lastPts}pts/${t.lastMs.toFixed(3)}ms buildMax=${t.buildMsMax.toFixed(3)}ms | frame now=${t.frameMs.toFixed(3)} avg=${(t.frameMsSum / Math.max(1, t.frames)).toFixed(4)} max=${t.frameMsMax.toFixed(3)}ms n=${t.frames} lNear=${Number.isFinite(f.table.lNear) ? f.table.lNear.toFixed(1) : '-'}`; })(),
+      ...(CAM_FX_MODE !== 'off' ? [(() => { const l = camLensAudit(); return `lens r=${getCamLensLink().toFixed(2)}→${l.target.toFixed(2)} (${l.reason}) roll=0.0° capped=${l.capped}`; })()] : []),
       ...this.projStage4AuditLines(),
       ...this.projStage3AuditLines(),
       ...this.projStage5AuditLines(),
@@ -14998,6 +15019,7 @@ export class PixiScene {
     if (s.gameTime < this.groundScrollLastGameTime) this.groundScrollRunEpoch++;
     this.groundScrollLastGameTime = s.gameTime;
     this.updateProjFrame(s, sx, sy, realNow); // ?proj=1 の時だけ投影の状態を作る(地面と置き物で同じ関数・同じ基準行)
+    if (CAM_FX_BG_EXP > 0) this.syncCamLensFarBg(s); // ★#18=B(`?camfxbg=`): 遠景の帯を r の一部で拡大(既定は1行も通らない)
     this.projHeroLeftFog(); // ?proj=1: 去った英雄の霧(tickHeroLeftFog は枠を作る前に呼ばれる=写すのはここ)
     // ?proj=1: PC のマウスの照準を逆投影で戻す(§3-9b・作る物2)。?proj=0・場面の外は null=今の式。
     // 段階8 U40: 門 aimOK(★#46=A=研究所・洋館も照準だけ揃える=門を開ける)。

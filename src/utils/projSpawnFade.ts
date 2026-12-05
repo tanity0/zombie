@@ -57,6 +57,8 @@ export const projFadeScreen = (): ProjGameView | null => {
     const f0 = v.cam.f;
     const wg = projGameZoomPlacement(z, f0.screenW, f0.screenH, f0.farH);
     fadeView = { f: makeProjFrame({ ...f0, ...wg }), horizonLocal: v.cam.horizonLocal, fadePx: v.cam.fadePx };
+    // 画角の演出(§9-4c): 保持の r の枠も同じズームで組み直す(ゲームの画面が毎フレーム新しい物=r が変われば fadeSrc で作り直る)。
+    if (v.cam.alts) fadeView.alts = v.cam.alts.map(a => projViewAtZoom(a, z));
     fadeSrc = v; fadeZ = z;
   }
   return fadeView;
@@ -344,5 +346,7 @@ export const flushProjGhosts = (
 export const projViewAtZoom = (gv: ProjGameView, z: number): ProjGameView => {
   const f0 = gv.f;
   const wg = projGameZoomPlacement(z, f0.screenW, f0.screenH, f0.farH);
-  return { f: makeProjFrame({ ...f0, ...wg }), horizonLocal: gv.horizonLocal, fadePx: gv.fadePx };
+  const out: ProjGameView = { f: makeProjFrame({ ...f0, ...wg }), horizonLocal: gv.horizonLocal, fadePx: gv.fadePx };
+  if (gv.alts) out.alts = gv.alts.map(a => projViewAtZoom(a, z)); // 画角の演出(§9-4c)
+  return out;
 };

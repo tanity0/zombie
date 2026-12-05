@@ -96,13 +96,22 @@ export const WT_NO_COOLDOWN_TECHNIQUES: readonly WeaponTechniqueKey[] = ['fast-s
 export const WT_CHARGE_MS = 500;
 /** 溜めの光と構えを出し始めるまで(ms・実時間・抉り打ちの BRAWLER_GOUGE_GLOW_DELAY_MS と同じ値)。この長さ未満の押下ではオート射撃も止めない。 */
 export const WT_GLOW_DELAY_MS = 150;
-/** 再使用までの待ち(ms・gameTime・銃ごと)。 */
+/** 再使用までの待ち(ms・gameTime・銃ごと)。技ごとの例外は WT_COOLDOWN_MS_BY_TECH(引くのは utils/weaponTechniques.gunTechCooldownMs)。 */
 export const WT_COOLDOWN_MS = 10000;
+/** 技ごとの待ちの例外(社長指示2026-12-05「ため切りはCD1秒」)。載っていない技は WT_COOLDOWN_MS。 */
+export const WT_COOLDOWN_MS_BY_TECH: Readonly<Partial<Record<WeaponTechniqueKey, number>>> = { 'charge-slash': 1000 };
 /** PC: 押している間にカーソルをこれ以上動かした押下は「狙いを付けた」=技の溜めにしない(px)。 */
 export const WT_PC_AIM_MOVE_PX = 24;
 /** HUD のポップ: 1.0 → 1.25 → 1.0 の長さ(ms)。 */
 export const WT_HUD_POP_SCALE = 1.25;
 export const WT_HUD_POP_MS = 360;
+
+/**
+ * 敵の方へ寄せて効く技(STAY GOLD の跳ぶ距離・流星の輪・ブラックホールの留まる所)が届く距離の下限(px)。
+ * 上限=max(その銃の射程, この値)。銃の射程(拳銃 170・散弾 140 等)は画面に見えている敵より短いことが多いので、
+ * 見えている敵に届くようにこの値までは伸ばす(社長指示2026-12-05「技は距離が短過ぎたり…」)。
+ */
+export const WT_TECH_SEEK_MIN_PX = 320;
 
 // ── 技ごとの数値(§2 の叩き台・§1b・§5) ─────────────────────────────────
 /** ヘッドショット: 段階の時刻(押してからの ms)と倍率。 */

@@ -6,8 +6,8 @@
 // ★購読は「この銃の技が溜まっているか」の真偽値だけ(毎フレーム再描画しない)。出撃開始は溜まった状態でポップ無し。
 import React, { useEffect, useRef } from 'react';
 import { useGameStore } from '../store/gameStore';
-import { gunTechUsable, gunTechCdReady, gunTechNoCooldown } from '../utils/weaponTechniques';
-import { WT_HUD_POP_SCALE, WT_COOLDOWN_MS } from '../data/weaponTechniques';
+import { gunTechUsable, gunTechCdReady, gunTechNoCooldown, gunTechCooldownMs } from '../utils/weaponTechniques';
+import { WT_HUD_POP_SCALE } from '../data/weaponTechniques';
 import { playSfx } from '../audio/audioManager';
 
 /** ポップの区間(ms): 上り(減速)→ 0.95 へ沈む → 1.0 へ戻る。 */
@@ -58,7 +58,7 @@ const GunTechReadyFrame: React.FC<{ gunKey: string | undefined }> = ({ gunKey })
     const loop = () => {
       const st = useGameStore.getState();
       const readyAt = st.player.gunTechReadyAt?.[gunKey] ?? st.gameTime;
-      const frac = 1 - Math.max(0, Math.min(1, (readyAt - st.gameTime) / WT_COOLDOWN_MS));
+      const frac = 1 - Math.max(0, Math.min(1, (readyAt - st.gameTime) / gunTechCooldownMs(gunTechUsable(st.player, gunKey)))); // 技ごとの待ち(溜め斬り=1秒)
       const pct = Math.round(frac * 200) / 2; // 0.5% 刻み(変わった時だけ書く)
       if (pct !== last) { last = pct; setIconFill(icon, pct); }
       raf = requestAnimationFrame(loop);

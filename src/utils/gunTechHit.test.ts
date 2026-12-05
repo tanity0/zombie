@@ -20,7 +20,8 @@ const setup = (gunKey: string, tech: WeaponTechniqueKey, dx: number, dy: number)
   const pc = { x: p.x + p.width / 2, y: p.y + p.height / 2 };
   const e0 = spawnEnemyAt('zombie', 0, 0, 0);
   const e: Enemy = { ...e0, id: 'tgt', x: pc.x + dx - e0.width / 2, y: pc.y + dy - e0.height / 2, health: 50_000, maxHealth: 50_000, speed: 0 };
-  useGameStore.setState({ player: p, enemies: [e], projectiles: [], swipeDirection: null, gameTime: 10_000 });
+  const gb = useGameStore.getState().gameBounds;
+  useGameStore.setState({ player: p, enemies: [e], projectiles: [], swipeDirection: null, gameTime: 10_000, camera: { x: pc.x - gb.width / 2, y: pc.y - gb.height / 2 }, viewZoom: 1 });
   return { p, e };
 };
 const release = (heldMs = 700): void => {

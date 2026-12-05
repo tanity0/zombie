@@ -100,7 +100,10 @@ const vertPt2 = makeProjPoint();
  * 地面の曲線・手前を抑える案・描く距離のフェードは描画(projCamView.projFrameBaseParamsFor)・ゲームの画面と同じ3関数から('outdoor' 固定=
  * ボスの枠取りは屋外の引きの計算)。`?cam` なしは今の値(今の曲線・PROJ_NEAR・PROJ_FAR_START/END)。
  */
-export const projVertFrameParams = (W: number, H: number, v: BossVertFrame, playerH: number, dyCenter: number, z: number): ProjFrameBaseParams => {
+export const projVertFrameParams = (
+  W: number, H: number, v: BossVertFrame, playerH: number, dyCenter: number, z: number,
+  rNow?: number, // 画角の演出(TRUE_CAMERA.md §9-2b): 今の r(cameraZoom.bossVerticalFitZoom が 0.02 刻みに丸めて渡す)。省略=基準 r
+): ProjFrameBaseParams => {
   const lead = bossCameraLeadY(dyCenter, H, z);
   const camY = -H / 2 - (H * zoomCameraDownFrac(v.downBase, z) + lead);
   const far = projFarFadeFor('outdoor', {
@@ -112,6 +115,7 @@ export const projVertFrameParams = (W: number, H: number, v: BossVertFrame, play
     playerH, playerFootY: playerH / 2, camZoom: z, camDown: v.downBase, zref: PROJ_ZREF,
     near: PROJ_ON ? projNearFor('outdoor') : true, // 投影を外から立てた時(テスト・計算)は ?projnear の既定(true)
     att: null, farStart: far.farStart, farEnd: far.farEnd, overscan: PROJ_GAME_OVERSCAN,
+    ...(rNow !== undefined ? { rNow } : {}),
   };
 };
 
@@ -122,8 +126,8 @@ export const projVertFrameParams = (W: number, H: number, v: BossVertFrame, play
  * 足元の濃さ = 描く距離のフェード × 投影後の Y の地平線フェード(描画の projLooseFade と同じ項)。絵の高さは足元の行の倍率 s で縮む。
  */
 const projVertScreenAt = (W: number, H: number, v: BossVertFrame, playerH: number) =>
-  (dyCenter: number, artTopUp: number, feetDown: number, z: number): BossVertScreen => {
-    const params = projVertFrameParams(W, H, v, playerH, dyCenter, z);
+  (dyCenter: number, artTopUp: number, feetDown: number, z: number, rNow?: number): BossVertScreen => {
+    const params = projVertFrameParams(W, H, v, playerH, dyCenter, z, rNow);
     const camY = params.camY;
     const base = projFrameBase(vertTable, params);
     vertTable = base.table;

@@ -10,6 +10,8 @@ import { setCameraZoomLink } from '../utils/cameraZoomLink';
 // ?proj=1(段階6・research/PERSPECTIVE_PROJECTION.md §3-9d): ゲーム側の「ゲームの画面」をカメラと同じフレームで作り直す。
 import { PROJ_GAME_VIEW, PROJ_GAME_SPAWN, PROJ_GAME_RECYCLE, PROJ_ZREF } from '../utils/projFlag';
 import { projCamTriple } from '../utils/projCamView'; // 本物のカメラ版(TRUE_CAMERA.md 段1-3)
+import { noteCounterCam, camLensHoldAlts } from '../utils/camLensLink'; // 画角の演出(research/TRUE_CAMERA.md §9)
+import { camLensTick } from '../utils/camLensTick'; // 画角の演出の毎フレームの配線
 import { noteProjFadeZoom, projFadeInNewEnemies, flushProjGhosts, projFadeHidden, projLabSpawnOutsideX, projLabAimable } from '../utils/projSpawnFade'; // ?proj=1 段階6(★#36・★#37)
 import type { SpawnBoundsProj } from '../utils/enemyUtils';
 import { rebuildProjGameViews, setProjGameView, projGameSceneFor, projAttentionCarries, labFarBackdropHeightFor, projLabViewCam } from '../utils/projGameView';
@@ -3199,6 +3201,9 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           }
         }
       }
+      // 画角の演出(research/TRUE_CAMERA.md §9-2b・`?cam=1&camfx=` の時だけ): 今の r を実時間で進めてリンクへ書く。
+      // アテンションの枝・時間停止の早期 return より前(後ろだと寄りと討伐の見届けの間ずっと r が止まる)。`?camfx` 無しは1行目で帰る。
+      camLensTick(nowMs);
       {
         // §6.36(監査指摘1): 保留中のカットイン付きattentionを、attentionが空いた最初のフレームで撃つ。
         if (pendingCutinAttnRef.current && !useGameStore.getState().attention) {
@@ -8192,6 +8197,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   spawnRing(hitX, hitY, 14, 135, 'rgba(56,189,248,0.9)', 3, 360);
                   spawnBurst(hitX, hitY, '#38bdf8', 14);
                   useGameStore.getState().spawnCallout(hitX, hitY - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb, holdMs: MELEE_FINISH_SLOW_HOLD_MS, duration: MELEE_FINISH_SLOW_MS });
+                  noteCounterCam(hitX, hitY); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
                   { const cl = counterClashPoint(pcx, pcy, hitX, hitY); useGameStore.getState().spawnCounterShatter(cl.x, cl.y); } // カウンターした地点
                 }
                                 useGameStore.setState(stt => ({ player: {
@@ -8305,6 +8311,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   spawnRing(hitX, hitY, 14, 135, 'rgba(56,189,248,0.9)', 3, 360);
                   spawnBurst(hitX, hitY, '#38bdf8', 14);
                   useGameStore.getState().spawnCallout(hitX, hitY - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb, holdMs: MELEE_FINISH_SLOW_HOLD_MS, duration: MELEE_FINISH_SLOW_MS });
+                  noteCounterCam(hitX, hitY); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
                   { const cl = counterClashPoint(pcx, pcy, hitX, hitY); useGameStore.getState().spawnCounterShatter(cl.x, cl.y); } // カウンターした地点
                 }
                                 useGameStore.setState(stt => ({ player: {
@@ -11614,6 +11621,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               const ld = pr.lastDirection ?? { x: 1, y: 0 };
               const hx = pr.x + pr.width / 2 + ld.x * 36, hy = pr.y + pr.height / 2 + ld.y * 36;
               useGameStore.getState().spawnCallout(hx, hy - 12, 'Counter!', '#ffe4e4', { bg: 0xdc2626, holdMs: MELEE_FINISH_SLOW_HOLD_MS, duration: MELEE_FINISH_SLOW_MS });
+              noteCounterCam(hx, hy); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
             }
           }
         }
@@ -12143,6 +12151,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
               }),
               fadePx: horizonActorFadePx(gameBounds.height, gameBounds.width),
               ...(labView ? { scene: 'lab' as const } : {}),
+              // 画角の演出(§9-2b・§9-4c): 今の r と湧き・回収の保持の r(`?camfx` 無し・屋外以外は undefined=1ビットも同じ)。
+              ...(camTri.rNow !== undefined ? { rNow: camTri.rNow, rAlts: camLensHoldAlts() } : {}),
             }, farHv);
           }
         }
@@ -17969,6 +17979,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
             useGameStore.getState().spawnGlow(gcx, gcy, 43, 'rgba(56,189,248,', 360);
             // 「Counter!」の文字も出す(社長裁定2026-08-20「幻影パリィにも文字出して」=v9未決の決着)。
             useGameStore.getState().spawnCallout(gcx, gcy - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb, holdMs: MELEE_FINISH_SLOW_HOLD_MS, duration: MELEE_FINISH_SLOW_MS });
+            noteCounterCam(gcx, gcy); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
             { const cl = counterClashPoint(gcx, gcy, projectile.x + projectile.width / 2, projectile.y + projectile.height / 2); useGameStore.getState().spawnCounterShatter(cl.x, cl.y); } // 幻影が弾を弾いた地点
             useGameStore.getState().triggerHitImpact(
               COUNTER_HITSTOP_MS, COUNTER_SHAKE_MS, COUNTER_SHAKE_MAG, COUNTER_ZOOM_MAG, gcx, gcy,

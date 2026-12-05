@@ -18,6 +18,8 @@ export interface ProjAimFrameScalars {
   wRef: number; lRef: number; tStd: number;
   wgScale: number; wgX: number; wgY: number;
   farRefY: number; farStart: number; farEnd: number;
+  /** 画角の演出の今の r(§9-2b・NaN=基準 r)。persp の写しは基準 r しか持たないので別に写す。 */
+  rNow: number;
   /** 写像の種類(段階8・§3-10c)と、洋館の床の写像の値の写し(kind==='corridor' の時だけ)。 */
   kind: ProjKind;
   m7: ProjM7 | null;
@@ -33,7 +35,7 @@ export const projAimFrameScalars = (f: ProjFrame): ProjAimFrameScalars => ({
   camX: f.camX, camY: f.camY, farH: f.farH, screenW: f.screenW, screenH: f.screenH,
   wRef: f.wRef, lRef: f.lRef, tStd: f.tStd,
   wgScale: f.wgScale, wgX: f.wgX, wgY: f.wgY,
-  farRefY: f.farRefY, farStart: f.farStart, farEnd: f.farEnd,
+  farRefY: f.farRefY, farStart: f.farStart, farEnd: f.farEnd, rNow: f.rNow,
   kind: f.kind, m7: f.m7 ? { ...f.m7 } : null,
 });
 
@@ -56,7 +58,7 @@ export const projAimFrameFrom = (s: ProjAimFrameScalars, camX: number = s.camX, 
     frame = {
       table: corridorNoTable(s.m7.lMax), camX, camY, farH: s.farH, screenW: s.screenW, screenH: s.screenH,
       wRef: s.wRef + dy, lRef: s.lRef, tStd: NaN, wgScale: s.wgScale, wgX: s.wgX, wgY: s.wgY, shakeX: 0, shakeY: 0,
-      farRefY: s.farRefY + dy, farStart: s.farStart, farEnd: s.farEnd,
+      farRefY: s.farRefY + dy, farStart: s.farStart, farEnd: s.farEnd, rNow: NaN,
       kind: 'corridor', m7: s.m7, noHorizonFade: true, cxw: 0,
       gRef: NaN, syRef: NaN, convRef: NaN, convStd: NaN, syStd: NaN,
     };
@@ -68,7 +70,7 @@ export const projAimFrameFrom = (s: ProjAimFrameScalars, camX: number = s.camX, 
     table: table!, camX, camY, farH: s.farH, screenW: s.screenW, screenH: s.screenH,
     // 基準行の world Y(wRef=camY+farH+ℓ_ref)と主人公の足元(farRefY)は、カメラと一緒に動く=カメラの縦の移動量だけずらす。
     wRef: s.wRef + (camY - s.camY), lRef: s.lRef, tStd: s.tStd, wgScale: s.wgScale, wgX: s.wgX, wgY: s.wgY, shakeX: 0, shakeY: 0,
-    farRefY: s.farRefY + (camY - s.camY), farStart: s.farStart, farEnd: s.farEnd,
+    farRefY: s.farRefY + (camY - s.camY), farStart: s.farStart, farEnd: s.farEnd, rNow: s.rNow,
   });
   lastIn = s; lastCamX = camX; lastCamY = camY;
   return frame;

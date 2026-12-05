@@ -1,11 +1,21 @@
 // 格闘の技の名前と入力の向き(プレイヤーに見せる表記の正・更新情報の表記と同じ)。
 // 通信の下の行(components/NpcDialogue の SkillProcRows)が引く。向きは utils/brawler の classifyBrawlerFlick と同じ割り当て。
-import type { TechProcKey } from '../utils/skillProcFeed';
+import type { TechProcKey, GunTechProcKey } from '../utils/skillProcFeed';
+import { WEAPON_TECHNIQUES, WEAPON_TECHNIQUE_KEYS } from './weaponTechniques';
 
 /** 入力の向き。all=秘奥義(4つの技を続けた先)。chain=入力ではなく前の技から自動で続いた技(向きの印は出さず、続きの印=字下げ)。 */
 export type BrawlerTechDir = 'up' | 'down' | 'left' | 'right' | 'all' | 'chain';
 
+/**
+ * 武器の技の行(社長指示2026-12-05「技名出すの新しい仕組み作らないで！スキル名が出る既存の仕組みだよ！」)。
+ * 名前は WEAPON_TECHNIQUES の1か所から引く。印は抉り打ちと同じ「つなぎ」(溜めて離す=向きの入力ではない)。
+ */
+const GUN_TECH_NAMES = Object.fromEntries(
+  WEAPON_TECHNIQUE_KEYS.map(k => [`tech:gun-${k}`, { name: WEAPON_TECHNIQUES[k].name, dir: 'chain' as const }]),
+) as Record<GunTechProcKey, { name: string; dir: BrawlerTechDir }>;
+
 export const BRAWLER_TECH_NAMES: Record<TechProcKey, { name: string; dir: BrawlerTechDir }> = {
+  ...GUN_TECH_NAMES,
   'tech:guard': { name: '構え', dir: 'up' },
   'tech:stomp': { name: '地割り', dir: 'down' }, // 社長指示2026-11-20「大踏みつぶし→地割り」(research/BRAWLER.md §35)
   'tech:kiko': { name: '気功', dir: 'left' },

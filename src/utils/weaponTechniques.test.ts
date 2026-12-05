@@ -11,7 +11,7 @@ import { WEAPON_SKILL_TABLE } from '../data/weaponSkills';
 import { POSTURE_ATTACK_PCT, POSTURE_ATTACK_NO_CD } from './postureChip';
 import {
   unlockedWeaponTechnique, weaponTechniquesForRun, weaponTechniquesAllUnlocked, weaponTechniqueOf, gunTechUsable,
-  gunTechCdReady, gunTechNextReadyAt, gunTechUsesAmmo, canChargeGunTech, gunTechPress, gunTechTick, gunTechReleaseKind,
+  gunTechCdReady, gunTechNextReadyAt, gunTechCooldownMs, gunTechUsesAmmo, canChargeGunTech, gunTechPress, gunTechTick, gunTechReleaseKind,
   gunTechHoldsFire, gunTechReleaseBlocked, gunTechGlow, gunTechAimMoved, headshotStage, headshotMult, headshotMeter, burstFanOffsets,
   scanBeatWithBoost, gunTechBlastPlan, gunTechStanceDepth, scanBeatPhaseWithBoost, type GunTechChargeCtx, type GunTechCharge,
   scanBeatCount, scanBoostRetarget, scanBoostLevel, scanBoostActive, fastScanCharging, gunTechNoCooldown, SCAN_BOOST_IDLE, type ScanBoostClock,
@@ -83,6 +83,12 @@ describe('再使用(§1・受け入れ3)', () => {
     expect(gunTechCdReady(m, 'a', at - 1)).toBe(false);
     expect(gunTechCdReady(m, 'a', at)).toBe(true);
     expect(gunTechCdReady(m, 'b', 0)).toBe(true); // 別の銃は別
+  });
+  it('技ごとの待ち: 溜め斬りだけ1秒・他は10秒(社長指示2026-12-05)', () => {
+    expect(gunTechCooldownMs('charge-slash')).toBe(1000);
+    expect(gunTechNextReadyAt(5000, 'charge-slash')).toBe(6000);
+    for (const k of WEAPON_TECHNIQUE_KEYS) if (k !== 'charge-slash') expect(gunTechCooldownMs(k)).toBe(WT_COOLDOWN_MS);
+    expect(gunTechCooldownMs(null)).toBe(WT_COOLDOWN_MS);
   });
   it('弾: 1発(全弾発射は呼び手が残り全部)・早替え/呪い殺す/高速スキャンは使わない', () => {
     expect(gunTechUsesAmmo('headshot')).toBe(true);
@@ -264,7 +270,7 @@ describe('高速スキャン(溜めている間だけ拍が1.5倍・待ちなし
 });
 
 describe('溜め斬りの踏み込み', () => {
-  it('向いている方へ60pxを160msで・加速→減速(正弦の1山)で進む', async () => {
+  it('向いている方へ120pxを320msで(速さは元の60px/160msと同じ)・加速→減速(正弦の1山)で進む', async () => {
     const { gunTechSlashStepPatch, WT_SLASH_STEP_PX, WT_SLASH_STEP_MS } = await import('./weaponTechniques');
     const { brawlerStepFactor } = await import('./brawler');
     const pt = gunTechSlashStepPatch({ x: 0, y: -2 }, N0);
@@ -272,9 +278,10 @@ describe('溜め斬りの踏み込み', () => {
     expect(pt.lungeUntil - N0).toBe(WT_SLASH_STEP_MS);
     expect(pt.lungeVx).toBeCloseTo(0, 6);
     expect(pt.lungeVy).toBeLessThan(0);
-    expect(WT_SLASH_STEP_PX).toBe(60);
-    expect(WT_SLASH_STEP_MS).toBe(160);
-    // movePlayer と同じ形で積分すると 60px 進む(出だしと終わりは速さ0)。
+    expect(WT_SLASH_STEP_PX).toBe(120);
+    expect(WT_SLASH_STEP_MS).toBe(320);
+    expect(WT_SLASH_STEP_PX / WT_SLASH_STEP_MS).toBeCloseTo(60 / 160, 9); // 速さはそのまま
+    // movePlayer と同じ形で積分すると 120px 進む(出だしと終わりは速さ0)。
     let d = 0;
     const steps = 1200;
     for (let i = 0; i < steps; i++) d += Math.abs(pt.lungeVy) * brawlerStepFactor((i + 0.5) / steps) * (WT_SLASH_STEP_MS / 1000 / steps);

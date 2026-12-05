@@ -24,6 +24,7 @@
 // no-op(何もしない関数)を渡す=ヘッドレスでは判定条件はそのまま評価されるが、見た目/音/
 // gameOver遷移だけが起きない。
 
+import { noteCounterCam } from './camLensLink'; // 画角の演出(research/TRUE_CAMERA.md §9)
 import { isUriFireRingNoContactState } from './uriFireRing';
 import { biteFxRect, playerArtRect, rectsOverlap } from './biteFxHit';
 import { biteTelegraphLine } from './biteTelegraph';
@@ -654,6 +655,7 @@ export const applyPumpkinBlastDamage = (fx: CombatEffects, tunables: Pick<Combat
       fx.spawnRing(bpcx, bpcy, 14, 135, 'rgba(56,189,248,0.9)', 3, 360);
       fx.spawnBurst(bpcx, bpcy, '#38bdf8', 14);
       fx.spawnCallout(bpcx, bpcy - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb, holdMs: MELEE_FINISH_SLOW_HOLD_MS, duration: MELEE_FINISH_SLOW_MS });
+      noteCounterCam(bpcx, bpcy); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
       { const b0 = parriedEnemyIds[0] ?? localParries[0]; const cl = counterClashPoint(bpcx, bpcy, b0.bx, b0.by); useGameStore.getState().spawnCounterShatter(cl.x, cl.y); } // カウンターした地点(弾いた爆風/帯の方へ)
     }
     useGameStore.setState(st => ({
@@ -1334,6 +1336,7 @@ export const applyEnemyProjectileHits = (
       fx.spawnRing(pcx, pcy, 14, 135, 'rgba(56,189,248,0.9)', 3, tunables.counterReflectSlowMs);
       fx.spawnBurst(pcx, pcy, '#38bdf8', 14);
       fx.spawnCallout(pcx, pcy - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb, holdMs: MELEE_FINISH_SLOW_HOLD_MS, duration: MELEE_FINISH_SLOW_MS });
+      noteCounterCam(pcx, pcy); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
       { const cl = reflectedAt ? counterClashPoint(pcx, pcy, reflectedAt.x, reflectedAt.y) : { x: pcx, y: pcy }; useGameStore.getState().spawnCounterShatter(cl.x, cl.y); } // 弾を打ち返した地点
     }
   }
@@ -2405,6 +2408,7 @@ export const applyContactDamage = (
       fx.spawnRing(ppx, ppy, 14, 135, 'rgba(56,189,248,0.9)', 3, 360);
       fx.spawnBurst(ppx, ppy, '#38bdf8', 14);
       fx.spawnCallout(ppx, ppy - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb, holdMs: MELEE_FINISH_SLOW_HOLD_MS, duration: MELEE_FINISH_SLOW_MS });
+      noteCounterCam(ppx, ppy); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
       {
         const de = useGameStore.getState().enemies.find(e => e.id === dashParried[0]);
         const cl = de ? counterClashPoint(ppx, ppy, de.x + de.width / 2, de.y + de.height / 2) : { x: ppx, y: ppy };

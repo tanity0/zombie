@@ -2,6 +2,7 @@
 // 純関数だけ(store も React も読まない)。並べ方・数え方・消える時刻をここで決め、store と表示が同じ物を読む。
 // 時刻はすべて実時間(Date.now)。一時停止の間は store が shiftSkillProcFeed で止めていた分だけ先送りする。
 import type { SkillKey } from '../types/game';
+import type { WeaponTechniqueKey } from '../data/weaponTechniques';
 
 /** 1行が出ている長さ(ms)。同じスキルがまた効くと、その時からこの長さに延びる。 */
 export const SKILL_PROC_SHOW_MS = 2400;
@@ -26,7 +27,9 @@ export const isSkillProcShown = (key: SkillKey): boolean => SKILL_PROC_CHANCE_KE
  * 格闘の技の行(社長指示2026-11-11「技を出したら、通信の下に出す。スキルと同じ線」)。スキルと同じ並びに積む。
  * 鍵は 'tech:' で始まる=スキルの鍵と混ざらない。名前と入力の向きは data/brawlerTechNames。
  */
-export type TechProcKey = 'tech:guard' | 'tech:stomp' | 'tech:kiko' | 'tech:kick' | 'tech:kick2' | 'tech:kick3' | 'tech:heel' | 'tech:kickup' | 'tech:airthrow' | 'tech:suplex' | 'tech:suplexchain' | 'tech:flipkick' | 'tech:mogura' | 'tech:gouge' | 'tech:secret' | 'tech:issen' | 'tech:tsubame' | 'tech:satsujin' | 'tech:iai' | 'tech:whipslam' | 'tech:whipoverhead'; // whipoverhead=鞭でボスを頭上越しに叩きつけ / issen/tsubame/satsujin=刀(research/KATANA_TSUBAME.md §2・§4) / whipslam=鞭の叩きつけ(research/WHIP_FOLLOWUP.md §7)
+export type TechProcKey = GunTechProcKey | 'tech:guard' | 'tech:stomp' | 'tech:kiko' | 'tech:kick' | 'tech:kick2' | 'tech:kick3' | 'tech:heel' | 'tech:kickup' | 'tech:airthrow' | 'tech:suplex' | 'tech:suplexchain' | 'tech:flipkick' | 'tech:mogura' | 'tech:gouge' | 'tech:secret' | 'tech:issen' | 'tech:tsubame' | 'tech:satsujin' | 'tech:iai' | 'tech:whipslam' | 'tech:whipoverhead'; // whipoverhead=鞭でボスを頭上越しに叩きつけ / issen/tsubame/satsujin=刀(research/KATANA_TSUBAME.md §2・§4) / whipslam=鞭の叩きつけ(research/WHIP_FOLLOWUP.md §7)
+/** 武器の技(熟練度10の銃の技・research/WEAPON_TECHNIQUES.md)の行(社長指示2026-12-05「スキル名が出る既存の仕組みだよ」)。名前は data/weaponTechniques の WEAPON_TECHNIQUES。 */
+export type GunTechProcKey = `tech:gun-${WeaponTechniqueKey}`;
 export type SkillProcKey = SkillKey | TechProcKey;
 export const isTechProcKey = (key: SkillProcKey): key is TechProcKey => key.startsWith('tech:');
 /** 秘奥義の行が出ている長さ(ms)。滅多に出ない物なので、他の行より長く残す。 */

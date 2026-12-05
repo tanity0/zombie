@@ -108,7 +108,7 @@ export const corridorFloorFrame = (i: CorridorFloorFrameInput): ProjFrame => {
     wRef, lRef: yRef - c.hY, tStd: NaN,
     wgScale: i.wgScale ?? 1, wgX: i.wgX ?? 0, wgY: i.wgY ?? 0, shakeX: i.shakeX ?? 0, shakeY: i.shakeY ?? 0,
     // 7. 物のフェード: world の今の線(camera.y + 0.14H)から幅 80 で消える(なめらか)。
-    farRefY: i.camY + vy + i.viewH * i.fadeTopFrac + fadePx, farStart: 0, farEnd: fadePx,
+    farRefY: i.camY + vy + i.viewH * i.fadeTopFrac + fadePx, farStart: 0, farEnd: fadePx, rNow: NaN,
     kind: 'corridor', m7, noHorizonFade: true,
     cxw: 0, // 4. 消失点の列は world x=0(通路の中心)
     gRef: NaN, syRef: NaN, convRef: NaN, convStd: NaN, syStd: NaN,

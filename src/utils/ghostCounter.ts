@@ -16,6 +16,7 @@
 //   - プレイヤーのシステム値(無敵/counterCooldownEnd/counter-masterリファンド/コンボ/
 //     lastCounterSuccessTime/計測notify)は1bitも触らない=per-bossハンドラのghost分岐でスキップする。
 //   - 成立演出(青Counter!+金クリ層)はハンドラ側=成立が確定した時だけ出す(嘘のCounter!を出さない)。
+import { noteCounterCam } from './camLensLink'; // 画角の演出(research/TRUE_CAMERA.md §9)
 import { counterClashPoint } from './counterClash';
 import { withMastery } from './masteryRun';
 import { counterMoveKeyOf } from './postureChip'; // ★体勢の削り(POSTURE_SPEC)
@@ -219,6 +220,7 @@ export const ghostCounterBlueLayer = (
   st.spawnBurst(hitX, hitY, '#38bdf8', 14);
   st.spawnGlow(hitX, hitY, 43, 'rgba(56,189,248,', 360);
   st.spawnCallout(hitX, hitY - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb, holdMs: MELEE_FINISH_SLOW_HOLD_MS, duration: MELEE_FINISH_SLOW_MS });
+  noteCounterCam(hitX, hitY); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
   // v0.25.2582(社長「ためしたい」=除外1の試験改定): 守護霊のカウンター成立にも停止+揺れ+寄りズーム
   // (プレイヤー成立=useGameLoopのthorCounterHit等と同じ定数)。?ghostzoom=0で従来(シェイクのみ)へ。
   // v0.25.2585(社長報告「カメラが当人に向いてない。プレイヤーのみになってる」): 寄り先=**成立位置**
@@ -243,6 +245,7 @@ export const applyGhostReflectCounterFx = (
   // 「Counter!」の文字はプレイヤーの弾反射と同じ(社長裁定v0.25.2528「文字は出して欲しい」=
   // 除外1は停止/スロー/ズームの演出だけで、文字calloutは除外に含めない)。
   useGameStore.getState().spawnCallout(hitX, hitY - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb, holdMs: MELEE_FINISH_SLOW_HOLD_MS, duration: MELEE_FINISH_SLOW_MS });
+  noteCounterCam(hitX, hitY); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
   useGameStore.getState().spawnCounterShatter(hitX, hitY); // 守護霊が弾を打ち返した地点(hitX/hitY=反射した位置)
 };
 

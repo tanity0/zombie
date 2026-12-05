@@ -8,6 +8,7 @@ import { projSeen, projSeenPlayer, projViewCam, projViewPlayer, projGameRowHalfW
 import { PROJ_GAME_RECYCLE, PROJ_GAME_SNAP } from '../utils/projFlag';
 import type { ProjRecycleGhost, ProjBulletGhost } from '../utils/projSpawnFade';
 import { projAimFrameFrom, projHeadScreenDist2, type ProjAimSnapInput } from '../utils/projAimSnap';
+import { noteCounterCam, resetCamLensLink } from '../utils/camLensLink'; // 画角の演出(research/TRUE_CAMERA.md §9)
 import { queueProjBulletGhost, projFadeHidden, resetProjFadeState, projLabAimHidden, projLabAimable, projLabSpawnOutsideX, projLabCrawlerPushH } from '../utils/projSpawnFade'; // ★#38=A: ?proj=1 の「見えているか」はゲームの画面(§3-9d)
 import { canTogglePause } from '../utils/pauseGate';
 import type { RainArrow } from '../utils/arrowRain';
@@ -243,7 +244,7 @@ import type { AstroThrowEntry, AstroScatterPiece } from '../utils/astroScript'; 
 import type { WraithGrowth } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md §9
 import { isWraithForced } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md §17
 import { clearWraithGraves, resolveWraithGraveCollision } from '../world/wraithGraves';
-import { isBossType, isTrueBossType, isHiddenBoss, isHiddenBossClass, usesBossCrit, resistsChipKnockback, enemyRangeRect, getsDramaticDeath, getsDeathAttention, getEnemyColor, resolveEnemyTarget, spawnEnemyAt, areaIndexForPos, OFFSCREEN_RECYCLE_MARGIN, getEnemyBaseSpeed, setCorridorSpawn, setAreaDistanceScale, createEnemyProjectile, isFinalBossKill, isCorpse, isUntouchable, corpseEligible, isBountyType, isGuardianPhantom, isMutantHero, isLibertyBearer, isMutantAstro, isMutantWraith, isLakeLord, isBodyWallBoss, isHordeFollower, isArenaSweepProtected, setStageDifficultyMults, isPumpkinTier, isBiteExemptType, isReaperFamily, isTerminalReaper, isGate2AngelBoss, isHangedman, AREA_THRESHOLDS, pickNearestTarget, isEscortAggroMob, isLabCrawlerProxyType, blastAnchorOf } from '../utils/enemyUtils';
+import { isBossType, isTrueBossType, isHiddenBoss, isHiddenBossClass, usesBossCrit, resistsChipKnockback, enemyRangeRect, getsDramaticDeath, getsDeathAttention, getEnemyColor, resolveEnemyTarget, spawnEnemyAt, areaIndexForPos, OFFSCREEN_RECYCLE_MARGIN, getEnemyBaseSpeed, setCorridorSpawn, setAreaDistanceScale, createEnemyProjectile, isFinalBossKill, isCorpse, isUntouchable, corpseEligible, isBountyType, isGuardianPhantom, isMutantHero, isLibertyBearer, isMutantAstro, isMutantWraith, isLakeLord, isBodyWallBoss, isHordeFollower, isArenaSweepProtected, setStageDifficultyMults, isPumpkinTier, isBiteExemptType, isReaperFamily, isTerminalReaper, isGate2AngelBoss, isHangedman, AREA_THRESHOLDS, pickNearestTarget, isEscortAggroMob, isLabCrawlerProxyType, blastAnchorOf, aimEnemyDist2 } from '../utils/enemyUtils';
 import { lakeLordDamageMult, lakeLordHidden, LAKE_LAUNCH_FALL_MOVE, lakeLordCorpseBox, lakeLordBodyWallOn, lakeLordTentWallOn, lakeLordTentFootBox, noteLakeLordTentacleMeleeHits } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md): 触手は0.5倍・潜っている間は当たらない・打ち上げの落下
 import { isJormBurrowState } from '../utils/jormBurrow'; // ★ヨルムンガルドの潜行中は何も通らない(damageEnemy の入口)
 // 二人組クエストv2(EVENT_QUEST_DESIGN.md §2-3・B2): 出現位置のジオメトリ(純関数)+賞金首の索敵圏既定値。
@@ -270,8 +271,8 @@ import { isPlayerShield, noteShieldBlockMastery, resetShieldBlockMastery } from 
 import { beginMasteryRun, withMastery, currentMasterySource, currentMasteryExecute, currentMasteryAppliedMult, noteMasteryDamage } from '../utils/masteryRun';
 import { gunMasteryKeyOfWeaponKey, isGrowingMasteryKey, MASTERY_GUN_KEYS, MASTERY_MAXED_GUNS, type MasteryKey } from '../data/mastery';
 import { WEAPON_SKILL_TABLE, WS_RELOAD_KICK_KB_SCALE, WS_RELOAD_SIGNAL_FRAC } from '../data/weaponSkills'; // 武器の熟練度スキル(research/WEAPON_SKILLS.md)
-import { WEAPON_TECHNIQUE_TABLE, WT_SLASH_MELEE_MULT, WT_SLASH_REACH_MULT, WT_SLASH_HITSTOP_MS, WT_SLASH_ZOOM_MAG, WT_SLASH_ZOOM_MS, WT_SLASH_ZOOM_HOLD_MS, WT_SLASH_FX_SCALE, WT_SLASH_FX_CORE_TINT, WT_SLASH_FX_EDGE_TINT } from '../data/weaponTechniques'; // 武器の技(research/WEAPON_TECHNIQUES.md)
-import { weaponTechniquesForRun, weaponTechniquesAllUnlocked, gunTechBlastPlan, gunTechSlashStepPatch } from '../utils/weaponTechniques';
+import { WEAPON_TECHNIQUE_TABLE, WT_SLASH_MELEE_MULT, WT_SLASH_REACH_MULT, WT_SLASH_HITSTOP_MS, WT_SLASH_ZOOM_MAG, WT_SLASH_ZOOM_MS, WT_SLASH_ZOOM_HOLD_MS, WT_SLASH_FX_SCALE, WT_SLASH_FX_CORE_TINT, WT_SLASH_FX_EDGE_TINT, type WeaponTechniqueKey } from '../data/weaponTechniques'; // 武器の技(research/WEAPON_TECHNIQUES.md)
+import { weaponTechniquesForRun, weaponTechniquesAllUnlocked, gunTechBlastPlan } from '../utils/weaponTechniques';
 import { runWeaponUnlockMode } from '../utils/runWeaponUnlocks'; // 弱点実験室=武器の技・スキル全部解放
 import { weaponSkillsForRun, weaponSkillsAllUnlocked, wsDamageMult, wsBlastRadiusMult, weaponSkillOf, ownsWeaponSkill, ownedGunsWithSkill, refundOneRound, wsReadShotReady, wsRevengeMult, wsBurnMs, wsSlowMs, wsBreedingMult, rescaleSummonHp, wsQuickDrawRounds, wsQuickDrawNextReadyAt } from '../utils/weaponSkills';
 import { isBotRun } from '../utils/botFlag';
@@ -10404,7 +10405,7 @@ export const notifySkillProc = (key: SkillKey): void => {
  * 呼ぶのはプレイヤー本人の技が**実際に出た**所だけ(入力しただけ・技ポイント不足・道の外は呼ばない)。拳鬼・幻影の技は別の経路=出ない。
  * 音は足さない(技そのものの音がある)。
  */
-export const notifyTechProc = (kind: BR.BrawlerTechKind | 'secret' | 'heel' | 'kickup' | 'airthrow' | 'suplex' | 'suplexchain' | 'flipkick' | 'mogura' | 'issen' | 'tsubame' | 'satsujin' | 'iai' | 'whipslam' | 'whipoverhead', kickN = 0): void => { // issen/tsubame/satsujin=刀の技の行(research/KATANA_TSUBAME.md §2・§4)
+export const notifyTechProc = (kind: BR.BrawlerTechKind | `gun-${WeaponTechniqueKey}` | 'secret' | 'heel' | 'kickup' | 'airthrow' | 'suplex' | 'suplexchain' | 'flipkick' | 'mogura' | 'issen' | 'tsubame' | 'satsujin' | 'iai' | 'whipslam' | 'whipoverhead', kickN = 0): void => { // issen/tsubame/satsujin=刀の技の行(research/KATANA_TSUBAME.md §2・§4)
   // 飛び蹴りは何発目かで名前が違う(飛び蹴り→空中蹴り→蹴り飛ばし・社長指示2026-11-11)。
   const key = (kind === 'kick' && kickN >= 2 ? `tech:kick${Math.min(3, kickN)}` : `tech:${kind}`) as TechProcKey;
   useGameStore.setState(s => ({ skillProcFeed: pushSkillProc(s.skillProcFeed, key, Date.now(), ++skillProcSeq) }));
@@ -12978,7 +12979,7 @@ interface GameState {
   /** ★武器の技「隕石落とし」(research/WEAPON_TECHNIQUES.md §2): シグナルランチャーの空爆の予約を、半径・遅れ・威力の倍率を変えて積む(発射の倍率の合流点は fireSignalLauncher と同じ)。積めたら true。 */
   queueSignalMeteor: (x: number, y: number, radius: number, delayMs: number, damageMult: number) => boolean;
   /** ★武器の技「溜め斬り」(§5 #4): 近くの敵へ追撃なしの強い近接の一撃(近接の威力 ×2.5・体勢値10%・止めとズームは通常より強め)。当たったら true(音は呼び手)。 */
-  gunTechChargeSlash: (gunKey: string) => boolean;
+  gunTechChargeSlash: (gunKey: string, targetId?: string | null) => boolean; // 踏み込みは呼び手(gunTechRun)。ここは今の位置で斬るだけ
   /** ★浮かせる攻撃でプレイヤーが浮く(research/BRAWLER.md §36-0)。move=当たった技・dmg=その当たりの量(スーパーアーマーの判定)。浮いたら true。 */
   launchPlayer: (move: BR.BrawlerMoveKey, dmg: number, stopMs?: number) => boolean; // stopMs=浮きの時計を止める長さ(雑魚が同じ当たりで受ける止め=雑魚と同じ時計・未指定=0)
   // 毎フレーム(useGameLoop)。格闘を持たない時は即 return。
@@ -14714,7 +14715,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         {
           // ★居合一閃(research/KATANA_TSUBAME.md §5-2「敵を貫いて後ろへ」)の走りの間は敵の体で止めない(壁・行ける帯・囲いの円は一閃と同じく止まる)。
           const iaiPass = kbNow < (player.iaiRunUntil ?? 0);
-          const blockers: Rect[] = palmPass || iaiPass ? [] : playerEnemyBodyBlockers(state.enemies, state.gameTime, newX, newY);
+          // ★武器の技(STAY GOLD の宙返り・ステップ撃ちの回り込み)の動きの間も敵の体で止めない(敵の上を跳び越える・社長指示2026-12-05)。壁・行ける帯は止まる。
+          const techPass = player.lungeShape === 'tech' && kbNow < (player.lungeUntil ?? 0);
+          const blockers: Rect[] = palmPass || iaiPass || techPass ? [] : playerEnemyBodyBlockers(state.enemies, state.gameTime, newX, newY);
           // ステージ2の這う塊も壁と同じく塞ぐ(すり抜けられない)。昇天中は判定なし=通れる。
           const lc = state.labCrawler;
           if (lc && crawlerSolid(lc)) {
@@ -15299,16 +15302,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     get().breakEggsInBlast(cx, cy, radius);
     return n;
   },
-  gunTechChargeSlash: (gunKey) => {
+  gunTechChargeSlash: (gunKey, targetId) => {
     const st = get();
     const p = st.player;
     const gt = st.gameTime;
     const pcx = p.x + p.width / 2, pcy = p.y + p.height / 2;
     const reach = MELEE_RADIUS * WT_SLASH_REACH_MULT;
-    const target = pickNearestTarget(pcx, pcy, st.enemies.filter(e => !isCorpse(e) && !isUntouchable(e) && !(isReaperFamily(e.type) && !isTerminalReaper(e))), gt, reach * reach);
+    // 踏み込みは呼び手(gunTechRun)が先に済ませている=ここは踏み込んだ先で斬るだけ(社長指示2026-12-05「技が当たらない」の検品)。
+    // 狙った敵(targetId)が届く所に居ればその敵・居なければ届く所の一番近い敵。
+    const cands = st.enemies.filter(e => !isCorpse(e) && !isUntouchable(e) && !(isReaperFamily(e.type) && !isTerminalReaper(e)) && e.health > 0);
+    const aimed = targetId ? cands.find(e => e.id === targetId) : undefined;
+    const target = aimed && aimEnemyDist2(pcx, pcy, aimed) <= reach * reach ? aimed : pickNearestTarget(pcx, pcy, cands, gt, reach * reach);
     const face = p.lastDirection ?? { x: 1, y: 0 };
-    // 踏み込み(社長裁定): 向いている方へ前に出る(加速→減速)。動きは移動の経路(壁・木の解決と行ける帯の clamp)を通る。判定・当たる時刻は今のまま(押した位置で見る)。
-    set(state => ({ player: { ...state.player, ...gunTechSlashStepPatch(face, Date.now()) } }));
     if (!target) {
       // 空振り: 前へ斬撃の絵だけ(判定なし)。
       get().spawnSlash(pcx + face.x * 40, pcy + face.y * 40, 'rgba(255,233,168,0.95)', WT_SLASH_FX_SCALE, undefined, undefined, false, { tint: WT_SLASH_FX_CORE_TINT, edgeTint: WT_SLASH_FX_EDGE_TINT });
@@ -15726,6 +15731,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       g.spawnRing(c.x, c.y, 14, 135, 'rgba(56,189,248,0.9)', 3, COUNTER_REFLECT_FX_MS);
       g.spawnBurst(c.x, c.y, '#38bdf8', 14);
       g.spawnCallout(c.x, c.y - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb, holdMs: MELEE_FINISH_SLOW_HOLD_MS, duration: MELEE_FINISH_SLOW_MS });
+      noteCounterCam(c.x, c.y); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
       // 成立の金の輪はループのエッジ検出(lastCounterSuccessTime)が出す=通常のカウンターと同じ1か所(§9-42)。
       g.triggerHitImpact(COUNTER_HITSTOP_MS, COUNTER_SHAKE_MS, 0, COUNTER_ZOOM_MAG);
     }
@@ -17248,6 +17254,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       get().spawnRing(p.x, p.y, 14, 135, 'rgba(56,189,248,0.9)', 3, 360);
       get().spawnBurst(p.x, p.y, '#38bdf8', 14);
       get().spawnCallout(p.x, p.y - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb });
+      noteCounterCam(p.x, p.y); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
       { const pl = get().player; const cl = counterClashPoint(pl.x + pl.width / 2, pl.y + pl.height / 2, p.x, p.y); get().spawnCounterShatter(cl.x, cl.y); } // カウンターした地点
     }
     for (const p of bossFatalHits) {
@@ -18505,6 +18512,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       get().spawnRing(p.x, p.y, 14, 135, 'rgba(56,189,248,0.9)', 3, 360);
       get().spawnBurst(p.x, p.y, '#38bdf8', 14);
       get().spawnCallout(p.x, p.y - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb });
+      noteCounterCam(p.x, p.y); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
       { const pl = get().player; const cl = counterClashPoint(pl.x + pl.width / 2, pl.y + pl.height / 2, p.x, p.y); get().spawnCounterShatter(cl.x, cl.y); } // カウンターした地点
     }
     for (const p of katanaBossFatalHits) {
@@ -18867,6 +18875,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       get().spawnRing(p.x, p.y, 14, 135, 'rgba(56,189,248,0.9)', 3, 360);
       get().spawnBurst(p.x, p.y, '#38bdf8', 14);
       get().spawnCallout(p.x, p.y - 12, 'Counter!', '#e0f2ff', { bg: 0x2563eb });
+      noteCounterCam(p.x, p.y); // 画角の演出の合図(TRUE_CAMERA.md §9-3c・`?camfx` 無しは何もしない)
       { const pl = get().player; const cl = counterClashPoint(pl.x + pl.width / 2, pl.y + pl.height / 2, p.x, p.y); get().spawnCounterShatter(cl.x, cl.y); } // カウンターした地点
     }
     for (const p of whipBossFatalHits) {
@@ -31382,6 +31391,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     cutinShownThisRun.clear(); // 紹介カットインの既出はランごと(v0.25.4302)
     practiceAmmoLatch.clear(); practiceAmmoRecheckAt = 0; // 変異体対策室の弾の補給の確かめ済みも前ランへ持ち越さない
     resetMapSightings(); // 一時停止の地図の「出会った敵」は出撃ごと(THEONE_ROUND2 §2-3)
+    resetCamLensLink(); // 画角の演出(TRUE_CAMERA.md §9-2b): 今の r=基準・保持を空・合図を消す(台本とバネは次の camLensTick が戻す)
     resetProjFadeState(); // ?proj=1 段階6: 湧きの印の id の記録・フェードの判定のズームの保持を出撃ごとに戻す(持ち越さない)
     resetBossAppearances(); // 一時停止のボス一覧の「出現したボス」も出撃ごと
     resetRunRoute(); // 一時停止の地図の「今回歩いた道」も出撃ごと(THEONE_ROUND2 §2-6)

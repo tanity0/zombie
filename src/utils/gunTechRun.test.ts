@@ -13,6 +13,8 @@ import {
 } from '../data/weaponTechniques';
 import { getGunTechView, consumeGunTechGazeStart, isGunTechHoldingFire as holdingFire } from './gunTechRun';
 import { METEOR_LAND_STAGGER_MS, scanBoostActive } from './weaponTechniques';
+import { WEAPON_TECHNIQUES, WEAPON_TECHNIQUE_KEYS } from '../data/weaponTechniques';
+import { BRAWLER_TECH_NAMES } from '../data/brawlerTechNames';
 import type { Player } from '../types/game';
 
 let now = 2_000_000;
@@ -23,7 +25,9 @@ const setup = (gunKey: string, tech: WeaponTechniqueKey, mag?: number): Player =
   if (mag !== undefined) gun.magazine = mag;
   const melee = base.weapons.filter(w => w.isMelee);
   const p: Player = { ...base, weapons: [gun, ...melee], activeWeaponId: gun.id, weaponTechniques: { [gunKey]: tech }, gunTechReadyAt: {} };
-  useGameStore.setState({ player: p, enemies: [], projectiles: [], swipeDirection: null });
+  // カメラを主人公の真ん中へ(技の狙いは画面に見えている敵だけ=gunTechEnemyOnScreen)。
+  const gb = useGameStore.getState().gameBounds;
+  useGameStore.setState({ player: p, enemies: [], projectiles: [], swipeDirection: null, camera: { x: p.x + p.width / 2 - gb.width / 2, y: p.y + p.height / 2 - gb.height / 2 }, viewZoom: 1 });
   return p;
 };
 const gun = () => useGameStore.getState().player.weapons.find(w => !w.isMelee)!;
@@ -243,29 +247,27 @@ describe('高速スキャン(溜めている間だけ拍が1.5倍・待ちなし
   });
 });
 
-describe('技名の頭上表示(スキルカードの名前の帯と同じ)', () => {
-  const names = (): { text?: string; y: number; bg?: number }[] => useGameStore.getState().effects
-    .filter(e => e.kind === 'damageNumber' && e.bg === 0xf59e0b && e.serif) as unknown as { text?: string; y: number; bg?: number }[];
-  it('技が出たら技名の帯が1回積まれる(頭上)', () => {
-    const p = setup('handgun-t1-crossbow', 'headshot', 1);
+describe('技名の行(通信の下のスキル発動の行=格闘の技と同じ口)', () => {
+  const names = (): string[] => useGameStore.getState().skillProcFeed.map(e => e.key).filter(k => k.startsWith('tech:gun-'));
+  beforeEach(() => { useGameStore.setState({ skillProcFeed: [] }); });
+  it('技が出たら技名の行が1行積まれる(鍵 tech:gun-<技>・名前は WEAPON_TECHNIQUES・印はつなぎ)', () => {
+    setup('handgun-t1-crossbow', 'headshot', 1);
+    useGameStore.setState({ skillProcFeed: [] });
     gunTechPressDown(null); now += 600;
     expect(gunTechReleaseHandled()).toBe(true);
-    const n = names();
-    expect(n.length).toBe(1);
-    expect(n[0].text).toBe('ヘッドショット');
-    expect(n[0].y).toBe(p.y - 14);
+    expect(names()).toEqual(['tech:gun-headshot']);
+    expect(BRAWLER_TECH_NAMES['tech:gun-headshot']).toEqual({ name: WEAPON_TECHNIQUES.headshot.name, dir: 'chain' });
+    for (const k of WEAPON_TECHNIQUE_KEYS) expect(BRAWLER_TECH_NAMES[`tech:gun-${k}`].name).toBe(WEAPON_TECHNIQUES[k].name);
   });
-  it('カウンターと同時=技名は出す・Counter! と重ならないよう 26px 上', () => {
-    const p = setup('handgun-t1-crossbow', 'headshot', 1);
-    useGameStore.setState({ player: { ...useGameStore.getState().player, counterWindowStart: now - 100, counterWindowEnd: now + 1000 } });
+  it('頭上の帯(spawnCallout)は出さない', () => {
+    setup('handgun-t1-crossbow', 'headshot', 1);
     gunTechPressDown(null); now += 600;
-    expect(gunTechReleaseUp().counter).toBe(true);
-    const n = names();
-    expect(n.length).toBe(1);
-    expect(n[0].y).toBe(p.y - 14 - 26);
+    gunTechReleaseHandled();
+    expect(useGameStore.getState().effects.some(e => e.kind === 'damageNumber' && (e as unknown as { text?: string }).text === 'ヘッドショット')).toBe(false);
   });
   it('不発(銃が無くなった等で fireGunTech が false)は積まれない・0.5秒未満の押下も積まれない', () => {
     setup('handgun-t1-crossbow', 'headshot', 1);
+    useGameStore.setState({ skillProcFeed: [] });
     gunTechPressDown(null); now += 300; gunTechReleaseUp();
     expect(names().length).toBe(0);
     gunTechPressDown(null); now += 600;
@@ -274,15 +276,16 @@ describe('技名の頭上表示(スキルカードの名前の帯と同じ)', ()
     expect(gunTechReleaseUp().kind).toBe('none');
     expect(names().length).toBe(0);
   });
-  it('高速スキャン: 溜めが始まった瞬間(0.15秒)に1回だけ・溜め直すたびに出る', () => {
+  it('高速スキャン: 溜めの光が出た瞬間(0.15秒)に1回だけ・溜め直すたびに出る', () => {
     setup('handgun-t2-scan', 'fast-scan');
+    useGameStore.setState({ skillProcFeed: [] });
     const gt0 = useGameStore.getState().gameTime;
     gunTechPressDown(null);
     now += 100; tickGunTech(gt0 + 100, false);
     expect(names().length).toBe(0);
     now += 100; tickGunTech(gt0 + 200, false);
     now += 400; tickGunTech(gt0 + 600, false);
-    expect(names().map(e => e.text)).toEqual(['高速スキャン']);
+    expect(names()).toEqual(['tech:gun-fast-scan']);
     gunTechReleaseUp(); // 離しは普通の離し=出さない
     tickGunTech(gt0 + 616, false);
     expect(names().length).toBe(1);
@@ -461,26 +464,46 @@ describe('第2便(§2)', () => {
     expect(getGunTechView().move).toBeNull();
   });
 
-  it('STAY GOLD: 向いている方の逆へ跳び・宙の間に連射(真下の雑魚に当たる)・スローは STAY GOLD だけ', async () => {
+  it('STAY GOLD: 見えている敵の方へ跳んで上を越え・宙の間に連射(跳ぶ道筋の上の雑魚に当たる)・スローは STAY GOLD だけ', async () => {
     const p = setup('handgun-t2-dualrange', 'stay-gold', 5);
-    useGameStore.setState({ player: { ...p, lastDirection: { x: 1, y: 0 } } });
-    const foot = { x: p.x + p.width / 2, y: p.y + p.height };
-    const e = await mob('m5', foot.x - 10, foot.y - 20);
+    useGameStore.setState({ player: { ...p, lastDirection: { x: -1, y: 0 } } }); // 敵と逆を向いていても敵の方へ跳ぶ
+    const pc = { x: p.x + p.width / 2, y: p.y + p.height / 2 };
+    const e0 = await mob('m5', 0, 0);
+    const e = { ...e0, x: pc.x + 180 - e0.width / 2, y: p.y + p.height - e0.height / 2, speed: 0 }; // 右 180px・足元の高さ
     useGameStore.setState({ enemies: [e] });
     release();
     let st = useGameStore.getState();
     expect(st.timeSlowUntil).toBeGreaterThan(now);
     expect(st.timeSlowScale).toBeCloseTo(0.4);
-    // スローは宙に合わせて短い(0.4倍の保持=宙の2倍の実時間+戻り0.15秒。宙0.3秒なら実時間0.75秒で切れる=着地後に残らない)。
-    expect(st.timeSlowUntil - now).toBeLessThanOrEqual(WT_STAY_GOLD_AIR_MS * 2 + 150);
+    const mv = getGunTechView().move!;
+    expect(mv.kind).toBe('stay-gold');
+    if (mv.kind !== 'stay-gold') return;
+    expect(mv.dir.x).toBeGreaterThan(0.9); // 敵の方(右)
+    expect(mv.dist).toBeGreaterThan(180); // 敵を越える
+    expect(mv.durMs / mv.dist).toBeCloseTo(WT_STAY_GOLD_AIR_MS / 200, 2); // 速さは今のまま(距離に比例して宙が長い)
+    // スローは宙に合わせる(宙の2倍の実時間+戻り0.15秒)。
+    expect(st.timeSlowUntil - now).toBeLessThanOrEqual(mv.durMs * 2 + 150);
     const t0 = st.gameTime;
-    tickGunTech(t0 + WT_STAY_GOLD_AIR_MS / 2, false);
+    // 宙の間を実際に動かす(lunge を位置へ積む)。
+    for (let t = 16; t <= mv.durMs; t += 16) {
+      tickGunTech(t0 + t, false);
+      const q = useGameStore.getState().player;
+      useGameStore.setState({ player: { ...q, x: q.x + (q.lungeVx ?? 0) * 0.016, y: q.y + (q.lungeVy ?? 0) * 0.016 } });
+    }
+    tickGunTech(t0 + mv.durMs + 16, false);
     st = useGameStore.getState();
-    expect(st.player.lungeVx ?? 0).toBeLessThan(0); // 後ろ(左)へ
     expect(st.enemies.find(x => x.id === 'm5')!.health).toBeLessThan(e.health);
-    tickGunTech(t0 + WT_STAY_GOLD_AIR_MS, false);
+    expect(st.player.x + st.player.width / 2).toBeGreaterThan(e.x + e.width / 2); // 着地は敵の向こう側
     expect(getGunTechView().move).toBeNull();
     expect(gun().magazine).toBe(4);
+  });
+  it('STAY GOLD: 見えている敵が居なければ今まで通り向いている方の逆へ', () => {
+    const p = setup('handgun-t2-dualrange', 'stay-gold', 5);
+    useGameStore.setState({ player: { ...p, lastDirection: { x: 1, y: 0 } } });
+    release();
+    const mv = getGunTechView().move!;
+    expect(mv.kind === 'stay-gold' && mv.dir.x).toBeLessThan(0);
+    expect(mv.kind === 'stay-gold' && mv.durMs).toBe(WT_STAY_GOLD_AIR_MS);
   });
 
   it('スローは STAY GOLD 以外の第2便では出ない', async () => {

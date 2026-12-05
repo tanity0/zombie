@@ -4,7 +4,7 @@
 // ★時計: 溜め(押してからの長さ)は実時間(Date.now・抉り打ちと同じ)。再使用の10秒・技の中の時間は gameTime。
 // ★入力(タッチ・PC・パッド)は同じ関数を通る=PC とタッチで同じ結果(テストで固定)。
 import {
-  WEAPON_TECHNIQUES, WEAPON_TECHNIQUE_TABLE, WEAPON_TECHNIQUE_UNLOCK_LEVEL, WT_CHARGE_MS, WT_GLOW_DELAY_MS, WT_COOLDOWN_MS,
+  WEAPON_TECHNIQUES, WEAPON_TECHNIQUE_TABLE, WEAPON_TECHNIQUE_UNLOCK_LEVEL, WT_CHARGE_MS, WT_GLOW_DELAY_MS, WT_COOLDOWN_MS, WT_COOLDOWN_MS_BY_TECH,
   WT_PC_AIM_MOVE_PX, WT_HEADSHOT_STAGE_MS, WT_HEADSHOT_STAGE_MULT, WT_BURST_HALF_ANGLE_DEG, WT_NO_AMMO_TECHNIQUES,
   WT_FAST_SCAN_RATE, WT_FAST_SCAN_EASE_MS, WT_NO_COOLDOWN_TECHNIQUES, WT_BLAST_POSTURE_PCT, WT_LOB_FORWARD_PX, WT_METEOR_COUNT, WT_METEOR_RING_PX, WT_STEP_ARC_PX,
   WT_STAY_GOLD_DIST_PX, WT_STAY_GOLD_AIR_MS, WT_STAY_GOLD_SHOT_MS, WT_STAY_GOLD_PEAK_PX, WT_GAZE_WIDTH_MULT, WT_GAZE_RANGE_MULT,
@@ -58,8 +58,10 @@ export const gunTechCdReady = (readyAt: Partial<Record<string, number>> | undefi
   gameTime >= (readyAt?.[gunKey] ?? -Infinity);
 /** 再使用の待ちを使わない技か(高速スキャン)。HUD の枠は常に溜まった表示のまま。 */
 export const gunTechNoCooldown = (t: WeaponTechniqueKey | null | undefined): boolean => !!t && WT_NO_COOLDOWN_TECHNIQUES.includes(t);
-/** 技を出した時に書く、次に溜まる時刻。 */
-export const gunTechNextReadyAt = (gameTime: number): number => gameTime + WT_COOLDOWN_MS;
+/** 技ごとの再使用までの待ち(ms・gameTime)。溜め斬りだけ1秒(社長指示2026-12-05)・他は10秒。 */
+export const gunTechCooldownMs = (t: WeaponTechniqueKey | null | undefined): number => (t ? WT_COOLDOWN_MS_BY_TECH[t] : undefined) ?? WT_COOLDOWN_MS;
+/** 技を出した時に書く、次に溜まる時刻。tech を省くと既定の10秒。 */
+export const gunTechNextReadyAt = (gameTime: number, tech?: WeaponTechniqueKey | null): number => gameTime + gunTechCooldownMs(tech);
 /** 弾倉を使うか(呪い殺す・高速スキャン・早替えは使わない)。 */
 export const gunTechUsesAmmo = (t: WeaponTechniqueKey): boolean => !WT_NO_AMMO_TECHNIQUES.includes(t);
 
@@ -346,21 +348,34 @@ const stanceReturnT = (q: number): number => {
 // ── 溜め斬りの踏み込み(社長裁定) ─────────────────────────────────────────
 
 /** 溜め斬りの踏み込みの距離(px)と長さ(ms)。 */
-export const WT_SLASH_STEP_PX = 60;
-export const WT_SLASH_STEP_MS = 160;
+export const WT_SLASH_STEP_PX = 120; // 社長指示2026-12-05「踏み込みさらに倍に。早さはそのまま」(60→120・時間も倍=同じ速さ)
+export const WT_SLASH_STEP_MS = 320;
 /**
  * 溜め斬りの踏み込みの器(プレイヤーの踏み込みの欄へ載せる)。向いている方へ WT_SLASH_STEP_PX を WT_SLASH_STEP_MS で、加速→減速(格闘のステップと同じ正弦の1山='step')。
  * 動かすのは移動の経路(movePlayer=壁・木の刻み解決と行ける帯の clamp を通る)。向きが無い時は右。now=実時間。
  */
-export const gunTechSlashStepPatch = (face: { x: number; y: number } | null | undefined, now: number): {
+export const gunTechSlashStepPatch = (face: { x: number; y: number } | null | undefined, now: number, distPx = WT_SLASH_STEP_PX): {
   lungeVx: number; lungeVy: number; lungeUntil: number; lungeMs: number; lungeShape: 'step'; lungeHoldUntil: number;
 } => {
   const fx = face?.x ?? 1, fy = face?.y ?? 0;
   const l = Math.hypot(fx, fy);
   const ux = l > 1e-6 ? fx / l : 1, uy = l > 1e-6 ? fy / l : 0;
-  const v = brawlerStepSpeed(WT_SLASH_STEP_PX, WT_SLASH_STEP_MS);
-  return { lungeVx: ux * v, lungeVy: uy * v, lungeUntil: now + WT_SLASH_STEP_MS, lungeMs: WT_SLASH_STEP_MS, lungeShape: 'step', lungeHoldUntil: 0 };
+  const ms = gunTechSlashStepMs(distPx);
+  const v = brawlerStepSpeed(Math.max(0, distPx), Math.max(1, ms));
+  return { lungeVx: ux * v, lungeVy: uy * v, lungeUntil: now + ms, lungeMs: ms, lungeShape: 'step', lungeHoldUntil: 0 };
 };
+/** 溜め斬りの踏み込みの長さ(ms): 距離に比例(速さは WT_SLASH_STEP_PX / WT_SLASH_STEP_MS のまま)。 */
+export const gunTechSlashStepMs = (distPx: number): number => Math.round(Math.max(0, distPx) * (WT_SLASH_STEP_MS / WT_SLASH_STEP_PX));
+/** 溜め斬りが斬りに行ける敵の距離(当たりの箱の縁まで・px): 近接の届く距離 + 踏み込み(を少し内側)。 */
+export const gunTechSlashSeekPx = (meleeReachPx: number): number => meleeReachPx + WT_SLASH_STEP_PX - 8; // 踏み込み切った所で刃が届く(8px の余裕)
+/** 溜め斬りの踏み込みで、敵の縁の手前に止まる隙間(px・刃が届く所で止まる)。 */
+export const WT_SLASH_STOP_GAP_PX = 28;
+/**
+ * 溜め斬りの踏み込む距離(px): 敵の縁までの距離 edgePx から、手前の隙間を残して詰める(上限 WT_SLASH_STEP_PX)。
+ * 敵が居ない時は WT_SLASH_STEP_PX(向いている方へ空振りの踏み込み)。
+ */
+export const gunTechSlashStepDist = (edgePx: number | null): number =>
+  edgePx === null ? WT_SLASH_STEP_PX : Math.max(0, Math.min(WT_SLASH_STEP_PX, edgePx - WT_SLASH_STOP_GAP_PX));
 
 // ── 溜めの色と粒の寄り方(絵だけ・§1) ─────────────────────────────────────
 
@@ -445,6 +460,14 @@ export const lobPoint = (
 export const insideCircle = (cx: number, cy: number, r: number, x: number, y: number): boolean => (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
 
 /** 流星の落ちる所: 自分の周り 360° に等間隔(向いている方から始める)。 */
+/** 流星の輪の半径の下限(px・足元に落ちない)。 */
+export const WT_METEOR_RING_MIN_PX = 90;
+/**
+ * 流星の輪の半径(px): 見えている一番近い敵が居れば、その敵までの距離(足元から)に合わせる(下限 WT_METEOR_RING_MIN_PX・上限 maxPx)。
+ * 居なければ WT_METEOR_RING_PX。輪の1発目はその敵の方(meteorRingPoints の face を敵の向きにする)。
+ */
+export const meteorRingRadius = (enemyDistPx: number | null, maxPx: number): number =>
+  enemyDistPx === null ? WT_METEOR_RING_PX : Math.max(WT_METEOR_RING_MIN_PX, Math.min(Math.max(WT_METEOR_RING_PX, maxPx), enemyDistPx));
 export const meteorRingPoints = (
   cx: number, cy: number, face: { x: number; y: number } | null | undefined, n = WT_METEOR_COUNT, r = WT_METEOR_RING_PX,
 ): { x: number; y: number; a: number }[] => {
@@ -513,9 +536,31 @@ export const stayGoldDir = (face: { x: number; y: number } | null | undefined): 
   const u = unitOr(face);
   return { x: -u.x, y: -u.y };
 };
-/** STAY GOLD の、進み u(0..1)の時の速さ(px/秒・gameTime)。加速→減速で WT_STAY_GOLD_DIST_PX 下がる。 */
-export const stayGoldVelocity = (dir: { x: number; y: number }, u: number, airMs = WT_STAY_GOLD_AIR_MS): { vx: number; vy: number } => {
-  const k = (WT_STAY_GOLD_DIST_PX * bellSpeed(u)) / Math.max(1e-3, airMs / 1000);
+/** STAY GOLD: 敵を跳び越えて着く先の、敵の向こう側の余り(px)。 */
+export const WT_STAY_GOLD_OVERSHOOT_PX = 80;
+/**
+ * STAY GOLD の跳び方(社長指示2026-12-05「ステイゴールドとか敵に向かって行かない」):
+ * 見えている一番近い敵が居れば、その敵の方へ跳んで上を越える(距離=敵まで+WT_STAY_GOLD_OVERSHOOT_PX・上限 maxPx)。
+ * 居なければ今まで通り向いている方の逆へ WT_STAY_GOLD_DIST_PX。宙の長さは距離に比例(速さは WT_STAY_GOLD_DIST_PX / WT_STAY_GOLD_AIR_MS のまま)。
+ */
+export const stayGoldPlan = (
+  self: { x: number; y: number }, enemy: { x: number; y: number } | null, face: { x: number; y: number } | null | undefined, maxPx: number,
+): { dir: { x: number; y: number }; dist: number; airMs: number } => {
+  let dir = stayGoldDir(face);
+  let dist = WT_STAY_GOLD_DIST_PX;
+  if (enemy) {
+    const dx = enemy.x - self.x, dy = enemy.y - self.y;
+    const d = Math.hypot(dx, dy);
+    if (d > 1e-3) {
+      dir = { x: dx / d, y: dy / d };
+      dist = Math.max(WT_STAY_GOLD_DIST_PX * 0.5, Math.min(Math.max(WT_STAY_GOLD_DIST_PX, maxPx), d + WT_STAY_GOLD_OVERSHOOT_PX));
+    }
+  }
+  return { dir, dist, airMs: Math.round(dist * (WT_STAY_GOLD_AIR_MS / WT_STAY_GOLD_DIST_PX)) };
+};
+/** STAY GOLD の、進み u(0..1)の時の速さ(px/秒・gameTime)。加速→減速で distPx 進む。 */
+export const stayGoldVelocity = (dir: { x: number; y: number }, u: number, airMs = WT_STAY_GOLD_AIR_MS, distPx = WT_STAY_GOLD_DIST_PX): { vx: number; vy: number } => {
+  const k = (distPx * bellSpeed(u)) / Math.max(1e-3, airMs / 1000);
   return { vx: dir.x * k, vy: dir.y * k };
 };
 /** STAY GOLD の宙の姿(絵だけ): 高さ(px)と体の回り(ラジアン・1回転・前半で加速/後半で減速)。 */
@@ -523,10 +568,15 @@ export const stayGoldPose = (u: number): { h: number; spin: number } => {
   const k = Math.max(0, Math.min(1, u));
   return { h: 4 * WT_STAY_GOLD_PEAK_PX * k * (1 - k), spin: -Math.PI * 2 * bellProgress(k) };
 };
-/** STAY GOLD の連射の時刻(宙に上がってからの ms)。0, 40, … 宙の長さ未満。 */
+/**
+ * STAY GOLD の連射の時刻(宙に上がってからの ms)。0, 40, … 宙の長さ未満。宙が長い(遠くへ跳ぶ)時は発数を増やさず間隔を広げる
+ * (発数=基準の宙 WT_STAY_GOLD_AIR_MS の時と同じ=威力は跳ぶ距離で変わらない)。
+ */
 export const stayGoldShotTimes = (airMs = WT_STAY_GOLD_AIR_MS, stepMs = WT_STAY_GOLD_SHOT_MS): number[] => {
+  const n = Math.max(1, Math.ceil(WT_STAY_GOLD_AIR_MS / stepMs));
+  const step = airMs > WT_STAY_GOLD_AIR_MS ? airMs / n : stepMs;
   const out: number[] = [];
-  for (let t = 0; t < airMs; t += stepMs) out.push(t);
+  for (let t = 0; t < airMs - 1e-6 && out.length < n; t += step) out.push(t);
   return out;
 };
 
