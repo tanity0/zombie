@@ -185,7 +185,7 @@ describe('技ごと', () => {
     expect(gun().magazine).toBe(m);
     expect(isReloading(useGameStore.getState().player, gun().id)).toBe(true);
   });
-  it('全弾発射: 発動で弾倉を満たしてから撃ち切る(20ms ごと)・動いたら残りは撃たない', () => {
+  it('全弾発射: 発動で弾倉を満たしてから撃ち切る(WT_BURST_INTERVAL_MS ごと)・動いたら残りは撃たない', () => {
     const p = setup('rifle-t1', 'full-burst', 4);
     useGameStore.setState({ player: { ...p, ammoRifle: 50 } });
     const mag = createWeapon('rifle-t1').magSize ?? 0;
@@ -193,16 +193,17 @@ describe('技ごと', () => {
     expect(gun().magazine).toBe(mag - 1); // 満たして、離した瞬間に1発目
     expect(useGameStore.getState().player.ammoRifle).toBe(50 - (mag - 4)); // 予備弾は通常のリロードと同じだけ減る
     const t0 = useGameStore.getState().gameTime;
-    tickGunTech(t0 + 20, false);
-    tickGunTech(t0 + 40, false);
+    const I = WT_BURST_INTERVAL_MS;
+    tickGunTech(t0 + I, false);
+    tickGunTech(t0 + 2 * I, false);
     expect(gun().magazine).toBe(mag - 3);
-    tickGunTech(t0 + 60, true); // 動いた
-    tickGunTech(t0 + 80, false);
+    tickGunTech(t0 + 3 * I, true); // 動いた
+    tickGunTech(t0 + 4 * I, false);
     expect(gun().magazine).toBe(mag - 3);
     expect(isGunTechHoldingFire()).toBe(false);
   });
-  it('全弾発射の早さ(社長指示2026-12-05): 間隔は20ms・撃ち切り=(装填数-1)×20ms・弾数は装填数ぶん・撃ち切ったらオート射撃が戻る', () => {
-    expect(WT_BURST_INTERVAL_MS * 3).toBe(60);
+  it('全弾発射の早さ(社長指示2026-12-05「0.1秒にして」): 間隔は100ms・撃ち切り=(装填数-1)×間隔・弾数は装填数ぶん・撃ち切ったらオート射撃が戻る', () => {
+    expect(WT_BURST_INTERVAL_MS).toBe(100);
     const n = createWeapon('rifle-t1').magSize ?? 0;
     setup('rifle-t1', 'full-burst', 1);
     gunTechPressDown(null); now += 600;
@@ -210,7 +211,7 @@ describe('技ごと', () => {
     gunTechReleaseUp();
     const t0 = useGameStore.getState().gameTime;
     let doneAt = -1;
-    for (let t = 1; t <= 60 * n; t++) {
+    for (let t = 1; t <= WT_BURST_INTERVAL_MS * (n + 2); t++) {
       tickGunTech(t0 + t, false);
       if (doneAt < 0 && !isGunTechHoldingFire()) doneAt = t;
     }

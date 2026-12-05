@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6149', items: ['全弾発射は一発ずつ見える速さで撃ち続ける']},
   { version: '0.25.6148', items: ['全弾発射は弾が切れていても、リロード中でも溜めて放てる。全部の銃が空の時だけは出ない']},
   { version: '0.25.6147', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6146', items: ['刀の殺陣は、同じ敵に切り傷を六本刻んでから出る']},

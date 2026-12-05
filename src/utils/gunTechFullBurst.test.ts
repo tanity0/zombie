@@ -114,14 +114,14 @@ describe('全弾発射: 発動で満たしてから順に撃ち尽くす', () =>
     setup(['handgun-t2', ...EXCLUDED, 'rifle-t1'], { mags: { 'handgun-t2': 1 } });
     const before = Object.fromEntries(EXCLUDED.map(k => [k, gunOf(k).magazine]));
     release();
-    const seq = ['handgun-t2', ...run(1000).slice(1)];
+    const seq = ['handgun-t2', ...run(8000).slice(1)];
     expect(seq).toEqual(['handgun-t2', 'rifle-t1', 'handgun-t2']);
     for (const k of EXCLUDED) { expect(gunOf(k).magazine, k).toBe(before[k]); expect(shotsOf(k), k).toBe(0); }
   });
   it('予備弾が0で満たせない銃は飛ばす', () => {
     setup(['handgun-t2', 'rifle-t1', 'shotgun-t1'], { mags: { 'handgun-t2': 1 }, ammo: { ammoRifle: 0 } });
     release();
-    const seq = ['handgun-t2', ...run(1000).slice(1)];
+    const seq = ['handgun-t2', ...run(8000).slice(1)];
     expect(seq).toEqual(['handgun-t2', 'shotgun-t1', 'handgun-t2']);
     expect(shotsOf('rifle-t1')).toBe(0);
     expect(gunOf('rifle-t1').magazine).toBe(0);
@@ -130,14 +130,14 @@ describe('全弾発射: 発動で満たしてから順に撃ち尽くす', () =>
     setup(['handgun-t2', 'handgun-t1-crossbow'], { mags: { 'handgun-t2': 1 } });
     const ammo0 = useGameStore.getState().player.ammoHandgun;
     release();
-    run(1000);
+    run(8000);
     expect(shotsOf('handgun-t1-crossbow')).toBe(effectiveMagSize(gunOf('handgun-t1-crossbow'), useGameStore.getState().player));
     expect(useGameStore.getState().player.ammoHandgun).toBe(ammo0 - (mag('handgun-t2') - 1)); // 二丁ハンドガンの分だけ減る
   });
   it('グラヴィティガンは塊弾の撃ち方で出す(塊が出る・弾倉を使う)', () => {
     setup(['handgun-t2', BLOB_WEAPON_KEY], { mags: { 'handgun-t2': 1 } });
     release();
-    run(1000);
+    run(8000);
     expect(getNewGunsView().blobs.length).toBe(Math.min(4, mag(BLOB_WEAPON_KEY)));
     expect(gunOf(BLOB_WEAPON_KEY).magazine).toBe(0);
     expect(active()).toBe('handgun-t2');

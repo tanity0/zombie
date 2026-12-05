@@ -124,7 +124,7 @@ export const WT_TECH_SEEK_MIN_PX = 320;
 export const WT_HEADSHOT_STAGE_MS: readonly number[] = [500, 1100, 1700];
 export const WT_HEADSHOT_STAGE_MULT: readonly number[] = [3, 5, 8];
 /** 全弾発射: 1発ごとの間隔(ms・gameTime)・扇の片側(度)・弾速の倍率。 */
-export const WT_BURST_INTERVAL_MS = 20; // 社長指示2026-12-05「全弾発射の早さを3倍に」(60→20・弾の数・威力・弾速はそのまま)
+export const WT_BURST_INTERVAL_MS = 100; // 社長指示2026-12-05「0.1秒にして」(持ち替えで撃ち尽くす形になり20msでは一気に見えたため・旧「早さを3倍に」60→20)
 export const WT_BURST_HALF_ANGLE_DEG = 25;
 export const WT_BURST_SPEED_MULT = 1.5;
 /** 画竜点睛: 威力の倍率・体勢値の削り(%)。 */
