@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6140', items: ['マシンピストル・火炎放射器・アイレーザーは撃つ間隔が少し長くなり、そのぶん一発が重い']},
   { version: '0.25.6139', items: ['地面撃ちの待ち時間は一秒']},
   { version: '0.25.6138', items: ['弱点実験室で一時停止から銃を持ち替えると、一部の銃が撃たなくなっていたのを直した']},
   { version: '0.25.6137', items: [

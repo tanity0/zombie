@@ -8,8 +8,9 @@
 export const FLAMER_RANGE_PX = 90;
 export const FLAMER_CONE_RAD = 0.5;               // 扇の全角(rad)。半角は÷2
 export const FLAMER_HALF_ANGLE_RAD = FLAMER_CONE_RAD / 2;
-export const FLAMER_PULSE_MS = 100;
-export const FLAMER_PULSE_DAMAGE = 11; // ★社長「はい」2026-10-28(「意外と弱い」→推薦の5→7)→ 社長指示2026-11-02「もっと強くしたい 弱い」で 7→11(+57%)
+// ★社長指示2026-12-05「0.10は0.15にして その分ダメージを上げて」: 間隔 100→150ms・1回の威力 11→16.5(×1.5=毎秒の威力は据え置き)。
+export const FLAMER_PULSE_MS = 150;
+export const FLAMER_PULSE_DAMAGE = 16.5; // ★社長「はい」2026-10-28(「意外と弱い」→推薦の5→7)→ 社長指示2026-11-02「もっと強くしたい 弱い」で 7→11(+57%)→ 2026-12-05 間隔150msに合わせ ×1.5
 // ★社長指示2026-10-28「弾切れが早すぎる」「タマ持ちもよくする」: 40(4秒)→ 80(8秒照射)。
 export const FLAMER_MAG_SIZE = 80;
 // ★社長指示2026-10-28「延焼効果も付ける」(旧=武器自体に燃焼なし・UNIQUE_WEAPONS.md §16-2 の指定): 炎に触れた敵が燃える。
@@ -34,7 +35,8 @@ export const flamerBurnPatch = (
 
 // UNIQUE_WEAPONS.md §17-6b P2: 幻影の火炎放射器=溜め(紫の扇の予告・向き固定)→噴射(炎12回・向き固定)の一続き。
 export const PHANTOM_FLAMER_WINDUP_MS = 450;
-export const PHANTOM_FLAMER_PULSES = 12; // ×FLAMER_PULSE_MS=1.2秒の噴射
+// 2026-12-05: 間隔が150msになったので 12→8 回(噴射の長さ1.2秒・1回の総量は据え置き=8×16.5=12×11)。
+export const PHANTOM_FLAMER_PULSES = 8; // ×FLAMER_PULSE_MS=1.2秒の噴射
 
 /** 一続きの k 回目(0始まり)の炎の予定時刻。0回目=溜め明け=紫の予告が流れ切る瞬間。 */
 export const phantomFlamerPulseAt = (windupAt: number, k: number): number =>
@@ -50,8 +52,8 @@ export const flamerEffectiveReloadMs = (reloadMsRaw = FLAMER_RELOAD_MS_RAW): num
   Math.max(250, reloadMsRaw * 2);
 
 /**
- * 1サイクル(装填40発を100msごとに1発消費しきる→リロード)の実効DPS(§5-2)。
- * 40弾×100ms照射(1tick 5)+リロード。(40×5)÷(4000+3000)ms=28.57。
+ * 1サイクル(装填ぶんをFLAMER_PULSE_MSごとに1発消費しきる→リロード)の実効DPS(§5-2)。
+ * 現行: 80弾×150ms照射(1回16.5)+リロード。(80×16.5)÷(12000+3000)ms=88.0。
  */
 export const flamerCycleDps = (
   pulseDamage = FLAMER_PULSE_DAMAGE, magSize = FLAMER_MAG_SIZE, reloadMsRaw = FLAMER_RELOAD_MS_RAW,

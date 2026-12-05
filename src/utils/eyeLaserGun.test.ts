@@ -6,8 +6,8 @@ import {
 import { createWeapon } from './weaponUtils';
 
 describe('eyeLaserGun(アイレーザー・UNIQUE_WEAPONS.md §5-2/§16-1)', () => {
-  it('EYE_LASER_PULSES_PER_FIRE = 30(3000ms÷100ms)', () => {
-    expect(EYE_LASER_PULSES_PER_FIRE).toBe(30);
+  it('EYE_LASER_PULSES_PER_FIRE = 20(3000ms÷150ms・社長指示2026-12-05で100→150ms)', () => {
+    expect(EYE_LASER_PULSES_PER_FIRE).toBe(20);
   });
 
   it('実効リロード(raw2500ms)は既存武器と同じ×2規則(effectiveReloadMs)で5000msになる', () => {
@@ -17,8 +17,10 @@ describe('eyeLaserGun(アイレーザー・UNIQUE_WEAPONS.md §5-2/§16-1)', () 
   // ★社長裁定2026-11-12「慣性を持たせて速度を落とす」「その分ダメージ量はあげてください」:
   // 1パルス14→20。照射が遅れて外れるパルスが出る前提なので、旧来の「既定rifle-t3(45.83)の±10%帯」
   // からは外れる(+50.5%)。ここで固定するのは「全パルスが当たった時の上限」。
-  it('1パルス20ダメージ(CATALOGと同値)・全弾当たった時の1サイクル実効DPSの上限は68.97', () => {
-    expect(EYE_LASER_PULSE_DAMAGE).toBe(20);
+  // ★社長指示2026-12-05「0.10は0.15にして その分ダメージを上げて」: 間隔100→150ms・1パルス20→30
+  // (照射3秒の総量 30×20=600 は 20×30 と同じ=上限DPSは据え置き)。
+  it('1パルス30ダメージ(CATALOGと同値)・全弾当たった時の1サイクル実効DPSの上限は68.97', () => {
+    expect(EYE_LASER_PULSE_DAMAGE).toBe(30);
     expect(createWeapon('rifle-t3-eyelaser').damage).toBe(EYE_LASER_PULSE_DAMAGE);
     expect(eyeLaserCycleDps(EYE_LASER_PULSE_DAMAGE)).toBeCloseTo(68.97, 1); // 600 / 8.7秒
   });

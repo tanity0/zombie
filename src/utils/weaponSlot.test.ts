@@ -251,10 +251,12 @@ describe('不変条件1: 実効DPS帯(ハンドガン=damage/cooldown/magSize/re
   // 社長決定 2026-11-30「この武器はDPSより削ることに特化した武器なので、それでいい」: 間隔450→700msで
   // 実効DPSは既定比 約0.85(-15%)になり ±10%帯の外へ出る=意図した例外。帯の代わりに値そのものを固定する。
   it('T3 パイルドライバー: 削り特化の例外(社長決定2026-11-30・既定比 約0.85=±10%帯の外)', () => {
+    // 2026-12-05 社長指示「0.10は0.15にして その分ダメージを上げて」: 既定(マシンピストル)が 7/100ms→10.5/150ms。
+    // 毎秒の威力は同じだが、弾倉30発を撃ち切る時間が伸びてリロードの比重が下がり、実効DPSは 37.50→44.37。既定比 0.847→0.716。
     const { base, unique, ratio } = band('handgun-t3', 'handgun-t3-piledriver');
-    expect(base).toBeCloseTo(37.50, 1);
+    expect(base).toBeCloseTo(44.37, 1);
     expect(unique).toBeCloseTo(31.76, 1);
-    expect(ratio).toBeCloseTo(0.847, 2);
+    expect(ratio).toBeCloseTo(0.716, 2);
   });
 });
 
@@ -423,11 +425,14 @@ describe('不変条件1: 実効DPS帯(バッチC-2・UNIQUE_WEAPONS.md §16-1)',
     expect(ratio).toBeLessThanOrEqual(1.10);
   };
 
-  it('ガンブレード(通常銃モード=CATALOGの静的値): 既定比+1.6%', () => {
+  // 2026-12-05 社長指示「0.10は0.15にして その分ダメージを上げて」: 既定(マシンピストル)が 7/100ms→10.5/150ms。
+  // 毎秒の威力は同じだが、弾倉30発を撃ち切る時間が伸びてリロードの比重が下がり、実効DPSは 37.50→44.37。
+  // その結果ガンブレードは既定比 +1.6%→約-14%(±10%帯の外)。帯へ戻すかは社長の判断待ち=いまは値そのものを固定する。
+  it('ガンブレード(通常銃モード=CATALOGの静的値): 既定比 約-14%(2026-12-05 既定の間隔変更で帯の外)', () => {
     const { base, unique, ratio } = band('handgun-t3', 'handgun-t3-gunblade');
-    expect(base).toBeCloseTo(37.50, 1);
+    expect(base).toBeCloseTo(44.37, 1);
     expect(unique).toBeCloseTo(38.10, 1);
-    expectInBand(ratio);
+    expect(ratio).toBeCloseTo(0.859, 2);
   });
 
   it('コイルショットガン: 既定比+7.1%', () => {

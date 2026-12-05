@@ -33,8 +33,8 @@ import { heavySniperChargeFrac, heavySniperRangePx, heavySniperCooldownMs, HEAVY
 import { resolveDesertTechAmmoType, DESERTTECH_WEAPON_KEY, type DesertTechAmmoPools } from './desertTechAmmo';
 // UNIQUE_WEAPONS.md §16-2/§19-1(バッチC-1): 持続線分/扇の3挺。状態機械はuseGameLoop.ts、
 // ここはCATALOGへ書く定数の単一の出どころ(値の二重管理を避ける)。
-import { EYE_LASER_PULSE_DAMAGE, EYE_LASER_MAG_SIZE, EYE_LASER_RELOAD_MS_RAW } from './eyeLaserGun';
-import { FLAMER_PULSE_DAMAGE, FLAMER_MAG_SIZE, FLAMER_RELOAD_MS_RAW, FLAMER_RANGE_PX } from './flamerCone';
+import { EYE_LASER_PULSE_DAMAGE, EYE_LASER_PULSE_MS, EYE_LASER_MAG_SIZE, EYE_LASER_RELOAD_MS_RAW } from './eyeLaserGun';
+import { FLAMER_PULSE_DAMAGE, FLAMER_PULSE_MS, FLAMER_MAG_SIZE, FLAMER_RELOAD_MS_RAW, FLAMER_RANGE_PX } from './flamerCone';
 // UNIQUE_WEAPONS.md §16-2(バッチC-2): 近接切替/弾の軌道の3挺。状態そのものはfireWeapon内で完結
 // (ガンブレードのモードだけWeapon.gunbladeMeleeModeへ持ち越す)。
 import { GUNBLADE_RANGED_DAMAGE, GUNBLADE_RANGED_COOLDOWN_MS, GUNBLADE_MODE_STATS, GUNBLADE_MELEE_RANGE_PX, GUNBLADE_MELEE_KNOCKBACK_MULT, resolveGunbladeMode } from './gunbladeMelee';
@@ -129,7 +129,7 @@ const CATALOG: Record<string, WeaponDef> = {
   'handgun-t1':       { key: 'handgun-t1', name: 'ハンドガン',     type: 'handgun', category: 'handgun', tier: 1, damage: 9,  cooldown: 420, projectileSpeed: 520, projectileSize: 8, count: 1, magSize: 12, reloadMs: 900 },
   'handgun-t2':       { key: 'handgun-t2', name: '二丁ハンドガン', type: 'handgun', category: 'handgun', tier: 2, damage: 9,  cooldown: 420, projectileSpeed: 520, projectileSize: 8, count: 2, magSize: 10, reloadMs: 1100 },
   // マシンピストルT3: 連射×大容量でクリ上振れ(16%)がバランスブレイカーだったため、純粋クリ率を5%に固定(加算分は別)。
-  'handgun-t3':       { key: 'handgun-t3', name: 'マシンピストル', type: 'handgun', category: 'handgun', tier: 3, damage: 7,  cooldown: 100, projectileSpeed: 560, projectileSize: 7, count: 1, magSize: 30, reloadMs: 1300, critChance: 0.05 },
+  'handgun-t3':       { key: 'handgun-t3', name: 'マシンピストル', type: 'handgun', category: 'handgun', tier: 3, damage: 10.5, cooldown: 150, projectileSpeed: 560, projectileSize: 7, count: 1, magSize: 30, reloadMs: 1300, critChance: 0.05 },
 
   // ユニーク武器(UNIQUE_WEAPONS.md §13-1・第1弾=ハンドガン3種)。数値は叩き台(社長明言・実機調整前提)。
   // デリンジャー(T1): 瞬間火力+頻繁なリロード。装弾数2発・1発威力アップ。
@@ -202,8 +202,8 @@ const CATALOG: Record<string, WeaponDef> = {
   // damage/magSize/reloadMsはflamerCone.tsが単一の出どころ(サイクル式と二重管理しない)。
   // cooldownは未使用(fireWeaponの自動射撃を通らない状態機械=useGameLoop.ts)。
   // ★延焼あり(社長指示2026-10-28「延焼効果も付ける」・旧=燃焼なしの指定)。装填80=8秒照射(同「タマ持ちもよくする」)。
-  // サイクル実効DPS=80.0(既定shotgun-t3比×3.0・延焼ぶんは別・1回11=社長指示2026-11-02「もっと強くしたい 弱い」。旧 1回7=50.91)。
-  'shotgun-t3-flamer': { key: 'shotgun-t3-flamer', name: '火炎放射器', type: 'shotgun', category: 'shotgun', tier: 3, damage: FLAMER_PULSE_DAMAGE, cooldown: 100, count: 1, magSize: FLAMER_MAG_SIZE, reloadMs: FLAMER_RELOAD_MS_RAW, rangeOverride: FLAMER_RANGE_PX, nonProjectile: true },
+  // サイクル実効DPS=88.0(既定shotgun-t3比×3.3・延焼ぶんは別)。2026-12-05 社長指示で間隔100→150ms・1回11→16.5(毎秒の威力は同じ・撃ち切りが伸びた分サイクルDPSは80.0→88.0)。
+  'shotgun-t3-flamer': { key: 'shotgun-t3-flamer', name: '火炎放射器', type: 'shotgun', category: 'shotgun', tier: 3, damage: FLAMER_PULSE_DAMAGE, cooldown: FLAMER_PULSE_MS, count: 1, magSize: FLAMER_MAG_SIZE, reloadMs: FLAMER_RELOAD_MS_RAW, rangeOverride: FLAMER_RANGE_PX, nonProjectile: true },
 
   // UNIQUE_WEAPONS.md §16-2(バッチC-2)。誘導散弾ショットガン(T3): 各ペレットが近くの敵へ誘導する
   // (旋回はgameStore.tsのhoming-missileと同じ式=homingPelletフラグで開く。対象割り振りは新規=
@@ -248,7 +248,7 @@ const CATALOG: Record<string, WeaponDef> = {
   // 状態機械が直接gameTimeで回す・100msはパルス間隔と同じ値を仮に置いているだけ)。
   // サイクル実効DPS=全弾当たった時の上限68.97(社長裁定2026-11-12「慣性を持たせて速度を落とす」
   // 「その分ダメージ量はあげて」で1パルス14→20。旧48.28=既定rifle-t3比+5.3%)。critChanceは導出のまま(§17-2)。
-  'rifle-t3-eyelaser': { key: 'rifle-t3-eyelaser', name: 'アイレーザー', type: 'rifle', category: 'rifle', tier: 3, damage: EYE_LASER_PULSE_DAMAGE, cooldown: 100, count: 1, passthrough: true, magSize: EYE_LASER_MAG_SIZE, reloadMs: EYE_LASER_RELOAD_MS_RAW, nonProjectile: true },
+  'rifle-t3-eyelaser': { key: 'rifle-t3-eyelaser', name: 'アイレーザー', type: 'rifle', category: 'rifle', tier: 3, damage: EYE_LASER_PULSE_DAMAGE, cooldown: EYE_LASER_PULSE_MS, count: 1, passthrough: true, magSize: EYE_LASER_MAG_SIZE, reloadMs: EYE_LASER_RELOAD_MS_RAW, nonProjectile: true },
 
   // UNIQUE_WEAPONS.md §16-1/§16-2/§17-10(#U16裁定・バッチC漏れの是正)。レールガン(T3): 通常の
   // オート射撃(下の数値)に加え、PHILL銃と同じ手動ターゲットサークル射撃を持つ(gameStore.

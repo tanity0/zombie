@@ -672,3 +672,61 @@ describe('パイルドライバーの間隔と体勢の削り(社長決定2026-1
     expect(res!.patch.bossPosture).toBeCloseTo(max * 0.95, 6);
   });
 });
+
+// 社長指示2026-12-05「0.10は0.15にして その分ダメージを上げて」: 撃つ間隔が0.10秒だった3挺を0.15秒へ。
+// 1発(1パルス)の威力は×1.5=毎秒の威力は据え置き。
+describe('間隔0.15秒の3挺(マシンピストル/火炎放射器/アイレーザー・2026-12-05)', () => {
+  beforeEach(() => {
+    useGameStore.getState().resetGame('warrior');
+  });
+
+  it('CATALOGの間隔は150ms、威力は×1.5(毎秒の威力は旧と同じ 70/110/200)', () => {
+    const mp = createWeapon('handgun-t3');
+    const fl = createWeapon('shotgun-t3-flamer');
+    const el = createWeapon('rifle-t3-eyelaser');
+    expect(mp.cooldown).toBe(150); expect(mp.damage).toBe(10.5);
+    expect(fl.cooldown).toBe(150); expect(fl.damage).toBe(16.5);
+    expect(el.cooldown).toBe(150); expect(el.damage).toBe(30);
+    expect(mp.damage / mp.cooldown * 1000).toBeCloseTo(7 / 100 * 1000, 6);
+    expect(fl.damage / fl.cooldown * 1000).toBeCloseTo(11 / 100 * 1000, 6);
+    expect(el.damage / el.cooldown * 1000).toBeCloseTo(20 / 100 * 1000, 6);
+    // 弾倉・装填は据え置き
+    expect(mp.magSize).toBe(30); expect(mp.reloadMs).toBe(1300);
+    expect(fl.magSize).toBe(80); expect(el.magSize).toBe(6);
+  });
+
+  it('火炎放射器/アイレーザーの状態機械のパルス間隔(FLAMER_PULSE_MS/EYE_LASER_PULSE_MS)も150ms=CATALOGと同じ', async () => {
+    const { FLAMER_PULSE_MS } = await import('./flamerCone');
+    const { EYE_LASER_PULSE_MS, EYE_LASER_PULSES_PER_FIRE, EYE_LASER_FIRE_MS } = await import('./eyeLaserGun');
+    expect(FLAMER_PULSE_MS).toBe(150);
+    expect(EYE_LASER_PULSE_MS).toBe(150);
+    expect(createWeapon('shotgun-t3-flamer').cooldown).toBe(FLAMER_PULSE_MS);
+    expect(createWeapon('rifle-t3-eyelaser').cooldown).toBe(EYE_LASER_PULSE_MS);
+    // 照射の長さ(3秒)は据え置き=1回の照射の総量は 20発×30 = 旧 30発×20 = 600
+    expect(EYE_LASER_FIRE_MS).toBe(3000);
+    expect(EYE_LASER_PULSES_PER_FIRE * createWeapon('rifle-t3-eyelaser').damage).toBe(600);
+  });
+
+  it('マシンピストルは撃った149ms後は撃てず、150ms後に撃てる(fireWeaponの間隔ゲート)', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_000_000);
+      const player = useGameStore.getState().player;
+      const gun = { ...createWeapon('handgun-t3'), lastFired: 0 };
+      const target = spawnEnemyAt('zombie', player.x, player.y - 100, useGameStore.getState().gameTime);
+      useGameStore.setState(s => ({
+        enemies: [target],
+        player: { ...s.player, weapons: [gun, ...s.player.weapons.filter(w => w.isMelee)], activeWeaponId: gun.id },
+      }));
+      expect(effectiveFireCooldown(gun, useGameStore.getState().player)).toBe(150);
+      expect(fireWeapon(gun, useGameStore.getState().player, [target]).length).toBe(1);
+      const after = () => useGameStore.getState().player.weapons.find(w => w.id === gun.id)!;
+      vi.setSystemTime(1_000_149);
+      expect(fireWeapon(after(), useGameStore.getState().player, [target]).length).toBe(0);
+      vi.setSystemTime(1_000_150);
+      expect(fireWeapon(after(), useGameStore.getState().player, [target]).length).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -1,5 +1,5 @@
 // UNIQUE_WEAPONS.md §16-2/§17-2(バッチC-1「アイレーザー」rifle-t3-eyelaser)。
-// 溜め700ms→照射3000ms(100msごとに20ダメージ)→リロードの状態機械のうち、定数と
+// 溜め700ms→照射3000ms(150msごとに30ダメージ)→リロードの状態機械のうち、定数と
 // 「1サイクル」実効DPS(§5-2)だけをここに置く(純関数・依存ゼロ=ヘッドレスでテスト可能)。
 // 状態機械そのもの(gameTime駆動のフェーズ遷移・パルス適用)はsrc/hooks/useGameLoop.tsに置く
 // (敵配列/壁/store書き込みが要るため。goldRing.tsと同じ役割分担)。
@@ -11,10 +11,11 @@
 
 export const EYE_LASER_CHARGE_MS = 700;
 export const EYE_LASER_FIRE_MS = 3000;
-export const EYE_LASER_PULSE_MS = 100;
-export const EYE_LASER_PULSES_PER_FIRE = EYE_LASER_FIRE_MS / EYE_LASER_PULSE_MS; // 30
+// ★社長指示2026-12-05「0.10は0.15にして その分ダメージを上げて」: 100→150ms・1パルス 20→30(1回の照射の総量600は据え置き)。
+export const EYE_LASER_PULSE_MS = 150;
+export const EYE_LASER_PULSES_PER_FIRE = EYE_LASER_FIRE_MS / EYE_LASER_PULSE_MS; // 20
 export const EYE_LASER_HALFWIDTH = 7; // レーザー半幅(px)。既定値の指定が無いため金環(§19-2)の7pxに揃えた
-export const EYE_LASER_PULSE_DAMAGE = 20; // CATALOGのdamageと同値(1パルス=100msごとのダメージ)。社長裁定2026-11-12「慣性で遅くした分ダメージ量はあげて」で14→20
+export const EYE_LASER_PULSE_DAMAGE = 30; // CATALOGのdamageと同値(1パルス=150msごとのダメージ)。社長裁定2026-11-12「慣性で遅くした分ダメージ量はあげて」で14→20 → 2026-12-05 間隔150msに合わせ ×1.5
 export const EYE_LASER_MAG_SIZE = 6;
 export const EYE_LASER_RELOAD_MS_RAW = 2500; // CATALOGへ書く生値(§17-2)。実効値はeffectiveReloadMsが2倍する
 
