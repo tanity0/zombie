@@ -38,6 +38,7 @@ describe('画角の演出 段A-5: バネ(ln r・臨界減衰)', () => {
     ['③ カウンター 戻し', 2.2, 1.0, 0.8],
     ['④ アテンション 寄せ', 1.0, 2.2, 1.2], ['④ 戻し', 2.2, 1.0, 1.4],
     ['⑤ ヘリ 戻し', 2.2, 1.0, 1.8],
+    ['⑥ 空中 戻し', 1.7, 1.0, 0.8],
   ];
   for (const [name, r0, r1, T] of cases) {
     it(`${name}: 98% が T±5%・行き過ぎ ≤0.5%・|v|≤2.5・上限に当たらない`, () => {
@@ -58,10 +59,18 @@ describe('画角の演出 段A-5: バネ(ln r・臨界減衰)', () => {
     expect(r.vMax).toBeLessThanOrEqual(CAM_LENS_V_MAX_COUNTER);
     expect(r.vMax).toBeGreaterThan(CAM_LENS_V_MAX); // 2.5 を超えて寄せている
   });
+  it('⑥ 空中の寄せ(1.7・0.35秒): 速さの上限 2.5/秒に当たる=98% は 0.35秒より少し遅い(0.40秒以内)・行き過ぎ ≤0.5%・|v|≤2.5', () => {
+    const r = run(1.0, 1.7, CAM_LENS_SCENES.air.inT, 1);
+    expect(r.t98).toBeGreaterThanOrEqual(350);
+    expect(r.t98).toBeLessThanOrEqual(400);
+    expect(r.over).toBeLessThanOrEqual(0.005);
+    expect(r.vMax).toBeLessThanOrEqual(CAM_LENS_V_MAX + 1e-9);
+    expect(Math.abs(r.end - 1.7)).toBeLessThan(1e-3);
+  });
   it('他の場面・カウンターの戻しの上限は 2.5/秒のまま', () => {
     expect(camLensVMaxFor(0.3, Math.log(1.0), 2.2)).toBe(CAM_LENS_V_MAX_COUNTER);
     expect(camLensVMaxFor(0.3, Math.log(2.2), 1.0)).toBe(CAM_LENS_V_MAX); // 下げる向き
-    for (const k of ['tech', 'boss-windup', 'attention', 'heli'] as const) {
+    for (const k of ['tech', 'boss-windup', 'attention', 'heli', 'air'] as const) {
       const sc = CAM_LENS_SCENES[k];
       expect(camLensVMaxFor(sc.inT, 0, sc.r)).toBe(CAM_LENS_V_MAX);
       expect(camLensVMaxFor(sc.outT, Math.log(sc.r), 1.0)).toBe(CAM_LENS_V_MAX);
@@ -89,7 +98,7 @@ describe('画角の演出 段A-5: バネ(ln r・臨界減衰)', () => {
 
 const cue = (o: Partial<CamLensCue> = {}): CamLensCue => ({
   outdoor: true, techCharged: false, techFired: false, bossWindup: false, counterAt: -Infinity,
-  attention: null, attentionInMs: 360, heliBeforeLanding: false, ...o,
+  attention: null, attentionInMs: 360, heliBeforeLanding: false, playerAir: false, ...o,
 });
 /** 台本を dt 刻みで回す(cueAt が時刻ごとの合図)。 */
 const script = (cueAt: (t: number) => CamLensCue, t0: number, t1: number, dt = 10) => {
@@ -104,7 +113,7 @@ const script = (cueAt: (t: number) => CamLensCue, t0: number, t1: number, dt = 1
 };
 const at = (rows: ReturnType<typeof script>, t: number) => rows.find(r => r.t >= t)!;
 
-describe('画角の演出 段B-2: 台本(5場面)', () => {
+describe('画角の演出 段B-2: 台本(6場面)', () => {
   it('① 技: 溜まった瞬間 1.5・寄せ 0.5 秒/溜めが生きている間+出てから 500ms/戻し 0.9 秒', () => {
     const rows = script(t => cue({ techCharged: t >= 100 && t < 800, techFired: t === 800 }), 0, 2000);
     expect(at(rows, 50).r).toBe(1.0);
@@ -148,6 +157,40 @@ describe('画角の演出 段B-2: 台本(5場面)', () => {
     expect(at(rows, 2590).r).toBe(2.2);
     expect(at(rows, 2600).r).toBe(1.0); expect(at(rows, 2600).T).toBe(1.8);
   });
+  it('⑥ 空中: 浮いている間 1.7・寄せ 0.35 秒/着地から 250ms 保つ/その後 戻し 0.8 秒', () => {
+    const rows = script(t => cue({ playerAir: t >= 100 && t < 1000 }), 0, 2000);
+    expect(at(rows, 90).r).toBe(1.0);
+    expect(at(rows, 100).r).toBe(1.7); expect(at(rows, 100).T).toBe(CAM_LENS_SCENES.air.inT); expect(at(rows, 100).reason).toBe('air');
+    expect(at(rows, 990).r).toBe(1.7);
+    expect(at(rows, 1230).r).toBe(1.7); // 最後の空中のフレーム 990 + 250 の前
+    expect(at(rows, 1240).r).toBe(1.0); expect(at(rows, 1240).T).toBe(CAM_LENS_SCENES.air.outT);
+  });
+  it('⑥ 着地して 250ms の間にまた浮いたら保ち続ける(途中で戻らない)', () => {
+    const rows = script(t => cue({ playerAir: (t >= 0 && t < 500) || (t >= 650 && t < 900) }), 0, 1500);
+    for (let t = 0; t < 1140; t += 10) expect(at(rows, t).r).toBe(1.7); // 500〜650 の地面(150ms)でも戻らない
+    expect(at(rows, 1130).r).toBe(1.7); // 最後の空中のフレーム 890 + 250 の前
+    expect(at(rows, 1140).r).toBe(1.0); expect(at(rows, 1140).T).toBe(CAM_LENS_SCENES.air.outT);
+  });
+  it('⑥ 重なり: 空中で③カウンター=2.2 へ上がり、③が終わると 1.7(戻しは③の 0.8 秒)・着地の後に基準へ', () => {
+    const rows = script(t => cue({ playerAir: t < 2000, counterAt: 500 }), 0, 3000);
+    expect(at(rows, 100).r).toBe(1.7);
+    expect(at(rows, 500).r).toBe(2.2); expect(at(rows, 500).reason).toBe('counter');
+    expect(at(rows, 1050).r).toBe(1.7); expect(at(rows, 1050).T).toBe(0.8); expect(at(rows, 1050).reason).toBe('air');
+    expect(at(rows, 2230).r).toBe(1.7);
+    expect(at(rows, 2240).r).toBe(1.0); expect(at(rows, 2240).T).toBe(CAM_LENS_SCENES.air.outT);
+  });
+  it('⑥ 重なり: ②ボスの溜めと同じ 1.7=取り合わない・どちらかが残る間は 1.7・両方終わると基準(長い方の戻し)', () => {
+    const rows = script(t => cue({ bossWindup: t >= 0 && t < 1000, playerAir: t >= 300 && t < 1500 }), 0, 3000);
+    expect(at(rows, 0).r).toBe(1.7); expect(at(rows, 0).reason).toBe('boss-windup');
+    expect(at(rows, 1700).r).toBe(1.7); // ② は 1590 で終わり・⑥ が保つ(1490+250)
+    expect(at(rows, 1740).r).toBe(1.0); expect(at(rows, 1740).T).toBe(CAM_LENS_SCENES.air.outT);
+  });
+  it('⑥ 重なり: ⑤ヘリ(2.2)の最中に空中=2.2 のまま(⑤が勝つ)', () => {
+    const rows = script(t => cue({ heliBeforeLanding: t < 1000, playerAir: t >= 200 && t < 1500 }), 0, 2500);
+    expect(at(rows, 500).r).toBe(2.2); expect(at(rows, 500).reason).toBe('heli');
+    expect(at(rows, 1000).r).toBe(1.7); expect(at(rows, 1000).T).toBe(1.8); // ⑤が終わった=⑤の戻し
+    expect(at(rows, 1740).r).toBe(1.0);
+  });
   it('重なり: ②の最中に③=2.2 へ上がり、③が終わると 1.7 へ(戻しは③の 0.8 秒)', () => {
     const rows = script(t => cue({ bossWindup: t >= 0 && t < 3000, counterAt: 1000 }), 0, 2000);
     expect(at(rows, 500).r).toBe(1.7);
@@ -165,7 +208,7 @@ describe('画角の演出 段B-2: 台本(5場面)', () => {
     expect(at(rows, 15000).r).toBe(1.7);
   });
   it('屋外以外では目標は常に基準', () => {
-    const rows = script(() => cue({ outdoor: false, counterAt: 0, bossWindup: true, heliBeforeLanding: true, techCharged: true }), 0, 500);
+    const rows = script(() => cue({ outdoor: false, counterAt: 0, bossWindup: true, heliBeforeLanding: true, techCharged: true, playerAir: true }), 0, 500);
     expect(rows.every(r => r.r === 1.0)).toBe(true);
   });
   it('試し(demo): 4秒ごとに基準 ↔ 2.2', () => {

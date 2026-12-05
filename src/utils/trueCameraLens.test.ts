@@ -290,3 +290,59 @@ describe('画角の演出 段A-8/9: 毎フレームの配線(camLensTick・実�
     expect(tick.camLensAudit().reason).toBe('heli');
   }, 120_000); // store を読み込み直す(変換に時間がかかる)
 });
+
+describe('画角の演出 ⑥ プレイヤーが空中: 合図の集め(camLensPlayerAirborne)と配線', () => {
+  it('空中の出どころ(格闘の自分の高さ・STAY GOLD・幻影の打ち上げ・湖の主の突き上げ・浮かせる攻撃)を拾い、地面では拾わない', async () => {
+    vi.stubGlobal('window', { location: { search: '?proj=1&cam=1&camfx=1' }, addEventListener: () => {}, removeEventListener: () => {} });
+    vi.resetModules();
+    const tick = await import('./camLensTick');
+    const { notePlayerLaunched, resetPlayerLaunch } = await import('./playerAirFollow');
+    const { LAKE_LAUNCH_MS } = await import('./lakeLordScript');
+    const air = tick.camLensPlayerAirborne;
+    const gt = 50_000, now = 2_000_000;
+    resetPlayerLaunch();
+    const ground = { health: 100 } as never;
+    expect(air(ground, true, gt, now, 0)).toBe(false);
+    // 浮かせる攻撃で浮いている間(p.brAir・実時間)。
+    expect(air({ health: 100, brAir: { brLiftUntil: now + 300 } } as never, false, gt, now, 0)).toBe(true);
+    expect(air({ health: 100, brAir: { brLiftUntil: now - 1 } } as never, false, gt, now, 0)).toBe(false);
+    // 湖の主の突き上げ(gameTime の時計)。
+    expect(air({ health: 100, lakeLaunch: { at: gt - LAKE_LAUNCH_MS * 0.3, until: gt + 1000, fallDmg: 0, srcId: 'x' } } as never, false, gt, now, 0)).toBe(true);
+    expect(air({ health: 100, lakeLaunch: { at: gt - LAKE_LAUNCH_MS - 1, until: gt, fallDmg: 0, srcId: 'x' } } as never, false, gt, now, 0)).toBe(false);
+    // STAY GOLD の宙(描画と同じ高さ h)。
+    expect(air(ground, false, gt, now, 30)).toBe(true);
+    expect(air(ground, false, gt, now, 0)).toBe(false);
+    // 幻影に打ち上げられた浮き(実時間)。
+    notePlayerLaunched(now - 100, 600);
+    expect(air(ground, false, gt, now, 0)).toBe(true);
+    expect(air(ground, false, gt, now + 600, 0)).toBe(false);
+    resetPlayerLaunch();
+    // 格闘の自分の高さ(待機の落下)。格闘の時だけ・生きている間だけ。
+    const falling = { phase: 'idle', airFall: { fromPx: 60, v0: 0, at: gt } };
+    expect(air({ health: 100, brawler: falling } as never, true, gt + 10, now, 0)).toBe(true);
+    expect(air({ health: 100, brawler: falling } as never, false, gt + 10, now, 0)).toBe(false);
+    expect(air({ health: 0, brawler: falling } as never, true, gt + 10, now, 0)).toBe(false);
+  }, 120_000);
+  it('配線: 浮いている間 目標 1.7(理由 air)・着地から 250ms 保ってから基準へ', async () => {
+    vi.stubGlobal('window', { location: { search: '?proj=1&cam=1&camfx=1' }, addEventListener: () => {}, removeEventListener: () => {} });
+    vi.resetModules();
+    const { useGameStore } = await import('../store/gameStore');
+    const tick = await import('./camLensTick');
+    const { CAM_LENS_SCENES } = await import('./camLens');
+    useGameStore.setState({ indoorMode: false, corridorMode: false, stageTheme: 'forest', farBackdrop: '', introUntil: 0, enemies: [], attention: null } as never);
+    tick.resetCamLens();
+    const t0 = 3_000_000;
+    const land = t0 + 600;
+    useGameStore.setState(s => ({ player: { ...s.player, brAir: { brLiftUntil: land } } }) as never);
+    let t = t0;
+    for (; t < land; t += 16) tick.camLensTick(t);
+    expect(tick.camLensAudit().target).toBe(CAM_LENS_SCENES.air.r);
+    expect(tick.camLensAudit().reason).toBe('air');
+    expect(tick.camLensAudit().r).toBeGreaterThan(1.7 * 0.97); // 0.6 秒で寄り切る
+    for (; t < land + CAM_LENS_SCENES.air.holdMs - 16; t += 16) tick.camLensTick(t);
+    expect(tick.camLensAudit().target).toBe(1.7); // 着地の後 250ms は保つ
+    for (; t < land + CAM_LENS_SCENES.air.holdMs + 32; t += 16) tick.camLensTick(t);
+    expect(tick.camLensAudit().target).toBe(1.0);
+    expect(tick.camLensAudit().reason).toBe('base');
+  }, 120_000);
+});

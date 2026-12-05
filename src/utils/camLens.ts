@@ -20,7 +20,7 @@ export const CAM_LENS_DT_CAP_MS = 50;
 export const CAM_LENS_OMEGA_T = 5.8;
 
 /** 場面(§9-3a)。 */
-export type CamLensScene = 'tech' | 'boss-windup' | 'counter' | 'attention' | 'heli';
+export type CamLensScene = 'tech' | 'boss-windup' | 'counter' | 'attention' | 'heli' | 'air';
 export interface CamLensSceneSpec {
   /** r の目標(★#12=B・★#11=C′ でカウンターは深い側)。 */
   r: number;
@@ -31,16 +31,18 @@ export interface CamLensSceneSpec {
   /** 戻しの尺(秒)。 */
   outT: number;
 }
-/** 台本の表(§9-3a・★#12 社長決定: 技1.5・ボスの技1.7・カウンター2.2・アテンション2.2・ヘリ2.2)。 */
+/** 台本の表(§9-3a・★#12 社長決定: 技1.5・ボスの技1.7・カウンター2.2・アテンション2.2・ヘリ2.2/⑥空中1.7=社長 2026-12-05)。 */
 export const CAM_LENS_SCENES: Readonly<Record<CamLensScene, CamLensSceneSpec>> = {
   tech: { r: 1.5, inT: 0.5, holdMs: 500, outT: 0.9 },
   'boss-windup': { r: 1.7, inT: 0.5, holdMs: 600, outT: 1.0 },
   counter: { r: 2.2, inT: 0.3, holdMs: 240, outT: 0.8 },
   attention: { r: 2.2, inT: 1.2, holdMs: 0, outT: 1.4 },
   heli: { r: 2.2, inT: 0, holdMs: 0, outT: 1.8 },
+  // ⑥ プレイヤーが空中(社長「プレイヤーが空中に浮いてる時も望遠にして」2026-12-05): 空中の間+着地から 250ms。
+  air: { r: 1.7, inT: 0.35, holdMs: 250, outT: 0.8 },
 };
 /** 重なった時の順(同じ r の時はこの順で理由を選ぶ=計器の表示だけ)。 */
-const SCENE_ORDER: readonly CamLensScene[] = ['heli', 'attention', 'counter', 'boss-windup', 'tech'];
+const SCENE_ORDER: readonly CamLensScene[] = ['heli', 'attention', 'counter', 'boss-windup', 'air', 'tech'];
 
 /** 試し(`?camfx=demo`): 基準↔2.2 を DEMO_PERIOD_MS ごとに往復。 */
 export const CAM_LENS_DEMO_PERIOD_MS = 4000;
@@ -64,6 +66,8 @@ export interface CamLensCue {
   attentionInMs: number;
   /** ⑤ ヘリの登場の着陸より前(introUntil=-1 の待ち・着陸まで)。 */
   heliBeforeLanding: boolean;
+  /** ⑥ プレイヤーが空中に居る(地面から浮いている状態のどれか・utils/camLensTick が集める)。 */
+  playerAir: boolean;
 }
 
 /** 台本の状態(場面ごとの「保つ」の終わり・前のフレームの目標)。 */
@@ -71,6 +75,8 @@ export interface CamLensScriptState {
   techUntil: number;
   techWasFired: boolean;
   bossUntil: number;
+  /** ⑥ 着地してから保つ間の終わり(空中の間は Infinity 相当に毎フレーム延ばす)。 */
+  airUntil: number;
   /** ⑤ を一度見た(最初のフレームの移行なしは出撃に1回)。 */
   heliSeen: boolean;
   /** 前のフレームの勝った場面(計器・下がる時の尺)。 */
@@ -80,7 +86,7 @@ export interface CamLensScriptState {
   T: number;
 }
 export const newCamLensScript = (baseR: number): CamLensScriptState => ({
-  techUntil: -Infinity, techWasFired: false, bossUntil: -Infinity, heliSeen: false, prevActive: [], prevR: baseR, T: 1,
+  techUntil: -Infinity, techWasFired: false, bossUntil: -Infinity, airUntil: -Infinity, heliSeen: false, prevActive: [], prevR: baseR, T: 1,
 });
 
 export interface CamLensTargetOut {
@@ -100,7 +106,7 @@ const clampR = (r: number): number => Math.max(CAM_LENS_R_MIN, Math.min(CAM_LENS
  * 尺: 目標が上がった時=上げた場面の寄せ T/下がった時=終わった場面の戻し T(同時に複数なら長い方)/同じ=前の尺のまま。
  */
 export const camLensTarget = (st: CamLensScriptState, c: CamLensCue, now: number, baseR: number): CamLensTargetOut => {
-  let techUntil = st.techUntil, techWasFired = st.techWasFired, bossUntil = st.bossUntil, heliSeen = st.heliSeen;
+  let techUntil = st.techUntil, techWasFired = st.techWasFired, bossUntil = st.bossUntil, airUntil = st.airUntil, heliSeen = st.heliSeen;
   const active: CamLensScene[] = [];
   let snap = false;
   if (c.outdoor) {
@@ -125,8 +131,11 @@ export const camLensTarget = (st: CamLensScriptState, c: CamLensCue, now: number
       active.push('heli');
       if (!heliSeen) { heliSeen = true; snap = true; }
     }
+    // ⑥ 空中の間+着地から 250ms(その間にまた浮いたら保ち続ける)。
+    if (c.playerAir) airUntil = now + CAM_LENS_SCENES.air.holdMs;
+    if (c.playerAir || now < airUntil) active.push('air');
   } else {
-    techUntil = -Infinity; bossUntil = -Infinity;
+    techUntil = -Infinity; bossUntil = -Infinity; airUntil = -Infinity;
   }
   let r = baseR;
   let reason: CamLensScene | 'base' = 'base';
@@ -145,7 +154,7 @@ export const camLensTarget = (st: CamLensScriptState, c: CamLensCue, now: number
     if (outT > 0) T = outT;
   }
   return {
-    state: { techUntil, techWasFired, bossUntil, heliSeen, prevActive: active, prevR: r, T },
+    state: { techUntil, techWasFired, bossUntil, airUntil, heliSeen, prevActive: active, prevR: r, T },
     r, T, reason, snap,
   };
 };

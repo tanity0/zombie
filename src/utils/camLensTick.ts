@@ -1,10 +1,14 @@
 // 画角の演出(research/TRUE_CAMERA.md §9-2b・§9-3)の毎フレームの配線。useGameLoop のフレームの頭(アテンションの枝と時間停止の
 // 早期 return より前)で1回呼ぶ。合図は既にある値を読むだけ(store には書かない)。時計は実時間(アテンション・時間停止の間も進む)。
 // `?camfx` が切れている時は何もしない(1行目で帰る)。
-import { useGameStore, ATTENTION_IN_MS, ATTENTION_HOLD_MS, PLAYER_INTRO_LAND_MS } from '../store/gameStore';
+import { useGameStore, ATTENTION_IN_MS, ATTENTION_HOLD_MS, PLAYER_INTRO_LAND_MS, isBrawlerMode } from '../store/gameStore';
 import { CAM_FX_MODE, CAM_FX_BASE_R, projCamOn } from './projFlag';
 import { projGameSceneFor } from './projGameView';
-import { getGunTechView, gunTechReleaseConsumed } from './gunTechRun';
+import { getGunTechView, gunTechReleaseConsumed, gunTechStayGoldPose } from './gunTechRun';
+import { brawlerSelfAirborne, BRAWLER_AIR_EPS_PX } from './brawler';
+import { brawlerAirborne } from './brawlerCombo';
+import { playerLaunchHeightPx } from './playerAirFollow';
+import { lakeLaunchHeightPx } from './lakeLordScript';
 import { isBigWindupPhase } from './battleCamera';
 import { isEngageableBoss } from './bossEngagement';
 import { isBountyType, isTerminalReaper } from './enemyUtils';
@@ -13,12 +17,35 @@ import {
   camLensTarget, camLensDemoTarget, camLensR, newCamLensScript, newCamLensSpring, stepCamLens,
   type CamLensScriptState, type CamLensSpring, type CamLensScene,
 } from './camLens';
-import type { Enemy } from '../types/game';
+import type { Enemy, Player } from '../types/game';
 
 /** ★#14「ボスのみ」: 各ステージのボス(交戦するボス・賞金首は除く)・徘徊ボス(亡霊・湖の主・宇宙飛行群)・終端(深奥の死神)。 */
 const ROAMING_BOSS_TYPES = new Set<string>(['mutant-wraith', 'lake-lord', 'mutant-astro']);
 export const camLensBossOf = (e: Pick<Enemy, 'type' | 'reaperChaser'>): boolean =>
   (isEngageableBoss(e.type) && !isBountyType(e.type)) || ROAMING_BOSS_TYPES.has(e.type) || isTerminalReaper(e);
+
+/**
+ * ⑥ プレイヤーが空中に居るか(描画が主人公の絵を浮かせる高さの出どころを、読むだけで全部集める・pixiScene の playerAirPx と同じ時計)。
+ * - 格闘の自分の高さ(brawlerSelfAirborne・gameTime): 飛び蹴り/空中蹴り/蹴り上げ/踵落とし/蹴り飛ばし/空中投げ/空中のスープレックス/空中の気功/
+ *   空中の1・2段/空中から出した地割り・土竜/待機の落下/姿勢の跳び(4段目の踏み潰し・抉り打ち・掴み=スープレックス・サマーソルト・秘奥義・カウンターで返された落下)。
+ *   描画と同じく格闘の時(isBrawlerMode)で生きている間だけ。
+ * - STAY GOLD の宙(gunTechStayGoldPose・gameTime)。
+ * - 幻影に打ち上げられた浮き(playerLaunchHeightPx・実時間)。
+ * - 湖の主の突き上げ(p.lakeLaunch・lakeLaunchHeightPx・gameTime)。
+ * - 浮かせる攻撃で浮いている間(p.brAir・brawlerAirborne・実時間)。
+ * ヘリの登場は ⑤ が持つ(ここには入れない: フェーズA=ヘリの中は ⑤ の 2.2 が勝つ/フェーズB=着地点でフェードイン=浮いていない。
+ * 入れると ⑤ の戻し 1.8 秒が ⑥ の 0.8 秒に置き換わる)。
+ */
+export const camLensPlayerAirborne = (
+  p: Pick<Player, 'health' | 'brawler' | 'brAir' | 'lakeLaunch'>, brawlerMode: boolean, gameTime: number, nowReal: number,
+  stayGoldH: number,
+): boolean => {
+  if (brawlerMode && p.health > 0 && brawlerSelfAirborne(p.brawler, gameTime)) return true;
+  if (stayGoldH > BRAWLER_AIR_EPS_PX) return true;
+  if (playerLaunchHeightPx(nowReal, 1) > 0) return true;
+  if (p.lakeLaunch && lakeLaunchHeightPx(gameTime - p.lakeLaunch.at) > BRAWLER_AIR_EPS_PX) return true;
+  return !!p.brAir && brawlerAirborne(p.brAir, nowReal);
+};
 
 let script: CamLensScriptState = newCamLensScript(CAM_FX_BASE_R);
 let spring: CamLensSpring = newCamLensSpring(CAM_FX_BASE_R);
@@ -87,6 +114,7 @@ export const camLensTick = (nowReal: number): void => {
       attention: a ? { startReal: a.startReal, holdMs: a.holdMs ?? ATTENTION_HOLD_MS, cutinMs: a.cutinMs ?? 0 } : null,
       attentionInMs: ATTENTION_IN_MS,
       heliBeforeLanding: iu === -1 || (iu > 0 && nowReal < iu - PLAYER_INTRO_LAND_MS),
+      playerAir: camLensPlayerAirborne(s.player, isBrawlerMode(s.player), s.gameTime, nowReal, gunTechStayGoldPose(s.gameTime)?.h ?? 0),
     }, nowReal, CAM_FX_BASE_R);
     script = out.state; target = out.r; T = out.T; snap = out.snap; lastReason = out.reason;
   }
