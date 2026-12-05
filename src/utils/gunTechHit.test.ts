@@ -52,7 +52,6 @@ describe('技の弾は射程内の敵に当たる(通常の弾と同じ狙い・
   const bulletTechs: [string, WeaponTechniqueKey][] = [
     ['handgun-t1-crossbow', 'headshot'],
     ['rifle-t2', 'finishing-shot'],
-    ['handgun-t3', 'impact-shot'],
     ['handgun-t2', 'full-burst'],
     ['handgun-t1', 'step-shot'],
   ];

@@ -83,8 +83,8 @@ let curseBloom: CurseBloom | null = null;
 let curseFlowers: CurseFlower[] = [];
 
 // ── 第2便: 場に残る物・動き(ラン単位・時計はすべて gameTime) ──
-/** 焼夷弾・凍結弾の投げた弾(放物線で飛んでいる間)。 */
-export interface GunTechLob { id: string; tech: 'incendiary' | 'frost-shot'; gunKey: string; sx: number; sy: number; tx: number; ty: number; at: number; landAt: number; dmg: number }
+/** 焼夷弾・凍結弾・衝撃弾の投げた弾(放物線で飛んでいる間)。 */
+export interface GunTechLob { id: string; tech: 'incendiary' | 'frost-shot' | 'impact-shot'; gunKey: string; sx: number; sy: number; tx: number; ty: number; at: number; landAt: number; dmg: number }
 /** 凍結弾の冷気(判定を持つ床=絵は判定と同じ半径)。 */
 export interface GunTechFrost { id: string; x: number; y: number; r: number; at: number; until: number; nextTickAt: number; dmg: number; gunKey: string }
 /** 流星の光弾(打ち上げ→落ちる)。落ちる所の印は判定(WT_METEOR_HIT_RADIUS_PX)と同じ大きさで、着弾(landAt)で消える。 */
@@ -468,14 +468,6 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
       forceReload(gun.id, 1); // 残弾に限らず装填に入る
       return true;
     }
-    case 'impact-shot': {
-      const blast = { radius: WT_IMPACT_RADIUS_PX, damage: oneShotDamage(gun, p, gt), lift: true, gunKey: c.gunKey };
-      const shots = buildTechShots(gun, p, dir, gt, { passthrough: false, tag: 'imp', extra: { techBlast: blast, pierce: 0 } }).slice(0, 1);
-      spendOneRound(gun.id);
-      shots.forEach(s => useGameStore.getState().addProjectile(s));
-      shotFx(gun, p, dir, true);
-      return true;
-    }
     case 'ground-shot': {
       const g = useGameStore.getState();
       const foot = { x: p.x + p.width / 2, y: p.y + p.height - 4 };
@@ -537,8 +529,9 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
       return true;
     }
     case 'incendiary':
-    case 'frost-shot': {
-      // 一番近い敵の足元(居なければ前方)へ放物線で投げる。着弾で 焼夷弾=火炎瓶の床 / 凍結弾=冷気。
+    case 'frost-shot':
+    case 'impact-shot': {
+      // 一番近い敵の足元(居なければ前方)へ放物線で投げる。着弾で 焼夷弾=火炎瓶の床 / 凍結弾=冷気 / 衝撃弾=範囲の当たり1回(社長「衝撃弾も焼夷弾みたいに飛んで」2026-12-05)。
       const from = { x: p.x + p.width / 2, y: p.y + p.height - 4 };
       const near = nearestAimable(p, aimable);
       const t0 = lobTarget(from, near ? { x: near.x + near.width / 2, y: near.y + near.height } : null, p.lastDirection);
@@ -741,14 +734,16 @@ const clampGroundPoint = (x: number, y: number): { x: number; y: number } => {
   } catch { return { x, y }; }
 };
 
-/** 焼夷弾・凍結弾: 着弾したら床を置く。 */
+/** 焼夷弾・凍結弾: 着弾したら床を置く。衝撃弾: 着弾した所で範囲の当たりを1回(雑魚は浮かせて技を止める・強個体/ボスは体勢5%)。 */
 const stepLobs = (gameTime: number): void => {
   const landed = lobs.filter(l => gameTime >= l.landAt);
   if (landed.length === 0) return;
   lobs = lobs.filter(l => gameTime < l.landAt);
   const g = useGameStore.getState();
   for (const l of landed) {
-    if (l.tech === 'incendiary') {
+    if (l.tech === 'impact-shot') {
+      gunTechImpactAt(l.tx, l.ty, { radius: WT_IMPACT_RADIUS_PX, damage: l.dmg, lift: true, gunKey: l.gunKey });
+    } else if (l.tech === 'incendiary') {
       // 火炎瓶の床を流用(燃える時間・延焼・当たりは火炎瓶と同じ・熟練度=その銃)。
       g.spawnGroundFire(l.tx, l.ty, undefined, undefined, l.gunKey as MasteryKey, undefined, WT_INCENDIARY_SPREAD_PX);
       pushFx('incendiary', l.tx, l.ty, gameTime, { r: WT_INCENDIARY_SPREAD_PX }); // 炎の舌・火の粉(pixi/gunTechFx.ts)
@@ -885,8 +880,10 @@ const stepBurst = (gameTime: number, moveInput: boolean): void => {
   if (burst && b.i >= b.offsets.length) burst = null;
 };
 
-/** 衝撃弾が当たった(useGameLoop の命中ループから)。範囲の当たりと爆発の絵。 */
-export const gunTechImpactAt = (x: number, y: number, b: NonNullable<Projectile['techBlast']>): void => {
+/** 衝撃弾の範囲の当たり(半径・1体ごとの量・浮かせるか・熟練度のキー)。 */
+export interface GunTechImpactBlast { radius: number; damage: number; lift: boolean; gunKey: string }
+/** 衝撃弾が着弾した(投げた弾の着弾=stepLobs から)。範囲の当たりと爆発の絵。 */
+export const gunTechImpactAt = (x: number, y: number, b: GunTechImpactBlast): void => {
   const g = useGameStore.getState();
   g.spawnExplosionFx(x, y, b.radius);
   g.spawnRing(x, y, 8, b.radius * 1.2, 'rgba(255,214,150,0.85)', 4, 360, true);

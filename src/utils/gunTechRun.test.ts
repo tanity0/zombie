@@ -214,12 +214,16 @@ describe('技ごと', () => {
     expect(doneAt).toBe((n - 1) * WT_BURST_INTERVAL_MS); // 撃ち切り=(n-1)×20ms(前は ×60ms=3倍)
     expect(isGunTechHoldingFire()).toBe(false);
   });
-  it('衝撃弾: 着弾で範囲の当たりを持つ弾', () => {
-    setup('handgun-t3', 'impact-shot', 5);
+  it('衝撃弾: 弾は撃ち出さず、見えている敵が居なければ前方へ放物線で投げる(焼夷弾と同じ規則)', () => {
+    const p = setup('handgun-t3', 'impact-shot', 5);
+    useGameStore.setState({ enemies: [], player: { ...p, lastDirection: { x: 1, y: 0 } } });
+    const before = useGameStore.getState().projectiles.length;
     gunTechPressDown(null); now += 600; gunTechReleaseUp();
-    const pr = useGameStore.getState().projectiles.at(-1)!;
-    expect(pr.techBlast?.radius).toBe(90);
-    expect(pr.techBlast?.lift).toBe(true);
+    expect(useGameStore.getState().projectiles.length).toBe(before);
+    const lob = getGunTechView().lobs[0];
+    expect(lob.tech).toBe('impact-shot');
+    expect(lob.tx).toBeGreaterThan(lob.sx); // 向いている方(右)
+    expect(lob.landAt - lob.at).toBe(WT_LOB_FLIGHT_MS);
   });
   it('使う弾の数(§5 #2)', () => {
     expect(gunTechRoundsUsed('headshot', 5)).toBe(1);

@@ -144,7 +144,7 @@ import {
   retaliationReadyTarget, // レッドカウンターのチュートリアル: 矢印が出ている時だけ出す(矢印の描画と同じ1本)
   isEnemyInCritState, type DamagePostureSpec, // ★体勢の削り(research/dps-sim/POSTURE_SPEC.md)
 } from '../store/gameStore';
-import { tickGunTech, isGunTechHoldingFire, gunTechImpactAt, consumeGunTechGazeStart, noteGunTechMeteorImpact } from '../utils/gunTechRun';
+import { tickGunTech, isGunTechHoldingFire, consumeGunTechGazeStart, noteGunTechMeteorImpact } from '../utils/gunTechRun';
 import { WT_GAZE_RANGE_MULT, WT_GAZE_WIDTH_MULT } from '../data/weaponTechniques'; // ★武器の技「凝視」 // ★武器の技(research/WEAPON_TECHNIQUES.md)
 import { attackChip, reflectChip, gunShotChip, type PostureChip } from '../utils/postureChip'; // ★体勢の削りの台帳(research/dps-sim/POSTURE_SPEC.md)
 import { gunShotPostureChip, GHOST_GUN_WEAPON_KEY, ghostFiredGunKey } from '../utils/weaponUtils';
@@ -17638,7 +17638,6 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
         }
         const projectilesRemovedThisFrame = new Set<string>();
         const grenadeExplodedThisFrame = new Set<string>();
-        const gunTechBlastDone = new Set<string>(); // ★武器の技「衝撃弾」: 1発で1回だけ
         // 背中の火破裂は「敵1体につき1フレーム1本」+「直近 FIRE_JET_DEDUP_MS は1本」に間引く。ショットガン等の
         // 複数弾(=見た目は単発)は近距離だと同一フレーム、遠距離だと数フレームに分かれて命中するので両方で抑える。
         const fireJetEnemiesThisFrame = new Set<string>();
@@ -17671,17 +17670,6 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // 宙の偶像(大ジャンプ)に当たった手応えの絵(火・血・火花・クリの輪)だけ体の高さへ。判定・爆心(hitPt)は床のまま
           // (品質/クリエイティブ監査#13・当てた敵が分かっているここでだけ持ち上げる=他の敵の絵は動かない)。
           const fxLiftY = idolAirLiftOf(enemyForFx, newGameTime);
-          // ★武器の技「衝撃弾」(research/WEAPON_TECHNIQUES.md §2・§5 #3・設計チャット裁定): 技の弾は運ぶだけ=直撃のダメージ・元の爆発(グレネードガンⅡ)は無し。
-          // 着弾した所で範囲の当たりを1回だけ(雑魚は止めて浮かせる・強個体/ボスは体勢5%)。爆発の絵は既存の爆発を流用(gunTechImpactAt)。
-          if (projectile?.techBlast) {
-            if (enemyForFx && !gunTechBlastDone.has(projectileId)) {
-              gunTechBlastDone.add(projectileId);
-              gunTechImpactAt(hitPt.x, hitPt.y, projectile.techBlast);
-            }
-            removeProjectile(projectileId);
-            projectilesRemovedThisFrame.add(projectileId);
-            return;
-          }
 
           // Apply the crit multiplier at hit time: bosses take 5× on a crit,
           // normal enemies 1.5×. `damage` is the projectile's base damage.

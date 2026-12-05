@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6142', items: ['衝撃弾は敵の足元へ山なりに投げ、落ちた所で弾ける']},
   { version: '0.25.6141', items: ['ガンブレードは銃として撃つ間隔が長くなり、近づいた時の斬撃がぐっと重くなった']},
   { version: '0.25.6140', items: ['マシンピストル・火炎放射器・アイレーザーは撃つ間隔が少し長くなり、そのぶん一発が重い']},
   { version: '0.25.6139', items: ['地面撃ちの待ち時間は一秒']},

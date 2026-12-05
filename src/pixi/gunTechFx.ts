@@ -48,6 +48,9 @@ const FIRE = 0xffa64a;
 const FIRE_HI = 0xfff1cf;
 const FIRE_DEEP = 0xd9531e;
 const GLASS = 0x6b4a22;
+/** 衝撃弾の玉(着弾の爆発の輪 rgba(255,214,150)・光 rgba(255,200,120) と同じ色系統)。 */
+const IMPACT = 0xffc878;
+const IMPACT_HI = 0xfff4dc;
 const STAR = 0xffe2a6;
 const STAR_HI = 0xfffbf0;
 const HOLE_RIM = 0xf4f1ea;
@@ -208,7 +211,7 @@ export class GunTechFx {
     return { x: x0 + dx * d, y: y0 + dy * d, h: 0, landed: tau - t1 };
   }
 
-  /** 焼夷弾・凍結弾の投げた弾: 放物線の弾と、地面の影(落ちるほど締まって濃くなる)。焼夷弾=回る瓶+揺れる炎の尾/凍結弾=広がる霜の帯+こぼれる氷の粒。 */
+  /** 焼夷弾・凍結弾・衝撃弾の投げた弾: 放物線の弾と、地面の影(落ちるほど締まって濃くなる)。焼夷弾=回る瓶+揺れる炎の尾/凍結弾=広がる霜の帯+こぼれる氷の粒/衝撃弾=脈打つ光の玉+短い尾。 */
   private drawLob(g: Graphics, f: Graphics, l: ReturnType<typeof getGunTechView>['lobs'][number], gameTime: number): void {
     const dur = Math.max(1, l.landAt - l.at);
     const age = gameTime - l.at;
@@ -218,7 +221,24 @@ export class GunTechFx {
     this.flatCircle(g, q.x, q.y, 9 - 3 * u, { color: 0x0b0a08, alpha: 0.18 + 0.25 * u });
     const at = (ms: number) => lobPoint(l.sx, l.sy, l.tx, l.ty, clamp01((age - ms) / dur), WT_LOB_PEAK_PX);
     const sd = seedOf(l.id, 1);
-    if (fire) {
+    if (l.tech === 'impact-shot') {
+      // 短い尾: 少し前の時刻の位置を3本だけ結ぶ(先が太く濃い・揺れない=炎とも霜とも違う、詰まった1発)。
+      let prev: SP = this.airPos(q.x, q.y, q.h);
+      for (let j = 1; j <= 3; j++) {
+        const back = j * 22;
+        if (age - back < 0) break;
+        const p = at(back);
+        const cur = this.airPos(p.x, p.y, p.h);
+        f.moveTo(prev.x, prev.y).lineTo(cur.x, cur.y).stroke({ width: (7 - j * 1.8) * cur.k, color: j === 1 ? IMPACT_HI : IMPACT, alpha: 0.8 * (1 - j / 4) * cur.a, cap: 'round' });
+        prev = cur;
+      }
+      // 玉: 外の光が脈打つ(溜めた力が詰まっている)・芯は白に近い。落ちるほど少し大きく(着弾の手前で膨らむ)。
+      const pulse = 0.5 + 0.5 * Math.sin(age / 38 + sd * 6);
+      const grow = 1 + 0.25 * u * u;
+      this.airDot(f, q.x, q.y, q.h, (11 + pulse * 3) * grow, { color: IMPACT, alpha: 0.22 + 0.12 * pulse });
+      this.airDot(f, q.x, q.y, q.h, 6.5 * grow, { color: IMPACT, alpha: 0.9 });
+      this.airDot(f, q.x, q.y, q.h, 3.6 * grow, { color: IMPACT_HI, alpha: 1 });
+    } else if (fire) {
       // 尾: 少し前の時刻の位置(=間隔は速さに比例)から、炎の粒が上へ揺れながら昇って縮む。
       const n = 5 + Math.floor(sd * 4);
       for (let j = n; j >= 1; j--) {

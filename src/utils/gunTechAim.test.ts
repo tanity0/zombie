@@ -81,7 +81,7 @@ describe('狙いの門: 画面に見えている敵だけ', () => {
 
 describe('弾の技: 見えている敵に当たる(120 / 250 / 画面の端 × 雑魚・強個体・ボス)', () => {
   const techs: [string, WeaponTechniqueKey][] = [
-    ['handgun-t1-crossbow', 'headshot'], ['rifle-t2', 'finishing-shot'], ['handgun-t3', 'impact-shot'],
+    ['handgun-t1-crossbow', 'headshot'], ['rifle-t2', 'finishing-shot'],
     ['handgun-t2', 'full-burst'], ['handgun-t1', 'step-shot'],
   ];
   for (const [gunKey, tech] of techs) for (const kind of KINDS) {
@@ -114,10 +114,61 @@ describe('弾の技: 見えている敵に当たる(120 / 250 / 画面の端 × 
   });
 });
 
+describe('衝撃弾: 見えている一番近い敵の足元へ放物線で投げ、着弾した所で範囲の当たりを1回', () => {
+  type BlastCall = { x: number; y: number; r: number; lift: boolean; chip?: string };
+  const spyBlast = (): BlastCall[] => {
+    const calls: BlastCall[] = [];
+    const orig = useGameStore.getState().gunTechBlast;
+    useGameStore.setState({ gunTechBlast: ((x, y, r, d, k, o) => { calls.push({ x, y, r, lift: o.lift, chip: o.chipKey }); return orig(x, y, r, d, k, o); }) as typeof orig });
+    return calls;
+  };
+  for (const kind of KINDS) {
+    it(`${kind}: 着弾点=敵の足元・当たり1回(半径90・浮かせる指定)・${kind === 'mob' ? '雑魚は浮く' : '浮かない・体勢5%'}`, () => {
+      const { e } = setup('handgun-t3', 'impact-shot', kind, 200, -40);
+      const calls = spyBlast();
+      const chips: number[] = [];
+      const origDmg = useGameStore.getState().damageEnemy;
+      useGameStore.setState({ damageEnemy: ((...a: Parameters<typeof origDmg>) => { const o = a[12] as { chip?: { pct: number } } | undefined; if (a[0] === 'tgt') chips.push(o?.chip?.pct ?? 0); return origDmg(...a); }) as typeof origDmg });
+      const before = useGameStore.getState().projectiles.length;
+      release();
+      expect(useGameStore.getState().projectiles.length).toBe(before); // 弾は撃ち出さない
+      const lob = getGunTechView().lobs[0];
+      expect(lob.tech).toBe('impact-shot');
+      expect(lob.tx).toBeCloseTo(e.x + e.width / 2, 0);
+      expect(lob.ty).toBeCloseTo(e.y + e.height, 0); // 足元
+      run(20); // 着弾(520ms)の手前
+      expect(calls.length).toBe(0);
+      expect(tgt().health).toBe(50_000);
+      run(30);
+      expect(calls.length).toBe(1);
+      expect(calls[0].r).toBe(90);
+      expect(calls[0].lift).toBe(true);
+      expect(calls[0].x).toBeCloseTo(lob.tx, 0);
+      expect(calls[0].y).toBeCloseTo(lob.ty, 0);
+      expect(tgt().health).toBeLessThan(50_000);
+      expect(getGunTechView().lobs.length).toBe(0);
+      if (kind === 'mob') {
+        expect(tgt().brLiftUntil ?? 0).toBeGreaterThan(now - 30 * 16); // 浮いた
+        expect(chips).toEqual([0]);
+      } else {
+        expect(tgt().brLiftUntil ?? 0).toBe(0); // 浮かない
+        expect(chips).toEqual([5]); // 体勢 5%(gun-tech-blast の行)
+      }
+    });
+  }
+  it('見えている敵が居なければ前方へ', () => {
+    setup('handgun-t3', 'impact-shot', 'mob', outDx(), 0);
+    release();
+    const lob = getGunTechView().lobs[0];
+    expect(lob.tx).toBeLessThan(lob.sx - 20); // 向いている方(左)
+  });
+});
+
 describe('範囲・床・踏み込み・宙の技: 見えている敵の体力が減る', () => {
   const cases: [string, WeaponTechniqueKey, number[]][] = [
     ['shotgun-t3-flamer', 'incendiary', [120, 250]],
     ['shotgun-t2-suppress', 'frost-shot', [120, 250]],
+    ['handgun-t3', 'impact-shot', [120, 250]],
     ['shotgun-t2-coil', 'meteor', [120, 250]],
     ['handgun-t2-dualrange', 'stay-gold', [120, 250]],
     ['handgun-t1-derringer', 'charge-slash', [120]],

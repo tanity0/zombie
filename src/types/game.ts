@@ -3288,8 +3288,6 @@ export interface Projectile {
   knockbackMult?: number;
   /** ★武器の技(research/WEAPON_TECHNIQUES.md §2): この弾の体勢の削りの行(画竜点睛=15%)。命中側(useGameLoop)が銃の会心の行より先に読む。 */
   techPostureKey?: 'gun-tech-finishing';
-  /** ★武器の技「衝撃弾」: 命中した所で範囲の当たり(store.gunTechBlast)を起こす。damage=範囲の1体ごとの量・gunKey=熟練度のキー。 */
-  techBlast?: { radius: number; damage: number; lift: boolean; gunKey: string };
   // explodeOnHit: 命中時に小爆発を起こす弾(ファイアシューター/ボムカウンター)。
   // explodeRadius/explodeDamageMult で爆発半径・周囲ダメージ倍率を指定。
   explodeOnHit?: boolean;
