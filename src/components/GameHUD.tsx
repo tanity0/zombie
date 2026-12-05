@@ -22,6 +22,9 @@ import BrawlerHitCount from './BrawlerHitCount'; // 格闘のヒット数(resear
 import type { AmmoType, SubWeaponKey } from '../types/game';
 import './hudPulse.css';
 import GunTechReadyFrame from './GunTechReadyFrame'; // ★武器の技の溜まりの枠
+/** 銃の枠の大きさ: 選択中は少し前に出す(隣に被る)・それ以外は少し小さく(社長指示2026-12-05)。 */
+const HUD_GUN_SLOT_ACTIVE_SCALE = 1.12;
+const HUD_GUN_SLOT_IDLE_SCALE = 0.86;
 import { subWeaponIconName } from '../data/subWeaponIcons'; // P15: 副武装の名前の札はレベルが上がった瞬間だけ出る
 import { comboMilestoneCrossed, comboMilestoneAmp } from '../utils/comboMilestone';
 import DirectorLine from './DirectorLine';
@@ -532,7 +535,16 @@ const GameHUD: React.FC = () => {
                     // onPointerDown で押した瞬間に切替。touchAction:manipulation でタップ遅延も除去(社長指示)。
                     // 装備中の銃をタップ=装備を外す/外している間はタップした銃を装備(utils/autoFireToggle)。
                     onPointerDown={(e) => { e.preventDefault(); tapGunSlot(gun.id); }}
-                    style={{ touchAction: 'manipulation' }}
+                    // 社長指示2026-12-05「選択中はアイコンを今くらいの大きさで、それ以外を少しだけ小さく。選択アイコンが他のアイコンより少し浮き出て被って重なるイメージ」:
+                    // 選択中=少し大きく前に出して影(隣の枠に被る)・それ以外=少し小さく。CSS の scale(transform と別の性質)なので配置は1pxも動かさず、
+                    // 技が溜まった時のポップ(transform の animate)とも打ち消し合わない。切り替えは加減速つき(慣性)。
+                    style={{
+                      touchAction: 'manipulation',
+                      scale: active && !gunUnequipped ? String(HUD_GUN_SLOT_ACTIVE_SCALE) : String(HUD_GUN_SLOT_IDLE_SCALE),
+                      zIndex: active && !gunUnequipped ? 2 : undefined,
+                      boxShadow: active && !gunUnequipped ? '0 3px 8px rgba(0,0,0,0.7), 0 0 0 1px rgba(0,0,0,0.5)' : undefined,
+                      transition: 'scale 180ms cubic-bezier(0.2, 0.8, 0.3, 1.25), box-shadow 180ms ease-out',
+                    }}
                     className={`pointer-events-auto relative w-11 h-11 rounded-none flex items-center justify-center overflow-hidden transition-colors ${
                       weaponSlotClass(gun.tier, active && !gunUnequipped, dry)
                     }`}
