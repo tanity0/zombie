@@ -6,7 +6,7 @@
 import {
   WEAPON_TECHNIQUES, WEAPON_TECHNIQUE_TABLE, WEAPON_TECHNIQUE_UNLOCK_LEVEL, WT_CHARGE_MS, WT_GLOW_DELAY_MS, WT_COOLDOWN_MS,
   WT_PC_AIM_MOVE_PX, WT_HEADSHOT_STAGE_MS, WT_HEADSHOT_STAGE_MULT, WT_BURST_HALF_ANGLE_DEG, WT_NO_AMMO_TECHNIQUES,
-  WT_FAST_SCAN_RATE, WT_BLAST_POSTURE_PCT, WT_LOB_FORWARD_PX, WT_METEOR_COUNT, WT_METEOR_RING_PX, WT_STEP_ARC_PX,
+  WT_FAST_SCAN_RATE, WT_FAST_SCAN_EASE_MS, WT_NO_COOLDOWN_TECHNIQUES, WT_BLAST_POSTURE_PCT, WT_LOB_FORWARD_PX, WT_METEOR_COUNT, WT_METEOR_RING_PX, WT_STEP_ARC_PX,
   WT_STAY_GOLD_DIST_PX, WT_STAY_GOLD_AIR_MS, WT_STAY_GOLD_SHOT_MS, WT_STAY_GOLD_PEAK_PX, WT_GAZE_WIDTH_MULT, WT_GAZE_RANGE_MULT,
   WT_GAZE_DAMAGE_MULT, type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
@@ -56,6 +56,8 @@ export const gunTechUsable = (p: WithTechs | undefined, gunKey: string | undefin
 /** 溜まっているか(待ちが明けている)。出撃開始は記録が無い=溜まっている。 */
 export const gunTechCdReady = (readyAt: Partial<Record<string, number>> | undefined, gunKey: string, gameTime: number): boolean =>
   gameTime >= (readyAt?.[gunKey] ?? -Infinity);
+/** 再使用の待ちを使わない技か(高速スキャン)。HUD の枠は常に溜まった表示のまま。 */
+export const gunTechNoCooldown = (t: WeaponTechniqueKey | null | undefined): boolean => !!t && WT_NO_COOLDOWN_TECHNIQUES.includes(t);
 /** 技を出した時に書く、次に溜まる時刻。 */
 export const gunTechNextReadyAt = (gameTime: number): number => gameTime + WT_COOLDOWN_MS;
 /** 弾倉を使うか(呪い殺す・高速スキャン・早替えは使わない)。 */
@@ -154,10 +156,11 @@ export const gunTechTick = (c: GunTechCharge | null, now: number, t: GunTechTick
  *  - 'tech'   = 技を出す(動かず0.5秒以上押した)。
  *  - 'none'   = 何も出さない(溜めの途中で消えた押下を0.5秒以上押していた)。
  *  - 'normal' = 今まで通り(0.5秒未満・溜めていない・動いた)。
+ * 高速スキャンは溜めている間だけ効く技なので、離しは常に今まで通り(技として何も出さない・社長指示2026-12-05)。
  */
 export type GunTechRelease = 'tech' | 'none' | 'normal';
 export const gunTechReleaseKind = (c: GunTechCharge | null, now: number): GunTechRelease => {
-  if (!c) return 'normal';
+  if (!c || c.tech === 'fast-scan') return 'normal';
   const held = now - c.pressAt;
   if (held < WT_CHARGE_MS) return 'normal';
   return c.dead ? 'none' : 'tech';
@@ -170,9 +173,16 @@ export const gunTechReleaseKind = (c: GunTechCharge | null, now: number): GunTec
 export const gunTechReleaseBlocked = (c: Pick<GunTechChargeCtx, 'noAmmoGun' | 'reloading' | 'magazine'>): boolean =>
   !c.noAmmoGun && (c.reloading || !(c.magazine > 0));
 
-/** 溜め中(光と構えが出ている間)=オート射撃を止める。0.15秒未満の押下(タップ)では止めない。 */
+/**
+ * 溜め中(光と構えが出ている間)=オート射撃を止める。0.15秒未満の押下(タップ)では止めない。
+ * 高速スキャンは溜めている間もスキャンを撃ち続ける(止めない・社長指示2026-12-05)。
+ */
 export const gunTechHoldsFire = (c: GunTechCharge | null, now: number): boolean =>
-  !!c && !c.dead && now - c.pressAt >= WT_GLOW_DELAY_MS;
+  !!c && !c.dead && c.tech !== 'fast-scan' && now - c.pressAt >= WT_GLOW_DELAY_MS;
+
+/** 高速スキャンを溜めている間か(光と構えが出ている間=0.15秒から・消えた溜めは入らない)。この間だけ拍が速い。 */
+export const fastScanCharging = (c: GunTechCharge | null, now: number): boolean =>
+  !!c && !c.dead && c.tech === 'fast-scan' && now - c.pressAt >= WT_GLOW_DELAY_MS;
 
 /**
  * 溜めの光の強さ(0..1・絵だけ)。0.15秒までは0。そこから溜まるまで加減速つきで育ち、溜まった後は脈打つ(1以上)。
@@ -223,31 +233,65 @@ export const rotateDir = (d: { x: number; y: number }, rad: number): { x: number
   return { x: d.x * c - d.y * s, y: d.x * s + d.y * c };
 };
 
-/** 高速スキャンの間の拍の間隔(ms)。 */
-export const fastScanBeatMs = (normalBeatMs: number): number => normalBeatMs / WT_FAST_SCAN_RATE;
+// ── 高速スキャンの拍の時計(溜めている間だけ速い・速さは加減速で寄せる・拍の位置は飛ばない) ──
+
 /**
- * 拍の番号。高速スキャンの間(at〜until・gameTime)は、始めた時刻から速い間隔で数えた別の番号(通常の番号と重ならない大きい数)。
- * 終わった後は通常の番号へ戻る。
+ * 拍の時計。拍の進み = 通常の進み(gameTime ÷ 拍の間隔)+ 速くなった分の余り。
+ *  - extraBeats = 前の区間までに、通常より余分に進んだ拍の数。
+ *  - 区間: segAt(gameTime)から速さの寄せ from → to(0=通常・1=1.5倍)へ WT_FAST_SCAN_EASE_MS で加減速して寄せ、その後は to のまま。
+ * 溜めの有無が変わった時だけ区間を切り替える(scanBoostRetarget)。拍の進みは連続・速さも連続=拍が急に跳ばない。
  */
-export const scanBeatWithBoost = (
-  gameTime: number, normalBeatMs: number, boost: { at: number; until: number; seq: number } | null,
-): number => {
-  const g = Math.max(0, gameTime);
-  if (boost && g >= boost.at && g < boost.until) return 1e9 + boost.seq * 1e5 + Math.floor((g - boost.at) / fastScanBeatMs(normalBeatMs));
-  return Math.floor(g / normalBeatMs);
+export interface ScanBoostClock { extraBeats: number; segAt: number; from: number; to: number }
+/** 溜めていない(ランの頭)。 */
+export const SCAN_BOOST_IDLE: ScanBoostClock = { extraBeats: 0, segAt: 0, from: 0, to: 0 };
+
+const smooth01 = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+/** smooth01 を 0..v で積んだ量(v は 0..1)。 */
+const smoothInt01 = (v: number): number => v * v * v - (v * v * v * v) / 2;
+
+/** いまの速さの寄せ(0..1)。 */
+export const scanBoostLevel = (clock: ScanBoostClock | null, gameTime: number): number => {
+  if (!clock) return 0;
+  return clock.from + (clock.to - clock.from) * smooth01((gameTime - clock.segAt) / WT_FAST_SCAN_EASE_MS);
 };
 
-/** 拍の中の位置(0..1)と、いまの拍の長さ(ms)。高速スキャンの間は始めた時刻から速い間隔で数える(HUD の目盛り・足元の拍の絵が読む)。 */
-export const scanBeatPhaseWithBoost = (
-  gameTime: number, normalBeatMs: number, boost: { at: number; until: number } | null,
-): { phase: number; beatMs: number } => {
-  const g = Math.max(0, gameTime);
-  if (boost && g >= boost.at && g < boost.until) {
-    const ms = fastScanBeatMs(normalBeatMs);
-    return { phase: ((g - boost.at) % ms) / ms, beatMs: ms };
-  }
-  return { phase: (g % normalBeatMs) / normalBeatMs, beatMs: normalBeatMs };
+/** 区間の頭から gameTime までに、通常より余分に進んだ拍の数。 */
+const segExtraBeats = (clock: ScanBoostClock, gameTime: number, normalBeatMs: number): number => {
+  const t = Math.max(0, gameTime - clock.segAt);
+  const v = Math.min(1, t / WT_FAST_SCAN_EASE_MS);
+  const levelMs = WT_FAST_SCAN_EASE_MS * (clock.from * v + (clock.to - clock.from) * smoothInt01(v)) + clock.to * Math.max(0, t - WT_FAST_SCAN_EASE_MS);
+  return ((WT_FAST_SCAN_RATE - 1) * levelMs) / normalBeatMs;
 };
+
+/** 拍の進み(小数つき)。null=通常の拍だけ。 */
+export const scanBeatCount = (gameTime: number, normalBeatMs: number, clock: ScanBoostClock | null): number => {
+  const g = Math.max(0, gameTime);
+  return g / normalBeatMs + (clock ? clock.extraBeats + segExtraBeats(clock, g, normalBeatMs) : 0);
+};
+
+/** 拍の番号(newGunsTick が番号の変わり目でスキャンを撃つ)。溜めている間は速く進むが、番号は飛ばない。 */
+export const scanBeatWithBoost = (gameTime: number, normalBeatMs: number, clock: ScanBoostClock | null): number =>
+  Math.floor(scanBeatCount(gameTime, normalBeatMs, clock));
+
+/** 拍の中の位置(0..1)と、いまの拍の長さ(ms)。HUD の目盛り・足元の拍の絵が読む。 */
+export const scanBeatPhaseWithBoost = (
+  gameTime: number, normalBeatMs: number, clock: ScanBoostClock | null,
+): { phase: number; beatMs: number } => {
+  const b = scanBeatCount(gameTime, normalBeatMs, clock);
+  const rate = 1 + (WT_FAST_SCAN_RATE - 1) * scanBoostLevel(clock, Math.max(0, gameTime));
+  return { phase: b - Math.floor(b), beatMs: normalBeatMs / rate };
+};
+
+/** 溜めの有無で区間を切り替える(拍の進みと速さは途切れない)。変わらなければ同じ参照を返す。 */
+export const scanBoostRetarget = (clock: ScanBoostClock, gameTime: number, normalBeatMs: number, charging: boolean): ScanBoostClock => {
+  const to = charging ? 1 : 0;
+  if (clock.to === to) return clock;
+  const g = Math.max(0, gameTime);
+  return { extraBeats: clock.extraBeats + segExtraBeats(clock, g, normalBeatMs), segAt: g, from: scanBoostLevel(clock, g), to };
+};
+
+/** 速くしている(溜めている)間か(HUD の目盛りを明るくする)。 */
+export const scanBoostActive = (clock: ScanBoostClock | null): boolean => !!clock && clock.to > 0;
 
 /**
  * 衝撃弾・地面撃ち・呪い殺す の当たりの扱い(§5 #3)。

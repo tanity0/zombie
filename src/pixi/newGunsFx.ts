@@ -687,7 +687,7 @@ export class NewGunsFx {
     const k = this.footBeatK;
     const fx = player.x + player.width / 2, fy = player.y + player.height - 1;
     const rx = Math.max(16, player.width * 0.75), ry = rx * SCAN_FAN_GROUND_Y_SCALE;
-    // ★武器の技「高速スキャン」の間は速い拍に合わせる(research/WEAPON_TECHNIQUES.md §2)。
+    // ★武器の技「高速スキャン」を溜めている間は速い拍に合わせる(research/WEAPON_TECHNIQUES.md §2)。
     const bp = scanBeatPhaseWithBoost(gameTime, SCAN_BEAT_MS, gunTechScanBoost());
     const phase = bp.phase;
     const since = phase * bp.beatMs; // 直前の拍からの ms

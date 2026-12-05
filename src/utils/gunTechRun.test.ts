@@ -5,14 +5,14 @@ import { createWeapon, isReloading } from './weaponUtils';
 import { buildPseudoPlayer, snapshotPlayerBuild } from './playerBuild';
 import {
   gunTechPressDown, gunTechReleaseUp, gunTechReleaseHandled, tickGunTech, isGunTechHoldingFire, resetGunTechRun,
-  gunTechChargeForTest, gunTechRoundsUsed, gunTechReleaseConsumed,
+  gunTechChargeForTest, gunTechRoundsUsed, gunTechReleaseConsumed, gunTechScanBoost,
 } from './gunTechRun';
 import {
   WT_COOLDOWN_MS, WT_LOB_FLIGHT_MS, WT_FROST_LIFE_MS, WT_METEOR_DROP_DELAY_MS, WT_METEOR_DROP_RADIUS_PX, WT_METEOR_FLIGHT_MS, WT_METEOR_COUNT,
   WT_STEP_MS, WT_STAY_GOLD_AIR_MS, WT_INCENDIARY_SPREAD_PX, WT_BLACK_HOLE_PULL_RADIUS_PX, WT_BLACK_HOLE_LIFE_MS, type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import { getGunTechView, consumeGunTechGazeStart, isGunTechHoldingFire as holdingFire } from './gunTechRun';
-import { METEOR_LAND_STAGGER_MS } from './weaponTechniques';
+import { METEOR_LAND_STAGGER_MS, scanBoostActive } from './weaponTechniques';
 import type { Player } from '../types/game';
 
 let now = 2_000_000;
@@ -205,6 +205,41 @@ describe('技ごと', () => {
     expect(gunTechRoundsUsed('quick-swap', 5)).toBe(0);
     expect(gunTechRoundsUsed('curse-kill', 0)).toBe(0);
     expect(gunTechRoundsUsed('fast-scan', 0)).toBe(0);
+  });
+});
+
+describe('高速スキャン(溜めている間だけ拍が1.5倍・待ちなし)', () => {
+  it('溜めている間だけ速い・溜め中もスキャンは止めない・離しは今まで通りで待ちも書かない・続けて溜め直せる', () => {
+    setup('handgun-t2-scan', 'fast-scan');
+    const gt0 = useGameStore.getState().gameTime;
+    tickGunTech(gt0, false);
+    expect(scanBoostActive(gunTechScanBoost())).toBe(false);
+    gunTechPressDown(null);
+    now += 200;
+    tickGunTech(gt0 + 200, false);
+    expect(scanBoostActive(gunTechScanBoost())).toBe(true);
+    expect(isGunTechHoldingFire()).toBe(false); // 溜め中もスキャンは撃ち続ける
+    now += 600;
+    tickGunTech(gt0 + 800, false);
+    expect(scanBoostActive(gunTechScanBoost())).toBe(true); // 溜まった後も押している間はずっと
+    expect(gunTechReleaseUp().kind).toBe('normal');
+    expect(gunTechReleaseConsumed(now)).toBe(false);
+    expect(useGameStore.getState().player.gunTechReadyAt?.['handgun-t2-scan']).toBeUndefined();
+    tickGunTech(gt0 + 816, false);
+    expect(scanBoostActive(gunTechScanBoost())).toBe(false); // 離したら通常へ(加減速で寄せる)
+    gunTechPressDown(null);
+    expect(gunTechChargeForTest()).not.toBeNull(); // 待ちが無いのですぐ溜め直せる
+  });
+  it('溜めが消えたら(動いた)すぐ通常へ', () => {
+    setup('handgun-t2-scan', 'fast-scan');
+    const gt0 = useGameStore.getState().gameTime;
+    gunTechPressDown(null);
+    now += 200;
+    tickGunTech(gt0 + 200, false);
+    expect(scanBoostActive(gunTechScanBoost())).toBe(true);
+    now += 16;
+    tickGunTech(gt0 + 216, true);
+    expect(scanBoostActive(gunTechScanBoost())).toBe(false);
   });
 });
 

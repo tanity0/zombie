@@ -38,7 +38,7 @@ export const WEAPON_TECHNIQUES: Readonly<Record<WeaponTechniqueKey, WeaponTechni
   'black-hole': { name: 'ブラックホール', desc: '留まる弾が周りの敵を引き寄せる。', implemented: true },
   meteor: { name: '流星', desc: '周りへ星を降らせ、敵を押し返す。', implemented: true },
   'curse-kill': { name: '呪い殺す', desc: '回っている弾をその場で爆ぜさせる。', implemented: true },
-  'fast-scan': { name: '高速スキャン', desc: 'しばらくの間、速くスキャンする。', implemented: true },
+  'fast-scan': { name: '高速スキャン', desc: '溜めている間、速くスキャンする。', implemented: true },
 };
 
 export const WEAPON_TECHNIQUE_KEYS = Object.keys(WEAPON_TECHNIQUES) as readonly WeaponTechniqueKey[];
@@ -88,6 +88,8 @@ export const WEAPON_TECHNIQUE_TABLE: Readonly<Record<string, WeaponTechniqueKey>
 
 /** 弾倉を使わない技(早替え・呪い殺す・高速スキャン)。全弾発射は残り全部を使う(§5 #2)。 */
 export const WT_NO_AMMO_TECHNIQUES: readonly WeaponTechniqueKey[] = ['quick-swap', 'curse-kill', 'fast-scan'];
+/** 再使用の待ちを使わない技(高速スキャン=溜めている間だけ効く・離しても何も出さない・社長指示2026-12-05)。 */
+export const WT_NO_COOLDOWN_TECHNIQUES: readonly WeaponTechniqueKey[] = ['fast-scan'];
 
 // ── 共通の数値(§1・§1b) ────────────────────────────────────────────────
 /** 溜まるまでの長さ(ms・実時間=抉り打ちと同じ)。 */
@@ -138,9 +140,12 @@ export const WT_QUICK_SWAP_RELOAD_MULT = 0.7;
 /** 呪い殺す: 1発ごとの爆発の半径(px)と押し返し(反射神経の押しの倍率)。 */
 export const WT_CURSE_RADIUS_PX = 60;
 export const WT_CURSE_PUSH_MULT = 1;
-/** 高速スキャン: 続く長さ(ms・gameTime)と拍の間隔の割り(÷1.5)。 */
-export const WT_FAST_SCAN_MS = 5000;
+/**
+ * 高速スキャン: 溜めている間だけ拍の速さが1.5倍(社長指示2026-12-05「溜めている間は1.5倍」)。
+ * 速さは急に変えず、この長さ(ms・gameTime)で加減速しながら寄せる(拍の位置は飛ばない)。
+ */
 export const WT_FAST_SCAN_RATE = 1.5;
+export const WT_FAST_SCAN_EASE_MS = 250;
 
 // ── 第2便の技の数値(§2 の叩き台・§5・数値はすべて仮) ───────────────────────
 /** 焼夷弾・凍結弾: 投げる先(敵が居ない時の前方の距離・px)・飛ぶ長さ(ms・gameTime)・放物線の頂点の高さ(px・絵だけ)。 */

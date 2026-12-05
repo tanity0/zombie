@@ -9,7 +9,7 @@
 import React from 'react';
 import { useGameStore } from '../store/gameStore';
 import { SCAN_WEAPON_KEY, SCAN_BEAT_MS } from '../utils/scanSensor';
-import { scanBeatPhaseWithBoost } from '../utils/weaponTechniques'; // ★武器の技「高速スキャン」の間は速い拍に合わせる
+import { scanBeatPhaseWithBoost, scanBoostActive } from '../utils/weaponTechniques'; // ★武器の技「高速スキャン」を溜めている間は速い拍に合わせる
 import { gunTechScanBoost } from '../utils/gunTechRun';
 
 const BAR_W = 140;
@@ -37,7 +37,7 @@ const ScanBeatMeter: React.FC = () => {
     let raf = 0;
     let prevPhase = -1;
     let beatAt = -1e9;
-    // ★高速スキャンの間は燐光を 1.3 倍に明るく(加減速で寄せる)・終わる瞬間に1回だけ減光してから戻る。
+    // ★高速スキャンを溜めている間は燐光を 1.3 倍に明るく(加減速で寄せる)・終わる瞬間に1回だけ減光してから戻る。
     let bright = 1;
     let wasBoost = false;
     let boostEndAt = -1e9;
@@ -51,7 +51,7 @@ const ScanBeatMeter: React.FC = () => {
         const tNow = performance.now();
         const dt = Math.min(100, tNow - lastT);
         lastT = tNow;
-        const boosting = !!boost && gt >= boost.at && gt < boost.until;
+        const boosting = scanBoostActive(boost);
         if (wasBoost && !boosting) boostEndAt = tNow;
         wasBoost = boosting;
         bright += ((boosting ? 1.3 : 1) - bright) * (1 - Math.exp(-dt / 90));

@@ -4,6 +4,7 @@ import {
   WEAPON_TECHNIQUES, WEAPON_TECHNIQUE_KEYS, WEAPON_TECHNIQUE_TABLE, WT_CHARGE_MS, WT_GLOW_DELAY_MS, WT_COOLDOWN_MS,
   WT_HEADSHOT_STAGE_MS, WT_BURST_HALF_ANGLE_DEG, WT_FINISHING_POSTURE_PCT, WT_BLAST_POSTURE_PCT, WT_SLASH_POSTURE_PCT,
   WT_LOB_FORWARD_PX, WT_METEOR_COUNT, WT_METEOR_RING_PX, WT_STEP_ARC_PX, WT_STEP_MS, WT_STAY_GOLD_AIR_MS, WT_STAY_GOLD_DIST_PX, WT_STAY_GOLD_PEAK_PX,
+  WT_FAST_SCAN_EASE_MS, WT_FAST_SCAN_RATE,
   type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import { WEAPON_SKILL_TABLE } from '../data/weaponSkills';
@@ -12,7 +13,8 @@ import {
   unlockedWeaponTechnique, weaponTechniquesForRun, weaponTechniquesAllUnlocked, weaponTechniqueOf, gunTechUsable,
   gunTechCdReady, gunTechNextReadyAt, gunTechUsesAmmo, canChargeGunTech, gunTechPress, gunTechTick, gunTechReleaseKind,
   gunTechHoldsFire, gunTechReleaseBlocked, gunTechGlow, gunTechAimMoved, headshotStage, headshotMult, headshotMeter, burstFanOffsets,
-  scanBeatWithBoost, fastScanBeatMs, gunTechBlastPlan, gunTechStanceDepth, scanBeatPhaseWithBoost, type GunTechChargeCtx, type GunTechCharge,
+  scanBeatWithBoost, gunTechBlastPlan, gunTechStanceDepth, scanBeatPhaseWithBoost, type GunTechChargeCtx, type GunTechCharge,
+  scanBeatCount, scanBoostRetarget, scanBoostLevel, scanBoostActive, fastScanCharging, gunTechNoCooldown, SCAN_BOOST_IDLE, type ScanBoostClock,
   bellSpeed, bellProgress, lobTarget, lobPoint, meteorRingPoints, meteorLandDelayMs, METEOR_LAND_STAGGER_MS, stepShotPlan, stepShotVelocity, stepShotOffset, stayGoldDir, stayGoldVelocity,
   stayGoldPose, stayGoldShotTimes, gazeBeamParams, insideCircle,
 } from './weaponTechniques';
@@ -192,15 +194,6 @@ describe('各技の数値(§2)', () => {
     expect(o[4]).toBeCloseTo(h);
     expect(o[2]).toBeCloseTo(0);
   });
-  it('高速スキャン: 間は拍の間隔 ÷1.5(0.6→0.4秒)・終われば通常の番号', () => {
-    expect(fastScanBeatMs(600)).toBeCloseTo(400);
-    const boost = { at: 10_000, until: 15_000, seq: 1 };
-    const b0 = scanBeatWithBoost(10_000, 600, boost);
-    expect(scanBeatWithBoost(10_399, 600, boost)).toBe(b0);
-    expect(scanBeatWithBoost(10_400, 600, boost)).toBe(b0 + 1);
-    expect(scanBeatWithBoost(15_000, 600, boost)).toBe(Math.floor(15_000 / 600));
-    expect(scanBeatWithBoost(9_000, 600, null)).toBe(15);
-  });
   it('衝撃弾・地面撃ち・呪い殺す(§5 #3): 雑魚だけ止める/浮かせる・強個体とボスは止めず体勢5%', () => {
     expect(gunTechBlastPlan('mob', true)).toEqual({ interrupt: true, lift: 'force', posturePct: 0 });
     expect(gunTechBlastPlan('mob', false)).toEqual({ interrupt: true, lift: 'none', posturePct: 0 });
@@ -208,11 +201,65 @@ describe('各技の数値(§2)', () => {
     expect(gunTechBlastPlan('boss', true)).toEqual({ interrupt: false, lift: 'none', posturePct: 5 });
     expect(gunTechBlastPlan('boss', false)).toEqual({ interrupt: false, lift: 'none', posturePct: 5 });
   });
-  it('高速スキャンの間は HUD・足元の拍の位置も速い拍で数える', () => {
-    const boost = { at: 10_000, until: 15_000 };
-    expect(scanBeatPhaseWithBoost(10_200, 600, boost)).toEqual({ phase: 0.5, beatMs: 400 });
-    expect(scanBeatPhaseWithBoost(15_300, 600, boost)).toEqual({ phase: 0.5, beatMs: 600 });
-    expect(scanBeatPhaseWithBoost(300, 600, null).phase).toBe(0.5);
+});
+
+describe('高速スキャン(溜めている間だけ拍が1.5倍・待ちなし)', () => {
+  const N = 600;
+  const scanPress = (): GunTechCharge => gunTechPress(ctx({ tech: 'fast-scan', magazine: 0, noAmmoGun: true }), N0, { id: 'g', key: 'handgun-t2-scan' }, 100, null)!;
+  it('溜めていない=1倍(通常の拍の番号・位置)', () => {
+    expect(scanBeatWithBoost(9_000, N, null)).toBe(15);
+    expect(scanBeatWithBoost(9_000, N, SCAN_BOOST_IDLE)).toBe(15);
+    expect(scanBeatPhaseWithBoost(300, N, SCAN_BOOST_IDLE)).toEqual({ phase: 0.5, beatMs: N });
+    expect(scanBoostActive(SCAN_BOOST_IDLE)).toBe(false);
+  });
+  it('溜め中=加減速で寄せた後は1.5倍(拍の間隔 0.6→0.4秒)', () => {
+    const c = scanBoostRetarget(SCAN_BOOST_IDLE, 10_000, N, true);
+    expect(scanBoostActive(c)).toBe(true);
+    expect(scanBoostLevel(c, 10_000)).toBe(0); // 急に跳ばない
+    expect(scanBoostLevel(c, 10_000 + WT_FAST_SCAN_EASE_MS)).toBe(1);
+    const t = 10_000 + WT_FAST_SCAN_EASE_MS + 1000;
+    expect(scanBeatPhaseWithBoost(t, N, c).beatMs).toBeCloseTo(N / WT_FAST_SCAN_RATE);
+    // 寄せ切った後の1秒で 1.5 倍の拍が進む
+    expect(scanBeatCount(t + 1200, N, c) - scanBeatCount(t, N, c)).toBeCloseTo((1200 / N) * WT_FAST_SCAN_RATE);
+  });
+  it('切り替えの瞬間に拍の位置も速さも飛ばない(入り・抜け・抜けの途中で入り直し)', () => {
+    let c: ScanBoostClock = SCAN_BOOST_IDLE;
+    const seq = [[10_000, true], [10_100, false], [10_180, true], [12_000, false], [12_050, true], [13_000, false]] as const;
+    for (const [g, on] of seq) {
+      const before = scanBeatCount(g, N, c);
+      const rateBefore = scanBeatPhaseWithBoost(g, N, c).beatMs;
+      const next = scanBoostRetarget(c, g, N, on);
+      expect(scanBeatCount(g, N, next)).toBeCloseTo(before, 9);
+      expect(scanBeatPhaseWithBoost(g, N, next).beatMs).toBeCloseTo(rateBefore, 9);
+      c = next;
+    }
+    // 抜けた後は寄せ切って1倍に戻る・番号は単調に増える
+    expect(scanBeatPhaseWithBoost(13_000 + WT_FAST_SCAN_EASE_MS, N, c).beatMs).toBeCloseTo(N);
+    let last = -1;
+    for (let g = 9_000; g < 15_000; g += 7) { const b = scanBeatWithBoost(g, N, c); expect(b).toBeGreaterThanOrEqual(last); last = b; }
+  });
+  it('溜めの有無が変わらなければ同じ参照(毎フレーム作り直さない)', () => {
+    const c = scanBoostRetarget(SCAN_BOOST_IDLE, 10_000, N, true);
+    expect(scanBoostRetarget(c, 11_000, N, true)).toBe(c);
+    expect(scanBoostRetarget(SCAN_BOOST_IDLE, 11_000, N, false)).toBe(SCAN_BOOST_IDLE);
+  });
+  it('溜め中の判定: 光が出てから・消えた溜め・別の技は入らない', () => {
+    const c = scanPress();
+    expect(fastScanCharging(c, N0 + WT_GLOW_DELAY_MS - 1)).toBe(false);
+    expect(fastScanCharging(c, N0 + WT_GLOW_DELAY_MS)).toBe(true);
+    expect(fastScanCharging(c, N0 + 5000)).toBe(true); // 溜まった後も押している間はずっと
+    expect(fastScanCharging({ ...c, dead: true }, N0 + 300)).toBe(false);
+    expect(fastScanCharging(null, N0 + 300)).toBe(false);
+    expect(fastScanCharging(press(), N0 + 300)).toBe(false);
+  });
+  it('溜め中もスキャンは止まらない・離しは今まで通り・待ちを使わない', () => {
+    const c = scanPress();
+    expect(gunTechHoldsFire(c, N0 + 300)).toBe(false);
+    expect(gunTechReleaseKind(c, N0 + WT_CHARGE_MS + 100)).toBe('normal');
+    expect(gunTechReleaseKind({ ...c, dead: true }, N0 + WT_CHARGE_MS + 100)).toBe('normal');
+    expect(gunTechNoCooldown('fast-scan')).toBe(true);
+    expect(gunTechNoCooldown('headshot')).toBe(false);
+    expect(gunTechNoCooldown(null)).toBe(false);
   });
 });
 

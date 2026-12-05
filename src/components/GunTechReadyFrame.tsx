@@ -6,7 +6,7 @@
 // ★購読は「この銃の技が溜まっているか」の真偽値だけ(毎フレーム再描画しない)。出撃開始は溜まった状態でポップ無し。
 import React, { useEffect, useRef } from 'react';
 import { useGameStore } from '../store/gameStore';
-import { gunTechUsable, gunTechCdReady } from '../utils/weaponTechniques';
+import { gunTechUsable, gunTechCdReady, gunTechNoCooldown } from '../utils/weaponTechniques';
 import { WT_HUD_POP_SCALE, WT_COOLDOWN_MS } from '../data/weaponTechniques';
 import { playSfx } from '../audio/audioManager';
 
@@ -40,7 +40,9 @@ const cornerStyle = (pos: React.CSSProperties, sides: ('Top' | 'Bottom' | 'Left'
 const GunTechReadyFrame: React.FC<{ gunKey: string | undefined }> = ({ gunKey }) => {
   // 技が無い(未解放・まだ出ない技)=null。あれば溜まっているか。
   const ready = useGameStore(s => {
-    if (!gunKey || !gunTechUsable(s.player, gunKey)) return null;
+    const t = gunKey ? gunTechUsable(s.player, gunKey) : null;
+    if (!gunKey || !t) return null;
+    if (gunTechNoCooldown(t)) return true; // 待ちを使わない技(高速スキャン)=常に溜まった枠
     return gunTechCdReady(s.player.gunTechReadyAt, gunKey, s.gameTime);
   });
   const ref = useRef<HTMLSpanElement>(null);

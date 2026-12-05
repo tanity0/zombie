@@ -555,7 +555,7 @@ const tickScan = (gameTime: number, holding: boolean, locked: boolean, techHold 
     }
     playSfx('homing-fire', 0.45, undefined, 1.25);
   }
-  const beat = scanBeatWithBoost(gameTime, SCAN_BEAT_MS, gunTechScanBoost()); // ★武器の技「高速スキャン」の間は拍が速い
+  const beat = scanBeatWithBoost(gameTime, SCAN_BEAT_MS, gunTechScanBoost()); // ★武器の技「高速スキャン」を溜めている間は拍が速い(溜めの間も撃ち続ける=techHold は高速スキャンでは立たない)
   if (scanLastBeat < 0) scanLastBeat = beat; // ランの頭(または初めて見た拍)は拍としない
   const st = useGameStore.getState();
   const p = st.player;

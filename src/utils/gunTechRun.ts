@@ -10,7 +10,7 @@ import { useGameStore, isBrawlerMode, isMeleeOnlyMode, skillOutgoingDamageMult, 
 import type { Player, Projectile, Weapon } from '../types/game';
 import {
   WT_BURST_INTERVAL_MS, WT_BURST_SPEED_MULT, WT_FINISHING_MULT, WT_IMPACT_RADIUS_PX, WT_GROUND_RADIUS_PX, WT_GROUND_PUSH_MULT,
-  WT_QUICK_SWAP_RELOAD_MULT, WT_CURSE_RADIUS_PX, WT_CURSE_PUSH_MULT, WT_FAST_SCAN_MS, WT_LOB_FLIGHT_MS, WT_INCENDIARY_SPREAD_PX,
+  WT_QUICK_SWAP_RELOAD_MULT, WT_CURSE_RADIUS_PX, WT_CURSE_PUSH_MULT, WT_LOB_FLIGHT_MS, WT_INCENDIARY_SPREAD_PX,
   WT_FROST_RADIUS_PX, WT_FROST_LIFE_MS, WT_FROST_TICK_MS, WT_FROST_TICK_FRAC, WT_FROST_SLOW_PCT, WT_FROST_SLOW_MS,
   WT_METEOR_DROP_DELAY_MS, WT_METEOR_DROP_RADIUS_PX, WT_METEOR_DROP_DAMAGE_MULT, WT_BLACK_HOLE_FORWARD_PX, WT_BLACK_HOLE_TRAVEL_MS,
   WT_BLACK_HOLE_LIFE_MS, WT_BLACK_HOLE_PULL_RADIUS_PX, WT_BLACK_HOLE_PULL_MULT, WT_METEOR_FLIGHT_MS, WT_METEOR_HIT_RADIUS_PX,
@@ -18,12 +18,14 @@ import {
   type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import {
-  gunTechUsable, gunTechCdReady, gunTechNextReadyAt, gunTechUsesAmmo, gunTechPress, gunTechTick, gunTechReleaseKind, gunTechReleaseBlocked,
+  gunTechUsable, gunTechCdReady, gunTechNextReadyAt, gunTechNoCooldown, gunTechUsesAmmo, gunTechPress, gunTechTick, gunTechReleaseKind, gunTechReleaseBlocked,
   gunTechHoldsFire, gunTechAimMoved, gunTechStanceDepth, headshotStage, headshotMult, burstFanOffsets, rotateDir,
+  fastScanCharging, scanBoostRetarget, SCAN_BOOST_IDLE, type ScanBoostClock,
   lobTarget, meteorRingPoints, meteorLandDelayMs, stepShotPlan, stepShotVelocity, stayGoldDir, stayGoldVelocity, stayGoldPose, stayGoldShotTimes, gazeBeamParams,
   type GunTechCharge, type GunTechChargeCtx, type GunTechRelease, type StepShotPlan,
 } from './weaponTechniques';
 import { EYE_LASER_HALFWIDTH } from './eyeLaserGun';
+import { SCAN_BEAT_MS } from './scanSensor';
 import { BLOB_MUZZLE_PX } from './blobShot';
 import { clampRectToPlayableArea } from '../world/playableArea';
 import { wsBlastRadiusMult } from './weaponSkills';
@@ -55,9 +57,8 @@ const setCharge = (next: GunTechCharge | null): void => {
 /** 全弾発射の撃ち出し待ち(gameTime)。 */
 interface BurstQueue { gunId: string; gunKey: string; dir: { x: number; y: number }; offsets: number[]; i: number; nextAt: number }
 let burst: BurstQueue | null = null;
-/** 高速スキャンの間(gameTime)。seq=何回目(拍の番号を重ねない)。 */
-let scanBoost: { at: number; until: number; seq: number } | null = null;
-let scanBoostSeq = 0;
+/** 高速スキャンの拍の時計(溜めている間だけ速い・tickGunTech が溜めの有無で切り替える)。 */
+let scanClock: ScanBoostClock = SCAN_BOOST_IDLE;
 /** 呪い殺すの頼み(newGunsTick の衛星弾の進行が次の step で爆ぜさせる)。 */
 let curseRequested = false;
 /** 技(または何も出さない離し)を出した離しの時刻(実時間)。衛星弾の「離した瞬間に放つ」をこの離しでは出さない。 */
@@ -122,7 +123,7 @@ const clearField = (): void => { lobs = []; frosts = []; stars = []; move = null
 
 /** テスト・新しいランで片付ける。 */
 export const resetGunTechRun = (): void => {
-  charge = null; stanceEnd = null; burst = null; scanBoost = null; scanBoostSeq = 0; curseRequested = false; releaseConsumedAt = -Infinity; orbitCount = 0; lastGameTime = -1;
+  charge = null; stanceEnd = null; burst = null; scanClock = SCAN_BOOST_IDLE; curseRequested = false; releaseConsumedAt = -Infinity; orbitCount = 0; lastGameTime = -1;
   hsClick = null; techSwingVisAt = 0; clearField(); fieldSeq = 0;
 };
 
@@ -150,8 +151,8 @@ export const gunTechSwingVisPlayer = <T extends { meleeSwingAt: number }>(p: T, 
   techSwingVisAt > (p.meleeSwingAt || 0) && now - techSwingVisAt >= 0 && now - techSwingVisAt < 600 ? { ...p, meleeSwingAt: techSwingVisAt } : p;
 /** 溜め中=オート射撃を止める(useGameLoop の構えている銃の経路と newGunsTick)。 */
 export const isGunTechHoldingFire = (now = Date.now()): boolean => gunTechHoldsFire(charge, now) || burst !== null || move !== null; // 全弾発射の撃ち出し・ステップ撃ち/STAY GOLD の動きの間も止める(弾を取り合わない)
-/** 高速スキャンの間(newGunsTick が拍の番号に使う)。 */
-export const gunTechScanBoost = (): { at: number; until: number; seq: number } | null => scanBoost;
+/** 高速スキャンの拍の時計(newGunsTick の拍の番号・HUD の目盛り・足元の拍の絵が読む)。溜めていない間も同じ参照を返す。 */
+export const gunTechScanBoost = (): ScanBoostClock => scanClock;
 /** 呪い殺すの頼みを受け取る(1回だけ true)。 */
 export const consumeGunTechCurse = (): boolean => { const r = curseRequested; curseRequested = false; return r; };
 /** この離しは技に使われた=衛星弾の「離した瞬間に放つ」を出さない(離しから少しの間)。 */
@@ -185,7 +186,7 @@ const chargeCtxNow = (): { ctx: GunTechChargeCtx; gun: Weapon | undefined } => {
     gun,
     ctx: {
       tech,
-      cdReady: !!gun?.key && gunTechCdReady(p.gunTechReadyAt, gun.key, st.gameTime),
+      cdReady: !!gun?.key && (gunTechNoCooldown(tech) || gunTechCdReady(p.gunTechReadyAt, gun.key, st.gameTime)),
       magazine: gun?.magazine ?? 0,
       noAmmoGun: !!gun?.noAmmo,
       reloading: !!gun && isReloading(p, gun.id),
@@ -249,9 +250,8 @@ const counterWindowOpenNow = (): boolean => {
 // ── 毎フレーム ──
 /** useGameLoop が毎フレーム呼ぶ。溜めの時計・溜まった合図・全弾発射の撃ち出し。 */
 export const tickGunTech = (gameTime: number, moveInput: boolean): void => {
-  if (gameTime < lastGameTime) { burst = null; scanBoost = null; clearField(); } // 新しいラン
+  if (gameTime < lastGameTime) { burst = null; scanClock = SCAN_BOOST_IDLE; clearField(); } // 新しいラン
   lastGameTime = gameTime;
-  if (scanBoost && gameTime >= scanBoost.until) scanBoost = null;
   if (charge) {
     const st = useGameStore.getState();
     const p = st.player;
@@ -266,6 +266,8 @@ export const tickGunTech = (gameTime: number, moveInput: boolean): void => {
     if (r.ready) chargeReadyFx();
     headshotStageClick();
   }
+  // 高速スキャン: 溜めている間だけ拍が速い(溜めが消えた・離した瞬間から通常へ寄せる)。
+  scanClock = scanBoostRetarget(scanClock, gameTime, SCAN_BEAT_MS, fastScanCharging(charge, Date.now()));
   if (burst) stepBurst(gameTime, moveInput);
   if (lobs.length > 0) stepLobs(gameTime);
   if (frosts.length > 0) stepFrosts(gameTime);
@@ -374,8 +376,8 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
   if (!gun) return false;
   const gt = st.gameTime;
   const tech: WeaponTechniqueKey = c.tech;
-  // 再使用の待ち(銃ごと・出した瞬間から10秒)。
-  useGameStore.setState(s => ({ player: { ...s.player, gunTechReadyAt: { ...(s.player.gunTechReadyAt ?? {}), [c.gunKey]: gunTechNextReadyAt(gt) } } }));
+  // 再使用の待ち(銃ごと・出した瞬間から10秒)。待ちを使わない技は書かない。
+  if (!gunTechNoCooldown(tech)) useGameStore.setState(s => ({ player: { ...s.player, gunTechReadyAt: { ...(s.player.gunTechReadyAt ?? {}), [c.gunKey]: gunTechNextReadyAt(gt) } } }));
   const live = (): Player => useGameStore.getState().player;
   // 一番近い敵へ(居なければ前方=最後に向いた方)。
   const aimable = st.enemies.filter(isAimableEnemy);
@@ -462,13 +464,6 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
     }
     case 'curse-kill': {
       curseRequested = true; // 衛星弾の進行(newGunsTick)が、次の step で回っている弾を全部その場で爆ぜさせる
-      return true;
-    }
-    case 'fast-scan': {
-      scanBoost = { at: gt, until: gt + WT_FAST_SCAN_MS, seq: ++scanBoostSeq };
-      const h = gunTechHandPoint(live());
-      useGameStore.getState().spawnRing(h.x, h.y, 6, 40, 'rgba(159,216,208,0.9)', 2, 300, true);
-      playSfx('homing-lock', 0.5, undefined, 1.5);
       return true;
     }
     case 'incendiary':

@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6125', items: ['スキャンセンサーの技は、溜めている間だけスキャンが速くなる。待ち時間は無く、溜めている間も撃ち続ける']},
   { version: '0.25.6124', items: [
     'STAY GOLD の宙返りが倍の速さになり、着地と同時にスローが解ける',
     '溜め斬りは大きく踏み込み、金色の斬撃が十字に走る',
