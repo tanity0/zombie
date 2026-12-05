@@ -51,11 +51,16 @@ describe('画角の演出 段A-10: camfx の読み', () => {
     // 基準 r: ★#6=A 広角 1.0(camr/camfov を明示した時はその値)。
     expect((await loadWith('?proj=1&cam=1&camfx=1')).flag.CAM_FX_BASE_R).toBe(1.0);
     expect((await loadWith('?proj=1&cam=1&camfx=1&camfov=std')).flag.CAM_FX_BASE_R).toBe(1.5);
-    // ★#18: ?camfxbg=1 → 0.3 乗・数はその指数・camfx が切れていれば 0。
+    // ★#18(遠景も動く版で決定): camfx が立っていれば既定 0.3 乗・?camfxbg=0 で切れる・数はその指数・camfx が切れていれば 0。
+    expect((await loadWith('?proj=1&cam=1&camfx=1')).flag.CAM_FX_BG_EXP).toBe(0.3);
+    expect((await loadWith('?proj=1&cam=1&camfx=demo')).flag.CAM_FX_BG_EXP).toBe(0.3);
     expect((await loadWith('?proj=1&cam=1&camfx=1&camfxbg=1')).flag.CAM_FX_BG_EXP).toBe(0.3);
     expect((await loadWith('?proj=1&cam=1&camfx=1&camfxbg=0.5')).flag.CAM_FX_BG_EXP).toBe(0.5);
-    expect((await loadWith('?proj=1&cam=1&camfx=1')).flag.CAM_FX_BG_EXP).toBe(0);
+    expect((await loadWith('?proj=1&cam=1&camfx=1&camfxbg=0')).flag.CAM_FX_BG_EXP).toBe(0);
+    expect((await loadWith('?proj=1&cam=1&camfx=1&camfxbg=false')).flag.CAM_FX_BG_EXP).toBe(0);
     expect((await loadWith('?proj=1&cam=1&camfxbg=1')).flag.CAM_FX_BG_EXP).toBe(0);
+    expect((await loadWith('?proj=1&cam=1')).flag.CAM_FX_BG_EXP).toBe(0);
+    expect((await loadWith('')).flag.CAM_FX_BG_EXP).toBe(0);
   });
 });
 

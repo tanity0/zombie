@@ -70,15 +70,18 @@ export const CAM_FX_MODE: 'off' | 'on' | 'demo' = CAM_ON ? parseCamFxMode(urlPar
  */
 export const CAM_FX_BASE_R: number = urlParam('camr') !== null || urlParam('camfov') !== null ? CAM_R : CAM_FOV_R.wide;
 /**
- * ★#18=B: 遠景の帯を r の何乗で拡大するか(地平線の行を支点)。`?camfxbg=1`/`true`=0.3・数(0〜1・1 以外)=その指数・省略/0=拡大しない。
- * `?camfx` が切れている時は 0。
+ * ★#18=B(社長「遠景も動くバージョンで決定」2026-12-05): 遠景の帯を r の何乗で拡大するか(地平線の行を支点)。
+ * `?camfx` が立っていれば既定 0.3(遠景も r に連動)。`?camfxbg=0`/`false`=拡大しない・`1`/`true`=0.3・数(0〜1・1 以外)=その指数・
+ * それ以外(省略・読めない値)=既定 0.3。`?camfx` が切れている時は 0。
  */
+export const CAM_FX_BG_EXP_DEFAULT = 0.3;
 export const CAM_FX_BG_EXP: number = (() => {
   if (CAM_FX_MODE === 'off') return 0;
   const v = urlParam('camfxbg');
-  if (v === '1' || v === 'true') return 0.3;
+  if (v === '0' || v === 'false') return 0;
+  if (v === '1' || v === 'true') return CAM_FX_BG_EXP_DEFAULT;
   const n = v == null || v === '' ? NaN : Number(v);
-  return Number.isFinite(n) && n > 0 && n <= 1 ? n : 0;
+  return Number.isFinite(n) && n > 0 && n <= 1 ? n : CAM_FX_BG_EXP_DEFAULT;
 })();
 /** ★#2: 'match'=今のゲームの画面の濃さ 0.5 の線に合わせる(A)/数=その数を farEnd・0.8 倍を farStart(B を試す `?camfar=<数>`)。 */
 export const CAM_FAR: 'match' | number = (() => {

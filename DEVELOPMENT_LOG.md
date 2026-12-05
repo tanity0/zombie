@@ -1,5 +1,8 @@
 # Development Log
 
+## v0.25.6136 — 画角の演出: 遠景も r に連動を既定に【2026-12-05 16:46 JST】
+- 社長「遠景も動くバージョンで決定」。projFlag.CAM_FX_BG_EXP は `?camfx` が立っていれば既定0.3(`?camfxbg=0` で切れる)。trueCameraLens.test に既定と切り方を追加。`?camfx` 無しは不変。
+
 ## v0.25.6135 — 画角の演出: ⑥プレイヤーが空中で望遠(`?camfx` の時だけ)【2026-12-05 16:44 JST】
 - 社長「プレイヤーが空中に浮いてる時も望遠にして」。opusサブ。camLens に場面 'air'(r1.7・寄せ0.35秒=上限2.5/秒で実測0.38秒・保つ=空中+着地250ms・戻し0.8秒)。camLensTick.camLensPlayerAirborne=格闘の自分の高さ(brawlerSelfAirborne)・STAY GOLD の宙・幻影の打ち上げ・湖の主の突き上げ・浮かせる攻撃(brAir)。ヘリの降下は⑤が持つので入れない。寄せの0.03秒の遅れは設計チャットの判断で受け入れ(上限の例外は増やさない)。
 - 検証: typecheck・lint 0、camLens 32件・trueCameraLens 13件緑。`?camfx` 無しは不変。負荷1/10。
