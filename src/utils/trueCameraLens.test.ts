@@ -328,6 +328,21 @@ describe('画角の演出 ⑥ プレイヤーが空中: 合図の集め(camLensP
     expect(air({ health: 100, brawler: falling } as never, false, gt + 10, now, 0)).toBe(false);
     expect(air({ health: 0, brawler: falling } as never, true, gt + 10, now, 0)).toBe(false);
   }, 120_000);
+  it('ステップ撃ちの側転で浮いている間も拾う(STAY GOLD と同じ扱い・描画と同じ高さ)・回り込みの前後(高さ0)は拾わない', async () => {
+    vi.stubGlobal('window', { location: { search: '?proj=1&cam=1&camfx=1' }, addEventListener: () => {}, removeEventListener: () => {} });
+    vi.resetModules();
+    const tick = await import('./camLensTick');
+    const { stepShotPose } = await import('./weaponTechniques');
+    const { resetPlayerLaunch } = await import('./playerAirFollow');
+    resetPlayerLaunch();
+    const air = tick.camLensPlayerAirborne;
+    const ground = { health: 100 } as never;
+    const gt = 50_000, now = 2_000_000;
+    expect(air(ground, false, gt, now, 0, stepShotPose(0.5).h)).toBe(true);
+    expect(air(ground, false, gt, now, 0, stepShotPose(0.2).h)).toBe(true);
+    expect(air(ground, false, gt, now, 0, stepShotPose(0).h)).toBe(false);
+    expect(air(ground, false, gt, now, 0, stepShotPose(1).h)).toBe(false);
+  }, 120_000);
   it('配線: 浮いている間 目標 1.7(理由 air)・着地から 250ms 保ってから基準へ', async () => {
     vi.stubGlobal('window', { location: { search: '?proj=1&cam=1&camfx=1' }, addEventListener: () => {}, removeEventListener: () => {} });
     vi.resetModules();

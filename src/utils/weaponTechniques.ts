@@ -7,7 +7,7 @@ import {
   WEAPON_TECHNIQUES, WEAPON_TECHNIQUE_TABLE, WEAPON_TECHNIQUE_UNLOCK_LEVEL, WT_CHARGE_MS, WT_GLOW_DELAY_MS, WT_CHARGE_MAX_HOLD_MS, WT_COOLDOWN_MS, WT_COOLDOWN_MS_BY_TECH,
   WT_PC_AIM_MOVE_PX, WT_HEADSHOT_STAGE_MS, WT_HEADSHOT_STAGE_MULT, WT_BURST_HALF_ANGLE_DEG, WT_NO_AMMO_TECHNIQUES,
   WT_FAST_SCAN_RATE, WT_FAST_SCAN_EASE_MS, WT_NO_COOLDOWN_TECHNIQUES, WT_BLAST_POSTURE_PCT, WT_LOB_FORWARD_PX, WT_METEOR_COUNT, WT_METEOR_RING_PX, WT_STEP_ARC_PX,
-  WT_STAY_GOLD_DIST_PX, WT_STAY_GOLD_AIR_MS, WT_STAY_GOLD_SHOT_MS, WT_STAY_GOLD_PEAK_PX, WT_GAZE_WIDTH_MULT, WT_GAZE_RANGE_MULT,
+  WT_STEP_MS, WT_STEP_PEAK_PX, WT_STEP_SLOW_SCALE, WT_STAY_GOLD_DIST_PX, WT_STAY_GOLD_AIR_MS, WT_STAY_GOLD_SHOT_MS, WT_STAY_GOLD_PEAK_PX, WT_GAZE_WIDTH_MULT, WT_GAZE_RANGE_MULT,
   WT_GAZE_DAMAGE_MULT, WT_CURSE_FLING_PX, WT_CURSE_FLING_MS, type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import type { Player } from '../types/game';
@@ -537,6 +537,31 @@ export const stepShotOffset = (plan: StepShotPlan, u: number): { x: number; y: n
   if (plan.kind === 'line') return { x: plan.dirX * plan.dist * s, y: plan.dirY * plan.dist * s };
   const a = plan.a0 + plan.dTheta * s;
   return { x: plan.cx + Math.cos(a) * plan.r, y: plan.cy + Math.sin(a) * plan.r };
+};
+
+/**
+ * ステップ撃ちの側転の回る向き(絵だけ): 道筋の始まり→終わりの横の進み。右へ進む=時計回り(+1)/左へ=反時計回り(-1)
+ * (転がる車輪と同じ向き)。横にほとんど動かない時は回り込みと同じ時計回り。
+ */
+export const stepShotRollSign = (plan: StepShotPlan): 1 | -1 => {
+  const a = stepShotOffset(plan, 0), b = stepShotOffset(plan, 1);
+  return b.x - a.x < -1 ? -1 : 1;
+};
+/** ステップ撃ちの側転の姿(絵だけ): 高さ(px・放物線)と体の回り(ラジアン・0→sign×2π・前半で加速/後半で減速)。 */
+export const stepShotPose = (u: number, sign: 1 | -1 = 1, peakPx = WT_STEP_PEAK_PX): { h: number; spin: number } => {
+  const k = Math.max(0, Math.min(1, u));
+  return { h: 4 * peakPx * k * (1 - k), spin: sign * Math.PI * 2 * bellProgress(k) };
+};
+/**
+ * ステップ撃ちの出始めのスロー(社長が名指し・triggerTimeSlow に渡す: 倍率・実時間の長さ・保持)。
+ * 回り込みの前半(gameTime で stepMs/2)の間にスローが明けるように、保持(その3割)→等速へ戻る(easeOutCubic・平均0.75=7割)で割り付ける
+ * =着地の後にスローを残さない。
+ */
+export const stepShotSlow = (stepMs = WT_STEP_MS, scale = WT_STEP_SLOW_SCALE): { scale: number; durationMs: number; holdMs: number } => {
+  const half = stepMs / 2;
+  const holdMs = Math.round((half * 0.3) / scale);
+  const rampMs = Math.floor((half * 0.7) / (scale + (1 - scale) * 0.75));
+  return { scale, durationMs: holdMs + rampMs, holdMs };
 };
 
 /** STAY GOLD: 下がる向き(向いている方の逆)。 */

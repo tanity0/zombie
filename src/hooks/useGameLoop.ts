@@ -174,6 +174,7 @@ import { weakHit, withWeakKind, projectileWeakKind, gunWeakKindOfKey, isWeakness
 import { weaknessLabTick } from '../utils/weaknessLabTick'; // WEAKNESS_LAB
 import { battleCameraTick } from '../utils/battleCameraTick'; // 戦闘カメラの合図(漂い/見せ場/ピント送り・描画だけ)
 import { hitFeelTick } from '../utils/hitFeelTick'; // 手触りの本編採用分(全体停止・先行ダック)
+import { headshotImpactOnHit } from '../utils/headshotImpact'; // 武器の技「ヘッドショット」の命中の演出(寄り・全体停止・閃光)
 import { hitFeelPickupRate } from '../utils/hitFeelRuntime'; // 手触りの本編採用分(拾得SEの音程の梯子)
 import { lowHpHeartRate } from '../utils/hitFeel'; // 手触りの本編採用分(心音の速さ)
 import { shouldBeginFinaleReturnPhase } from '../utils/finaleReturnPhase';
@@ -17912,6 +17913,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
           // 社長指示2026-11-22「ホーミング弾は敵を浮かせるようにして」: 直撃した敵を一閃と同じ打ち上げで浮かせる
           // (ボス級・終端・倒した一撃は浮かせない=判定は store の liftEnemyByHoming / utils/homingVolley)。爆発に巻き込んだ敵は浮かせない。
           if (projectile?.weaponType === 'homing-missile' && !enemyKilled) useGameStore.getState().liftEnemyByHoming(enemyId);
+          // 武器の技「ヘッドショット」(社長指示2026-12-05): 当たった敵へ寄る・全体停止・閃光(段3は画面全体)。1発につき最初の1体だけ(utils/headshotImpact)。
+          if (projectile?.headshotStage && enemyForFx) headshotImpactOnHit(projectile, enemyForFx.x + enemyForFx.width / 2, enemyForFx.y + enemyForFx.height / 2);
           // UNIQUE_WEAPONS.md §16-2(バッチB・収束型SG): **命中した「射撃(トリガー)」ごとに**
           // 散り角を1段階狭める(focusSpread.ts)。★ペレットごとではない——1トリガー5ペレットなので
           // ペレット単位だと1トリガーで 1.30→0.40、2トリガー目で下限に達し「連続命中するほど収束」

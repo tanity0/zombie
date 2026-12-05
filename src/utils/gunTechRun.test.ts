@@ -5,8 +5,9 @@ import { createWeapon, isReloading } from './weaponUtils';
 import { buildPseudoPlayer, snapshotPlayerBuild } from './playerBuild';
 import {
   gunTechPressDown, gunTechReleaseUp, gunTechReleaseHandled, tickGunTech, isGunTechHoldingFire, resetGunTechRun,
-  gunTechChargeForTest, gunTechRoundsUsed, gunTechReleaseConsumed, gunTechScanBoost,
+  gunTechChargeForTest, gunTechRoundsUsed, gunTechReleaseConsumed, gunTechScanBoost, gunTechStepPose,
 } from './gunTechRun';
+import { computeTimeSlowScale } from './timeSlowCurve';
 import {
   WT_COOLDOWN_MS, WT_BURST_INTERVAL_MS, WT_LOB_FLIGHT_MS, WT_FROST_LIFE_MS, WT_METEOR_DROP_DELAY_MS, WT_METEOR_DROP_RADIUS_PX, WT_METEOR_FLIGHT_MS, WT_METEOR_COUNT,
   WT_STEP_MS, WT_STAY_GOLD_AIR_MS, WT_INCENDIARY_SPREAD_PX, WT_BLACK_HOLE_PULL_RADIUS_PX, WT_BLACK_HOLE_LIFE_MS, type WeaponTechniqueKey,
@@ -184,22 +185,26 @@ describe('技ごと', () => {
     expect(gun().magazine).toBe(m);
     expect(isReloading(useGameStore.getState().player, gun().id)).toBe(true);
   });
-  it('全弾発射: 残り全部を撃ち切る(20ms ごと=前の60msの3倍の早さ)・動いたら残りは撃たない', () => {
-    setup('rifle-t1', 'full-burst', 4);
+  it('全弾発射: 発動で弾倉を満たしてから撃ち切る(20ms ごと)・動いたら残りは撃たない', () => {
+    const p = setup('rifle-t1', 'full-burst', 4);
+    useGameStore.setState({ player: { ...p, ammoRifle: 50 } });
+    const mag = createWeapon('rifle-t1').magSize ?? 0;
     gunTechPressDown(null); now += 600; gunTechReleaseUp();
-    expect(gun().magazine).toBe(3); // 離した瞬間に1発目
+    expect(gun().magazine).toBe(mag - 1); // 満たして、離した瞬間に1発目
+    expect(useGameStore.getState().player.ammoRifle).toBe(50 - (mag - 4)); // 予備弾は通常のリロードと同じだけ減る
     const t0 = useGameStore.getState().gameTime;
     tickGunTech(t0 + 20, false);
     tickGunTech(t0 + 40, false);
-    expect(gun().magazine).toBe(1);
+    expect(gun().magazine).toBe(mag - 3);
     tickGunTech(t0 + 60, true); // 動いた
     tickGunTech(t0 + 80, false);
-    expect(gun().magazine).toBe(1);
+    expect(gun().magazine).toBe(mag - 3);
+    expect(isGunTechHoldingFire()).toBe(false);
   });
-  it('全弾発射の早さ3倍(社長指示2026-12-05): 間隔は前の1/3・撃ち切りの時間も1/3・弾数は不変・撃ち切ったらオート射撃が戻る', () => {
+  it('全弾発射の早さ(社長指示2026-12-05): 間隔は20ms・撃ち切り=(装填数-1)×20ms・弾数は装填数ぶん・撃ち切ったらオート射撃が戻る', () => {
     expect(WT_BURST_INTERVAL_MS * 3).toBe(60);
-    const n = 10;
-    setup('rifle-t1', 'full-burst', n);
+    const n = createWeapon('rifle-t1').magSize ?? 0;
+    setup('rifle-t1', 'full-burst', 1);
     gunTechPressDown(null); now += 600;
     const before = useGameStore.getState().projectiles.length;
     gunTechReleaseUp();
@@ -210,8 +215,8 @@ describe('技ごと', () => {
       if (doneAt < 0 && !isGunTechHoldingFire()) doneAt = t;
     }
     expect(gun().magazine).toBe(0);
-    expect(useGameStore.getState().projectiles.length - before).toBe(n * (createWeapon('rifle-t1').count ?? 1)); // 弾数は弾倉の分のまま
-    expect(doneAt).toBe((n - 1) * WT_BURST_INTERVAL_MS); // 撃ち切り=(n-1)×20ms(前は ×60ms=3倍)
+    expect(useGameStore.getState().projectiles.length - before).toBe(n * (createWeapon('rifle-t1').count ?? 1));
+    expect(doneAt).toBe((n - 1) * WT_BURST_INTERVAL_MS);
     expect(isGunTechHoldingFire()).toBe(false);
   });
   it('衝撃弾: 弾は撃ち出さず、見えている敵が居なければ前方へ放物線で投げる(焼夷弾と同じ規則)', () => {
@@ -528,8 +533,26 @@ describe('第2便(§2)', () => {
     expect(mv.kind === 'stay-gold' && mv.durMs).toBe(WT_STAY_GOLD_AIR_MS);
   });
 
-  it('スローは STAY GOLD 以外の第2便では出ない', async () => {
-    for (const [k, t, m] of [['shotgun-t3-flamer', 'incendiary', 3], ['handgun-t1', 'step-shot', 3], ['shotgun-t2-coil', 'meteor', 3]] as const) {
+  it('ステップ撃ち: 出始めだけスロー(0.35倍)→回り込みの前半で等速へ・着地の後に残らない', async () => {
+    const p = setup('handgun-t1', 'step-shot', 5);
+    const e = await mob('m6', p.x + 150, p.y);
+    useGameStore.setState({ enemies: [e], timeSlowUntil: 0 });
+    release();
+    const st = useGameStore.getState();
+    expect(st.timeSlowScale).toBeCloseTo(0.35);
+    expect(st.timeSlowUntil).toBeGreaterThan(now);
+    // スローの間に進む gameTime(実時間で積む)が回り込みの半分を超えない=着地の時にはもう等速。
+    let gtAcc = 0;
+    for (let t = st.timeSlowStart; t < st.timeSlowUntil; t += 1) gtAcc += computeTimeSlowScale(t, st.timeSlowStart, st.timeSlowUntil, st.timeSlowScale, st.timeSlowHoldMs);
+    expect(gtAcc).toBeLessThanOrEqual(WT_STEP_MS / 2 + 1);
+    expect(gtAcc).toBeGreaterThan(WT_STEP_MS / 2 - 10);
+    // 側転の姿は回り込みの間だけ(右へ回り込み始める=…道筋の横の進みの向きで回る)。
+    expect(gunTechStepPose(st.gameTime + WT_STEP_MS / 2)!.h).toBeGreaterThan(30);
+    expect(gunTechStepPose(st.gameTime + WT_STEP_MS + 1)).toBeNull();
+  });
+
+  it('スローは STAY GOLD・ステップ撃ち以外の第2便では出ない', async () => {
+    for (const [k, t, m] of [['shotgun-t3-flamer', 'incendiary', 3], ['shotgun-t2-coil', 'meteor', 3]] as const) {
       setup(k, t, m);
       useGameStore.setState({ timeSlowUntil: 0 });
       release();

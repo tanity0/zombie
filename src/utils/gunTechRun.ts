@@ -9,7 +9,7 @@ import { playSfx, playSfxLayers } from '../audio/audioManager';
 import { useGameStore, isBrawlerMode, isMeleeOnlyMode, skillOutgoingDamageMult, skillBloodAwakenDamageMult, abilityInvulnPatch, shieldPlayableCtx, MELEE_RADIUS, notifyTechProc } from '../store/gameStore';
 import type { Enemy, Player, Projectile, Weapon } from '../types/game';
 import {
-  WT_BURST_INTERVAL_MS, WT_BURST_SPEED_MULT, WT_FINISHING_MULT, WT_IMPACT_RADIUS_PX, WT_GROUND_RADIUS_PX, WT_GROUND_PUSH_MULT,
+  WT_BURST_INTERVAL_MS, WT_FINISHING_MULT, WT_IMPACT_RADIUS_PX, WT_GROUND_RADIUS_PX, WT_GROUND_PUSH_MULT,
   WT_QUICK_SWAP_RELOAD_MULT, WT_CURSE_RADIUS_PX, WT_CURSE_PUSH_MULT, WT_LOB_FLIGHT_MS, WT_INCENDIARY_SPREAD_PX,
   WT_FROST_RADIUS_PX, WT_FROST_LIFE_MS, WT_FROST_TICK_MS, WT_FROST_TICK_FRAC, WT_FROST_SLOW_PCT, WT_FROST_SLOW_MS,
   WT_METEOR_DROP_DELAY_MS, WT_METEOR_DROP_RADIUS_PX, WT_METEOR_DROP_DAMAGE_MULT, WT_BLACK_HOLE_FORWARD_PX, WT_BLACK_HOLE_TRAVEL_MS,
@@ -19,21 +19,24 @@ import {
 } from '../data/weaponTechniques';
 import {
   gunTechUsable, gunTechCdReady, gunTechNextReadyAt, gunTechNoCooldown, gunTechUsesAmmo, gunTechPress, gunTechTick, gunTechReleaseKind, gunTechReleaseBlocked,
-  gunTechHoldsFire, gunTechChargeExpired, gunTechAimMoved, gunTechStanceDepth, headshotStage, headshotMult, burstFanOffsets, rotateDir,
+  gunTechHoldsFire, gunTechChargeExpired, gunTechAimMoved, gunTechStanceDepth, headshotStage, headshotMult,
   fastScanCharging, scanBoostRetarget, SCAN_BOOST_IDLE, type ScanBoostClock,
-  lobTarget, meteorRingPoints, meteorRingRadius, meteorLandDelayMs, stepShotPlan, stepShotVelocity, stayGoldPlan, stayGoldVelocity, stayGoldPose, stayGoldShotTimes, gazeBeamParams,
+  lobTarget, meteorRingPoints, meteorRingRadius, meteorLandDelayMs, stepShotPlan, stepShotVelocity, stepShotPose, stepShotRollSign, stepShotSlow, stayGoldPlan, stayGoldVelocity, stayGoldPose, stayGoldShotTimes, gazeBeamParams,
   gunTechSlashStepPatch, gunTechSlashStepDist, gunTechSlashStepMs, gunTechSlashSeekPx,
   curseBloomFlowers, curseFlowerState, curseBloomDone, type CurseBloom, type CurseFlower,
   type GunTechCharge, type GunTechChargeCtx, type GunTechRelease, type StepShotPlan,
 } from './weaponTechniques';
 import { EYE_LASER_HALFWIDTH } from './eyeLaserGun';
 import { SCAN_BEAT_MS } from './scanSensor';
-import { BLOB_MUZZLE_PX } from './blobShot';
+import { BLOB_MUZZLE_PX, BLOB_WEAPON_KEY } from './blobShot';
+import { ROCKET_CHARGE_MS } from './rocketLauncher';
 import { clampRectToPlayableArea } from '../world/playableArea';
 import { wsBlastRadiusMult } from './weaponSkills';
 import {
   getActiveGun, isReloading, aimDirection, computeShotDirections, projectileFlightStats, gunShotBaseDamage, gunShotCritChance,
   weaponAfterGunShot, effectiveReloadMs, gunFireSfxKey, gunReloadSfxKey, EYE_LASER_WEAPON_KEY, gunEffectiveRangePx,
+  getGuns, isManualOnlyGunKey, refillWeaponMagazine, weaponReloadReserve, weaponAmmoTypeFor, AMMO_FIELD,
+  GLAUNCHER_ROLL_DETONATE_PX, ROCKET_WEAPON_KEY, ALCHEMY_WEAPON_KEY,
 } from './weaponUtils';
 import { gunMasteryKeyOfWeaponKey, type MasteryKey } from '../data/mastery';
 import { masteryMultOf } from './mastery';
@@ -60,8 +63,11 @@ const setCharge = (next: GunTechCharge | null): void => {
   }
   charge = next;
 };
-/** 全弾発射の撃ち出し待ち(gameTime)。 */
-interface BurstQueue { gunId: string; gunKey: string; dir: { x: number; y: number }; offsets: number[]; i: number; nextAt: number }
+/**
+ * 全弾発射の撃ち出し(gameTime)。order=撃つ銃の id の並び(発動した銃→持っている銃の並び)・idx=いま撃っている銃・
+ * homeId=発動した銃(撃ち終わり・中断で持ち戻す)・seq=何発目(弾の id を分ける)。
+ */
+interface BurstQueue { homeId: string; order: string[]; idx: number; nextAt: number; seq: number }
 let burst: BurstQueue | null = null;
 /** 高速スキャンの拍の時計(溜めている間だけ速い・tickGunTech が溜めの有無で切り替える)。 */
 let scanClock: ScanBoostClock = SCAN_BOOST_IDLE;
@@ -136,6 +142,10 @@ type BlackHoleFn = (gameTime: number, sx: number, sy: number, dirX: number, dirY
 let blackHoleFn: BlackHoleFn = () => false;
 /** newGunsTick が塊弾の置き口を差し込む。 */
 export const setGunTechBlackHoleFn = (fn: BlackHoleFn): void => { blackHoleFn = fn; };
+/** 全弾発射が塊弾(グラヴィティガン)を1発撃つ口(newGunsTick が差し込む・塊弾の通常の撃ち方で出す)。撃てたら true。弾倉は呼び手が使う。 */
+type BlobShotFn = (gameTime: number, dirX: number, dirY: number) => boolean;
+let blobShotFn: BlobShotFn = () => false;
+export const setGunTechBlobShotFn = (fn: BlobShotFn): void => { blobShotFn = fn; };
 const clearField = (): void => { lobs = []; frosts = []; stars = []; move = null; tracers = []; gazeStart = null; fxEvents = []; slashPending = null; };
 
 /** テスト・新しいランで片付ける。 */
@@ -155,6 +165,12 @@ export const gunTechStayGoldPose = (gameTime: number): { h: number; spin: number
   if (!move || move.kind !== 'stay-gold') return null;
   const u = (gameTime - move.at) / move.durMs;
   return u >= 0 && u <= 1 ? stayGoldPose(u) : null;
+};
+/** ステップ撃ちの側転の姿(絵だけ: 高さ px・体の回り rad=回る向きの符号込み・右へ進む=時計回り)。回り込んでいない時は null。 */
+export const gunTechStepPose = (gameTime: number): { h: number; spin: number } | null => {
+  if (!move || move.kind !== 'step') return null;
+  const u = (gameTime - move.at) / move.durMs;
+  return u >= 0 && u <= 1 ? stepShotPose(u, stepShotRollSign(move.plan)) : null;
 };
 /** 呪い殺すの溜めの花(描画が読む・絵だけ)。いま見えるべき花が無い時は null。 */
 export const getGunTechCurseBloom = (): { bloom: CurseBloom; flowers: readonly CurseFlower[] } | null => (curseBloom ? { bloom: curseBloom, flowers: curseFlowers } : null);
@@ -442,11 +458,11 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
     case 'headshot': {
       const stage = headshotStage(heldMs);
       const mult = headshotMult(stage);
-      const shots = buildTechShots(gun, p, dir, gt, { damageMult: mult, passthrough: true, tag: 'hs' });
+      // 段で発射の絵を変える(絵だけ): 輪の大きさ・画面の揺れ・3段目だけ大きな光。命中の演出(寄り・停止・閃光)も同じ段(utils/headshotImpact)。
+      const sv = Math.max(1, Math.min(3, stage)) as 1 | 2 | 3;
+      const shots = buildTechShots(gun, p, dir, gt, { damageMult: mult, passthrough: true, tag: 'hs', extra: { headshotStage: sv } });
       spendOneRound(gun.id);
       shots.forEach(s => useGameStore.getState().addProjectile(s));
-      // 段で発射の絵を変える(絵だけ): 輪の大きさ・画面の揺れ・3段目だけ大きな光。
-      const sv = Math.max(1, Math.min(3, stage));
       shotFx(gun, p, dir, true, sv >= 3 ? GLOW_R_S : 22);
       playSfx('headshot', 0.7);
       useGameStore.getState().spawnRing(p.x + p.width / 2 + dir.x * 20, p.y + p.height / 2 + dir.y * 20, 4, [34, 52, 76][sv - 1], 'rgba(120,190,255,0.9)', 2, 220, true);
@@ -454,8 +470,13 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
       return true;
     }
     case 'full-burst': {
-      const n = Math.max(0, gun.magazine ?? 0);
-      burst = { gunId: gun.id, gunKey: c.gunKey, dir, offsets: burstFanOffsets(n), i: 0, nextAt: gt };
+      // 発動の瞬間に、対象の銃(発動した銃→持っている銃の並び)をみな通常のリロードと同じ量だけ満たし(予備弾も同じ式で減る)、
+      // 弾倉に弾がある銃だけを順に撃ち尽くす(社長指示2026-12-05)。
+      const ids = [gun, ...getGuns(p).filter(w => w.id !== gun.id)].filter(fullBurstEligible).map(w => w.id);
+      useGameStore.setState(s => ({ player: fullBurstReloadAll(s.player, ids) }));
+      const filled = live();
+      const order = ids.filter(id => (filled.weapons.find(w => w.id === id)?.magazine ?? 0) > 0);
+      burst = { homeId: gun.id, order, idx: 0, nextAt: gt, seq: 0 };
       stepBurst(gt, false);
       return true;
     }
@@ -639,6 +660,8 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
         targetId: near?.id ?? null,
       };
       playSfx('katana-dash', 0.55, undefined, 1.25);
+      // 出始めスロー→加速(社長指示2026-12-05・名指し): 回り込みの前半で等速へ戻る(着地の後に残さない)。
+      { const sl = stepShotSlow(WT_STEP_MS); useGameStore.getState().triggerTimeSlow(sl.scale, sl.durationMs, sl.holdMs); }
       { const v0 = stepShotVelocity(move.plan, 0.25, WT_STEP_MS); const l0 = Math.hypot(v0.vx, v0.vy) || 1; pushFx('step-kick', pc.x, p.y + p.height, gt, { dx: v0.vx / l0, dy: v0.vy / l0 }); } // 踏み出しの砂埃(絵だけ)
       stepMove(gt);
       return true;
@@ -860,24 +883,107 @@ const stepMove = (gameTime: number): void => {
   writeTechLunge(v.vx, v.vy);
 };
 
-/** 全弾発射の1発ずつ(60ms ごと・gameTime)。動いたら残りは撃たない。弾倉が尽きたら終わる。 */
+/**
+ * 全弾発射の対象の銃: 弾倉と予備弾を持ち、弾を撃ち出す銃(呪銃・スキャンセンサー=弾倉なし/アイレーザー・火炎放射器=弾を出さない/
+ * PHILL・シグナルランチャー=自動で撃たない手動の銃 は飛ばす)。グラヴィティガン(塊弾)は対象(塊弾の撃ち方で出す)。
+ */
+export const fullBurstEligible = (w: Weapon): boolean =>
+  !w.isMelee && !!w.ammoType && !w.noAmmo && !isManualOnlyGunKey(w.key) && (!w.nonProjectile || w.key === BLOB_WEAPON_KEY);
+
+/**
+ * 全弾発射の「リロード済みとする」: ids の銃の弾倉を、通常のリロードと同じ式(refillWeaponMagazine・予備弾の減り方も同じ・
+ * 無限弾の銃は予備弾を書き戻さない)で満たした Player を返す。予備弾を同じ種類で分け合う銃は並びの順に取る。装填中だった銃は装填を終える。
+ */
+export const fullBurstReloadAll = (p: Player, ids: readonly string[]): Player => {
+  let q = p;
+  for (const id of ids) {
+    const w = q.weapons.find(x => x.id === id);
+    if (!w) continue;
+    const t = weaponAmmoTypeFor(w, q);
+    const field = t ? AMMO_FIELD[t] : undefined;
+    const filled = refillWeaponMagazine(w, q, weaponReloadReserve(w, q));
+    if (filled.moved <= 0) continue;
+    q = {
+      ...q,
+      weapons: q.weapons.map(x => (x.id === id ? filled.weapon : x)),
+      ...(w.infiniteAmmo || !field ? {} : { [field]: filled.reserve }),
+      ...(q.reloadingWeaponId === id ? { reloadingWeaponId: '', reloadEndsAt: 0 } : {}),
+    };
+  }
+  return q;
+};
+
+/** 構えている銃を持ち替える(HUD の武器アイコンも切り替わる)。錬金砲から離れたら育てた石を消す(弾切れの自動切替と同じ後始末)。 */
+const burstSwitchTo = (id: string): void => {
+  useGameStore.setState(s => {
+    if (s.player.activeWeaponId === id) return {};
+    const prev = s.player.weapons.find(w => w.id === s.player.activeWeaponId);
+    const next = s.player.weapons.find(w => w.id === id);
+    const leavingAlchemy = prev?.key === ALCHEMY_WEAPON_KEY && next?.key !== ALCHEMY_WEAPON_KEY;
+    return {
+      player: { ...s.player, activeWeaponId: id },
+      ...(leavingAlchemy ? { enemies: s.enemies.map(e => ((e.alchemyStoneStage ?? 0) > 0 ? { ...e, alchemyStoneStage: undefined } : e)) } : {}),
+    };
+  });
+};
+
+/** 撃ち終わり・中断: 発動した銃へ持ち戻す(撃ち尽くした銃は、構えた時に通常どおり装填に入る=autoSwitchIfDry / startReload)。 */
+const endBurst = (): void => {
+  const b = burst;
+  burst = null;
+  if (!b) return;
+  if (useGameStore.getState().player.weapons.some(w => w.id === b.homeId)) burstSwitchTo(b.homeId);
+};
+
+/** 並びの今の銃から、弾倉に弾が残っている銃まで進める(無ければ order の外=撃ち終わり)。 */
+const burstSkipEmpty = (b: BurstQueue): Weapon | undefined => {
+  const p = useGameStore.getState().player;
+  while (b.idx < b.order.length) {
+    const g = p.weapons.find(w => w.id === b.order[b.idx]);
+    if (g && (g.magazine ?? 0) > 0) return g;
+    b.idx++;
+  }
+  return undefined;
+};
+
+/** 全弾発射の1発(その銃の通常の1回の射撃: 散弾なら粒の全部・二丁なら2発・グレネードは転がり・ロケットは溜め・塊弾は塊)。撃てたら true。 */
+const fireBurstRound = (gun: Weapon, dir: { x: number; y: number }, gameTime: number, seq: number): boolean => {
+  const p = useGameStore.getState().player;
+  if (gun.key === BLOB_WEAPON_KEY) {
+    if (!blobShotFn(gameTime, dir.x, dir.y)) return false;
+    spendOneRound(gun.id);
+    return true;
+  }
+  const roll = GLAUNCHER_ROLL_DETONATE_PX[gun.key ?? ''];
+  let shots = buildTechShots(gun, p, dir, gameTime, { tag: `fb${seq}`, extra: roll !== undefined ? { rollDetonatePx: roll, traveledPx: 0 } : undefined });
+  if (gun.key === ROCKET_WEAPON_KEY) shots = shots.map(s => ({ ...s, rocketLaunchSpeed: s.speed, speed: 0, rocketChargeUntil: gameTime + ROCKET_CHARGE_MS }));
+  spendOneRound(gun.id);
+  shots.forEach(s => useGameStore.getState().addProjectile(s));
+  shotFx(gun, p, dir);
+  return true;
+};
+
+/**
+ * 全弾発射の撃ち出し(WT_BURST_INTERVAL_MS ごとに1発・gameTime)。銃を順に持ち替えながら弾倉が尽きるまで撃つ。
+ * 狙いは毎発、画面に見えている一番近い敵(居なければ向いている方)。動いたら中断。終わり・中断で発動した銃へ戻す。
+ */
 const stepBurst = (gameTime: number, moveInput: boolean): void => {
   const b = burst;
   if (!b) return;
-  if (moveInput) { burst = null; return; }
-  while (burst && gameTime >= b.nextAt && b.i < b.offsets.length) {
-    const p = useGameStore.getState().player;
-    const gun = p.weapons.find(w => w.id === b.gunId);
-    if (!gun || (gun.magazine ?? 0) <= 0 || p.activeWeaponId !== gun.id) { burst = null; return; }
-    const d = rotateDir(b.dir, b.offsets[b.i]);
-    const shots = buildTechShots(gun, p, d, gameTime, { speedMult: WT_BURST_SPEED_MULT, tag: `fb${b.i}` });
-    spendOneRound(gun.id);
-    shots.forEach(s => useGameStore.getState().addProjectile(s));
-    shotFx(gun, p, d);
-    b.i++;
+  if (moveInput || useGameStore.getState().player.health <= 0) { endBurst(); return; }
+  while (burst === b && gameTime >= b.nextAt) {
+    const gun = burstSkipEmpty(b);
+    if (!gun) { endBurst(); return; }
+    burstSwitchTo(gun.id);
+    const st = useGameStore.getState();
+    const dir = aimDirection(st.player, gunTechAimCandidates(st.enemies));
+    if (!fireBurstRound(gun, dir, gameTime, b.seq++)) { b.idx++; continue; } // 撃てない銃は飛ばす(間隔は使わない)
     b.nextAt += WT_BURST_INTERVAL_MS;
+    // 撃ち尽くしたら、その場で次の弾のある銃へ持ち替える(構えている銃が空のまま間が空かない)。無ければ撃ち終わり。
+    const next = burstSkipEmpty(b);
+    if (!next) { endBurst(); return; }
+    burstSwitchTo(next.id);
   }
-  if (burst && b.i >= b.offsets.length) burst = null;
 };
 
 /** 衝撃弾の範囲の当たり(半径・1体ごとの量・浮かせるか・熟練度のキー)。 */

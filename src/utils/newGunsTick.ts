@@ -25,7 +25,7 @@ import {
   sniperGunMult, skillComboMasterMult, bossCritStopPatch, takeAirNumberMult,
 } from '../store/gameStore';
 import { isPvpIncapacitated } from './pvpPosture';
-import { isGunTechHoldingFire, gunTechScanBoost, consumeGunTechCurse, gunTechReleaseConsumed, noteGunTechOrbitCount, setGunTechLockedFn, setGunTechBlackHoleFn, gunTechCurseBurstAt, gunTechCurseBurstSfx } from './gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
+import { isGunTechHoldingFire, gunTechScanBoost, consumeGunTechCurse, gunTechReleaseConsumed, noteGunTechOrbitCount, setGunTechLockedFn, setGunTechBlackHoleFn, setGunTechBlobShotFn, gunTechCurseBurstAt, gunTechCurseBurstSfx } from './gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
 import { scanBeatWithBoost, curseFlings, type CurseFling } from './weaponTechniques';
 import { playerAutoFireAllowed } from './autoFireToggle';
 import { isHurtGunLocked } from './playerHurt';
@@ -409,6 +409,31 @@ export const spawnGunTechBlackHole = (
 };
 
 setGunTechBlackHoleFn(spawnGunTechBlackHole); // 武器の技の「ブラックホール」の置き口(循環 import を作らない差し込み)
+
+/**
+ * ★武器の技「全弾発射」が塊弾を1発撃つ(塊弾の通常の撃ち方=tryFireBlob と同じ塊・同じ上限・同じ煙と音と反動。向きは技が決める)。
+ * 弾倉は呼び手(gunTechRun)が使う。撃てたら true。
+ */
+export const spawnGunTechBurstBlob = (gameTime: number, dirX: number, dirY: number): boolean => {
+  const st = useGameStore.getState();
+  const p = st.player;
+  const gun = p.weapons.find(w => w.key === BLOB_WEAPON_KEY);
+  if (!gun) return false;
+  const l = Math.hypot(dirX, dirY) || 1;
+  const dx = dirX / l, dy = dirY / l;
+  const pcx = p.x + p.width / 2, pcy = p.y + p.height / 2;
+  const tickDamage = gunShotBaseDamage({ damage: BLOB_TICK_DAMAGE, magazine: gun.magazine, key: gun.key }, p, gameTime);
+  if (blobs.filter(b => !b.hold).length >= BLOB_MAX_ALIVE) { const oldest = blobs.findIndex(b => !b.hold); blobs = blobs.filter((_, i) => i !== oldest); }
+  const sx = pcx + dx * BLOB_MUZZLE_PX, sy = pcy + dy * BLOB_MUZZLE_PX;
+  blobs = [...blobs, createBlobShot(`blob-${gameTime}-${blobSeq++}`, sx, sy, dx, dy, gameTime, tickDamage)];
+  playSfx(gunFireSfxKey(gun.category, gun.key));
+  const rs = recoilSpecForWeapon(gun);
+  st.triggerKick(rs.kickPx, rs.kickMs, -dx, -dy, rs.overshoot);
+  pushEvent({ kind: 'blob-fire', at: gameTime, x: sx, y: sy, dirX: dx, dirY: dy });
+  refreshView();
+  return true;
+};
+setGunTechBlobShotFn(spawnGunTechBurstBlob); // 全弾発射の塊弾の口(循環 import を作らない差し込み)
 
 // ─────────────────────────────────────────────────────────────────────────
 // 衛星弾

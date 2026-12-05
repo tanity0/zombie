@@ -3288,6 +3288,8 @@ export interface Projectile {
   knockbackMult?: number;
   /** ★武器の技(research/WEAPON_TECHNIQUES.md §2): この弾の体勢の削りの行(画竜点睛=15%)。命中側(useGameLoop)が銃の会心の行より先に読む。 */
   techPostureKey?: 'gun-tech-finishing';
+  /** ★武器の技「ヘッドショット」の弾の溜めの段(1〜3)。命中の瞬間に寄り・全体停止・閃光を1発につき1回(utils/headshotImpact)。 */
+  headshotStage?: 1 | 2 | 3;
   // explodeOnHit: 命中時に小爆発を起こす弾(ファイアシューター/ボムカウンター)。
   // explodeRadius/explodeDamageMult で爆発半径・周囲ダメージ倍率を指定。
   explodeOnHit?: boolean;

@@ -4,7 +4,7 @@
 import { useGameStore, ATTENTION_IN_MS, ATTENTION_HOLD_MS, PLAYER_INTRO_LAND_MS, isBrawlerMode } from '../store/gameStore';
 import { CAM_FX_MODE, CAM_FX_BASE_R, projCamOn } from './projFlag';
 import { projGameSceneFor } from './projGameView';
-import { getGunTechView, gunTechReleaseConsumed, gunTechStayGoldPose } from './gunTechRun';
+import { getGunTechView, gunTechReleaseConsumed, gunTechStayGoldPose, gunTechStepPose } from './gunTechRun';
 import { brawlerSelfAirborne, BRAWLER_AIR_EPS_PX } from './brawler';
 import { brawlerAirborne } from './brawlerCombo';
 import { playerLaunchHeightPx } from './playerAirFollow';
@@ -30,6 +30,7 @@ export const camLensBossOf = (e: Pick<Enemy, 'type' | 'reaperChaser'>): boolean 
  *   空中の1・2段/空中から出した地割り・土竜/待機の落下/姿勢の跳び(4段目の踏み潰し・抉り打ち・掴み=スープレックス・サマーソルト・秘奥義・カウンターで返された落下)。
  *   描画と同じく格闘の時(isBrawlerMode)で生きている間だけ。
  * - STAY GOLD の宙(gunTechStayGoldPose・gameTime)。
+ * - ステップ撃ちの側転の浮き(gunTechStepPose・gameTime・STAY GOLD と同じ扱い)。
  * - 幻影に打ち上げられた浮き(playerLaunchHeightPx・実時間)。
  * - 湖の主の突き上げ(p.lakeLaunch・lakeLaunchHeightPx・gameTime)。
  * - 浮かせる攻撃で浮いている間(p.brAir・brawlerAirborne・実時間)。
@@ -38,10 +39,11 @@ export const camLensBossOf = (e: Pick<Enemy, 'type' | 'reaperChaser'>): boolean 
  */
 export const camLensPlayerAirborne = (
   p: Pick<Player, 'health' | 'brawler' | 'brAir' | 'lakeLaunch'>, brawlerMode: boolean, gameTime: number, nowReal: number,
-  stayGoldH: number,
+  stayGoldH: number, stepH = 0,
 ): boolean => {
   if (brawlerMode && p.health > 0 && brawlerSelfAirborne(p.brawler, gameTime)) return true;
   if (stayGoldH > BRAWLER_AIR_EPS_PX) return true;
+  if (stepH > BRAWLER_AIR_EPS_PX) return true;
   if (playerLaunchHeightPx(nowReal, 1) > 0) return true;
   if (p.lakeLaunch && lakeLaunchHeightPx(gameTime - p.lakeLaunch.at) > BRAWLER_AIR_EPS_PX) return true;
   return !!p.brAir && brawlerAirborne(p.brAir, nowReal);
@@ -114,7 +116,7 @@ export const camLensTick = (nowReal: number): void => {
       attention: a ? { startReal: a.startReal, holdMs: a.holdMs ?? ATTENTION_HOLD_MS, cutinMs: a.cutinMs ?? 0 } : null,
       attentionInMs: ATTENTION_IN_MS,
       heliBeforeLanding: iu === -1 || (iu > 0 && nowReal < iu - PLAYER_INTRO_LAND_MS),
-      playerAir: camLensPlayerAirborne(s.player, isBrawlerMode(s.player), s.gameTime, nowReal, gunTechStayGoldPose(s.gameTime)?.h ?? 0),
+      playerAir: camLensPlayerAirborne(s.player, isBrawlerMode(s.player), s.gameTime, nowReal, gunTechStayGoldPose(s.gameTime)?.h ?? 0, gunTechStepPose(s.gameTime)?.h ?? 0),
     }, nowReal, CAM_FX_BASE_R);
     script = out.state; target = out.r; T = out.T; snap = out.snap; lastReason = out.reason;
   }

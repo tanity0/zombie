@@ -134,7 +134,7 @@ import { kenkiLevelLook } from '../utils/kenkiLevel'; // 孫悟空のレベル�
 import * as BRW from '../utils/brawler'; // 格闘の絵(状態から描くだけ・判定は持たない)
 import { brawlerShakeAmpMul } from '../utils/brawlerFinishStop'; // 格闘の決め技の震えの幅(research/HITSTOP.md §7)
 import * as WTU from '../utils/weaponTechniques'; // 武器の技の溜めの光・段階メーター(状態から描くだけ)
-import { getGunTechView, gunTechStanceSink, gunTechSwingVisPlayer, gunTechStayGoldPose, getGunTechCurseBloom } from '../utils/gunTechRun';
+import { getGunTechView, gunTechStanceSink, gunTechSwingVisPlayer, gunTechStayGoldPose, gunTechStepPose, getGunTechCurseBloom } from '../utils/gunTechRun';
 import { WT_GAZE_WIDTH_MULT } from '../data/weaponTechniques';
 import { WT_GLOW_DELAY_MS } from '../data/weaponTechniques';
 import * as BRGO from '../utils/brawlerGouge'; // 抉り打ちの溜めの光(状態から描くだけ・research/BRAWLER.md §37)
@@ -334,7 +334,7 @@ import { m0JumpTelegraphProgress, m0CsGregFallK, m0CsDuoX, M0_TERMINAL_X, M0_TER
 import { type GoldRing, goldRingCurrentPos } from '../utils/goldRing';
 import {
   beamTipLayout, beamTipCells, beamTipParticles, beamTipSeed, BEAM_TIP_PARTICLE_MAX, BEAM_TIP_HALO_CELL_MAX, BEAM_TIP_CORE_CELL_MAX,
-  BEAM_TIP_LIFE_MAX_MS, type BeamTipInput, type BeamTipLayout, type BeamTipOrigin,
+  BEAM_TIP_LIFE_MAX_MS, type BeamTipInput, type BeamTipLayout, type BeamTipOrigin, type BeamTipSeg,
 } from '../utils/beamTip'; // レーザーの先端(ドットの段+ちぎれた粒)
 /** レーザーの先端のプール(帯の段・芯の段・粒)と、粒が生まれた時の射線の姿の履歴。 */
 /** drawAngelDashLine の見せ方の追加(省略時=今の絵)。research/TELEGRAPH_FIXES.md 1-0 のクリエイティブ監査の是正。 */
@@ -360,6 +360,38 @@ interface DashRunMem {
   fx: number; fy: number; tx: number; ty: number; p: number; er: number; alpha: number; style?: TelegraphStyle;
   mark: boolean; ex?: DashLineEx; dash: boolean; until?: number;
 }
+
+/**
+ * 太い光線(アイレーザーの凝視)の先端の段を、太さに合わせた段数で引き直す(絵だけ)。
+ * 共通の段(幅 100→70→40%→1ドットの4段)は細い光線の寸法で作ってあり、太さ2倍だと1段が大きくなり過ぎて
+ * 「太い四角の塊+段差」に見える(社長「レーザーの先端が倍化すると四角くなっちゃう」)。
+ * ここでは同じ区間(s0→s1)を太さに比例した段数に割り、幅は丸く落ちてから細る形(楕円の鼻×ゆるい細り)で
+ * 1ドットまで落とす。濃さは段ごとに落ち、幅が本体の4割以下の段は点線(共通の段と同じ文法)。中心は段ごとに±1ドット揺らす。
+ */
+const roundBeamTipSegs = (
+  s0: number, s1: number, fullW: number, dot: number, alpha: number, alphaEnd: number, seed: number, salt: number,
+): BeamTipSeg[] => {
+  const out: BeamTipSeg[] = [];
+  const L = s1 - s0;
+  if (!(L > 0) || !(fullW > 0) || !(dot > 0) || alpha <= 0.001) return out;
+  const n = Math.max(1, Math.min(Math.round(fullW / dot), 14, Math.floor(L / dot)));
+  let prevB = s0;
+  let prevW = Infinity;
+  for (let j = 0; j < n; j++) {
+    const t = n > 1 ? j / (n - 1) : 1;
+    const b = j === n - 1 ? s1 : Math.max(prevB, Math.min(s1, s0 + Math.round((L * (j + 1)) / n / dot) * dot));
+    const prof = Math.sqrt(Math.max(0, 1 - t * t)) * (1 - 0.4 * t);
+    const q = j === n - 1 ? dot : Math.max(dot, Math.round((fullW * prof) / dot) * dot);
+    const w = Math.min(q, fullW, prevW);
+    prevW = w;
+    const room = Math.floor(Math.max(0, (fullW - w) / 2) / dot) * dot;
+    const want = j === 0 ? 0 : ((((j + 1) * 2654435761 + (seed + salt) * 40503) >>> 0) % 3 - 1) * dot;
+    const off = Math.max(-room, Math.min(room, want));
+    if (b - prevB > 1e-6) out.push({ s0: prevB, s1: b, w, off, alpha: alpha * (1 - (1 - alphaEnd) * Math.pow(t, 1.3)), dither: w <= fullW * 0.4 });
+    prevB = b;
+  }
+  return out;
+};
 
 interface BeamTipPool {
   halo: Sprite[]; core: Sprite[]; parts: Sprite[];
@@ -25603,6 +25635,10 @@ export class PixiScene {
   // ★検収監査A-5是正: 旧実装は`firing`が偽になった瞬間にvisible=falseで消えていた(瞬間消滅=
   // CLAUDE.md慣性MUST違反)。gun.eyeLaserEndedAt(照射終了時刻)を起点に、金環などと同じ統一型
   // フェード(weaponSpawnEase・180〜260msレンジ)で畳む。
+  // 凝視は太さ2倍(行き過ぎ込みで約2.1倍)+先端を太さに合わせた段数で引き直す(roundBeamTipSegs)=段の四角が通常の数倍に増える
+  // (実測: 縦寄りの射線で帯最大120・芯25)。
+  // 金環と同じ上限(帯48・芯32)のままだと途中で打ち切られ、細る段が欠けて先端が四角く切れる(社長「先端が倍化すると四角くなる」)。
+  private static readonly EYE_LASER_TIP_CELL_MUL = 3;
   private syncEyeLaser(player: Player, beam: { ax: number; ay: number; bx: number; by: number } | null, gameTime: number) {
     const gun = player.weapons.find(w => w.key === EYE_LASER_WEAPON_KEY);
     if (!gun || !beam) {
@@ -25651,6 +25687,19 @@ export class PixiScene {
       dot: PixiScene.BEAM_TIP_DOT_PX, time: gameTime, seed: 7, placement: 'inside',
     };
     const tip = beamTipLayout(tipIn);
+    if (gun.eyeLaserGaze && tip.halo.length > 0) {
+      // 凝視(太い光線)だけ、先端の段を太さに合わせて引き直す(通常の照射は共通の段のまま)。区間・濃さの起点・伸び縮みの1ドットは共通の段と同じ。
+      const hs = tip.halo;
+      tip.halo = roundBeamTipSegs(hs[0].s0, hs[hs.length - 1].s1, haloH, tipIn.dot, tipIn.haloAlpha, 0.3, tipIn.seed, 1);
+      const ext = tip.extended && tip.core.length > 0 ? tip.core[tip.core.length - 1] : undefined;
+      const cs = ext ? tip.core.slice(0, -1) : tip.core;
+      if (cs.length > 0) {
+        const rc = roundBeamTipSegs(cs[0].s0, cs[cs.length - 1].s1, coreH, tipIn.dot, tipIn.coreAlpha, 0.45, tipIn.seed, 2);
+        const last = rc[rc.length - 1];
+        if (ext && last) rc.push({ ...ext, off: last.off, alpha: last.alpha });
+        tip.core = rc;
+      }
+    }
     core.position.set(ax, ay); halo.position.set(ax, ay);
     core.rotation = ang; halo.rotation = ang;
     core.width = Math.max(0.5, tip.coreBodyLen); halo.width = Math.max(0.5, tip.haloBodyLen);
@@ -25666,7 +25715,7 @@ export class PixiScene {
     const visible = len > 0.5 && fadeMul > 0.001;
     core.visible = visible; halo.visible = visible;
     // 芯の色の粒は帯寄りの淡い橙(帯の外で白い紙片に見せない)。
-    this.drawBeamTip(this.eyeLaserTip, visible ? { input: tipIn, layout: tip } : null, ax, ay, ang, core, elHaloTint, elCoreTint, gz ? (swellTint < 1 ? lerpColor(0xffc49a, 0xbff2ff, swellTint) : 0xbff2ff) : 0xffc49a);
+    this.drawBeamTip(this.eyeLaserTip, visible ? { input: tipIn, layout: tip } : null, ax, ay, ang, core, elHaloTint, elCoreTint, gz ? (swellTint < 1 ? lerpColor(0xffc49a, 0xbff2ff, swellTint) : 0xbff2ff) : 0xffc49a, PixiScene.EYE_LASER_TIP_CELL_MUL);
     if (this.projFrame && visible) {
       // ?proj=1(段階3・B13): 主人公の光線=両(a→b の両端を投影・分類1=k=s・太さは k 倍)。先端の段と粒は1つずつ地面の点として投影
       const ca = Math.cos(ang), sa = Math.sin(ang);
@@ -25693,6 +25742,8 @@ export class PixiScene {
   private drawBeamTip(
     pool: BeamTipPool, tip: { input: BeamTipInput; layout: BeamTipLayout } | null, ax: number, ay: number, ang: number,
     coreBody: Sprite, haloTint: number, coreTint: number, partCoreTint: number,
+    /** 段の四角のプールの倍率(太い光線用)。プールは初回に作るので、同じプールには毎回同じ値を渡す。 */
+    cellMul = 1,
   ): void {
     if (!tip) { this.hideBeamTip(pool); return; }
     const parent = coreBody.parent;
@@ -25700,9 +25751,9 @@ export class PixiScene {
     if (pool.halo.length === 0) {
       const mk = (blend: 'add' | 'normal') => { const sp = new Sprite(Texture.WHITE); sp.anchor.set(0, 0); sp.blendMode = blend; sp.visible = false; return sp; };
       // 帯の段は本体の帯と芯の間へ、芯の段と粒は本体の芯の直上へ差し込む(作る時に1度だけ)。
-      for (let i = 0; i < BEAM_TIP_HALO_CELL_MAX; i++) { const sp = mk('add'); parent.addChildAt(sp, parent.getChildIndex(coreBody)); pool.halo.push(sp); }
+      for (let i = 0; i < BEAM_TIP_HALO_CELL_MAX * cellMul; i++) { const sp = mk('add'); parent.addChildAt(sp, parent.getChildIndex(coreBody)); pool.halo.push(sp); }
       let at = parent.getChildIndex(coreBody) + 1;
-      for (let i = 0; i < BEAM_TIP_CORE_CELL_MAX; i++) { const sp = mk('normal'); parent.addChildAt(sp, at++); pool.core.push(sp); }
+      for (let i = 0; i < BEAM_TIP_CORE_CELL_MAX * cellMul; i++) { const sp = mk('normal'); parent.addChildAt(sp, at++); pool.core.push(sp); }
       for (let i = 0; i < BEAM_TIP_PARTICLE_MAX; i++) { const sp = mk('normal'); parent.addChildAt(sp, at++); pool.parts.push(sp); }
     }
     const { input, layout } = tip;
@@ -25720,8 +25771,9 @@ export class PixiScene {
         sp.visible = c.alpha > 0.01;
       }
     };
-    place(pool.halo, beamTipCells(ax, ay, ux, uy, layout.halo, k, BEAM_TIP_HALO_CELL_MAX), haloTint);
-    place(pool.core, beamTipCells(ax, ay, ux, uy, layout.core, k, BEAM_TIP_CORE_CELL_MAX), coreTint);
+    // 上限はプールの枚数(=太い光線は多め)。上限で打ち切ると格子の x の小さい側から先に埋まり、細る段が途中で欠けて先端が四角く切れる。
+    place(pool.halo, beamTipCells(ax, ay, ux, uy, layout.halo, k, pool.halo.length), haloTint);
+    place(pool.core, beamTipCells(ax, ay, ux, uy, layout.core, k, pool.core.length), coreTint);
     // 粒: 生まれた時の姿を履歴から引く。
     const parts = beamTipParticlesWithHistory(pool.hist, input, ax, ay, ux, uy, BEAM_TIP_PARTICLE_MAX);
     for (let i = 0; i < pool.parts.length; i++) {
@@ -30062,6 +30114,17 @@ export class PixiScene {
         actOffX += -hh * Math.sin(th);
         actOffY += hh * (Math.cos(th) - 1);
         brawlerJumpPx += sgPose.h * SG_PEAK_SCALE * dsc; // ?sgpeak= の見た目の高さ(描画だけ)
+      }
+      // ★武器の技「ステップ撃ち」の側転(絵だけ・社長指示2026-12-05): 回り込みの間、体の中心で1回転しながら少し浮く(STAY GOLD と同じ補い方)。
+      // 回る向きは進む向き(右へ=時計回り)なので、向きで反転させない。足元・判定・移動・無敵は地面の座標のまま。
+      const stPose = gunTechStepPose(gameTime);
+      if (stPose) {
+        const th = stPose.spin;
+        const hh = Math.abs(view.sprite.height) * 0.5;
+        actLean += th;
+        actOffX += -hh * Math.sin(th);
+        actOffY += hh * (Math.cos(th) - 1);
+        brawlerJumpPx += stPose.h * dsc;
       }
     }
     // ★空中の敵を近接で殴った時、プレイヤーの絵も宙へ浮かせて敵の高さを追う(社長指示2026-11-10・research/BRAWLER.md §18・クリエイティブ監査反映)。

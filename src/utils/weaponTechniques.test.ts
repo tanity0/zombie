@@ -9,6 +9,9 @@ import {
 } from '../data/weaponTechniques';
 import { WEAPON_SKILL_TABLE } from '../data/weaponSkills';
 import { POSTURE_ATTACK_PCT, POSTURE_ATTACK_NO_CD } from './postureChip';
+import { stepShotPose, stepShotRollSign, stepShotSlow } from './weaponTechniques';
+import { computeTimeSlowScale } from './timeSlowCurve';
+import { WT_STEP_PEAK_PX, WT_STEP_SLOW_SCALE } from '../data/weaponTechniques';
 import {
   unlockedWeaponTechnique, weaponTechniquesForRun, weaponTechniquesAllUnlocked, weaponTechniqueOf, gunTechUsable,
   gunTechCdReady, gunTechNextReadyAt, gunTechCooldownMs, gunTechUsesAmmo, canChargeGunTech, gunTechPress, gunTechTick, gunTechReleaseKind,
@@ -84,13 +87,19 @@ describe('再使用(§1・受け入れ3)', () => {
     expect(gunTechCdReady(m, 'a', at)).toBe(true);
     expect(gunTechCdReady(m, 'b', 0)).toBe(true); // 別の銃は別
   });
-  it('技ごとの待ち: 溜め斬り・地面撃ちは1秒・他は10秒(社長指示2026-12-05)', () => {
+  it('技ごとの待ち: 溜め斬り・地面撃ちは1秒・衝撃弾・早替えは5秒・呪い殺すは3秒・他は10秒(社長指示2026-12-05)', () => {
     expect(gunTechCooldownMs('charge-slash')).toBe(1000);
     expect(gunTechNextReadyAt(5000, 'charge-slash')).toBe(6000);
     expect(gunTechCooldownMs('ground-shot')).toBe(1000);
     expect(gunTechNextReadyAt(5000, 'ground-shot')).toBe(6000);
+    expect(gunTechCooldownMs('impact-shot')).toBe(5000);
+    expect(gunTechNextReadyAt(5000, 'impact-shot')).toBe(10000);
+    expect(gunTechCooldownMs('quick-swap')).toBe(5000);
+    expect(gunTechNextReadyAt(5000, 'quick-swap')).toBe(10000);
+    expect(gunTechCooldownMs('curse-kill')).toBe(3000);
+    expect(gunTechNextReadyAt(5000, 'curse-kill')).toBe(8000);
     expect(WT_COOLDOWN_MS).toBe(10000);
-    for (const k of WEAPON_TECHNIQUE_KEYS) if (k !== 'charge-slash' && k !== 'ground-shot') expect(gunTechCooldownMs(k)).toBe(WT_COOLDOWN_MS);
+    for (const k of WEAPON_TECHNIQUE_KEYS) if (k !== 'charge-slash' && k !== 'ground-shot' && k !== 'impact-shot' && k !== 'quick-swap' && k !== 'curse-kill') expect(gunTechCooldownMs(k)).toBe(WT_COOLDOWN_MS);
     expect(gunTechCooldownMs(null)).toBe(WT_COOLDOWN_MS);
   });
   it('待ち中に押し続けても溜めに入らずオート射撃を止めない・溜めの光も出ない/待ち明けで押すと止まる(社長指示2026-12-05)', () => {
@@ -439,5 +448,37 @@ describe('流星の落ちる時刻の遅れ(meteorLandDelayMs)', () => {
         prev = d;
       }
     }
+  });
+});
+
+describe('ステップ撃ちの側転とスロー(絵とスローだけ)', () => {
+  it('側転の姿: 角度は 0→2π(加速→減速)・高さは 0→頂点→0・頂点は30〜45px', () => {
+    expect(stepShotPose(0).spin).toBe(0);
+    expect(stepShotPose(1).spin).toBeCloseTo(Math.PI * 2);
+    expect(stepShotPose(0.5).spin).toBeCloseTo(Math.PI);
+    expect(stepShotPose(0.1).spin).toBeLessThan(Math.PI * 2 * 0.1); // 出始めはゆっくり
+    expect(stepShotPose(0).h).toBe(0);
+    expect(stepShotPose(1).h).toBe(0);
+    expect(stepShotPose(0.5).h).toBeCloseTo(WT_STEP_PEAK_PX);
+    expect(WT_STEP_PEAK_PX).toBeGreaterThanOrEqual(30);
+    expect(WT_STEP_PEAK_PX).toBeLessThanOrEqual(45);
+    expect(stepShotPose(1, -1).spin).toBeCloseTo(-Math.PI * 2);
+  });
+  it('回る向き=横の進み(右へ=時計回り+1/左へ=-1)', () => {
+    // 敵の下に居る→時計回りに回り込む=左へ進む
+    expect(stepShotRollSign(stepShotPlan({ x: 0, y: 100 }, { x: 0, y: 0 }, null))).toBe(-1);
+    // 敵の上に居る→右へ進む
+    expect(stepShotRollSign(stepShotPlan({ x: 0, y: -100 }, { x: 0, y: 0 }, null))).toBe(1);
+    // 敵なし・上向き→右へまっすぐ
+    expect(stepShotRollSign(stepShotPlan({ x: 0, y: 0 }, null, { x: 0, y: -1 }))).toBe(1);
+  });
+  it('スロー: 0.35倍で始まり、回り込みの前半(gameTime)のうちに等速へ戻る', () => {
+    const sl = stepShotSlow();
+    expect(sl.scale).toBe(WT_STEP_SLOW_SCALE);
+    expect(sl.holdMs).toBeLessThan(sl.durationMs);
+    let gt = 0;
+    for (let t = 0; t < sl.durationMs; t += 0.25) gt += 0.25 * computeTimeSlowScale(t, 0, sl.durationMs, sl.scale, sl.holdMs);
+    expect(gt).toBeLessThanOrEqual(WT_STEP_MS / 2 + 1);
+    expect(gt).toBeGreaterThan(WT_STEP_MS / 2 - 8);
   });
 });
