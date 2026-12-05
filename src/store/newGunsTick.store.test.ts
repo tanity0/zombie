@@ -7,6 +7,7 @@ import { tickNewGuns, getNewGunsView, resetNewGunsTick } from '../utils/newGunsT
 import { BLOB_WEAPON_KEY, BLOB_TICK_MS, BLOB_LIFE_MS } from '../utils/blobShot';
 import { SATELLITE_WEAPON_KEY, SAT_ADD_MS, SAT_MAX } from '../utils/satelliteOrbit';
 import { SCAN_WEAPON_KEY, SCAN_BEAT_MS, SCAN_SWEEP_MS } from '../utils/scanSensor';
+import { WT_CURSE_FLING_PX, WT_CURSE_FLING_MS } from '../data/weaponTechniques';
 import type { Enemy } from '../types/game';
 
 // 音はヘッドレスで鳴らせない(window が無い)ので、倒した時の音だけ黙らせる。
@@ -296,7 +297,7 @@ describe('品質監査#4: 塊弾で倒した敵は、弾で倒した時と同じ
 });
 
 describe('武器の技(research/WEAPON_TECHNIQUES.md §2・§5 #6): 呪い殺す・高速スキャン', () => {
-  it('呪い殺す: 動かず0.5秒押して離す=回っている弾が全部その場で爆ぜる(放たない・近くの敵に当たる)', async () => {
+  it('呪い殺す: 動かず0.5秒押して離す=回っている弾が外向きへ弾き出され、止まった所で同時に爆ぜる(放たない・弾き出しの間は当たりなし)', async () => {
     const { gunTechPressDown, gunTechReleaseHandled, resetGunTechRun } = await import('../utils/gunTechRun');
     resetGunTechRun();
     setupWith(SATELLITE_WEAPON_KEY);
@@ -311,8 +312,7 @@ describe('武器の技(research/WEAPON_TECHNIQUES.md §2・§5 #6): 呪い殺す
     };
     step(SAT_ADD_MS * 3 + 20, true, true);
     expect(getNewGunsView().orbit?.slots.length).toBe(3);
-    useGameStore.setState({ enemies: [zombieAt(64, 0, 'near')], swipeDirection: null });
-    const hp0 = useGameStore.getState().enemies[0].health;
+    useGameStore.setState({ enemies: [], swipeDirection: null });
     const realNow = Date.now;
     let clock = realNow();
     Date.now = () => clock;
@@ -321,9 +321,37 @@ describe('武器の技(research/WEAPON_TECHNIQUES.md §2・§5 #6): 呪い殺す
       clock += 600;
       expect(gunTechReleaseHandled()).toBe(true);
     } finally { Date.now = realNow; }
-    step(32, false, false); // 指を離した step(放たずに爆ぜる)
+    // 爆ぜた所(store の範囲の当たり)を記録する。
+    const blasts: { x: number; y: number; at: number }[] = [];
+    const origBlast = useGameStore.getState().gunTechBlast;
+    useGameStore.setState({ gunTechBlast: ((x: number, y: number, ...rest: unknown[]) => { blasts.push({ x, y, at: useGameStore.getState().gameTime }); return (origBlast as (...a: unknown[]) => number)(x, y, ...rest); }) as typeof origBlast });
+    step(16, false, false); // 指を離した step(放たない・回っていた弾が外向きへ弾き出され始める)
     expect(useGameStore.getState().projectiles.filter(p => p.weaponKey === SATELLITE_WEAPON_KEY).length).toBe(0);
     expect(getNewGunsView().orbit?.slots.length ?? 0).toBe(0);
+    const flights = [...getNewGunsView().curseFlights];
+    expect(flights.length).toBe(3);
+    expect(blasts.length).toBe(0); // 弾き出しの間は当たりなし
+    // 回っていた所から、軌道の根元(足元)の外向きへ WT_CURSE_FLING_PX。
+    const p0 = useGameStore.getState().player;
+    const rootX = p0.x + p0.width / 2, rootY = p0.y + p0.height;
+    for (const f of flights) {
+      expect(Math.hypot(f.x1 - f.x0, f.y1 - f.y0)).toBeCloseTo(WT_CURSE_FLING_PX, 3);
+      const out0 = Math.hypot(f.x0 - rootX, f.y0 - rootY), out1 = Math.hypot(f.x1 - rootX, f.y1 - rootY);
+      expect(out1 - out0).toBeCloseTo(WT_CURSE_FLING_PX, 3); // 真っすぐ外向き
+    }
+    expect(new Set(flights.map(f => f.until)).size).toBe(1); // 全弾が同じ時刻に止まる
+    // 弾き出しの終わりの所に敵を置く(爆発で当たる)。
+    const z = zombieAt(0, 0, 'near');
+    z.x = flights[0].x1 - z.width / 2; z.y = flights[0].y1 - z.height / 2;
+    useGameStore.setState({ enemies: [z] });
+    const hp0 = z.health;
+    step(WT_CURSE_FLING_MS - 48, false, false);
+    expect(blasts.length).toBe(0);
+    step(64, false, false);
+    expect(blasts.length).toBe(3);
+    expect(new Set(blasts.map(b => b.at)).size).toBe(1); // 同じ時刻に一気に爆ぜる
+    for (const f of flights) expect(blasts.some(b => Math.abs(b.x - f.x1) < 1e-6 && Math.abs(b.y - f.y1) < 1e-6)).toBe(true);
     expect(useGameStore.getState().enemies.find(e => e.id === 'near')!.health).toBeLessThan(hp0);
+    expect(getNewGunsView().curseFlights.length).toBe(0);
   });
 });

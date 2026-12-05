@@ -6,7 +6,7 @@
 // 色: スキャン=彩度を落とした青白い燐光+白い芯 / 衛星弾=ランタンの炎の濁った琥珀 / 塊=紫の渦(支給の絵)と、周りの焦げ・火の粉・土埃も紫寄り
 // (絵の読み込み前の Graphics の塊だけは冷えかけの鉱滓の色のまま)。
 // 会心(#fbbf24)・レベルアップ(#fde68a)・弾薬回収(#67e8f9)・危険の赤/紫とは別の色にしてある。
-import { scanBeatPhaseWithBoost } from '../utils/weaponTechniques'; // ★高速スキャンの拍
+import { scanBeatPhaseWithBoost, curseFlingPos } from '../utils/weaponTechniques'; // ★高速スキャンの拍・呪い殺すの弾き出し
 import { gunTechScanBoost } from '../utils/gunTechRun';
 import { projectInto, makeProjPoint, type ProjFrame, type ProjPoint } from '../utils/perspectiveProjection'; // 投影の段階3(?proj=1 の時だけ)
 import { projFxScale, projBulletScale, projFlatInto, makeProjFlatOut } from '../utils/projFx';
@@ -182,6 +182,13 @@ export class NewGunsFx {
     if (v.orbitFade) {
       const t = (gameTime - v.orbitFade.at) / ORBIT_FADE_MS;
       if (t < 1) this.drawOrbit(f, g, v.orbitFade.orbit, pcx, pfy, gameTime, 1 - easeInQuad(t), gameTime - v.orbitFade.at);
+    }
+    // ★呪い殺す: 外へ弾き出される弾(回っていた時と同じ玉・来た道へ短い尾・止まる直前ほど明るく膨らむ)。爆ぜる絵は gunTechRun.gunTechCurseBurstAt。
+    for (const cf of v.curseFlights) {
+      const q = curseFlingPos(cf, gameTime);
+      const tail = [1, 2, 3, 4, 5, 6].map(k => curseFlingPos(cf, Math.max(cf.at, gameTime - k * 14)));
+      const u = clamp01((gameTime - cf.at) / Math.max(1, cf.until - cf.at));
+      this.drawOrb(f, q.x, q.y, tail, SAT_BULLET_RADIUS_PX * (1 + 0.35 * u * u), 1.1 + 0.5 * u, 1);
     }
     let shotN = 0;
     for (const p of projectiles) {

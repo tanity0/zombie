@@ -26,7 +26,7 @@ import {
 } from '../store/gameStore';
 import { isPvpIncapacitated } from './pvpPosture';
 import { isGunTechHoldingFire, gunTechScanBoost, consumeGunTechCurse, gunTechReleaseConsumed, noteGunTechOrbitCount, setGunTechLockedFn, setGunTechBlackHoleFn, gunTechCurseBurstAt, gunTechCurseBurstSfx } from './gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
-import { scanBeatWithBoost } from './weaponTechniques';
+import { scanBeatWithBoost, curseFlings, type CurseFling } from './weaponTechniques';
 import { playerAutoFireAllowed } from './autoFireToggle';
 import { isHurtGunLocked } from './playerHurt';
 import { isPlayerGrabbed } from './chaffMoves';
@@ -77,6 +77,8 @@ export interface NewGunsView {
   blobContacts: readonly { x: number; y: number }[];
   /** 塊に押された敵の足元と押された向き(このフレーム・上限つき)。引きずりの土埃。 */
   blobPushed: readonly { x: number; y: number; dx: number; dy: number }[];
+  /** ★武器の技「呪い殺す」: 外向きへ弾き出されている弾(当たりなし・止まった時刻に全弾が爆ぜる)。描画は位置を curseFlingPos で引く。 */
+  curseFlights: readonly CurseFling[];
 }
 
 /** 描画用の出来事。at=gameTime。dirs は衛星弾を放った時の各弾の位置と向き。 */
@@ -115,12 +117,13 @@ let scanSweptAt = -1e9;
 let events: NewGunsEvent[] = [];
 let blobContacts: { x: number; y: number }[] = [];
 let blobPushed: { x: number; y: number; dx: number; dy: number }[] = [];
+let curseFlights: CurseFling[] = [];
 
-const view: NewGunsView = { blobs, orbit, orbitFade, scanFan, scanMarkedAt, scanSweptIds, scanSweptAt, events, blobContacts, blobPushed };
+const view: NewGunsView = { blobs, orbit, orbitFade, scanFan, scanMarkedAt, scanSweptIds, scanSweptAt, events, blobContacts, blobPushed, curseFlights };
 const refreshView = (): void => {
   view.blobs = blobs; view.orbit = orbit; view.orbitFade = orbitFade; view.scanFan = scanFan;
   view.scanSweptIds = scanSweptIds; view.scanSweptAt = scanSweptAt; view.events = events;
-  view.blobContacts = blobContacts; view.blobPushed = blobPushed;
+  view.blobContacts = blobContacts; view.blobPushed = blobPushed; view.curseFlights = curseFlights;
 };
 const pushEvent = (ev: NewGunsEvent): void => {
   events = events.length >= EVENT_MAX ? [...events.slice(1), ev] : [...events, ev];
@@ -135,7 +138,7 @@ export const resetNewGunsTick = (): void => {
   blobs = []; blobSeq = 0; blobNumbers.clear();
   orbit = null; orbitFade = null; satNeedsMove = false; satPrevTouch = false; satPrevClick = false; satReleasePending = false; satContactAt.clear(); satShotSeq = 0;
   scanLastBeat = -1; scanFan = null; scanMarkedAt.clear();
-  scanSweptIds = new Set(); scanSweptAt = -1e9; events = []; blobContacts = []; blobPushed = [];
+  scanSweptIds = new Set(); scanSweptAt = -1e9; events = []; blobContacts = []; blobPushed = []; curseFlights = [];
   refreshView();
 };
 
@@ -245,7 +248,7 @@ export const tickNewGuns = (input: NewGunsTickInput): void => {
   const active = getActiveGun(p0);
   // 何も持たず、場にも何も残っていない=何もしない(store へ1度も書かない)。
   const owns = p0.weapons.some(w => w.key === BLOB_WEAPON_KEY || w.key === SATELLITE_WEAPON_KEY || w.key === SCAN_WEAPON_KEY);
-  if (!owns && blobs.length === 0 && orbit === null && orbitFade === null && scanFan === null) return;
+  if (!owns && blobs.length === 0 && orbit === null && orbitFade === null && scanFan === null && curseFlights.length === 0) return;
   // 銃の装備を外している間(装備中の銃の枠タップ・utils/autoFireToggle)は、刀・格闘と同じく撃てない扱い。
   const unequipped = !playerAutoFireAllowed(st0);
   const locked = unequipped || gunLocked(p0, gameTime, st0.gameWon);
@@ -253,6 +256,7 @@ export const tickNewGuns = (input: NewGunsTickInput): void => {
   tickBlob(gameTime, dtSec, active?.key === BLOB_WEAPON_KEY && !locked && !techHold);
   tickSatellite(gameTime, dtSec, active?.key === SATELLITE_WEAPON_KEY, locked, input.moveInput, input.touchHeld ?? input.moveInput, input.clickHeld ?? false);
   tickScan(gameTime, active?.key === SCAN_WEAPON_KEY, unequipped || gunLocked(p0, gameTime, st0.gameWon, true), techHold);
+  if (curseFlights.length > 0) stepCurseFlights(gameTime);
   refreshView();
 };
 
@@ -408,6 +412,17 @@ setGunTechBlackHoleFn(spawnGunTechBlackHole); // 武器の技の「ブラック�
 
 // ─────────────────────────────────────────────────────────────────────────
 // 衛星弾
+/** 呪い殺すの弾き出し: 止まる時刻(全弾同じ)に、止まった所で爆ぜる。死亡・決着では爆ぜずに消える。 */
+const stepCurseFlights = (gameTime: number): void => {
+  const st = useGameStore.getState();
+  if (st.player.health <= 0 || st.gameWon) { curseFlights = []; return; }
+  const due = curseFlights.filter(f => gameTime >= f.until);
+  if (due.length === 0) return;
+  curseFlights = curseFlights.filter(f => gameTime < f.until);
+  due.forEach(f => gunTechCurseBurstAt(f.x1, f.y1, f.dmg, SATELLITE_WEAPON_KEY, f.i));
+  gunTechCurseBurstSfx(due.length); // 音は2〜3発を同時に重ねる(一気に)
+};
+
 const tickSatellite = (
   gameTime: number, dtSec: number, holding: boolean, locked: boolean, moveInput: boolean, touchHeld: boolean, clickHeld: boolean,
 ): void => {
@@ -434,15 +449,15 @@ const tickSatellite = (
   }
   if (!holding && !orbit) { noteGunTechOrbitCount(0); consumeGunTechCurse(); return; }
   if (!orbit) orbit = emptySatelliteOrbit();
-  // ★武器の技「呪い殺す」: 回っている弾を全部その場で爆ぜさせる(1発ごとに範囲の当たり)。弾は無くなる。
+  // ★武器の技「呪い殺す」: 回っている弾を全部、主人公から外向きへ少し弾き出し(当たりなし・加減速)、止まった所で同時に爆ぜる
+  // (1発ごとに範囲の当たり・社長指示2026-12-05「少しプレイヤーから弾いてから爆発」)。弾は軌道から無くなる。
   if (consumeGunTechCurse() && orbit.slots.length > 0) {
     const cursePoses = satelliteBulletPoses(orbit, pcx, pcy, gameTime);
     const cdmg = Math.max(1, Math.round(gunShotBaseDamage({ damage: SAT_SHOT_DAMAGE, magazine: undefined, key: SATELLITE_WEAPON_KEY }, p, gameTime)
       * skillOutgoingDamageMult(p) * skillBloodAwakenDamageMult(p) * masteryMultOf(p, SATELLITE_WEAPON_KEY)));
     orbit = emptySatelliteOrbit();
     satReleasePending = false;
-    cursePoses.forEach((ps, i) => gunTechCurseBurstAt(ps.x, ps.y, cdmg, SATELLITE_WEAPON_KEY, i));
-    gunTechCurseBurstSfx(cursePoses.length); // 音は2〜3発を同時に重ねる(一気に)
+    curseFlights = [...curseFlights, ...curseFlings(cursePoses, pcx, pcy, gameTime, cdmg, `curse-${gameTime}-${satShotSeq++}`)];
   }
   noteGunTechOrbitCount(orbit.slots.length);
   // 持ち替えている間は増えない・放たない(指を離しても/クリックしても放たない)。持ち直すと動かなくても増え始め、

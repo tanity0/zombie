@@ -96,6 +96,12 @@ export const WT_NO_COOLDOWN_TECHNIQUES: readonly WeaponTechniqueKey[] = ['fast-s
 export const WT_CHARGE_MS = 500;
 /** 溜めの光と構えを出し始めるまで(ms・実時間・抉り打ちの BRAWLER_GOUGE_GLOW_DELAY_MS と同じ値)。この長さ未満の押下ではオート射撃も止めない。 */
 export const WT_GLOW_DELAY_MS = 150;
+/**
+ * 溜めがオート射撃を止めていてよい最長(ms・押してから・実時間)。安全弁(社長報告2026-12-05「オート射撃が戻らない銃が結構あるかも」)。
+ * 離しの知らせが届かない経路(操作層の入れ替え・取りこぼし)でも、ここを過ぎた溜めは消えてオート射撃が必ず戻る。
+ * ヘッドショットの最終段(1.8秒)より十分長い=普通の溜めの操作には触れない。
+ */
+export const WT_CHARGE_MAX_HOLD_MS = 6000;
 /** 再使用までの待ち(ms・gameTime・銃ごと)。技ごとの例外は WT_COOLDOWN_MS_BY_TECH(引くのは utils/weaponTechniques.gunTechCooldownMs)。 */
 export const WT_COOLDOWN_MS = 10000;
 /** 技ごとの待ちの例外(社長指示2026-12-05「ため切りはCD1秒」)。載っていない技は WT_COOLDOWN_MS。 */
@@ -118,7 +124,7 @@ export const WT_TECH_SEEK_MIN_PX = 320;
 export const WT_HEADSHOT_STAGE_MS: readonly number[] = [500, 1100, 1700];
 export const WT_HEADSHOT_STAGE_MULT: readonly number[] = [3, 5, 8];
 /** 全弾発射: 1発ごとの間隔(ms・gameTime)・扇の片側(度)・弾速の倍率。 */
-export const WT_BURST_INTERVAL_MS = 60;
+export const WT_BURST_INTERVAL_MS = 20; // 社長指示2026-12-05「全弾発射の早さを3倍に」(60→20・弾の数・威力・弾速はそのまま)
 export const WT_BURST_HALF_ANGLE_DEG = 25;
 export const WT_BURST_SPEED_MULT = 1.5;
 /** 画竜点睛: 威力の倍率・体勢値の削り(%)。 */
@@ -149,6 +155,9 @@ export const WT_QUICK_SWAP_RELOAD_MULT = 0.7;
 /** 呪い殺す: 1発ごとの爆発の半径(px)と押し返し(反射神経の押しの倍率)。 */
 export const WT_CURSE_RADIUS_PX = 60;
 export const WT_CURSE_PUSH_MULT = 1;
+/** 呪い殺す: 回っている弾を主人公から外向きへ弾き出す距離(px)と時間(ms・gameTime)。止まった所で全弾が同じ時刻に爆ぜる(社長指示2026-12-05)。 */
+export const WT_CURSE_FLING_PX = 70;
+export const WT_CURSE_FLING_MS = 180;
 /**
  * 高速スキャン: 溜めている間だけ拍の速さが1.5倍(社長指示2026-12-05「溜めている間は1.5倍」)。
  * 速さは急に変えず、この長さ(ms・gameTime)で加減速しながら寄せる(拍の位置は飛ばない)。

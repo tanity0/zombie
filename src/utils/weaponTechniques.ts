@@ -4,11 +4,11 @@
 // ★時計: 溜め(押してからの長さ)は実時間(Date.now・抉り打ちと同じ)。再使用の10秒・技の中の時間は gameTime。
 // ★入力(タッチ・PC・パッド)は同じ関数を通る=PC とタッチで同じ結果(テストで固定)。
 import {
-  WEAPON_TECHNIQUES, WEAPON_TECHNIQUE_TABLE, WEAPON_TECHNIQUE_UNLOCK_LEVEL, WT_CHARGE_MS, WT_GLOW_DELAY_MS, WT_COOLDOWN_MS, WT_COOLDOWN_MS_BY_TECH,
+  WEAPON_TECHNIQUES, WEAPON_TECHNIQUE_TABLE, WEAPON_TECHNIQUE_UNLOCK_LEVEL, WT_CHARGE_MS, WT_GLOW_DELAY_MS, WT_CHARGE_MAX_HOLD_MS, WT_COOLDOWN_MS, WT_COOLDOWN_MS_BY_TECH,
   WT_PC_AIM_MOVE_PX, WT_HEADSHOT_STAGE_MS, WT_HEADSHOT_STAGE_MULT, WT_BURST_HALF_ANGLE_DEG, WT_NO_AMMO_TECHNIQUES,
   WT_FAST_SCAN_RATE, WT_FAST_SCAN_EASE_MS, WT_NO_COOLDOWN_TECHNIQUES, WT_BLAST_POSTURE_PCT, WT_LOB_FORWARD_PX, WT_METEOR_COUNT, WT_METEOR_RING_PX, WT_STEP_ARC_PX,
   WT_STAY_GOLD_DIST_PX, WT_STAY_GOLD_AIR_MS, WT_STAY_GOLD_SHOT_MS, WT_STAY_GOLD_PEAK_PX, WT_GAZE_WIDTH_MULT, WT_GAZE_RANGE_MULT,
-  WT_GAZE_DAMAGE_MULT, type WeaponTechniqueKey,
+  WT_GAZE_DAMAGE_MULT, WT_CURSE_FLING_PX, WT_CURSE_FLING_MS, type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import type { Player } from '../types/game';
 import { BRAWLER_GOUGE_STANCE_EASE_MS, brawlerStepSpeed } from './brawler';
@@ -144,6 +144,9 @@ export interface GunTechTickCtx {
 export const gunTechTick = (c: GunTechCharge | null, now: number, t: GunTechTickCtx): { charge: GunTechCharge | null; ready: boolean } => {
   if (!c) return { charge: null, ready: false };
   if (t.moveInput || gunTechAimMoved(c.aim, t.aim)) return { charge: null, ready: false };
+  // 安全弁: 押してから WT_CHARGE_MAX_HOLD_MS を過ぎた溜めは消える(離しの知らせが届かなくてもオート射撃が必ず戻る)。
+  // 高速スキャンはオート射撃を止めない(押している間だけ速い)ので消さない。
+  if (gunTechChargeExpired(c, now)) return { charge: null, ready: false };
   if (c.dead) return { charge: c, ready: false };
   // 装填が始まっても溜めは消えない(社長指示2026-12-04: 装填中も溜められる・離した瞬間に撃てなければ出ないだけ)。
   if (t.activeGunId !== c.gunId || t.health < c.health || t.locked) return { charge: { ...c, dead: true }, ready: false };
@@ -178,7 +181,14 @@ export const gunTechReleaseBlocked = (c: Pick<GunTechChargeCtx, 'noAmmoGun' | 'r
  * 高速スキャンは溜めている間もスキャンを撃ち続ける(止めない・社長指示2026-12-05)。
  */
 export const gunTechHoldsFire = (c: GunTechCharge | null, now: number): boolean =>
-  !!c && !c.dead && c.tech !== 'fast-scan' && now - c.pressAt >= WT_GLOW_DELAY_MS;
+  !!c && !c.dead && c.tech !== 'fast-scan' && now - c.pressAt >= WT_GLOW_DELAY_MS && !gunTechChargeExpired(c, now);
+
+/**
+ * 溜めが安全弁の上限(WT_CHARGE_MAX_HOLD_MS)を過ぎたか。過ぎた溜めはオート射撃を止めない(毎フレームの gunTechTick が消す)。
+ * 高速スキャンは止めない技なので対象外。
+ */
+export const gunTechChargeExpired = (c: GunTechCharge | null, now: number): boolean =>
+  !!c && c.tech !== 'fast-scan' && now - c.pressAt >= WT_CHARGE_MAX_HOLD_MS;
 
 /** 高速スキャンを溜めている間か(光と構えが出ている間=0.15秒から・消えた溜めは入らない)。この間だけ拍が速い。 */
 export const fastScanCharging = (c: GunTechCharge | null, now: number): boolean =>
@@ -584,3 +594,119 @@ export const gazeBeamParams = (halfWidth: number, range: number, pulseDamage: nu
   range: range * WT_GAZE_RANGE_MULT,
   pulseDamage: Math.max(1, Math.round(pulseDamage * WT_GAZE_DAMAGE_MULT)),
 });
+
+// ── 呪い殺す: 弾き出してから爆ぜる(社長指示2026-12-05「少しプレイヤーから弾いてから爆発」) ─────────────
+
+/** 弾き出される1発(位置は gameTime の式だけで決まる=状態を積まない)。x0,y0=回っていた所 / x1,y1=止まって爆ぜる所。 */
+export interface CurseFling { id: string; x0: number; y0: number; x1: number; y1: number; at: number; until: number; dmg: number; i: number }
+
+/**
+ * 回っている弾を軌道の根元(主人公の足元)から外向きへ WT_CURSE_FLING_PX 弾き出す道筋。全弾が同じ時刻(at+WT_CURSE_FLING_MS)に止まる=同時に爆ぜる。
+ * 根元と重なっている弾(向きが無い)は輪の上の均等な向きへ。
+ */
+export const curseFlings = (
+  poses: readonly { x: number; y: number }[], rootX: number, rootY: number, at: number, dmg: number, idBase: string,
+): CurseFling[] => poses.map((q, i) => {
+  let dx = q.x - rootX, dy = q.y - rootY;
+  let l = Math.hypot(dx, dy);
+  if (l < 1e-3) { const a = (Math.PI * 2 * i) / Math.max(1, poses.length); dx = Math.cos(a); dy = Math.sin(a); l = 1; }
+  dx /= l; dy /= l;
+  return { id: `${idBase}-${i}`, x0: q.x, y0: q.y, x1: q.x + dx * WT_CURSE_FLING_PX, y1: q.y + dy * WT_CURSE_FLING_PX, at, until: at + WT_CURSE_FLING_MS, dmg, i };
+});
+
+/** 弾き出しの進み(0..1): 加速して減速しながら止まる(慣性・3次の出入り)。 */
+export const curseFlingEase = (u: number): number => {
+  const t = Math.max(0, Math.min(1, u));
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+};
+
+/** gameTime での位置(絵の尾もこの式で過去の点を取る)。 */
+export const curseFlingPos = (f: Pick<CurseFling, 'x0' | 'y0' | 'x1' | 'y1' | 'at' | 'until'>, gameTime: number): { x: number; y: number } => {
+  const k = curseFlingEase((gameTime - f.at) / Math.max(1, f.until - f.at));
+  return { x: f.x0 + (f.x1 - f.x0) * k, y: f.y0 + (f.y1 - f.y0) * k };
+};
+
+// ── 呪い殺す: 溜めの間に周りへ亡霊の花が咲く(社長指示2026-12-05・絵だけ・判定なし) ─────────────
+// 素材は亡霊の花そのもの(props/wraith-growths の 4〜7 コマ)。時計は溜めと同じ実時間(Date.now)。
+
+/** 咲いている花の輪(1回の溜めで1つ)。x,y=咲き始めた時の主人公の足元(花は地面に生える=主人公が動いても付いて来ない)。 */
+export interface CurseBloom { x: number; y: number; startAt: number; endAt: number | null; fired: boolean; seed: number }
+/** 1本の花の置き方(足元からのずれ・絵のコマ・大きさ・左右・咲き始めるまで)。 */
+export interface CurseFlower { dx: number; dy: number; variant: number; scale: number; flip: boolean; appearMs: number; phase: number }
+
+export const CURSE_FLOWER_MAX = 10;
+/** 溜まる(0.5秒)までに咲く本数。残りは溜まった後に間をあけて咲く。 */
+export const CURSE_FLOWER_EARLY = 6;
+const CURSE_FLOWER_EARLY_GAP_MS = 62;
+const CURSE_FLOWER_LATE_GAP_MS = 190;
+/** 1本が伸び切るまで(ms)。 */
+export const CURSE_FLOWER_GROW_MS = 380;
+/** 溜めが消えた時に萎んで消えるまで(ms)。 */
+export const CURSE_FLOWER_WILT_MS = 700;
+/** 放った時に散って消えるまで(ms)。 */
+export const CURSE_FLOWER_SCATTER_MS = 150;
+const CURSE_FLOWER_R_MIN = 40;
+const CURSE_FLOWER_R_MAX = 110;
+
+const bloomRand = (seed: number): (() => number) => {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+};
+
+/**
+ * 花の並び(seed で固定)。角度は輪を10に割って揺らす(偏らない・等間隔にもしない)。半径は 40〜110px・地面に倒した楕円(縦は 0.6 倍)。
+ * 咲く順は輪の上を飛び飛びに(隣が続けて咲かない)。
+ */
+export const curseBloomFlowers = (seed: number): CurseFlower[] => {
+  const r = bloomRand(seed);
+  const order = [0, 5, 2, 7, 4, 9, 1, 6, 3, 8];
+  const a0 = r() * Math.PI * 2;
+  return order.map((slot, k) => {
+    const a = a0 + (Math.PI * 2 * slot) / CURSE_FLOWER_MAX + (r() - 0.5) * 0.45;
+    const rad = CURSE_FLOWER_R_MIN + (CURSE_FLOWER_R_MAX - CURSE_FLOWER_R_MIN) * (0.15 + 0.85 * r());
+    const appearMs = k < CURSE_FLOWER_EARLY
+      ? k * CURSE_FLOWER_EARLY_GAP_MS + r() * 30
+      : (CURSE_FLOWER_EARLY - 1) * CURSE_FLOWER_EARLY_GAP_MS + (k - CURSE_FLOWER_EARLY + 1) * CURSE_FLOWER_LATE_GAP_MS + r() * 60;
+    return {
+      dx: Math.cos(a) * rad, dy: Math.sin(a) * rad * 0.6,
+      variant: 4 + Math.floor(r() * 4), scale: 0.55 + r() * 0.3, flip: r() < 0.5, appearMs, phase: r() * Math.PI * 2,
+    };
+  });
+};
+
+/**
+ * いまの1本の姿(null=見えない)。rise=伸び(0..1.08・伸び切る直前に少し行き過ぎて戻る)/ alpha / puff=散る時の膨らみ(1..)。
+ * 溜めが消えた(endAt・fired=false)=ゆっくり萎む。放った(fired)=一瞬で散る。endAt より後に咲く予定だった花は咲かない。
+ */
+export const curseFlowerState = (b: CurseBloom, f: CurseFlower, now: number): { rise: number; alpha: number; puff: number } | null => {
+  const bornAt = b.startAt + f.appearMs;
+  if (b.endAt !== null && bornAt >= b.endAt) return null;
+  const at = b.endAt !== null ? Math.min(now, b.endAt) : now;
+  const u = Math.max(0, Math.min(1, (at - bornAt) / CURSE_FLOWER_GROW_MS));
+  if (u <= 0) return null;
+  // 伸び: 加速して出て、伸び切る前に少し行き過ぎて戻る(back-out)。
+  const c1 = 1.4, c3 = c1 + 1;
+  let rise = 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+  let alpha = Math.min(1, u * 3);
+  let puff = 1;
+  if (b.endAt !== null && now > b.endAt) {
+    const e = now - b.endAt;
+    if (b.fired) {
+      const v = Math.min(1, e / CURSE_FLOWER_SCATTER_MS);
+      alpha *= 1 - v * v; // 加速しながら消える
+      puff = 1 + 0.25 * Math.sin(v * Math.PI * 0.5);
+      if (v >= 1) return null;
+    } else {
+      const v = Math.min(1, e / CURSE_FLOWER_WILT_MS);
+      const w = v * v * (3 - 2 * v);
+      rise *= 1 - 0.75 * w; // 萎んで沈む
+      alpha *= 1 - w;
+      if (v >= 1) return null;
+    }
+  }
+  return { rise: Math.max(0, rise), alpha, puff };
+};
+
+/** 輪が全部消え終わったか(片付けてよい)。 */
+export const curseBloomDone = (b: CurseBloom | null, now: number): boolean =>
+  !!b && b.endAt !== null && now - b.endAt > (b.fired ? CURSE_FLOWER_SCATTER_MS : CURSE_FLOWER_WILT_MS) + 50;

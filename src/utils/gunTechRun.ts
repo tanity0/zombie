@@ -14,15 +14,16 @@ import {
   WT_FROST_RADIUS_PX, WT_FROST_LIFE_MS, WT_FROST_TICK_MS, WT_FROST_TICK_FRAC, WT_FROST_SLOW_PCT, WT_FROST_SLOW_MS,
   WT_METEOR_DROP_DELAY_MS, WT_METEOR_DROP_RADIUS_PX, WT_METEOR_DROP_DAMAGE_MULT, WT_BLACK_HOLE_FORWARD_PX, WT_BLACK_HOLE_TRAVEL_MS,
   WT_BLACK_HOLE_LIFE_MS, WT_BLACK_HOLE_PULL_RADIUS_PX, WT_BLACK_HOLE_PULL_MULT, WT_METEOR_FLIGHT_MS, WT_METEOR_HIT_RADIUS_PX,
-  WT_METEOR_PUSH_MULT, WT_STEP_MS, WT_STAY_GOLD_HIT_RADIUS_PX, WT_STAY_GOLD_SLOW_SCALE, WT_SLASH_REACH_MULT, WT_TECH_SEEK_MIN_PX,
+  WT_METEOR_PUSH_MULT, WT_GLOW_DELAY_MS, WT_STEP_MS, WT_STAY_GOLD_HIT_RADIUS_PX, WT_STAY_GOLD_SLOW_SCALE, WT_SLASH_REACH_MULT, WT_TECH_SEEK_MIN_PX,
   type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import {
   gunTechUsable, gunTechCdReady, gunTechNextReadyAt, gunTechNoCooldown, gunTechUsesAmmo, gunTechPress, gunTechTick, gunTechReleaseKind, gunTechReleaseBlocked,
-  gunTechHoldsFire, gunTechAimMoved, gunTechStanceDepth, headshotStage, headshotMult, burstFanOffsets, rotateDir,
+  gunTechHoldsFire, gunTechChargeExpired, gunTechAimMoved, gunTechStanceDepth, headshotStage, headshotMult, burstFanOffsets, rotateDir,
   fastScanCharging, scanBoostRetarget, SCAN_BOOST_IDLE, type ScanBoostClock,
   lobTarget, meteorRingPoints, meteorRingRadius, meteorLandDelayMs, stepShotPlan, stepShotVelocity, stayGoldPlan, stayGoldVelocity, stayGoldPose, stayGoldShotTimes, gazeBeamParams,
   gunTechSlashStepPatch, gunTechSlashStepDist, gunTechSlashStepMs, gunTechSlashSeekPx,
+  curseBloomFlowers, curseFlowerState, curseBloomDone, type CurseBloom, type CurseFlower,
   type GunTechCharge, type GunTechChargeCtx, type GunTechRelease, type StepShotPlan,
 } from './weaponTechniques';
 import { EYE_LASER_HALFWIDTH } from './eyeLaserGun';
@@ -77,6 +78,9 @@ let lastGameTime = -1;
 let hsClick: { pressAt: number; stage: number } | null = null;
 /** 溜め斬りの体の振りの絵(実時間・描画だけ=store の振りの時刻は書かない=移動の硬直・向きの固定・スーパーアーマーは動かない)。 */
 let techSwingVisAt = 0;
+/** 呪い殺すの溜めの間に咲く亡霊の花(絵だけ・判定なし・実時間)。 */
+let curseBloom: CurseBloom | null = null;
+let curseFlowers: CurseFlower[] = [];
 
 // ── 第2便: 場に残る物・動き(ラン単位・時計はすべて gameTime) ──
 /** 焼夷弾・凍結弾の投げた弾(放物線で飛んでいる間)。 */
@@ -137,7 +141,7 @@ const clearField = (): void => { lobs = []; frosts = []; stars = []; move = null
 /** テスト・新しいランで片付ける。 */
 export const resetGunTechRun = (): void => {
   charge = null; stanceEnd = null; burst = null; scanClock = SCAN_BOOST_IDLE; scanNameShownPressAt = -Infinity; curseRequested = false; releaseConsumedAt = -Infinity; orbitCount = 0; lastGameTime = -1;
-  hsClick = null; techSwingVisAt = 0; clearField(); fieldSeq = 0;
+  hsClick = null; techSwingVisAt = 0; clearField(); fieldSeq = 0; curseBloom = null; curseFlowers = [];
 };
 
 // ── 読み口 ──
@@ -152,6 +156,8 @@ export const gunTechStayGoldPose = (gameTime: number): { h: number; spin: number
   const u = (gameTime - move.at) / move.durMs;
   return u >= 0 && u <= 1 ? stayGoldPose(u) : null;
 };
+/** 呪い殺すの溜めの花(描画が読む・絵だけ)。いま見えるべき花が無い時は null。 */
+export const getGunTechCurseBloom = (): { bloom: CurseBloom; flowers: readonly CurseFlower[] } | null => (curseBloom ? { bloom: curseBloom, flowers: curseFlowers } : null);
 /** 凝視の照射を始めた合図を受け取る(1回だけ)。 */
 export const consumeGunTechGazeStart = (): { angle: number; continued: boolean } | null => { const g = gazeStart; gazeStart = null; return g; };
 /** 溜めの構えの深さ(0..1・描画が体を沈める)。 */
@@ -235,9 +241,10 @@ export const gunTechClear = (): void => { setCharge(null); };
 export const gunTechReleaseUp = (): { kind: GunTechRelease; counter: boolean } => {
   const st = useGameStore.getState();
   // 毎フレームの判定より先に離した時も同じ結果: 動いている(移動の入力・PC のカーソル)離しは今まで通り。
-  const c = charge && !moveInputNow() && !gunTechAimMoved(charge.aim, st.mouseAim) ? charge : null;
-  setCharge(null);
   const now = Date.now();
+  // 安全弁の上限を過ぎた溜め(毎フレームの判定より先に離した時も同じ)は溜めていない扱い=今まで通りの離し。
+  const c = charge && !gunTechChargeExpired(charge, now) && !moveInputNow() && !gunTechAimMoved(charge.aim, st.mouseAim) ? charge : null;
+  setCharge(null);
   const kind = gunTechReleaseKind(c, now);
   if (kind === 'normal' || !c) return { kind: 'normal', counter: false };
   // 溜めは装填中・弾倉0でも入れる。離した瞬間に撃てない(装填中・弾倉0)なら技は出さない=普通の離し(待ちも弾も使わない・社長指示2026-12-04)。
@@ -272,7 +279,7 @@ const counterWindowOpenNow = (): boolean => {
 // ── 毎フレーム ──
 /** useGameLoop が毎フレーム呼ぶ。溜めの時計・溜まった合図・全弾発射の撃ち出し。 */
 export const tickGunTech = (gameTime: number, moveInput: boolean): void => {
-  if (gameTime < lastGameTime) { burst = null; scanClock = SCAN_BOOST_IDLE; clearField(); } // 新しいラン
+  if (gameTime < lastGameTime) { setCharge(null); curseBloom = null; curseFlowers = []; burst = null; scanClock = SCAN_BOOST_IDLE; clearField(); } // 新しいラン(前のランの溜め・動き・撃ち出しを持ち越さない=オート射撃を止めたまま始めない)
   lastGameTime = gameTime;
   if (charge) {
     const st = useGameStore.getState();
@@ -298,12 +305,13 @@ export const tickGunTech = (gameTime: number, moveInput: boolean): void => {
   scanClock = scanBoostRetarget(scanClock, gameTime, SCAN_BEAT_MS, scanning);
   // 高速スキャンは離しで何も出さない技なので、溜めが始まった瞬間(光が出る時)に技名を1回出す(溜め直すたびに出る)。
   if (scanning && charge && charge.pressAt !== scanNameShownPressAt) { scanNameShownPressAt = charge.pressAt; showGunTechName('fast-scan'); }
+  stepCurseBloom();
   if (burst) stepBurst(gameTime, moveInput);
   if (lobs.length > 0) stepLobs(gameTime);
   if (frosts.length > 0) stepFrosts(gameTime);
   if (stars.length > 0) stepStars(gameTime);
   if (move) stepMove(gameTime);
-  if (slashPending && gameTime >= slashPending.at) fireSlashHit();
+  if (slashPending && !(gameTime < slashPending.at)) fireSlashHit(); // 着く時刻が数でない(NaN)時も斬って終える=オート射撃を止めたまま残らない
   if (tracers.length > 0 && gameTime - tracers[0].at > 400) tracers = tracers.filter(t => gameTime - t.at <= 400);
 };
 
@@ -524,7 +532,8 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
       return true;
     }
     case 'curse-kill': {
-      curseRequested = true; // 衛星弾の進行(newGunsTick)が、次の step で回っている弾を全部その場で爆ぜさせる
+      curseRequested = true; // 衛星弾の進行(newGunsTick)が、次の step で回っている弾を外向きへ弾き出してから爆ぜさせる
+      scatterCurseBloom(); // 溜めの間に咲いた花が一瞬で散る(絵だけ)
       return true;
     }
     case 'incendiary':
@@ -663,6 +672,42 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
   }
 };
 
+/**
+ * 呪い殺すの花(絵だけ): 溜めの光が出た瞬間(0.15秒)から、そのときの足元の周りに咲き始める。
+ * 溜めが消えた(動いた・被弾・技を出さずに離した)=ゆっくり萎む。技が出た=scatterCurseBloom が一瞬で散らす。
+ */
+const stepCurseBloom = (): void => {
+  const now = Date.now();
+  const c = charge;
+  const live = !!c && !c.dead && c.tech === 'curse-kill' && now - c.pressAt >= WT_GLOW_DELAY_MS && !gunTechChargeExpired(c, now);
+  const startAt = c ? c.pressAt + WT_GLOW_DELAY_MS : 0;
+  if (live && (!curseBloom || curseBloom.startAt !== startAt)) {
+    const p = useGameStore.getState().player;
+    const seed = Math.floor(startAt) ^ 0x2c1b3c6d;
+    curseBloom = { x: p.x + p.width / 2, y: p.y + p.height, startAt, endAt: null, fired: false, seed };
+    curseFlowers = curseBloomFlowers(seed);
+    return;
+  }
+  if (curseBloom && curseBloom.endAt === null && !(live && curseBloom.startAt === startAt)) curseBloom = { ...curseBloom, endAt: now };
+  if (curseBloomDone(curseBloom, now)) { curseBloom = null; curseFlowers = []; }
+};
+
+/** 呪い殺すが出た瞬間: 咲いていた花が一瞬で散る(花びらの粒が外へ・花は約0.15秒で消える)。絵だけ。 */
+const scatterCurseBloom = (): void => {
+  const b = curseBloom;
+  if (!b || b.endAt !== null) return;
+  const now = Date.now();
+  const g = useGameStore.getState();
+  for (const f of curseFlowers) {
+    const st = curseFlowerState(b, f, now);
+    if (!st || st.alpha < 0.05) continue;
+    // 花の頭(絵の高さ66px×大きさ×伸び の上の方)から、足元から外へ向かう粒。
+    const hx = b.x + f.dx, hy = b.y + f.dy - 66 * f.scale * Math.min(1, st.rise) * 0.7;
+    g.spawnBurst(hx, hy, f.variant % 2 === 0 ? '#c9a3d6' : '#e6d8b8', 7);
+  }
+  curseBloom = { ...b, endAt: now, fired: true };
+};
+
 /** 溜め斬りの踏み込みが着いた: 今の位置で斬る(絵の振り・音・当たりは store の gunTechChargeSlash)。 */
 const fireSlashHit = (): void => {
   const sp = slashPending;
@@ -769,7 +814,8 @@ const stepMove = (gameTime: number): void => {
   const st = useGameStore.getState();
   const p = st.player;
   if (p.health <= 0) { move = null; stopTechLunge(); return; }
-  const u = (gameTime - m.at) / m.durMs;
+  // 安全弁: 長さが数でない・0以下の動きは今すぐ終える(u が NaN のままだと終わらず、オート射撃を止めたまま残る)。
+  const u = Number.isFinite(m.durMs) && m.durMs > 0 ? (gameTime - m.at) / m.durMs : 1;
   if (m.kind === 'stay-gold') {
     // 連射: 宙に上がってからの時刻ごとに、真下の地面へ1発(着弾で小範囲)。
     const times = stayGoldShotTimes(m.durMs);
@@ -786,7 +832,7 @@ const stepMove = (gameTime: number): void => {
       m.shot++;
     }
   }
-  if (u >= 1) {
+  if (!(u < 1)) {
     move = null;
     stopTechLunge();
     if (m.kind === 'step') {

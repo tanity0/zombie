@@ -396,6 +396,8 @@ const VirtualJoystick: React.FC = () => {
   useEffect(() => {
     return () => {
       disarmSkater();
+      // ★武器の技: 押したまま操作層が外れた(タッチ⇔マウスの切り替え等)=離しは届かない → 溜めを消す(オート射撃を止めたまま残さない)。
+      if (pointerIdRef.current !== null) gunTechClear();
       setTouchActive(false);
       setSwipeDirection(null);
     };

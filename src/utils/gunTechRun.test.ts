@@ -8,7 +8,7 @@ import {
   gunTechChargeForTest, gunTechRoundsUsed, gunTechReleaseConsumed, gunTechScanBoost,
 } from './gunTechRun';
 import {
-  WT_COOLDOWN_MS, WT_LOB_FLIGHT_MS, WT_FROST_LIFE_MS, WT_METEOR_DROP_DELAY_MS, WT_METEOR_DROP_RADIUS_PX, WT_METEOR_FLIGHT_MS, WT_METEOR_COUNT,
+  WT_COOLDOWN_MS, WT_BURST_INTERVAL_MS, WT_LOB_FLIGHT_MS, WT_FROST_LIFE_MS, WT_METEOR_DROP_DELAY_MS, WT_METEOR_DROP_RADIUS_PX, WT_METEOR_FLIGHT_MS, WT_METEOR_COUNT,
   WT_STEP_MS, WT_STAY_GOLD_AIR_MS, WT_INCENDIARY_SPREAD_PX, WT_BLACK_HOLE_PULL_RADIUS_PX, WT_BLACK_HOLE_LIFE_MS, type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import { getGunTechView, consumeGunTechGazeStart, isGunTechHoldingFire as holdingFire } from './gunTechRun';
@@ -184,17 +184,35 @@ describe('技ごと', () => {
     expect(gun().magazine).toBe(m);
     expect(isReloading(useGameStore.getState().player, gun().id)).toBe(true);
   });
-  it('全弾発射: 残り全部を撃ち切る(60ms ごと)・動いたら残りは撃たない', () => {
+  it('全弾発射: 残り全部を撃ち切る(20ms ごと=前の60msの3倍の早さ)・動いたら残りは撃たない', () => {
     setup('rifle-t1', 'full-burst', 4);
     gunTechPressDown(null); now += 600; gunTechReleaseUp();
     expect(gun().magazine).toBe(3); // 離した瞬間に1発目
     const t0 = useGameStore.getState().gameTime;
-    tickGunTech(t0 + 60, false);
-    tickGunTech(t0 + 120, false);
+    tickGunTech(t0 + 20, false);
+    tickGunTech(t0 + 40, false);
     expect(gun().magazine).toBe(1);
-    tickGunTech(t0 + 180, true); // 動いた
-    tickGunTech(t0 + 240, false);
+    tickGunTech(t0 + 60, true); // 動いた
+    tickGunTech(t0 + 80, false);
     expect(gun().magazine).toBe(1);
+  });
+  it('全弾発射の早さ3倍(社長指示2026-12-05): 間隔は前の1/3・撃ち切りの時間も1/3・弾数は不変・撃ち切ったらオート射撃が戻る', () => {
+    expect(WT_BURST_INTERVAL_MS * 3).toBe(60);
+    const n = 10;
+    setup('rifle-t1', 'full-burst', n);
+    gunTechPressDown(null); now += 600;
+    const before = useGameStore.getState().projectiles.length;
+    gunTechReleaseUp();
+    const t0 = useGameStore.getState().gameTime;
+    let doneAt = -1;
+    for (let t = 1; t <= 60 * n; t++) {
+      tickGunTech(t0 + t, false);
+      if (doneAt < 0 && !isGunTechHoldingFire()) doneAt = t;
+    }
+    expect(gun().magazine).toBe(0);
+    expect(useGameStore.getState().projectiles.length - before).toBe(n * (createWeapon('rifle-t1').count ?? 1)); // 弾数は弾倉の分のまま
+    expect(doneAt).toBe((n - 1) * WT_BURST_INTERVAL_MS); // 撃ち切り=(n-1)×20ms(前は ×60ms=3倍)
+    expect(isGunTechHoldingFire()).toBe(false);
   });
   it('衝撃弾: 着弾で範囲の当たりを持つ弾', () => {
     setup('handgun-t3', 'impact-shot', 5);

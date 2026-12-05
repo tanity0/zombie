@@ -134,7 +134,7 @@ import { kenkiLevelLook } from '../utils/kenkiLevel'; // 孫悟空のレベル�
 import * as BRW from '../utils/brawler'; // 格闘の絵(状態から描くだけ・判定は持たない)
 import { brawlerShakeAmpMul } from '../utils/brawlerFinishStop'; // 格闘の決め技の震えの幅(research/HITSTOP.md §7)
 import * as WTU from '../utils/weaponTechniques'; // 武器の技の溜めの光・段階メーター(状態から描くだけ)
-import { getGunTechView, gunTechStanceSink, gunTechSwingVisPlayer, gunTechStayGoldPose } from '../utils/gunTechRun';
+import { getGunTechView, gunTechStanceSink, gunTechSwingVisPlayer, gunTechStayGoldPose, getGunTechCurseBloom } from '../utils/gunTechRun';
 import { WT_GAZE_WIDTH_MULT } from '../data/weaponTechniques';
 import { WT_GLOW_DELAY_MS } from '../data/weaponTechniques';
 import * as BRGO from '../utils/brawlerGouge'; // 抉り打ちの溜めの光(状態から描くだけ・research/BRAWLER.md §37)
@@ -15179,6 +15179,7 @@ export class PixiScene {
     this.syncForestFlowers(); // ステージ1(森)の装飾花(その他ステージでは no-op)
     this.syncStageFrames(); // 横長画面の左右の枠(横長かつ登録のあるステージだけ・画面座標)
     this.syncWraithGrowths(); // research/WRAITH_MUTANT.md §9: 亡霊の近くに生えた墓石と花(立ち物・足元のYで並べる)
+    this.syncCurseBloom(); // 武器の技「呪い殺す」の溜めの間に咲く亡霊の花(絵だけ・亡霊の花と同じ描き方)
     this.syncCorridorBackdrop(now); // ステージ6(洋館・corridorMode)の疑似3D通路背景(その他ステージでは no-op)
     // 最前面の天井帯: チュートリアル(洞窟)=鍾乳石帯(上寄せループ)。lab(研究所屋外)のケーブル帯は
     // 支給遠景1枚だけを表示する方針のため非表示化(社長指示v0.25.2181)。後日改めて設置予定。
@@ -18623,6 +18624,62 @@ export class PixiScene {
     }
     for (const [id, sp] of this.wraithGrowthObjs) {
       if (!seen.has(id)) { sp.destroy(); this.wraithGrowthObjs.delete(id); }
+    }
+  }
+
+  /**
+   * 武器の技「呪い殺す」の溜めの間に、主人公の周りへ咲く亡霊の花(社長指示2026-12-05・絵だけ・判定なし)。
+   * 素材・描き方は亡霊の花(syncWraithGrowths)と同じ: 立ち物(足元のYで並べる)・下から伸びる(絵の上側から見せる)・地平線と手前の薄れ・環境の色・風でしなる。
+   * 時計は溜めと同じ実時間。散る時の花びらの粒は gunTechRun(store の粒)。
+   */
+  private curseBloomObjs = new Map<number, Sprite>();
+  private syncCurseBloom(): void {
+    const s = rsGet();
+    if (s.player.weaponTechniques?.[SATELLITE_WEAPON_KEY] === 'curse-kill') getTexture('props/wraith-growths'); // 呪銃に呪い殺すがある間は花の絵を先に取りに行く(最初の溜めで欠けない)
+    const cb = getGunTechCurseBloom();
+    if (!cb && this.curseBloomObjs.size === 0) return;
+    const frames = cb ? this.sheetSlices('props/wraith-growths', WRAITH_GROWTH_FRAMES) : null;
+    const now = Date.now();
+    const tint = this.envTintNow();
+    const seen = new Set<number>();
+    if (cb && frames) {
+      cb.flowers.forEach((f, i) => {
+        const full = frames[f.variant];
+        const st = full ? WTU.curseFlowerState(cb.bloom, f, now) : null;
+        if (!full || !st || st.alpha <= 0.01) return;
+        const r = st.rise;
+        const keep = Math.max(0.05, Math.min(1, Math.round(Math.min(1, r) * 20) / 20));
+        const key = `${f.variant}:${keep.toFixed(2)}`;
+        let tex = this.wraithGrowthCut.get(key); // 亡霊の花と同じ切り出しの置き場(同じ素材・同じ鍵)
+        if (!tex) {
+          tex = keep >= 1 ? full : new Texture({ source: full.source, frame: new Rectangle(full.frame.x, full.frame.y, full.frame.width, Math.max(1, Math.round(full.frame.height * keep))) });
+          this.wraithGrowthCut.set(key, tex);
+        }
+        seen.add(i);
+        let sp = this.curseBloomObjs.get(i);
+        if (!sp) {
+          sp = new Sprite(tex);
+          sp.anchor.set(0.5, 1);
+          this.L.actorLayer.addChild(sp);
+          this.curseBloomObjs.set(i, sp);
+        }
+        sp.texture = tex;
+        sp.visible = true;
+        const gx = cb.bloom.x + f.dx, gy = cb.bloom.y + f.dy;
+        const gp = this.projFrame ? this.projPlace(gx, gy, sp) : null;
+        sp.position.set(gp ? gp.x : gx, gp ? gp.y : gy);
+        sp.zIndex = gy; // 立ち物=足元Yでアクターと並べる(奥の花は主人公の後ろ・手前の花は前)
+        const ds = gp ? gp.s : this.depthScale(gy);
+        const over = r > 1 ? r : 1;
+        sp.scale.set(f.scale * ds * st.puff * (f.flip ? -1 : 1), f.scale * ds * over * st.puff);
+        sp.tint = tint;
+        sp.alpha = (gp ? this.projBaseAlpha(gp) : this.horizonActorAlpha(gy) * this.foregroundActorAlpha(gy)) * st.alpha;
+        // 風でしなる(亡霊の花と同じ)+1本ずつ少しずれた揺れ。
+        sp.skew.x = this.windNow * FLOWER_WIND_SKEW + 0.05 * Math.sin(now / 420 + f.phase);
+      });
+    }
+    for (const [i, sp] of this.curseBloomObjs) {
+      if (!seen.has(i)) { sp.destroy(); this.curseBloomObjs.delete(i); }
     }
   }
 
