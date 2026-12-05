@@ -569,8 +569,8 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
       // 向いている方の逆へバク宙(加減速・無敵)。宙の間、真下の地面へ連射(着弾で小範囲)。宙の間だけスロー。
       spendOneRound(gun.id);
       move = { kind: 'stay-gold', at: gt, durMs: WT_STAY_GOLD_AIR_MS, gunId: gun.id, gunKey: c.gunKey, dir: stayGoldDir(p.lastDirection), shot: 0, dmg: oneShotDamage(gun, p, gt) };
-      // 宙の 0.6 秒(gameTime)を 0.4 倍で見せる: 実時間で 1.2 秒保ってから 0.3 秒で等速へ戻す(宙の終わり頃に戻り切る)。
-      useGameStore.getState().triggerTimeSlow(WT_STAY_GOLD_SLOW_SCALE, 1500, 1200);
+      // 宙(WT_STAY_GOLD_AIR_MS・gameTime)を 0.4 倍で見せる: 実時間で宙の2倍(=0.3秒なら 0.6 秒)保ってから 0.15 秒で等速へ戻す(着地後にスローを残さない)。
+      useGameStore.getState().triggerTimeSlow(WT_STAY_GOLD_SLOW_SCALE, WT_STAY_GOLD_AIR_MS * 2 + 150, WT_STAY_GOLD_AIR_MS * 2);
       playSfx('katana-dash', 0.7, undefined, 0.85);
       const foot = { x: p.x + p.width / 2, y: p.y + p.height };
       useGameStore.getState().spawnRing(foot.x, foot.y, 6, 46, 'rgba(240,226,190,0.8)', 3, 320, true); // 蹴った地面の輪

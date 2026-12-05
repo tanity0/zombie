@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   WEAPON_TECHNIQUES, WEAPON_TECHNIQUE_KEYS, WEAPON_TECHNIQUE_TABLE, WT_CHARGE_MS, WT_GLOW_DELAY_MS, WT_COOLDOWN_MS,
   WT_HEADSHOT_STAGE_MS, WT_BURST_HALF_ANGLE_DEG, WT_FINISHING_POSTURE_PCT, WT_BLAST_POSTURE_PCT, WT_SLASH_POSTURE_PCT,
-  WT_LOB_FORWARD_PX, WT_METEOR_COUNT, WT_METEOR_RING_PX, WT_STEP_ARC_PX, WT_STEP_MS, WT_STAY_GOLD_AIR_MS, WT_STAY_GOLD_DIST_PX,
+  WT_LOB_FORWARD_PX, WT_METEOR_COUNT, WT_METEOR_RING_PX, WT_STEP_ARC_PX, WT_STEP_MS, WT_STAY_GOLD_AIR_MS, WT_STAY_GOLD_DIST_PX, WT_STAY_GOLD_PEAK_PX,
   type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import { WEAPON_SKILL_TABLE } from '../data/weaponSkills';
@@ -217,7 +217,7 @@ describe('各技の数値(§2)', () => {
 });
 
 describe('溜め斬りの踏み込み', () => {
-  it('向いている方へ30pxを120msで・加速→減速(正弦の1山)で進む', async () => {
+  it('向いている方へ60pxを160msで・加速→減速(正弦の1山)で進む', async () => {
     const { gunTechSlashStepPatch, WT_SLASH_STEP_PX, WT_SLASH_STEP_MS } = await import('./weaponTechniques');
     const { brawlerStepFactor } = await import('./brawler');
     const pt = gunTechSlashStepPatch({ x: 0, y: -2 }, N0);
@@ -225,7 +225,9 @@ describe('溜め斬りの踏み込み', () => {
     expect(pt.lungeUntil - N0).toBe(WT_SLASH_STEP_MS);
     expect(pt.lungeVx).toBeCloseTo(0, 6);
     expect(pt.lungeVy).toBeLessThan(0);
-    // movePlayer と同じ形で積分すると 30px 進む(出だしと終わりは速さ0)。
+    expect(WT_SLASH_STEP_PX).toBe(60);
+    expect(WT_SLASH_STEP_MS).toBe(160);
+    // movePlayer と同じ形で積分すると 60px 進む(出だしと終わりは速さ0)。
     let d = 0;
     const steps = 1200;
     for (let i = 0; i < steps; i++) d += Math.abs(pt.lungeVy) * brawlerStepFactor((i + 0.5) / steps) * (WT_SLASH_STEP_MS / 1000 / steps);
@@ -318,7 +320,7 @@ describe('第2便の技の形(§2 第2便)', () => {
     expect(Math.hypot(end.x, end.y)).toBeCloseTo(WT_STEP_ARC_PX);
     expect(WT_STEP_ARC_PX).toBeLessThanOrEqual(200);
   });
-  it('STAY GOLD: 向いている方の逆へ200px(200px以下)・加減速・宙の間に80msごとの連射・1回転', () => {
+  it('STAY GOLD: 向いている方の逆へ200px(200px以下)・加減速・宙0.3秒の間に40msごとの8連射・1回転', () => {
     const dir = stayGoldDir({ x: 1, y: 0 });
     expect(dir.x).toBe(-1);
     expect(Math.abs(dir.y)).toBe(0);
@@ -328,11 +330,14 @@ describe('第2便の技の形(§2 第2便)', () => {
     expect(x).toBeCloseTo(-WT_STAY_GOLD_DIST_PX, 0);
     expect(WT_STAY_GOLD_DIST_PX).toBeLessThanOrEqual(200);
     expect(Math.abs(stayGoldVelocity(dir, 0).vx)).toBe(0);
-    expect(stayGoldShotTimes()).toEqual([0, 80, 160, 240, 320, 400, 480, 560]);
+    expect(WT_STAY_GOLD_AIR_MS).toBe(300);
+    expect(stayGoldShotTimes()).toEqual([0, 40, 80, 120, 160, 200, 240, 280]);
+    expect(stayGoldShotTimes()).toHaveLength(8);
     expect(stayGoldPose(0).h).toBe(0);
     expect(Math.abs(stayGoldPose(0).spin)).toBe(0);
     expect(stayGoldPose(1).spin).toBeCloseTo(-Math.PI * 2);
-    expect(stayGoldPose(0.5).h).toBeGreaterThan(0);
+    expect(stayGoldPose(0.5).h).toBeCloseTo(WT_STAY_GOLD_PEAK_PX);
+    expect(WT_STAY_GOLD_PEAK_PX).toBe(75);
   });
   it('凝視: 太さ・届く距離×2・威力×1.5', () => {
     expect(gazeBeamParams(7, 400, 20)).toEqual({ halfWidth: 14, range: 800, pulseDamage: 30 });

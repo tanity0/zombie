@@ -302,8 +302,8 @@ const stanceReturnT = (q: number): number => {
 // ── 溜め斬りの踏み込み(社長裁定) ─────────────────────────────────────────
 
 /** 溜め斬りの踏み込みの距離(px)と長さ(ms)。 */
-export const WT_SLASH_STEP_PX = 30;
-export const WT_SLASH_STEP_MS = 120;
+export const WT_SLASH_STEP_PX = 60;
+export const WT_SLASH_STEP_MS = 160;
 /**
  * 溜め斬りの踏み込みの器(プレイヤーの踏み込みの欄へ載せる)。向いている方へ WT_SLASH_STEP_PX を WT_SLASH_STEP_MS で、加速→減速(格闘のステップと同じ正弦の1山='step')。
  * 動かすのは移動の経路(movePlayer=壁・木の刻み解決と行ける帯の clamp を通る)。向きが無い時は右。now=実時間。
@@ -479,7 +479,7 @@ export const stayGoldPose = (u: number): { h: number; spin: number } => {
   const k = Math.max(0, Math.min(1, u));
   return { h: 4 * WT_STAY_GOLD_PEAK_PX * k * (1 - k), spin: -Math.PI * 2 * bellProgress(k) };
 };
-/** STAY GOLD の連射の時刻(宙に上がってからの ms)。0, 80, … 宙の長さ未満。 */
+/** STAY GOLD の連射の時刻(宙に上がってからの ms)。0, 40, … 宙の長さ未満。 */
 export const stayGoldShotTimes = (airMs = WT_STAY_GOLD_AIR_MS, stepMs = WT_STAY_GOLD_SHOT_MS): number[] => {
   const out: number[] = [];
   for (let t = 0; t < airMs; t += stepMs) out.push(t);

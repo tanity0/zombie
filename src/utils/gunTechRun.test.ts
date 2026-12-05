@@ -387,6 +387,8 @@ describe('第2便(§2)', () => {
     let st = useGameStore.getState();
     expect(st.timeSlowUntil).toBeGreaterThan(now);
     expect(st.timeSlowScale).toBeCloseTo(0.4);
+    // スローは宙に合わせて短い(0.4倍の保持=宙の2倍の実時間+戻り0.15秒。宙0.3秒なら実時間0.75秒で切れる=着地後に残らない)。
+    expect(st.timeSlowUntil - now).toBeLessThanOrEqual(WT_STAY_GOLD_AIR_MS * 2 + 150);
     const t0 = st.gameTime;
     tickGunTech(t0 + WT_STAY_GOLD_AIR_MS / 2, false);
     st = useGameStore.getState();

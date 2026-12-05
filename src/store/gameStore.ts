@@ -270,7 +270,7 @@ import { isPlayerShield, noteShieldBlockMastery, resetShieldBlockMastery } from 
 import { beginMasteryRun, withMastery, currentMasterySource, currentMasteryExecute, currentMasteryAppliedMult, noteMasteryDamage } from '../utils/masteryRun';
 import { gunMasteryKeyOfWeaponKey, isGrowingMasteryKey, MASTERY_GUN_KEYS, MASTERY_MAXED_GUNS, type MasteryKey } from '../data/mastery';
 import { WEAPON_SKILL_TABLE, WS_RELOAD_KICK_KB_SCALE, WS_RELOAD_SIGNAL_FRAC } from '../data/weaponSkills'; // 武器の熟練度スキル(research/WEAPON_SKILLS.md)
-import { WEAPON_TECHNIQUE_TABLE, WT_SLASH_MELEE_MULT, WT_SLASH_REACH_MULT, WT_SLASH_HITSTOP_MS, WT_SLASH_ZOOM_MAG, WT_SLASH_ZOOM_MS, WT_SLASH_ZOOM_HOLD_MS } from '../data/weaponTechniques'; // 武器の技(research/WEAPON_TECHNIQUES.md)
+import { WEAPON_TECHNIQUE_TABLE, WT_SLASH_MELEE_MULT, WT_SLASH_REACH_MULT, WT_SLASH_HITSTOP_MS, WT_SLASH_ZOOM_MAG, WT_SLASH_ZOOM_MS, WT_SLASH_ZOOM_HOLD_MS, WT_SLASH_FX_SCALE, WT_SLASH_FX_CORE_TINT, WT_SLASH_FX_EDGE_TINT } from '../data/weaponTechniques'; // 武器の技(research/WEAPON_TECHNIQUES.md)
 import { weaponTechniquesForRun, weaponTechniquesAllUnlocked, gunTechBlastPlan, gunTechSlashStepPatch } from '../utils/weaponTechniques';
 import { runWeaponUnlockMode } from '../utils/runWeaponUnlocks'; // 弱点実験室=武器の技・スキル全部解放
 import { weaponSkillsForRun, weaponSkillsAllUnlocked, wsDamageMult, wsBlastRadiusMult, weaponSkillOf, ownsWeaponSkill, ownedGunsWithSkill, refundOneRound, wsReadShotReady, wsRevengeMult, wsBurnMs, wsSlowMs, wsBreedingMult, rescaleSummonHp, wsQuickDrawRounds, wsQuickDrawNextReadyAt } from '../utils/weaponSkills';
@@ -13620,7 +13620,7 @@ interface GameState {
   spawnExplosionFx: (x: number, y: number, radius: number, tint?: number) => void;
   // noShadow(§24追加・既定false=挙動不変): trueで支配光(syncShadowsV9)への参加を断つ=見た目はそのまま。
   spawnGlow: (x: number, y: number, radius: number, color: string, duration?: number, noShadow?: boolean, lift?: number) => void; // lift=(x, y) が地面の点 (x, y+lift) から lift だけ持ち上がった点(体の高さの光・新方式の描画が持ち上げる)
-  spawnSlash: (x: number, y: number, color?: string, lengthScale?: number, faceOverride?: 1 | -1, katana?: KatanaSlashFx, down?: boolean, look?: { rot?: number; alphaMul?: number }) => void; // faceOverride=弧の向き(省略=プレイヤーの向き。進軍NPCの近接は振った向き)・down=切り下ろし(上下の反転・描画だけ)
+  spawnSlash: (x: number, y: number, color?: string, lengthScale?: number, faceOverride?: 1 | -1, katana?: KatanaSlashFx, down?: boolean, look?: { rot?: number; alphaMul?: number; tint?: number; edgeTint?: number }) => void; // faceOverride=弧の向き(省略=プレイヤーの向き。進軍NPCの近接は振った向き)・down=切り下ろし(上下の反転・描画だけ)
   spawnFlash: (color: string, duration?: number) => void;
   // §5.23 M22 C3: 「N HITS」バナー(頭上・bitmap-text)+小フラッシュ。registerMultiHitから相乗りで呼ぶ。
   spawnMultiHitFx: (x: number, y: number, count: number, opts?: { label?: string; milestoneTier?: number; duration?: number }) => void;
@@ -15311,7 +15311,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set(state => ({ player: { ...state.player, ...gunTechSlashStepPatch(face, Date.now()) } }));
     if (!target) {
       // 空振り: 前へ斬撃の絵だけ(判定なし)。
-      get().spawnSlash(pcx + face.x * 40, pcy + face.y * 40, 'rgba(226,232,240,0.95)');
+      get().spawnSlash(pcx + face.x * 40, pcy + face.y * 40, 'rgba(255,233,168,0.95)', WT_SLASH_FX_SCALE, undefined, undefined, false, { tint: WT_SLASH_FX_CORE_TINT, edgeTint: WT_SLASH_FX_EDGE_TINT });
       return false;
     }
     const tcx = target.x + target.width / 2, tcy = target.y + target.height / 2;
@@ -15323,9 +15323,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       { chip: attackChip('gun-tech-charge-slash') },
     ));
     get().spawnDamageNumber(tcx, target.y, dmg, false, { enemyId: target.id });
-    // 斬撃の絵は ±30° ずらした十字・2本目は 50ms 遅らせる(絵だけ)。重ねた加算の白で相手の体が飛ばないよう濃さを抑える(大きさは今のまま)。
-    get().spawnSlash(tcx, tcy, 'rgba(255,243,196,0.98)', 1, undefined, undefined, false, { rot: -Math.PI / 6, alphaMul: 0.62 });
-    setTimeout(() => get().spawnSlash(tcx, tcy, 'rgba(226,232,240,0.9)', 1, undefined, undefined, false, { rot: Math.PI / 6, alphaMul: 0.55 }), 50);
+    // 斬撃の絵は ±30° ずらした十字・2本目は 50ms 遅らせる(絵だけ)。重ねた加算で相手の体が飛ばないよう濃さを抑える。
+    // 絵だけ 1.25 倍・金(芯=淡い金/縁=濃い金・社長指示)。判定の届く距離(WT_SLASH_REACH_MULT)は変えない。
+    get().spawnSlash(tcx, tcy, 'rgba(255,233,168,0.98)', WT_SLASH_FX_SCALE, undefined, undefined, false, { rot: -Math.PI / 6, alphaMul: 0.62, tint: WT_SLASH_FX_CORE_TINT, edgeTint: WT_SLASH_FX_EDGE_TINT });
+    setTimeout(() => get().spawnSlash(tcx, tcy, 'rgba(245,197,66,0.9)', WT_SLASH_FX_SCALE, undefined, undefined, false, { rot: Math.PI / 6, alphaMul: 0.55, tint: WT_SLASH_FX_CORE_TINT, edgeTint: WT_SLASH_FX_EDGE_TINT }), 50);
     get().spawnMeleeBlood(tcx, tcy, target.width);
     if (!killed) get().knockbackEnemy(target.id, (tcx - pcx) / dl, (tcy - pcy) / dl, 2);
     else void import('../audio/audioManager').then(m => m.playEnemyDeath());
@@ -33389,6 +33390,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         ...(katana?.stop ? { stopAt: katana.stop.at, stopMs: katana.stop.ms } : {}), // 自分の振りの止め(描画だけ)
         ...(look?.rot !== undefined ? { rot: look.rot } : {}), // 絵の回し(描画だけ)
         ...(look?.alphaMul !== undefined ? { alphaMul: look.alphaMul } : {}), // 絵の濃さ(描画だけ)
+        ...(look?.tint !== undefined ? { tint: look.tint } : {}), // 刃筋の色(描画だけ)
+        ...(look?.edgeTint !== undefined ? { edgeTint: look.edgeTint } : {}), // 当たりの光の色(描画だけ)
       }];
       if (next.length > 400) next.splice(0, next.length - 400);
       return { effects: next };

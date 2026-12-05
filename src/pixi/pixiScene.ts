@@ -49268,13 +49268,16 @@ export class PixiScene {
       streak.anchor.set(1, 0);                            // 右上の端(top-right tip)を固定
       streak.position.set(e.x + halfW * sign, e.y - halfH * vs);
     }
-    const stex = getTexture(`fx/slash-streak-${idx}`) ?? ref;
+    const stex0 = getTexture(`fx/slash-streak-${idx}`) ?? ref;
+    // 色(武器の技の溜め斬りの金・描画だけ): 未指定は素材のまま(通常の近接の斬撃は変えない)。
+    const stex = e.tint !== undefined ? this.slashTintTex(`fx/slash-streak-${idx}`, stex0, e.tint, e.edgeTint ?? e.tint) : stex0;
     if (streak.texture !== stex) streak.texture = stex;
     streak.scale.set(sc * sign, sc * vs);                // face=-1 で水平反転・down で上下反転
     streak.alpha = 1 - Math.max(0, (t - 0.75) / 0.25);   // 終盤フェード
     // burst: 斬撃中央で 0→4 にポップ→フェード。
     const bidx = Math.min(4, Math.floor(t * 6));
-    const btex = getTexture(`fx/slash-burst-${bidx}`);
+    const btex0 = getTexture(`fx/slash-burst-${bidx}`);
+    const btex = btex0 && e.tint !== undefined ? this.slashTintTex(`fx/slash-burst-${bidx}`, btex0, e.tint, e.edgeTint ?? e.tint) : btex0;
     if (btex && bref) {
       if (burst.texture !== btex) burst.texture = btex;
       burst.scale.set((e.length * 0.5) / Math.max(1, bref.width)); // 中央バーストを小さく(社長指示。0.85→0.5)
@@ -49290,6 +49293,41 @@ export class PixiScene {
       streak.rotation = r;
     } else streak.rotation = 0;
     if (e.alphaMul !== undefined) { streak.alpha *= e.alphaMul; burst.alpha *= e.alphaMul; }
+  }
+
+  /**
+   * 斬撃の素材(青)を色の写しへ焼く(武器の技の溜め斬りの金・描画だけ)。素材は青いので乗算の tint では金にならない
+   * =明るさから 縁(暗い所)→芯(明るい所) の2色の間へ写す(katanaSlashSheet の 'red' と同じ作法)。コマごとに1回だけ焼く(小さな素材×10枚)。
+   * 読み込み前・焼けない時は素材のまま返す。
+   */
+  private slashTintCache = new Map<string, Texture>();
+  private slashTintTex(key: string, src: Texture, core: number, edge: number): Texture {
+    const ck = `${key}|${core}|${edge}`;
+    const hit = this.slashTintCache.get(ck);
+    if (hit) return hit;
+    const res = src.source.resource as CanvasImageSource | undefined;
+    if (!res || typeof document === 'undefined') return src;
+    const w = Math.max(1, Math.round(src.frame.width)), h = Math.max(1, Math.round(src.frame.height));
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return src;
+    ctx.drawImage(res, src.frame.x, src.frame.y, w, h, 0, 0, w, h);
+    const img = ctx.getImageData(0, 0, w, h);
+    const d = img.data;
+    const cr = (core >> 16) & 255, cg = (core >> 8) & 255, cb = core & 255;
+    const er = (edge >> 16) & 255, eg = (edge >> 8) & 255, eb = edge & 255;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] === 0) continue;
+      const L = Math.min(1, (0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]) / 255);
+      const k = L * L; // 明るい芯だけを淡い金へ・にじみは濃い金に残す
+      d[i] = Math.round(er + (cr - er) * k); d[i + 1] = Math.round(eg + (cg - eg) * k); d[i + 2] = Math.round(eb + (cb - eb) * k);
+    }
+    ctx.putImageData(img, 0, 0);
+    const baked = Texture.from(cv);
+    baked.source.scaleMode = src.source.scaleMode;
+    this.slashTintCache.set(ck, baked);
+    return baked;
   }
 
   // トール/ミゲル/ウリ/ラフィの剣・刃攻撃共通: drawSlashSprite と同じピクセル素材(fx/slash-streak-*,

@@ -124,6 +124,11 @@ export const WT_BLAST_POSTURE_PCT = 5;
 export const WT_SLASH_MELEE_MULT = 2.5;
 export const WT_SLASH_POSTURE_PCT = 10;
 export const WT_SLASH_REACH_MULT = 1.25;
+/** 溜め斬りの斬撃の絵の大きさの倍率(絵だけ・判定の届く距離 WT_SLASH_REACH_MULT とは別)。 */
+export const WT_SLASH_FX_SCALE = 1.25;
+/** 溜め斬りの斬撃の色(絵だけ): 芯=淡い金(刃筋)・縁=濃い金(当たりの光)。通常の近接の斬撃の色は変えない。 */
+export const WT_SLASH_FX_CORE_TINT = 0xffe9a8;
+export const WT_SLASH_FX_EDGE_TINT = 0xf5c542;
 export const WT_SLASH_HITSTOP_MS = 110;
 export const WT_SLASH_ZOOM_MAG = 0.22;
 export const WT_SLASH_ZOOM_MS = 360;
@@ -177,8 +182,8 @@ export const WT_STEP_ARC_PX = 160;
 export const WT_STEP_MS = 280;
 /** STAY GOLD: 下がる距離(px)・宙の長さ(ms・gameTime)・連射の間隔(ms)・1発の着弾の半径(px)・宙の頂点(px・絵だけ)・スローの倍率。 */
 export const WT_STAY_GOLD_DIST_PX = 200;
-export const WT_STAY_GOLD_AIR_MS = 600;
-export const WT_STAY_GOLD_SHOT_MS = 80;
+export const WT_STAY_GOLD_AIR_MS = 300;
+export const WT_STAY_GOLD_SHOT_MS = 40;
 export const WT_STAY_GOLD_HIT_RADIUS_PX = 48;
-export const WT_STAY_GOLD_PEAK_PX = 70;
+export const WT_STAY_GOLD_PEAK_PX = 75;
 export const WT_STAY_GOLD_SLOW_SCALE = 0.4;
