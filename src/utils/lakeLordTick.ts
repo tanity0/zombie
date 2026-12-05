@@ -10,7 +10,13 @@
 //  メイルシュトローム(紫)=溜めの始まり(at)に湖全体の紫が外から内へ、maelAt で消え切って渦が始まる。渦の5秒は縁に紫。
 //  水鉄砲(紫・カラオケ塗りの例外)=溜めの始まり(at)に線が出て、fireAt で塗り切って撃つ。
 import type { Enemy } from '../types/game';
-import { useGameStore, currentFriendlyShield, noteShieldBeam, takeBrawlerBeamCut, type PumpkinBlast } from '../store/gameStore';
+import { useGameStore, currentFriendlyShield, noteShieldBeam, takeBrawlerBeamCut, notifyTechProc, type PumpkinBlast } from '../store/gameStore';
+import { withMastery } from './masteryRun';
+import {
+  takeLakeLordFishHook, lakeFishCanStart, lakeFishStageAt, lakeFishSurf, lakeFishTilt, lakeFishThrash, lakeFishSlamDamage, lakeHurricaneCatches,
+  lakeFishLiftPx, lakeFishTension, lakeFishSlamSurf, LAKE_FISH_BOUNCE_MS, LAKE_FISH_NEAR_ZOOM, lakeFishNearZoomMag, LAKE_FISH_DRIP_W, LAKE_FISH_SLAM_FX_DELAY_MS, LAKE_FISH_CAM_RELEASE_MS, LAKE_FISH_HOOK_HITSTOP_MS, LAKE_FISH_DIVE_MS, LAKE_FISH_TUG_MS,
+  LAKE_FISH_TOTAL_MS, LAKE_FISH_TUG_FX_MS, LAKE_FISH_LIFT_PX, LAKE_FISH_SLAM_ZOOM, LAKE_FISH_SLAM_HITSTOP_MS, LAKE_FISH_SLAM_SHAKE, type LakeFishStage,
+} from './lakeLordFish'; // 鞭の釣り上げ・ハリケーンの引き出し(research/LAKE_LORD.md §9)
 import { splitBeamAtShield, beamStripsHit } from '../world/shieldBlock';
 import { playSfx } from '../audio/audioManager';
 import { bossLowHpCdMult } from './bossLowHpCd';
@@ -81,6 +87,19 @@ export interface LakeLordTickState {
   tentMelee: LakeTentMelee;
   /** この浮上で出した水上の技の数(浮上のたびに0・潜ったら数えない=Infinity)。LAKE_LORD_SURF_SKILLS_PER_RISE まで続けて出す。 */
   surfDone: number;
+  /**
+   * 鞭の釣り上げ(§9-1): 最後に釣った気絶の印(1回の気絶につき1回)・止めている気絶の残り(stunUntil/bossFullStunUntil・叩きつけの後に戻す)・
+   * 引っ張り合いの飛沫の時計・前のフレームの段(段の変わり目の演出)。
+   */
+  fishKey: number | null; fishStunLeft: number; fishFullLeft: number | null; fishFxAt: number; fishStage: LakeFishStage | null;
+  /** 前のフレームの鞭の張り(張った瞬間の音)・叩きつけの弾みの始まり・叩きつけの遅れて出る輪。 */
+  fishTenPrev: number; fishBounceAt: number | null; fishLateRings: { at: number; x: number; y: number; r: number; w: number; ms: number; a: number }[];
+  /** 叩きつけの大きい白(しぶき・水柱)を遅らせて出す。 */
+  fishLateSplash: { at: number; x: number; y: number; toP: number } | null;
+  /** 釣り上げのカメラの枠を外し始めた時刻(null=外していない)。 */
+  fishCamOutAt: number | null;
+  /** ハリケーンで引き出して水上に留めている間か(§9-2・ハリケーンが終わるまで)。 */
+  hurricaneHold: boolean;
 }
 export const createLakeLordTickState = (): LakeLordTickState => ({
   activeId: null, nextSurfaceAt: 0, nextSkillAt: 0, surfaceRearm: false, lastSub: null, lastSurf: null, maelReadyAt: 0, pendingSurf: null,
@@ -88,6 +107,8 @@ export const createLakeLordTickState = (): LakeLordTickState => ({
   upperBlast: null, upperReal: 0, surfacedOnce: false, cutinPending: false, cutinShown: false, lastGt: null, surfSeek: false, surfSpot: null, surfSpotFrom: null,
   nextRippleAt: 0, tentRippleAt: 0, dashFxAt: 0, dashWakeAt: 0, upperFxAt: 0, maelFxAcc: 0, maelShakeAt: 0, maelBubbleAt: 0, columns: [], jetFxAt: 0,
   tentMelee: createLakeTentMelee(), surfDone: Infinity,
+  fishKey: null, fishStunLeft: 0, fishFullLeft: null, fishFxAt: 0, fishStage: null, hurricaneHold: false,
+  fishTenPrev: 0, fishBounceAt: null, fishLateRings: [], fishLateSplash: null, fishCamOutAt: null,
 });
 
 /** カットインを出す浮上の量(1=浮上し切った)。 */
@@ -181,7 +202,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
   // 突き上げの間は赤い円(プレイヤーの足元)へ速く寄る。コマ送りは泳ぐ速さに合わせる。向きは進む向き。
   // 浮上の前(向いた所へ泳ぐ・予兆・触手の引っ込め待ち)は、行き先=浮上に向いた所(着いたら減速して留まる・速さの上限と慣性はうろつきと同じ型)。
   const seekSurf = ll.phase === 'sub' && (s.surfSeek || ll.swimDarkAt !== undefined || ll.riseAt !== undefined);
-  if (!lakeLordBodyExposed(ll.phase)) {
+  if (!lakeLordBodyExposed(ll.phase) && ll.phase !== 'fish') { // 釣り上げの間の位置は下の 'fish' の段が決める(刺さった一点+暴れ)
     const cur = ll.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
     const up = ll.phase === 'upper' && ll.ring;
     let tgt: LakeLordPt;
@@ -317,7 +338,65 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
     s.surfSeek = false;
     s.surfSpot = null; s.surfSpotFrom = null;
   };
-  if (collapse && ll.phase !== 'stun') forceRise(stunEnd);
+  if (collapse && ll.phase !== 'stun' && ll.phase !== 'fish') forceRise(stunEnd);
+  // ---- 鞭の釣り上げの始まり(§9-1): 紫の本体へプレイヤーの鞭が入った(store の performWhipStrike が積んだ) ----
+  // 鞭の当たりそのもの(致命の一撃)は今の経路で入っている。気絶の残り(致命の後の停止を含む)はこの間止め、叩きつけの後に戻す。
+  {
+    const hook = takeLakeLordFishHook();
+    if (hook && hook.id === e.id && lakeFishCanStart(lakeLordBodyExposed(ll.phase), ll.phase === 'fish', s.fishKey, hook.key) && pl.health > 0) {
+      s.fishKey = hook.key;
+      // 鞭の当たりで更新された気絶(致命の一撃の停止)を読むため、今の store の値から取る。
+      const cur = useGameStore.getState().enemies.find(q => q.id === e.id) ?? e;
+      s.fishStunLeft = Math.max(0, (cur.stunUntil ?? gt) - gt);
+      s.fishFullLeft = cur.bossFullStunUntil !== undefined && gt < cur.bossFullStunUntil ? cur.bossFullStunUntil - gt : null;
+      s.fishFxAt = gt; s.fishStage = 'dive';
+      s.upperBlast = null; s.surfSeek = false; s.surfSpot = null; s.surfSpotFrom = null; s.hurricaneHold = false;
+      const b = body();
+      s.fishTenPrev = 0; s.fishBounceAt = null;
+      set({ phase: 'fish', at: gt, until: gt + LAKE_FISH_TOTAL_MS, fishAt: gt, fishFrom: b, fishStage: 'dive',
+        fishSurf0: Math.min(1, Math.max(0, lakeTweenAt(ll.surf, gt))), fishTilt0: lakeTweenAt(ll.tilt, gt),
+        poseOutAt: undefined, seg: undefined, segAt: undefined, segRunAt: undefined, segFrom: undefined, segTo: undefined, aim: undefined, fireAt: undefined,
+        maelAt: undefined, ring: undefined, hitAt: undefined, volleys: undefined, riseAt: undefined });
+      // プレイヤー: 無敵・移動と攻撃を止める(終わりで戻す)。
+      useGameStore.setState(s2 => ({ player: { ...s2.player,
+        lakeFish: { at: gt, until: gt + LAKE_FISH_TOTAL_MS, enemyId: e.id },
+        lastDirection: (() => { const dx = b.x - pcx, dy = b.y - pcy, m = Math.hypot(dx, dy) || 1; return { x: dx / m, y: dy / m }; })(), // 主の方を向く
+        grabbedUntil: Math.max(s2.player.grabbedUntil ?? 0, gt + LAKE_FISH_TOTAL_MS) } }));
+      // 掛かった瞬間: 短い止め・鞭の先の水面に白い跳ね(浮き)・水中へ引き込まれるしぶき・水の音の頭。
+      const hookY = b.y + e.height / 2;
+      st.triggerHitstop(LAKE_FISH_HOOK_HITSTOP_MS);
+      st.spawnRing(b.x, hookY, 6, 60, 'rgba(255,255,255,0.9)', 3, 360);
+      st.spawnBurst(b.x, hookY - 6, '#ffffff', 10, 0, -1);
+      splash(b.x, hookY, true, 1.5); // 水中へ引き込まれる(派手さの絵)
+      st.triggerShake(200, 6);
+      // 水の音の専用素材は無い=鞭の当たりと重い衝撃を低い音程で重ねる(主の大技の音は使わない)。
+      playSfx('whip-hit', 0.55, 260, 0.6); playSfx('heavy-impact', 0.35, 300, 0.78);
+      // 潜る/引っ張り合いは水面とプレイヤーへ寄せる(既存の寄り・振り上げの瞬間に戻る=一気に引く)。
+      const nearMs = LAKE_FISH_DIVE_MS + LAKE_FISH_TUG_MS;
+      // 寄る量は二人の距離から(二人とも画面の内側に収まる所まで)・寄る先は線の中点。
+      const rv = renderedViewRect(st.camera.x, st.camera.y, st.gameBounds.width, st.gameBounds.height, st.viewZoom);
+      const toSx = (wx: number): number => ((wx - rv.left) / Math.max(1, rv.right - rv.left)) * st.gameBounds.width;
+      const nearMag = lakeFishNearZoomMag(st.gameBounds.width, toSx(pcx), toSx(b.x));
+      if (nearMag > 0) st.triggerZoom(nearMag, nearMs + LAKE_FISH_NEAR_ZOOM.rampMs, nearMs, (pcx + b.x) / 2, (pl.y + pl.height + hookY) / 2);
+    }
+  }
+  // ---- ハリケーンの引き出し(§9-2): 潜っている本体(泳ぐ影)が吸引の範囲に入ったら強制で浮上し、ハリケーンが終わるまで水上に留める ----
+  {
+    const h = st.hurricane;
+    const submerged = !lakeLordBodyExposed(ll.phase) && ll.phase !== 'fish';
+    if (lakeHurricaneCatches(submerged, body(), h, nowMs) && h) {
+      const hb = body();
+      forceRise(gt + (h.endsAt - nowMs));
+      // 渦に巻き上げられる: 水柱と上へ巻き上がる粒(派手さの絵)。
+      s.columns.push({ x: hb.x, y: hb.y + e.height / 2, at: gt, k: 0, step: 40, w: 60, ms: 260, n: 9 });
+      for (let i = 0; i < 4; i++) st.spawnBurst(hb.x + (Math.random() - 0.5) * 120, hb.y + e.height / 2 - i * 30, i % 2 ? '#9fcfe0' : '#eaf7ff', 8, 0, -1);
+      s.hurricaneHold = true;
+    } else if (s.hurricaneHold) {
+      if (ll.phase !== 'stun') s.hurricaneHold = false;
+      else if (h && nowMs < h.endsAt) set({ until: Math.max(ll.until ?? gt, gt + (h.endsAt - nowMs)) }); // 続いている間は延ばす
+      else s.hurricaneHold = false; // 終わった=今の until(=ハリケーンの終わり)で通常へ(すぐ潜ってよい)
+    }
+  }
   // 触手を近接で叩いた回数(潜っている間だけ数える・耐性の30秒は数えない・浮上のたびに0へ)。
   {
     const tmHits = takeLakeLordTentacleMeleeHits();
@@ -330,6 +409,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
   }
 
   // ---- 段ごと ----
+  let fishSlam: LakeLordPt | null = null; // 叩きつけた所(状態を書いた後にダメージを入れる)
   switch (ll.phase) {
     case 'sub': {
       if (!engaged) {
@@ -637,6 +717,91 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       playSfx('heavy-impact', 0.9, undefined, 0.62);
       break;
     }
+    case 'fish': {
+      // 鞭の釣り上げ(§9-1): 潜る → 引っ張り合い → 振り上げ(水柱とともに吊り上がる) → 叩きつけ。位置・浮上の量・傾きは lakeLordFish の純関数。
+      const t = gt - (ll.fishAt ?? ll.at);
+      const k = lakeFishStageAt(t);
+      const prevStage = s.fishStage;
+      s.fishStage = k.stage;
+      // 気絶の残りを止める(叩きつけの後に残りを殴れる)。
+      patch.stunUntil = gt + s.fishStunLeft;
+      if (s.fishFullLeft !== null) patch.bossFullStunUntil = gt + s.fishFullLeft;
+      // 引っ張り合いが終わった瞬間: 振り上げの起点=最後の暴れの位置(凪に戻さない)。
+      if (prevStage === 'tug' && k.stage !== 'tug' && ll.body) set({ fishFrom: ll.body });
+      const from = ll.fishFrom ?? body();
+      const th = lakeFishThrash(t);
+      const sv = lakeFishSurf(t, ll.fishSurf0 ?? 1);
+      const tv = k.stage === 'dive' ? lakeFishTilt(t, ll.fishTilt0 ?? 0) : lakeFishTilt(t);
+      const pt = { x: from.x + th.x, y: from.y + th.y };
+      set({ body: pt, surf: lakeTween(sv, sv, gt, 0), tilt: lakeTween(tv, tv, gt, 0), fishStage: k.stage,
+        // 引っ張り合いの間は水の下の姿を速く回す(暴れている)。
+        swimFrame: (ll.swimFrame ?? 0) + (k.stage === 'tug' ? ((dt * 1000) / LAKE_LORD_SWIM_FRAME_MS) * 2.4 : 0) });
+      const foot = pt.y + e.height / 2;
+      if (k.stage === 'tug' && gt >= s.fishFxAt) {
+        // 引っ張り合い: 刺さった一点の水面に小さな飛沫が連続(派手さの絵=多め)。
+        s.fishFxAt = gt + LAKE_FISH_TUG_FX_MS;
+        st.spawnBurst(pt.x + (Math.random() - 0.5) * 40, foot, Math.random() < 0.5 ? '#9fcfe0' : '#eaf7ff', 7, 0, -1);
+        st.spawnRing(pt.x, foot, 10, 70 + Math.random() * 40, 'rgba(200,230,245,0.55)', 3, 520);
+      }
+      if (k.stage === 'tug' && prevStage === 'dive') st.triggerShake(160, 3);
+      // 引っ張り合いの音: 鞭が張った瞬間に鞭の音を低く(断続)。
+      if (k.stage === 'tug') {
+        const ten = lakeFishTension(t);
+        if (s.fishTenPrev < 0.85 && ten >= 0.85) playSfx('whip-swing', 0.22, 160, 0.72 + Math.random() * 0.1);
+        if (s.fishTenPrev < 0.98 && ten >= 0.98) playSfx('whip-hit', 0.14, 120, 0.8);
+        s.fishTenPrev = ten;
+      }
+      // 吊り上げた主から水が落ちる(持ち上げの高さぶん上から下向きに・振り上げで多く・頂点で減り・落ちる間に増える)。
+      if ((k.stage === 'hoist' || k.stage === 'hang' || k.stage === 'fall') && gt >= s.fishFxAt) {
+        s.fishFxAt = gt + (k.stage === 'hang' ? 110 : k.stage === 'fall' ? 30 : 45);
+        const lift = lakeFishLiftPx(t);
+        // 出す位置=吊り上げた絵の下端(足元+持ち上げ)の横幅いっぱい。白に近い色(暗い水色は照明で沈む)・量は多め。縦の筋(下向きの小さな水柱)も混ぜる。
+        const bottomY = foot - lift;
+        for (let i = 0; i < 7; i++) {
+          st.spawnBurst(pt.x + (Math.random() - 0.5) * LAKE_FISH_DRIP_W, bottomY - Math.random() * 30, Math.random() < 0.5 ? '#ffffff' : '#e6f7ff', 3, 0, 1);
+        }
+        if (Math.random() < 0.6) s.columns.push({ x: pt.x + (Math.random() - 0.5) * LAKE_FISH_DRIP_W, y: bottomY, at: gt, k: 0, step: -16, w: 8, ms: 150, n: 3 });
+      }
+      if (k.stage === 'hoist' && prevStage !== 'hoist') {
+        // 振り上げ: 水面を割って大きな水柱(高さ=吊り上げの頂点まで)・輪・揺れ。
+        splash(from.x, foot, true, 2.5);
+        s.columns.push({ x: from.x, y: foot, at: gt, k: 0, step: LAKE_FISH_LIFT_PX / 6 + 20, w: LAKE_LORD_UPPER_COLUMN_W, ms: 300, n: 9 });
+        st.spawnRing(from.x, foot, 30, 380, 'rgba(225,242,252,0.75)', 10, 760);
+        st.triggerShake(240, 8);
+        playSfx('heavy-impact', 0.5, 320, 0.8); playSfx('whip-hit', 0.5, 220, 0.7);
+        notifyTechProc('whipfish'); // 技名は水面を割った瞬間に出す
+      }
+      if (k.stage === 'done') {
+        // 叩きつけ: 最大の水飛沫(柱+輪+粒を多く)・揺れ・ヒットストップ・寄り。ダメージは状態を書いた後に既存の経路で(下の fishSlam)。
+        // しぶきは左右を非対称に(手前・プレイヤー側を厚く)・輪は少し遅れて中心をずらして出す。
+        const toP = pcx >= from.x ? 1 : -1;
+        // 叩いた瞬間は小さく(主のシルエットを先に見せる)・大きい白(しぶき・水柱)は LAKE_FISH_SLAM_FX_DELAY_MS 遅らせる。
+        splash(from.x + toP * 110, foot + 10, false, 1.6);
+        s.fishLateSplash = { at: gt + LAKE_FISH_SLAM_FX_DELAY_MS, x: from.x, y: foot, toP };
+        // 輪は遅れて出る2本だけ(同時の同心円=予告の円に見えない)。太さ・濃さに差・外側ほど薄い。
+        s.fishLateRings = [
+          { at: gt + 50, x: from.x + toP * 40, y: foot + 6, r: 360, w: 6, ms: 760, a: 0.5 },
+          { at: gt + 80, x: from.x - toP * 30, y: foot - 4, r: 200, w: 3, ms: 560, a: 0.7 },
+        ];
+        s.fishBounceAt = gt;
+
+        st.triggerShake(LAKE_FISH_SLAM_SHAKE.ms, LAKE_FISH_SLAM_SHAKE.mag);
+        st.triggerHitstop(LAKE_FISH_SLAM_HITSTOP_MS);
+        st.triggerZoom(LAKE_FISH_SLAM_ZOOM.mag, LAKE_FISH_SLAM_ZOOM.ms, LAKE_FISH_SLAM_ZOOM.holdMs, from.x, foot - 60);
+        playSfx('heavy-impact', 1, undefined, 0.55);
+        playSfx('whip-hit', 0.7, 300, 0.5);
+        // 主は水面に出たまま、止めていた残りの気絶へ戻る(潜るのは気絶が明けてから=今の 'stun')。
+        const stunLeftUntil = gt + s.fishStunLeft;
+        patch.stunUntil = s.fishStunLeft > 0 ? stunLeftUntil : undefined;
+        if (s.fishFullLeft !== null) patch.bossFullStunUntil = gt + s.fishFullLeft;
+        set({ phase: 'stun', at: gt, until: stunLeftUntil, body: from, surf: lakeTween(1, 1, gt, 0), fishStage: 'done', // 弾みの間はカメラの枠を保つ
+          tilt: lakeTween(tv, 0, gt, LAKE_LORD_UPPER_TILT_OUT_MS), fishAt: undefined, fishFrom: undefined, fishSurf0: undefined, fishTilt0: undefined });
+        s.fishStage = null;
+        fishSlam = { x: from.x, y: from.y - e.height / 2 };
+        // プレイヤーの lakeFish は until で自然に明ける(無敵・拘束も同じ時刻)。描画はその後 LAKE_FISH_END_DECAY_MS で絵のずれを戻す。
+      }
+      break;
+    }
     case 'uprise': {
       if (gt - ll.at >= LAKE_LORD_UPPER_HOLD_MS) {
         set({ tilt: lakeTween(lakeTweenAt(ll.tilt, gt), 0, gt, LAKE_LORD_UPPER_TILT_OUT_MS) });
@@ -666,6 +831,31 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
   if (s.surfacedOnce && !s.cutinShown && lakeLordBodyExposed(ll.phase) && lakeTweenAt(ll.surf, gt) >= LAKE_LORD_CUTIN_SURF) { s.cutinShown = true; s.cutinPending = true; }
   if (s.cutinPending && !blocked) { s.cutinPending = false; res.cutin = true; }
 
+  // ---- 鞭の釣り上げの叩きつけの後: 浮上の量を弾ませる(1→約0.4→1・減衰)・遅れて出る輪 ----
+  if (s.fishBounceAt !== null) {
+    const tb = gt - s.fishBounceAt;
+    if (ll.phase !== 'stun' || tb >= LAKE_FISH_BOUNCE_MS) {
+      if (ll.phase === 'stun') set({ surf: lakeTween(1, 1, gt, 0) });
+      set({ fishStage: undefined, fishCamK: 1 }); s.fishBounceAt = null; s.fishCamOutAt = gt; // 枠は LAKE_FISH_CAM_RELEASE_MS かけて外す
+    }
+    else { const v = lakeFishSlamSurf(tb); set({ surf: lakeTween(v, v, gt, 0) }); }
+  }
+  if (s.fishCamOutAt !== null) {
+    const u = (gt - s.fishCamOutAt) / LAKE_FISH_CAM_RELEASE_MS;
+    if (u >= 1 || ll.phase === 'fish') { set({ fishCamK: undefined }); s.fishCamOutAt = null; }
+    else { const q = Math.max(0, u); set({ fishCamK: 1 - (q < 0.5 ? 2 * q * q : 1 - (-2 * q + 2) ** 2 / 2) }); }
+  }
+  if (s.fishLateRings.length) {
+    for (const r of s.fishLateRings) if (gt >= r.at) st.spawnRing(r.x, r.y, 24, r.r, `rgba(225,242,252,${r.a})`, r.w, r.ms);
+    s.fishLateRings = s.fishLateRings.filter(r => gt < r.at);
+  }
+  if (s.fishLateSplash && gt >= s.fishLateSplash.at) {
+    const q = s.fishLateSplash;
+    s.fishLateSplash = null;
+    splash(q.x, q.y + 6, true, 3); // 足元(主の下端)から立ち上げる
+    splash(q.x - q.toP * 70, q.y + 4, false, 1.2);
+    s.columns.push({ x: q.x, y: q.y + 8, at: gt, k: 0, step: LAKE_LORD_UPPER_COLUMN_H / 6, w: LAKE_LORD_UPPER_COLUMN_W * 1.4, ms: 260, n: 12 });
+  }
   // ---- 立っている間の足元の波紋(650〜900msのばらつき) ----
   if ((ll.phase === 'stand' || ll.phase === 'stun') && ll.body) {
     if (gt >= s.nextRippleAt) {
@@ -716,6 +906,13 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
   setLakeLordTentacleHitId(exposed || lakeLordHidden(ll.phase) ? null : e.id);
   patch.lakeLord = ll;
   useGameStore.setState(s2 => ({ enemies: s2.enemies.map(en => (en.id === e.id ? { ...en, ...patch } : en)) }));
+  // 鞭の釣り上げの叩きつけ(§9-1): 主が水上('stun')へ戻った後に、既存のダメージの経路(体力・数字・死亡の処理)で入れる。体勢は削らない。
+  if (fishSlam) {
+    const dmg = lakeFishSlamDamage(e.maxHealth);
+    const st2 = useGameStore.getState();
+    withMastery('whip', () => st2.damageEnemy(e.id, dmg, false, false, false, 'other', 'player', null, 1, null, false, undefined, { skip: true }));
+    st2.spawnDamageNumber(fishSlam.x, fishSlam.y, dmg, true, { enemyId: e.id });
+  }
   return res;
 };
 

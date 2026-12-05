@@ -8,6 +8,7 @@
 //   突き上げで触手ごと潜っている間は何も当たらない(isUntouchable・damageEnemy)。
 import { lakeContains, lakeRayExit, clampIntoLake, LAKE_AREA_ASPECT, type LakeEllipse } from '../world/lakeArea';
 import { LAKE_RADIUS_X } from './lakeRare';
+import { lakeFishFrame, lakeFishLiftPx, lakeFishStageAt, LAKE_FISH_LIFT_PX, LAKE_FISH_CAM_NEAR_TOP_PX, LAKE_FISH_SWIM_ALPHA } from './lakeLordFish'; // 鞭の釣り上げ(§9-1)
 
 /** 敵の型。 */
 export const LAKE_LORD_TYPE = 'lake-lord' as const;
@@ -457,6 +458,8 @@ export const lakeLordFrame = (ll: LakeLordFields, gt: number, seed = 0.5): numbe
       return t < LAKE_LORD_POSE_IN_MS ? poseIn(t) : LAKE_LORD_JET[0];
     }
     // 突き上げ: コマ9→10→11を60msずつ送って11で保つ。
+    // 鞭の釣り上げ(§9-1): 吊り上がる間・落ちる間は頭を突き出した技の絵。潜る・引っ張り合いは立ち絵のまま(水の下で入れ替わる)。
+    case 'fish': { const f = lakeFishFrame(gt - (ll.fishAt ?? ll.at)); return f ?? lakeLordStandFrame(t, seed); }
     case 'uprise': return LAKE_LORD_UPRISE_SEQ[Math.min(LAKE_LORD_UPRISE_SEQ.length - 1, Math.floor(Math.max(0, t) / LAKE_LORD_UPRISE_FRAME_MS))];
     default: return lakeLordStandFrame(gt - (ll.poseOutAt !== undefined ? ll.poseOutAt + LAKE_LORD_POSE_OUT_MS : ll.at), seed);
   }
@@ -501,7 +504,8 @@ export const lakeLordLook = (ll: LakeLordFields, gt: number, seed = 0.5): LakeLo
     alpha: Math.max(0, Math.min(1, (surf - LAKE_LORD_SWAP_FROM) / (LAKE_LORD_SWAP_TO - LAKE_LORD_SWAP_FROM))),
     tilt: ll.phase === 'uprise' ? lakeLordUpriseTilt(gt - ll.at) : lakeTweenAt(ll.tilt, gt),
     bobPx: standing ? LAKE_LORD_BOB_PX * Math.sin(2 * Math.PI * LAKE_LORD_BOB_HZ * (gt / 1000) + seed * 6.283)
-      : ll.phase === 'uprise' ? lakeLordUpriseJumpPx(gt - ll.at) : 0,
+      : ll.phase === 'uprise' ? lakeLordUpriseJumpPx(gt - ll.at)
+      : ll.phase === 'fish' ? lakeFishLiftPx(gt - (ll.fishAt ?? ll.at)) : 0, // 鞭の釣り上げの吊り上げ(描画だけ・判定は動かさない)
   };
 };
 
@@ -530,7 +534,8 @@ export const lakeLordSwimLook = (ll: LakeLordFields, gt: number, seed = 0.5): { 
     base = gt < hitAt - OM
       ? A + (LAKE_LORD_SWIM_ALPHA_UPPER - A) * easeInOutCubic((gt - ll.at) / LAKE_LORD_SWIM_ALPHA_RISE_MS) // 追う間は気付ける程度に
       : LAKE_LORD_SWIM_ALPHA_UPPER + (D - LAKE_LORD_SWIM_ALPHA_UPPER) * easeInOutCubic((gt - (hitAt - OM)) / OM); // 突き上げの予兆
-  } else if (ll.phase !== 'sub' && ll.phase !== 'shot' && ll.phase !== 'mael') base = D; // 浮上・潜行の途中(立ち絵と入れ替わる所)
+  } else if (ll.phase === 'fish') base = LAKE_FISH_SWIM_ALPHA; // 鞭の釣り上げ: 引っ張り合いの相手を濃く見せる(§9-1)
+  else if (ll.phase !== 'sub' && ll.phase !== 'shot' && ll.phase !== 'mael') base = D; // 浮上・潜行の途中(立ち絵と入れ替わる所)
   const acc = ll.swimFrame ?? (gt + seed * 5000) / LAKE_LORD_SWIM_FRAME_MS;
   const frame = ((Math.floor(acc) % LAKE_LORD_SWIM_FRAMES) + LAKE_LORD_SWIM_FRAMES) % LAKE_LORD_SWIM_FRAMES;
   return { frame, alpha: base * swap };
@@ -544,7 +549,7 @@ export const lakeLordTentWanted = (ll: Pick<LakeLordFields, 'phase' | 'riseAt'>)
 // 立ち絵(浮上の姿)と触手(潜行の姿)は同じ1体の別の姿=同時に見せない。描画はこの2つだけを読む。
 /** 立ち絵の濃さ(0..1)。水上に出る段(lakeLordBodyExposed)の外では、浮上の量に関わらず必ず0(潜行の技の間に立ち絵が残らない)。 */
 export const lakeLordStandAlpha = (ll: LakeLordFields, gt: number): number =>
-  lakeLordBodyExposed(ll.phase) ? lakeLordLook(ll, gt).alpha : 0;
+  lakeLordBodyExposed(ll.phase) || ll.phase === 'fish' ? lakeLordLook(ll, gt).alpha : 0; // 釣り上げは潜る段・吊り上げの段で立ち絵を見せる(浮上の量で入れ替わる)
 /** 触手の濃さ(0 or 1)。立ち絵が少しでも見えている間は必ず0。 */
 export const lakeLordTentAlpha = (ll: LakeLordFields, gt: number, seed = 0.5): number =>
   lakeLordStandAlpha(ll, gt) > 0 ? 0 : lakeLordTentLook(ll, gt, seed).alpha;
@@ -558,7 +563,7 @@ export const lakeLordEngaged = (lake: LakeEllipse, px: number, py: number): bool
 export const lakeLordBodyExposed = (phase: LakeLordPhase): boolean =>
   phase === 'rise' || phase === 'stand' || phase === 'sink' || phase === 'stun' || phase === 'dash' || phase === 'jet' || phase === 'uprise';
 /** 何も当たらない段(突き上げで触手も潜っている間)。 */
-export const lakeLordHidden = (phase: LakeLordPhase): boolean => phase === 'upper';
+export const lakeLordHidden = (phase: LakeLordPhase): boolean => phase === 'upper' || phase === 'fish'; // 釣り上げの間も判定を持たない(§9-1)
 
 /**
  * 足元の壁(プレイヤーが体をすり抜けない・裏ボスの区分の仕様)を出す浮上の量の下限。浮上・潜水の途中で、体の大半が水面下に
@@ -693,11 +698,18 @@ export type LakeSplashOneShot = 'rise' | 'rise-big' | 'dive';
  */
 export const lakeLordSplashOnPhase = (prev: LakeLordPhase | null, next: LakeLordPhase): LakeSplashOneShot | null => {
   if (prev === null || prev === next) return null;
+  if (prev === 'fish' && next === 'stun') return 'rise-big'; // 鞭の釣り上げの叩きつけ
   if (next === 'uprise') return 'rise-big';
   if (next === 'rise') return 'rise';
   if (next === 'stun' && !lakeLordBodyExposed(prev)) return 'rise';
   if (next === 'sink') return 'dive';
+  if (next === 'fish') return 'dive'; // 鞭の釣り上げ: 水中へ引き込まれる
   return null;
+};
+/** 鞭の釣り上げの段の変わり目の1回物(振り上げ=水面を割って吊り上がる)。段は lakeFishStageAt。 */
+export const lakeLordSplashOnFishStage = (prevT: number | null, t: number): LakeSplashOneShot | null => {
+  if (prevT === null) return null;
+  return lakeFishStageAt(prevT).stage !== 'hoist' && lakeFishStageAt(t).stage === 'hoist' ? 'rise-big' : null;
 };
 /** 泳ぐ波の濃さとコマ送りの倍率(速さ px/s → 止まりかけは薄く遅く・巡航の上限で濃く速く)。 */
 export const lakeSplashSwimLook = (speed: number): { alpha: number; rate: number } => {
@@ -936,7 +948,12 @@ export const lakeLordCameraFrame = (
 ): { box: { x: number; y: number; width: number; height: number }; artHalfW: number; artTopUp: number } => {
   const ll = e.lakeLord;
   const body = ll?.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
-  const up = ll ? lakeLordBodyExposed(ll.phase) : false;
+  // 鞭の釣り上げ(§9-1)の間は水上の立ち絵の枠で写し、吊り上げの高さぶん絵の上端を上げる(吊り上げた主が見切れない)。
+  const fishing = ll?.phase === 'fish';
+  const up = ll ? lakeLordBodyExposed(ll.phase) || fishing : false;
+  // 潜る/引っ張り合いは水面とプレイヤーへ寄せ(絵の上端を低く)、振り上げ以降は頂点の高さまで写す(段の変わり目でカメラが一気に引く)。
+  const fishFar = fishing && (ll?.fishStage === 'hoist' || ll?.fishStage === 'hang' || ll?.fishStage === 'fall');
+  const fishLift = fishFar ? LAKE_FISH_LIFT_PX : 0;
   const box = up
     ? { x: body.x - LAKE_LORD_HIT_W / 2, y: body.y - LAKE_LORD_HIT_H / 2, width: LAKE_LORD_HIT_W, height: LAKE_LORD_HIT_H }
     : { x: body.x - LAKE_LORD_HIT_W / 2, y: body.y - LAKE_LORD_HIT_H, width: LAKE_LORD_HIT_W, height: LAKE_LORD_HIT_H };
@@ -946,7 +963,8 @@ export const lakeLordCameraFrame = (
     : Math.max(LAKE_LORD_CAMERA_DEPTH_MIN, Math.min(LAKE_LORD_CAMERA_DEPTH_MAX, 1 + (foot - playerY) * LAKE_LORD_CAMERA_DEPTH_K));
   const w = up ? LAKE_LORD_STAND_ART_W : LAKE_LORD_SWIM_FRAME_W * LAKE_LORD_SWIM_PX;
   const h = up ? LAKE_LORD_STAND_ART_H : LAKE_LORD_SWIM_FRAME_H * LAKE_LORD_SWIM_PX;
-  return { box, artHalfW: (w * d) / 2, artTopUp: h * d - box.height / 2 };
+  if (fishing && !fishFar) return { box, artHalfW: (w * d) / 2, artTopUp: LAKE_FISH_CAM_NEAR_TOP_PX };
+  return { box, artHalfW: (w * d) / 2, artTopUp: h * d - box.height / 2 + fishLift };
 };
 /** 上の奥行きの倍率の近似(1px 南へ行くごとの増え方・上下限=描画の ENEMY_DEPTH_MIN/MAX と同じ値)。 */
 export const LAKE_LORD_CAMERA_DEPTH_K = 0.00105;

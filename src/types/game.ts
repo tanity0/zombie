@@ -200,6 +200,11 @@ export interface Player extends DashLocomotionState {
    */
   lakeLaunch?: { at: number; until: number; fallDmg: number; srcId: string };
   /**
+   * research/LAKE_LORD.md §9-1: 鞭で湖の主を釣り上げている間(gameTime)。無敵(damagePlayer の入口)・移動と攻撃は grabbedUntil を同じ時刻まで張る。
+   * 描画は at からの経過で鞭の線・体の引かれを描く(utils/lakeLordFish)。enemyId=釣っている主。
+   */
+  lakeFish?: { at: number; until: number; enemyId: string };
+  /**
    * ★被弾無敵を「敵ごと」に持つ(社長裁定2026-09-17)。キー=敵のid、値=その敵に最後に食らった Date.now。
    * **同じ敵からの連打は防ぐ / 別の敵からは食らう**=エルデンリングと同じ。
    * 旧は1本の `invulnerable` だけだったので、**敵が10体でも1体でも被弾は8回**(1秒に1発)になり、

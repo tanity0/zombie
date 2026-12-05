@@ -245,6 +245,7 @@ import type { WraithGrowth } from '../utils/wraithScript'; // research/WRAITH_MU
 import { isWraithForced } from '../utils/wraithScript'; // research/WRAITH_MUTANT.md §17
 import { clearWraithGraves, resolveWraithGraveCollision } from '../world/wraithGraves';
 import { isBossType, isTrueBossType, isHiddenBoss, isHiddenBossClass, usesBossCrit, resistsChipKnockback, enemyRangeRect, getsDramaticDeath, getsDeathAttention, getEnemyColor, resolveEnemyTarget, spawnEnemyAt, areaIndexForPos, OFFSCREEN_RECYCLE_MARGIN, getEnemyBaseSpeed, setCorridorSpawn, setAreaDistanceScale, createEnemyProjectile, isFinalBossKill, isCorpse, isUntouchable, corpseEligible, isBountyType, isGuardianPhantom, isMutantHero, isLibertyBearer, isMutantAstro, isMutantWraith, isLakeLord, isBodyWallBoss, isHordeFollower, isArenaSweepProtected, setStageDifficultyMults, isPumpkinTier, isBiteExemptType, isReaperFamily, isTerminalReaper, isGate2AngelBoss, isHangedman, AREA_THRESHOLDS, pickNearestTarget, isEscortAggroMob, isLabCrawlerProxyType, blastAnchorOf, aimEnemyDist2 } from '../utils/enemyUtils';
+import { noteLakeLordFishHook } from '../utils/lakeLordFish'; // 湖の主の鞭の釣り上げ(research/LAKE_LORD.md §9-1)
 import { lakeLordDamageMult, lakeLordHidden, LAKE_LAUNCH_FALL_MOVE, lakeLordCorpseBox, lakeLordBodyWallOn, lakeLordTentWallOn, lakeLordTentFootBox, noteLakeLordTentacleMeleeHits } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md): 触手は0.5倍・潜っている間は当たらない・打ち上げの落下
 import { isJormBurrowState } from '../utils/jormBurrow'; // ★ヨルムンガルドの潜行中は何も通らない(damageEnemy の入口)
 // 二人組クエストv2(EVENT_QUEST_DESIGN.md §2-3・B2): 出現位置のジオメトリ(純関数)+賞金首の索敵圏既定値。
@@ -10405,7 +10406,7 @@ export const notifySkillProc = (key: SkillKey): void => {
  * 呼ぶのはプレイヤー本人の技が**実際に出た**所だけ(入力しただけ・技ポイント不足・道の外は呼ばない)。拳鬼・幻影の技は別の経路=出ない。
  * 音は足さない(技そのものの音がある)。
  */
-export const notifyTechProc = (kind: BR.BrawlerTechKind | `gun-${WeaponTechniqueKey}` | 'secret' | 'heel' | 'kickup' | 'airthrow' | 'suplex' | 'suplexchain' | 'flipkick' | 'mogura' | 'issen' | 'tsubame' | 'satsujin' | 'iai' | 'whipslam' | 'whipoverhead', kickN = 0): void => { // issen/tsubame/satsujin=刀の技の行(research/KATANA_TSUBAME.md §2・§4)
+export const notifyTechProc = (kind: BR.BrawlerTechKind | `gun-${WeaponTechniqueKey}` | 'secret' | 'heel' | 'kickup' | 'airthrow' | 'suplex' | 'suplexchain' | 'flipkick' | 'mogura' | 'issen' | 'tsubame' | 'satsujin' | 'iai' | 'whipslam' | 'whipoverhead' | 'whipfish', kickN = 0): void => { // issen/tsubame/satsujin=刀の技の行(research/KATANA_TSUBAME.md §2・§4)
   // 飛び蹴りは何発目かで名前が違う(飛び蹴り→空中蹴り→蹴り飛ばし・社長指示2026-11-11)。
   const key = (kind === 'kick' && kickN >= 2 ? `tech:kick${Math.min(3, kickN)}` : `tech:${kind}`) as TechProcKey;
   useGameStore.setState(s => ({ skillProcFeed: pushSkillProc(s.skillProcFeed, key, Date.now(), ++skillProcSeq) }));
@@ -18633,6 +18634,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // research/GHOST_BOSS.md v6: 幻影に**有効打**が入った時の打刻(同時1体なので1枠でよい)。
     let gpHitPatch: { id: string; patch: Partial<Enemy> } | null = null;
     let hits = 0;
+    let lakeFishHooked = false; // research/LAKE_LORD.md §9-1: この振りで湖の主の一本釣りに入った(致命の一撃の寄りを打ち消す)
     // スキル: 近接コンボ倍率(ナイフマスター×コンボマスター)。
     const meleeComboMult = skillMeleeComboMult(player, gameTime, isGhost ? 0 : get().meleeFinishComboCount, isGhost ? 0 : get().meleeFinishComboUntil); // 守護霊はコンボ計数を持たない(刀と同じ)
     // research/NEW_GUNS.md §4(スキャンセンサー): 鞭は近接と同じ倍率(雑魚×2.75/ボス級×4.7)を、線が当てる中で
@@ -18674,6 +18676,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       // 素ダメージへ前掛けする(research/GROWTH.md v4・ナイフ/分身/刀/守護霊と同じ扱い)。
       const whipMmVs = masteryMultVs(enemy, whipMm); // 熟練度: 相手が幻影なら倍率を乗せない
       const whipExecBase = strikeBase * whipMult * (player.growthAtkMult ?? 1) * gpDmgScale * whipMmVs; // フィニッシュの素ダメ(熟練度=whip)
+      // research/LAKE_LORD.md §9-1: 紫(体勢の崩れ)の湖の主の本体へプレイヤーの鞭が入った=釣り上げ(制御 lakeLordTick が取り出す)。
+      //   守護霊の鞭では出さない・潜っている間の触手(0.5倍)への当たりは本体ではない。当たりのダメージ(致命の一撃)はこの下の今の経路のまま。
+      if (!isGhost && isLakeLord(enemy.type) && isBossPostureBroken(enemy, gameTime) && lakeLordDamageMult(enemy.id) === 1) {
+        noteLakeLordFishHook(enemy.id, enemy.bossFullStunUntil ?? gameTime);
+        lakeFishHooked = true;
+      }
       const stunned = enemy.stunUntil !== undefined && gameTime < enemy.stunUntil;
       if (stunned) {
         // 近接フィニッシュ: スタン敵は即時処刑(ボスは5×でスタン解除。§6.22 M47でネームド/questTarget/
@@ -18903,6 +18911,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         startKillFxCinematic(get, { cx: wFatal.x, cy: wFatal.y, w: wFatal.w, h: wFatal.h },
           whipBossFatalHits.map(p => ({ x: p.x, y: p.y })), pcx, pcy);
       }
+      // research/LAKE_LORD.md §9-1(社長裁定2026-12-05「一本釣りの間は致命の一撃の寄りを止める」): 一本釣りに入る致命の一撃は、
+      //   寄り(ズームの演目)だけを打ち消す=引っ張り合いの寄り(制御が一本釣りの始まりに出す)が効く。ダメージ・止め・スロー・跳びつきは今のまま。
+      if (lakeFishHooked) set({ zoomUntil: 0, zoomMag: 0, zoomStart: 0, zoomHoldMs: 0, zoomHasTarget: false, zoomTargetX: 0, zoomTargetY: 0, cineEvent: null });
     }
     // スキル: リーパー。鞭フィニッシュ範囲(WHIP_LENGTH)内の敵を全員フィニッシュ。
     applyMeleeFinishSkillSpread(get, player, killed.some(k => k.finisher), pcx, pcy, WHIP_LENGTH_BY_LEVEL[1], meleeBase, meleeFinisherAt(killed));
@@ -20174,6 +20185,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // 被弾無敵を通り抜けて当たる(打ち上げの1発目が張った無敵の中で着地するため)。
     const lakeFall = damageSourceMove === LAKE_LAUNCH_FALL_MOVE;
     if (!lakeFall && player.lakeLaunch && get().gameTime < player.lakeLaunch.until) return false;
+    if (player.lakeFish && get().gameTime < player.lakeFish.until) return false; // §9-1: 鞭で湖の主を釣り上げている間は無敵
     if (!lakeFall && abilityInvulnActive(player, Date.now()) && playerIframeApplies(damagerType)) return false;
     if (lakeFall) {
       // 被弾無敵を通り抜ける(下の無敵の判定を見ない)。

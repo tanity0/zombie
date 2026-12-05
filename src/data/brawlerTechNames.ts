@@ -43,4 +43,6 @@ export const BRAWLER_TECH_NAMES: Record<TechProcKey, { name: string; dir: Brawle
   'tech:whipslam': { name: '大車輪', dir: 'all' },
   // ★ボスを頭上越しに叩きつけた時は「叩きつけ」(社長指示2026-11-26「ボスは叩きつけ で」)。上から下へ打ち下ろす技=下向きの楔。出る条件は大車輪と同じ(入力の振りで掴んで生きたまま着いた時)。
   'tech:whipoverhead': { name: '叩きつけ', dir: 'down' },
+  // 湖の主の紫に鞭を当てた時の釣り上げ(research/LAKE_LORD.md §9-1)。鞭を頭上へ振り上げて吊り上げる=上向きの楔。
+  'tech:whipfish': { name: '一本釣り', dir: 'up' }, // 社長裁定2026-12-05「一本釣り」
 };

@@ -672,7 +672,8 @@ import { TREE_VISUAL_SCALE, TREE_BOX_W, TREE_BOX_H, LEAFY_TREE_SKINS, STAGE3_TRE
 import { cityPropsInRegion, cityPropDef, STAGE_PROPS, CITY_ZONE } from '../world/cityProps';
 import { forestFlowersInRegion, FLOWER_ZONE, FLOWER_DISPLAY_H } from '../world/forestDecor';
 import { WeatherWetLayer, type WetActor, type WetLake, type WetLandscape, type WetLight, type WetTree } from './weatherWet';
-import { lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields, type LakeLordPhase, LAKE_SPLASH_RISE, LAKE_SPLASH_SWIM, LAKE_SPLASH_DIVE, LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES, LAKE_SPLASH_FRAME_MS, LAKE_SPLASH_W, LAKE_SPLASH_UPPER_MULT, LAKE_SPLASH_DASH_MULT, lakeLordSplashOnPhase, lakeSplashSwimLook, lakeLordStillOnSurface, type LakeSplashOneShot, lakeSwimWaveOriginX, LAKE_SPLASH_SWIM_LEAD_U, lakeLordTurnLook, LAKE_LORD_TURN_MS, LAKE_LORD_TENT_FOLLOW_TAU_S } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
+import { lakeFishPlayerPose, lakeFishLiftPx, lakeFishBow, lakeFishTension, lakeFishStageAt, lakeFishSwimRot, LAKE_FISH_HAND_UP_PX, LAKE_FISH_END_DECAY_MS } from '../utils/lakeLordFish'; // 湖の主の鞭の釣り上げ(research/LAKE_LORD.md §9-1・読むだけ)
+import { lakeLordSplashOnFishStage, lakeLordSwimLook, LAKE_LORD_SWIM_FRAMES, LAKE_LORD_SWIM_PX, LAKE_LORD_SWIM_TINT, LAKE_LORD_UNDERWATER_TEX, LAKE_LORD_TENT_SHEET, LAKE_LORD_TENT_FRAMES, LAKE_LORD_TENT_PX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_ROOT_V, LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V, lakeLordSwimHead, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H, lakeLordTentLook, LAKE_LORD_UPPER_LOCK_MS, lakeLordLook, lakeLordStandAlpha, lakeLordTentAlpha, lakeMaelFxLevel, lakeMaelFxFade, lakeMaelQuakePx, LAKE_MAEL_QUAKE_ALPHA, lakeLordSeed, lakeLordBodyExposed, easeOutCubic, easeInQuad, lakeLordCameraSubject, lakeLordWideZoom, lakeLaunchHeightPx, LAKE_LORD_SINK_PX, LAKE_LORD_MOUTH_DX, LAKE_LORD_MOUTH_DY, LAKE_LORD_SHEET, LAKE_LORD_FRAMES, LAKE_LORD_DASH_WINDUP_MS, LAKE_LORD_JET_WINDUP_MS, LAKE_LORD_JET_FIRE_MS, LAKE_LORD_JET_HALF_W, LAKE_LORD_JET_RANGE, LAKE_LORD_UPPER_RADIUS, LAKE_LORD_SHOT_LINE_PX, LAKE_LORD_MAEL_WINDUP_MS, LAKE_LORD_MAEL_ACTIVE_MS, LAKE_LORD_TENT_IN_MS, LAKE_LORD_TENT_SINK_PX, LAKE_LORD_CORPSE_RISE_MS, LAKE_LORD_CORPSE_SINK_MS, LAKE_LORD_CORPSE_SWIM_FADE_MS, type LakeLordFields, type LakeLordPhase, LAKE_SPLASH_RISE, LAKE_SPLASH_SWIM, LAKE_SPLASH_DIVE, LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES, LAKE_SPLASH_FRAME_MS, LAKE_SPLASH_W, LAKE_SPLASH_UPPER_MULT, LAKE_SPLASH_DASH_MULT, lakeLordSplashOnPhase, lakeSplashSwimLook, lakeLordStillOnSurface, type LakeSplashOneShot, lakeSwimWaveOriginX, LAKE_SPLASH_SWIM_LEAD_U, lakeLordTurnLook, LAKE_LORD_TURN_MS, LAKE_LORD_TENT_FOLLOW_TAU_S } from '../utils/lakeLordScript'; // 湖の主(research/LAKE_LORD.md)
 import { mimirLaserFill01 as lakeJetFill01 } from '../utils/mimirLaserTrack';
 import { lakeClearingNow, lakeSinkStartMs, lakeSinkK, LAKE_SINK_MS } from '../world/lakeClearing'; // ステージ4の湖に沈む置き物
 import { treesSunkByLake } from '../world/trees';
@@ -15583,7 +15584,8 @@ export class PixiScene {
     this.whipTipStreakDrawn = false;
     this.syncEffects(s.effects, s.camera, fxNow); // v0.25.3038: 光系は停止中も進む
     if (!this.whipTipStreakDrawn) for (const sp of this.whipTipStreaks) sp.visible = false; // ★ブラー: 鞭の先端の筋は描いたフレームだけ
-    this.syncWhipTether(s.whipSwing, s.player, s.enemies, s.gameTime); // ★鞭の絡め取り: 手から掴んだ敵へ線を張る(振り回しの間だけ)
+    // research/LAKE_LORD.md §9-1: 湖の主を釣り上げている間は、同じ鞭の線を手元から刺さった水面の一点(吊り上げの間は主の体)へ張る。
+    if (!this.syncLakeFishLine(s.player, s.enemies, s.gameTime)) this.syncWhipTether(s.whipSwing, s.player, s.enemies, s.gameTime); // ★鞭の絡め取り: 手から掴んだ敵へ線を張る(振り回しの間だけ)
     this.syncWhipThrowStreak(s.enemies, s.gameTime); // ★鞭で投げた敵の後ろの風の筋(飛ぶ敵の絵に付く・着弾で先から消える)
     // 守護霊の振り回し(§8-5): 同じ線・軌跡・筋を守護霊の手元から(守護霊ごとの組)。終わって消え切った組は片付ける。
     this.eachGhostWhipRig(s.whipSwingGhosts, s.summons, (sw, anchor) => {
@@ -29965,7 +29967,10 @@ export class PixiScene {
     const ohPose = isWhipMode(p) ? this.whipOverheadPlayerPose(rsGet().gameTime, face) : null;
     // 3段目の後の隙(utils/whipCombo): 振り抜いた底で粘ってからゆっくり立ち上がる(隙が目で分かる)。1・2段目は今の戻り。
     const whipRecover = isWhipMode(p) ? whipComboBodyRecover(p.whipComboStage ?? 0, MELEE_WINDUP_MS) : null;
-    const whipSwingPose = ohPose ? ohPose.pose : isWhipMode(p) ? whipBodyPose(sinceSwing, MELEE_WINDUP_MS, whipRecover?.recoverMs, whipRecover?.holdMs) : null;
+    // research/LAKE_LORD.md §9-1: 湖の主を釣り上げている間は、既存の鞭の振りのコマを流用(引っ張り合い=構え・振り上げ=頭上・叩きつけ=振り下ろし)。
+    const lakeFishPosture = p.lakeFish && rsGet().gameTime < p.lakeFish.until + LAKE_FISH_END_DECAY_MS ? lakeFishPlayerPose(rsGet().gameTime - p.lakeFish.at).pose : null;
+    const whipSwingPose = lakeFishPosture ? { pose: lakeFishPosture, sqX: 1, sqY: 1, lean: 0 }
+      : ohPose ? ohPose.pose : isWhipMode(p) ? whipBodyPose(sinceSwing, MELEE_WINDUP_MS, whipRecover?.recoverMs, whipRecover?.holdMs) : null;
     // ★ナイフの2連撃(utils/knifeCombo): 1段目=振り上げ(しゃがみ→振り上げ)・2段目(締め)=振り上げた所からの振り下ろし(振り上げ→しゃがみ)。
     // 2段目(締め)の後の隙は踏み込みの頂点で粘ってから減速してゆっくり戻る。体の動き(踏み込み・傾き)は bodyT で進める。描画だけ。
     const knifeStageNow = isKnifeComboMode(p) ? Math.max(1, Math.min(KNIFE_COMBO_STAGES, p.knifeComboStage ?? 1)) : 0;
@@ -30605,9 +30610,18 @@ export class PixiScene {
       : 0;
     // POIに触れた瞬間、体が建物から9px(2回目以降は半分)押し戻され、慣性つきで戻る(見た目だけ・当たり判定は変えない)。画面の下=建物から離れる向き。
     const poiPushY = poiTouchPushPx(this.poiTouchElapsedMs(), rsGet().poiTouchLastLight);
+    // research/LAKE_LORD.md §9-1: 湖の主を釣り上げている間、体が前へ引かれては踏ん張る・振り上げで反る(絵だけ・位置は動かさない)。
+    //   終わった後も LAKE_FISH_END_DECAY_MS は減衰しながら戻す(0へ飛ばない)。
+    let lakeFishOffX = 0, lakeFishOffY = 0;
+    if (p.lakeFish && rsGet().gameTime < p.lakeFish.until + LAKE_FISH_END_DECAY_MS) {
+      const lfB = rsGet().enemies.find(q => q.id === p.lakeFish?.enemyId)?.lakeLord?.body;
+      if (lfB) this.lakeFishPlayerDir = lfB.x >= fb.footX ? 1 : -1;
+      const lp = lakeFishPlayerPose(rsGet().gameTime - p.lakeFish.at);
+      lakeFishOffX = this.lakeFishPlayerDir * lp.dx; lakeFishOffY = lp.dy;
+    }
     view.sprite.position.set(
-      this.snapToScreenPixel(fb.footX, this.L.world.position.x) + introOffX + actOffX,
-      this.snapToScreenPixel(fb.footY - bob - pKbHop, this.L.world.position.y) + introOffY + actOffY + slamOffY + hopOffY + poiPushY - Math.max(brawlerJumpPx, playerAirPx), // 蹴りの跳びと空中の浮きは足さずに大きい方(空中で一段落ちない)
+      this.snapToScreenPixel(fb.footX, this.L.world.position.x) + introOffX + actOffX + lakeFishOffX,
+      this.snapToScreenPixel(fb.footY - bob - pKbHop, this.L.world.position.y) + introOffY + actOffY + slamOffY + hopOffY + poiPushY + lakeFishOffY - Math.max(brawlerJumpPx, playerAirPx), // 蹴りの跳びと空中の浮きは足さずに大きい方(空中で一段落ちない)
     );
     // ?proj=1(段階5「高さ」・§3-8e): 高さの項を記録(足し算の項は項ごと・Math.max の所は勝った項だけ)。後掛けの後に σ へ割り戻す。
     if (this.projFrame) {
@@ -33342,6 +33356,8 @@ export class PixiScene {
         ? (HIT_BLINK_TYPES.has(e.type) ? hitBlinkStrength(now - e.lastHit) : Math.max(0, 1 - (now - e.lastHit) / ENEMY_HIT_FLASH_MS)) * flashMul(enemyHitReaction(e))
           // research/MUTANT_HERO.md: 英雄は三つ巴で常に誰かに殴られる巨体=全身白で構え(技の見分け)が消えないよう薄く。
           * (e.type === 'mutant-hero' ? 0.35 : 1)
+          // research/LAKE_LORD.md §9-1: 一本釣りの叩きつけの後は白の加算を出さない(赤い体に白が乗って桃色の大きな塊になり、主が消えて見えた)。
+          * (e.type === 'lake-lord' && e.lakeLord?.fishStage === 'done' ? 0 : 1)
           // ステージ2のアイドル(社長承認2026-10-20): 撃たれて押される体の絵が白で塗り潰れて灰色の切り絵に見えないよう、
           // 英雄と同じやり方で白の最大の濃さを下げる(絵が透けて見えたまま光る)。
           * (e.type === 'idol' ? IDOL_HIT_FLASH_MUL : 1)
@@ -33418,7 +33434,8 @@ export class PixiScene {
       this.drawTrapBind(view, e.gpTrapDebuffUntil, now, fb.footX, fb.footY, fb.boxW, this.depthScaleEnemy(fb.footY), !view.hitFlash.visible,
         e.stunUntil !== undefined && gameTime < e.stunUntil); // 痺れ(黄の輪)の間は輪を描かず体の色だけ
     }
-    const stunned = e.stunUntil !== undefined && gameTime < e.stunUntil;
+    // research/LAKE_LORD.md §9-1: 釣り上げの間(判定なし)は気絶の輪を出さない(吊り上げた主の足元に輪が残らない)。
+    const stunned = e.stunUntil !== undefined && gameTime < e.stunUntil && e.lakeLord?.phase !== 'fish';
     if (stunned) {
       // 裏ボスの完全気絶(5クリ)中は黄→紫のサークル(社長指示)。それ以外は従来の黄。
       const fullStun = e.bossFullStunUntil !== undefined && gameTime < e.bossFullStunUntil;
@@ -33493,7 +33510,8 @@ export class PixiScene {
       const ply = rsGet().player;
       const lw = Math.abs(view.sprite.width);
       let target = 1;
-      if (bossBehindFadeApplies(lw, ply.width)) {
+      // 鞭の釣り上げ(§9-1)の間は透かさない(プレイヤーは動けない=隠れても困らない・吊り上げた主を見せる)。
+      if (e.lakeLord.phase !== 'fish' && bossBehindFadeApplies(lw, ply.width)) {
         target = this.bossBehindTarget(view, fb.footY, view.sprite.x, lw, ply,
           this.sheetSlices(LAKE_LORD_SHEET, LAKE_LORD_FRAMES)?.[lakeLordLook(e.lakeLord, gameTime, lakeLordSeed(e.id)).frame] ?? null);
       }
@@ -48841,6 +48859,47 @@ export class PixiScene {
       }
     }
   }
+  /**
+   * 湖の主の鞭の釣り上げ(research/LAKE_LORD.md §9-1)の線。描いたら true(普通の絡め取りの線は描かない)。終わった後は普通の線の
+   * 「放した」巻き戻り(whipTetherLast から)で先が手元へ戻って消える=1フレームで消さない。
+   * 手元=体の真ん中+引かれのずれ(lakeFishPlayerPose)・振り上げでは頭上へ。先=潜る・引っ張り合いは水面の一点(高さ=沈む体の残り)、
+   * 吊り上げ以降は主の体の真ん中(持ち上げの高さ込み)。たわみ=張り(lakeFishBow)。負荷: 既存の縄の MeshRope の点の書き換えだけ=1/10。
+   */
+  private syncLakeFishLine(p: Player, enemies: readonly Enemy[], gameTime: number): boolean {
+    const lf = p.lakeFish;
+    if (!lf || gameTime >= lf.until) return false;
+    const e = enemies.find(q => q.id === lf.enemyId);
+    const ll = e?.lakeLord;
+    const tex = getTexture('whip');
+    if (!e || !ll || ll.phase !== 'fish' || !tex) return false;
+    const ropes = this.ensureWhipTetherRopes(tex);
+    if (ropes.trail) ropes.trail.visible = false;
+    this.whipTrailLast = null; this.whipTrailRelease = null; this.whipTetherRelease = null;
+    const t = gameTime - lf.at;
+    const pose = lakeFishPlayerPose(t);
+    const body = ll.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
+    const pcx = p.x + p.width / 2, pcy = p.y + p.height / 2;
+    const dir: 1 | -1 = body.x >= pcx ? 1 : -1;
+    const ax = pcx + dir * pose.dx, ay = pcy + pose.dy - pose.raise * LAKE_FISH_HAND_UP_PX;
+    const tx = body.x, ty = body.y + e.height / 2;
+    const view = this.enemies.get(e.id);
+    const artH = view && view.sprite.visible ? Math.abs(view.sprite.height) * view.sprite.alpha : 0;
+    const lift = lakeFishLiftPx(t);
+    const stage = lakeFishStageAt(t).stage;
+    const th = stage === 'dive' || stage === 'tug' ? artH * 0.3 : lift + artH * 0.45;
+    const tension = lakeFishTension(t);
+    const bow = lakeFishBow(t);
+    const glowK = tension > 0.85 ? (tension - 0.85) / 0.15 : 0;
+    const reach = Math.max(180, Math.min(320, Math.hypot(tx - ax, ty - ay)));
+    const relX = tx - ax, relY = ty - ay;
+    const prev = this.whipTetherLast;
+    const dg = prev ? gameTime - prev.gt : 0;
+    const vRelX = prev && dg > 0 ? (relX - prev.relX) / dg : prev?.vRelX ?? 0;
+    const vRelY = prev && dg > 0 ? (relY - prev.relY) / dg : prev?.vRelY ?? 0;
+    this.whipTetherLast = { tipX: tx, tipY: ty, tipH: th, dir, reach, bow, glowK, relX, relY, vRelX, vRelY, gt: gameTime, drawnAt: Date.now() };
+    this.drawWhipTetherLine(ax, ay, tx, ty, th, whipTetherShape(bow, dir, 1), reach, tex, glowK);
+    return true;
+  }
   private syncWhipTether(sw: WhipSwingState | null, player: Pick<Player, 'x' | 'y' | 'width' | 'height'>, enemies: readonly Enemy[], gameTime: number) {
     const tex = getTexture('whip');
     const e = sw && (sw.phase === 'swing' || sw.phase === 'overhead') ? enemies.find(en => en.id === sw.enemyId) : undefined;
@@ -51498,6 +51557,8 @@ export class PixiScene {
     const lk = lakeLordLook(ll, gameTime, lakeLordSeed(e.id));
     const view = this.enemies.get(e.id);
     const sc = view ? Math.abs(view.sprite.scale.y) : 0;
+    // 叩きつけの後(弾み)の傾きが0へ戻る間は水面で切らない(回った絵を横に切ると体に斜めの切れ目が出る・§9-1)。
+    if (ll.fishStage === 'done' && Math.abs(lk.tilt) > 0.02) return this.lakeLordTrimmed(lk.frame, 0);
     return this.lakeLordTrimmed(lk.frame, sc > 0.01 ? (lk.sinkPx - lk.bobPx) / sc : 0);
   }
   /** シートのコマ f を、下から cutRows 行だけ落とした絵(元の寸法を保つ)。 */
@@ -51581,6 +51642,13 @@ export class PixiScene {
   private lakeSplashLastNow = 0;
   private lakeSplashPrev: { id: string; phase: LakeLordPhase } | null = null;
   private lakeSplashCorpseDived: number | null = null;
+  /** 鞭の釣り上げの前のフレームの経過(段の変わり目のしぶき)・引っ張り合いの波の向き(暴れる向き)。 */
+  private lakeFishSplashT: number | null = null;
+  private lakeFishWaveLastX: number | null = null;
+  private lakeFishWaveFace = 1;
+  /** 釣り上げのプレイヤーの絵のずれの向き(終わった後の戻りでも同じ向き)・叩きつけの浮上のしぶきの遅れ。 */
+  private lakeFishPlayerDir: 1 | -1 = 1;
+  private lakeFishSlamPend: { at: number; x: number; y: number } | null = null;
   /** 1枚の水しぶきを足元(world の x・y=水面)に置く。?proj=1 は足元を投影して s 倍、?proj=0 は奥行きの倍率。絵の下端=水面(anchor 0.5,1)。 */
   private placeLakeSplash(sp: Sprite, tex: Texture, wx: number, wy: number, widthW: number, flip: number, alpha: number, anchorX = 0.5): void {
     if (sp.parent !== this.L.groundLayer) this.L.groundLayer.addChild(sp);
@@ -51627,7 +51695,17 @@ export class PixiScene {
       const prev = this.lakeSplashPrev && this.lakeSplashPrev.id === e.id ? this.lakeSplashPrev.phase : null;
       const one = lakeLordSplashOnPhase(prev, ll.phase);
       const b = ll.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
-      if (one) this.fireLakeSplash(one, b.x, b.y + LAKE_LORD_HIT_H / 2, now);
+      if (one && prev === 'fish' && ll.phase === 'stun') {
+        // 叩きつけ: 潜るしぶき(水を叩く)を先に、浮上のしぶき(大きめ)を少し遅れて重ねる。
+        this.fireLakeSplash('dive', b.x, b.y + LAKE_LORD_HIT_H / 2, now);
+        this.lakeFishSlamPend = { at: now + 70, x: b.x, y: b.y + LAKE_LORD_HIT_H / 2 };
+      } else if (one) this.fireLakeSplash(one, b.x, b.y + LAKE_LORD_HIT_H / 2, now);
+      if (this.lakeFishSlamPend && now >= this.lakeFishSlamPend.at) { this.fireLakeSplash('rise-big', this.lakeFishSlamPend.x, this.lakeFishSlamPend.y, now); this.lakeFishSlamPend = null; }
+      // 鞭の釣り上げ(§9-1): 振り上げで水面を割る瞬間にも浮上のしぶき(大きめ)。
+      const fishT = ll.phase === 'fish' && ll.fishAt !== undefined ? gameTime - ll.fishAt : null;
+      const fishOne = fishT !== null ? lakeLordSplashOnFishStage(this.lakeFishSplashT, fishT) : null;
+      if (fishOne) this.fireLakeSplash(fishOne, (ll.fishFrom ?? b).x, (ll.fishFrom ?? b).y + LAKE_LORD_HIT_H / 2, now);
+      this.lakeFishSplashT = fishT;
       this.lakeSplashPrev = { id: e.id, phase: ll.phase };
     } else this.lakeSplashPrev = null;
     // 死体が沈み始めた瞬間(浮上の後)に潜るしぶきを1回。
@@ -51655,6 +51733,23 @@ export class PixiScene {
     if (!e || !ll) return;
     const exposed = lakeLordBodyExposed(ll.phase);
     const dashRunning = ll.phase === 'dash' && ll.segRunAt !== undefined;
+    // 鞭の釣り上げの引っ張り合い(§9-1): 刺さった一点の水面が暴れる=波紋と波を濃く・速く(派手さの絵)。
+    if (ll.phase === 'fish' && ll.fishAt !== undefined && lakeFishStageAt(gameTime - ll.fishAt).stage === 'tug') {
+      const b = ll.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
+      const fy = b.y + LAKE_LORD_HIT_H / 2;
+      const rf = this.sheetSlices(LAKE_SPLASH_RIPPLE, LAKE_SPLASH_FRAMES.ripple);
+      if (rf) this.placeLakeSplash(rip, rf[Math.floor(gameTime / (LAKE_SPLASH_FRAME_MS.ripple * 0.5)) % LAKE_SPLASH_FRAMES.ripple], b.x, fy, LAKE_SPLASH_W.ripple * 1.15, 1, 1);
+      const wf = this.sheetSlices(LAKE_SPLASH_SWIM, LAKE_SPLASH_FRAMES.swim);
+      if (wf) {
+        this.lakeSplashWaveF = (this.lakeSplashWaveF + (dtMs / LAKE_SPLASH_FRAME_MS.swim) * 2.4) % LAKE_SPLASH_FRAMES.swim;
+        const v = ll.body && this.lakeFishWaveLastX !== null ? ll.body.x - this.lakeFishWaveLastX : 0;
+        if (Math.abs(v) > 0.5) this.lakeFishWaveFace = v > 0 ? 1 : -1;
+        this.placeLakeSplash(wave, wf[Math.floor(this.lakeSplashWaveF)], b.x, fy, LAKE_SPLASH_W.swim * 0.8, this.lakeFishWaveFace > 0 ? -1 : 1, 0.3); // 水の下の姿(濃い)が透けて見える濃さ
+      }
+      this.lakeFishWaveLastX = b.x;
+      return;
+    }
+    this.lakeFishWaveLastX = null;
     if (!exposed || dashRunning) {
       const frames = this.sheetSlices(LAKE_SPLASH_SWIM, LAKE_SPLASH_FRAMES.swim);
       if (frames) {
@@ -51765,7 +51860,8 @@ export class PixiScene {
         const stl = lakeLordTurnLook(rn - this.lakeSwimTurn.at);
         let sface = this.lakeSwimTurn.from + (this.lakeSwimTurn.to - this.lakeSwimTurn.from) * stl.face;
         if (Math.abs(sface) < 0.02) sface = sface < 0 ? -0.02 : 0.02; // 幅0の消えるコマを作らない
-        shadow.rotation = stl.lean * (this.lakeSwimTurn.to > this.lakeSwimTurn.from ? 1 : this.lakeSwimTurn.to < this.lakeSwimTurn.from ? -1 : 0);
+        shadow.rotation = stl.lean * (this.lakeSwimTurn.to > this.lakeSwimTurn.from ? 1 : this.lakeSwimTurn.to < this.lakeSwimTurn.from ? -1 : 0)
+          + (ll.phase === 'fish' && ll.fishAt !== undefined ? lakeFishSwimRot(gameTime - ll.fishAt) : 0); // 釣り上げの引っ張り合い: 暴れる向きへ体を倒す
         // 錨=頭の上(触手の根元が付く所・社長指示2026-12-01)=奥行きの倍率が変わっても頭と触手の根元はずれない。左右を返しても錨は頭のまま。
         shadow.anchor.set(LAKE_LORD_SWIM_HEAD_U, LAKE_LORD_SWIM_HEAD_V);
         // 頭(錨)の位置も向きの進みに合わせて連続で動かす(符号で切り替えると返す瞬間に左右へ跳ぶ)。
@@ -51786,7 +51882,7 @@ export class PixiScene {
     const footOff = e.height / 2;
     const body = ll.body ?? { x: e.x + e.width / 2, y: e.y + e.height / 2 };
     // 浮上・潜行の途中: 水面の線に泡の楕円(幅=体の幅×0.9・縦14・濃さ0.5)。
-    if ((ll.phase === 'rise' || ll.phase === 'sink' || ll.phase === 'uprise' || ll.phase === 'stun') && look.surf > 0.02 && look.surf < 0.98) {
+    if ((ll.phase === 'rise' || ll.phase === 'sink' || ll.phase === 'uprise' || ll.phase === 'stun' || ll.phase === 'fish') && look.surf > 0.02 && look.surf < 0.98) {
       const bw = (view ? Math.abs(view.sprite.width) : 240) * 0.9;
       if (pf) projEllipse(g, pf, body.x, body.y + footOff, bw / 2, 7, 0, { color: 0xeaf7ff, alpha: 0.5 }); else g.ellipse(body.x, body.y + footOff, bw / 2, 7).fill({ color: 0xeaf7ff, alpha: 0.5 });
     }

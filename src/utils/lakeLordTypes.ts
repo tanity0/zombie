@@ -7,7 +7,8 @@ export type LakeLordPhase =
   | 'stand'  // 水上で立ち尽くす
   | 'sink'   // 潜る途中
   | 'stun'   // 崩し/カウンターで浮上して気絶
-  | 'dash' | 'jet' | 'mael' | 'shot' | 'upper' | 'uprise';
+  | 'dash' | 'jet' | 'mael' | 'shot' | 'upper' | 'uprise'
+  | 'fish';  // 鞭の釣り上げ(§9-1・utils/lakeLordFish)=潜る→引っ張り合い→吊り上げ→叩きつけ。この間は判定を持たない
 export type LakeLordSkill = 'dash' | 'jet' | 'stand' | 'mael' | 'shot' | 'upper';
 
 export interface LakeLordPt { x: number; y: number }
@@ -57,6 +58,12 @@ export interface LakeLordFields {
   riseAt?: number;
   /** 突き上げ: 赤い円(足元の中心)と、突き上げる時刻。 */
   ring?: LakeLordMover; hitAt?: number;
+  /** 鞭の釣り上げ(§9-1): 始まり(gameTime)・鞭の先が刺さった水面の一点(=主の居た所)・始めた時の浮上の量と傾き(潜る段の起点)。 */
+  fishAt?: number; fishFrom?: LakeLordPt; fishSurf0?: number; fishTilt0?: number;
+  /** 釣り上げの今の段(制御が毎フレーム書く・カメラの枠が読む=潜る/引っ張り合いは近く・振り上げ以降は頂点まで)。 */
+  fishStage?: 'dive' | 'tug' | 'hoist' | 'hang' | 'fall' | 'done';
+  /** 釣り上げの枠を外す間の残り(1→0・制御が書く・カメラの枠が補間に読む)。外し終わったら undefined。 */
+  fishCamK?: number;
   /** 触手の散弾: 5回ぶんの時刻と向き。 */
   volleys?: LakeLordVolley[];
 }

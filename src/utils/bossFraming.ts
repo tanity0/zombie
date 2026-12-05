@@ -10,6 +10,7 @@ import { farBackdropHeightFor } from './spawnRefill';
 import { horizonForestFootLocalY } from './horizonForestLine';
 import { lakeLordCameraFrame, LAKE_LORD_TYPE, type LakeLordFields } from './lakeLordScript';
 import { WRAITH_SCREAM_RADIUS } from './wraithScript';
+import { LAKE_FISH_CAM_HUD_PX } from './lakeLordFish';
 
 type CamSubject = { type: string; x: number; y: number; width: number; height: number; lakeLord?: LakeLordFields; wraithScreamAt?: number };
 /**
@@ -31,9 +32,29 @@ export const bossFramingFor = (
   if (e.type === LAKE_LORD_TYPE) {
     // 湖の主(2026-12-01): 本体の箱と絵の寸法(潜行=泳ぐ姿・水上=立ち絵)。
     const lf = lakeLordCameraFrame(e, pcy);
-    return {
+    // 鞭の釣り上げ(research/LAKE_LORD.md §9-1): 主役はプレイヤーと吊り上げ点の中点。横は両者+主の絵の半幅+右の武器欄の幅まで収める。
+    // 叩きつけの後の弾みの間(fishStage='done')も同じ枠で写す(引いた画角から急に寄らない・叩きつけた主が見切れない)。
+    const normal: BossFramingInput = {
       dxCenter: lf.box.x + lf.box.width / 2 - pcx, dyCenter: lf.box.y + lf.box.height / 2 - pcy, viewport,
       halfW: lf.artHalfW, artHalfW: lf.artHalfW, artTopUp: lf.artTopUp,
+    };
+    const ll = e.lakeLord;
+    const inFish = ll?.phase === 'fish' || ll?.fishStage === 'done';
+    if (!ll || (!inFish && ll.fishCamK === undefined)) return normal;
+    const bx = lf.box.x + lf.box.width / 2, by = lf.box.y + lf.box.height / 2;
+    const halfW = Math.abs(bx - pcx) / 2 + lf.artHalfW + LAKE_FISH_CAM_HUD_PX;
+    // 振り上げ以降(吊り上げた主が高い所に居る間)は、近接の段の「等倍より引かない」より優先して収める(fullHalfW=技の範囲を被写体にする時と同じ扱い)。
+    // 潜る/引っ張り合いは今の近接の扱いのまま(近く狭く・寄りは制御が triggerZoom で足す)。
+    const far = ll.fishStage === 'hoist' || ll.fishStage === 'hang' || ll.fishStage === 'fall' || ll.fishStage === 'done' || ll.fishCamK !== undefined;
+    const fish: BossFramingInput = { dxCenter: (bx - pcx) / 2, dyCenter: (by - pcy) / 2, viewport, halfW, artHalfW: halfW, artTopUp: lf.artTopUp + Math.abs(by - pcy) / 2, ...(far ? { fullHalfW: true } : {}) };
+    if (inFish) return fish;
+    // 枠を外す間(fishCamK: 1→0・制御が LAKE_FISH_CAM_RELEASE_MS で書く)は、釣り上げの枠から通常の枠へ補間する(1フレームで外さない)。
+    const k = Math.max(0, Math.min(1, ll.fishCamK ?? 0));
+    const mix = (a: number, b2: number): number => b2 + (a - b2) * k;
+    return {
+      ...normal, fullHalfW: true,
+      dxCenter: mix(fish.dxCenter, normal.dxCenter), dyCenter: mix(fish.dyCenter ?? 0, normal.dyCenter ?? 0),
+      halfW: mix(fish.halfW ?? 0, normal.halfW ?? 0), artHalfW: mix(fish.artHalfW ?? 0, normal.artHalfW ?? 0), artTopUp: mix(fish.artTopUp ?? 0, normal.artTopUp ?? 0),
     };
   }
   const fit = BOSS_SPRITE_FIT[e.type];
