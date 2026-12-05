@@ -25,8 +25,8 @@ import {
   sniperGunMult, skillComboMasterMult, bossCritStopPatch, takeAirNumberMult,
 } from '../store/gameStore';
 import { isPvpIncapacitated } from './pvpPosture';
-import { isGunTechHoldingFire, getGunTechView, gunTechScanBoost, consumeGunTechCurse, gunTechReleaseConsumed, noteGunTechOrbitCount, setGunTechLockedFn, setGunTechBlackHoleFn, gunTechCurseBurstAt, gunTechCurseBurstSfx } from './gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
-import { scanBeatWithBoost, gunTechHoldsFire } from './weaponTechniques';
+import { isGunTechHoldingFire, gunTechScanBoost, consumeGunTechCurse, gunTechReleaseConsumed, noteGunTechOrbitCount, setGunTechLockedFn, setGunTechBlackHoleFn, gunTechCurseBurstAt, gunTechCurseBurstSfx } from './gunTechRun'; // ★武器の技(research/WEAPON_TECHNIQUES.md)
+import { scanBeatWithBoost } from './weaponTechniques';
 import { playerAutoFireAllowed } from './autoFireToggle';
 import { isHurtGunLocked } from './playerHurt';
 import { isPlayerGrabbed } from './chaffMoves';
@@ -50,7 +50,7 @@ import {
 } from './blobShot';
 import {
   SATELLITE_WEAPON_KEY, SAT_CONTACT_DAMAGE, SAT_SHOT_DAMAGE, SAT_SHOT_DURATION_MS, SAT_SHOT_SPEED_PX_PER_SEC, SAT_SHOT_TURN_RADIUS_PX,
-  SAT_SHOT_RANGE_PX, SAT_ORBIT_RADIUS_PX, emptySatelliteOrbit, stepSatelliteOrbit, satelliteGrowInput, satelliteBulletPoses, satelliteReleaseDir,
+  SAT_SHOT_RANGE_PX, SAT_ORBIT_RADIUS_PX, emptySatelliteOrbit, stepSatelliteOrbit, satelliteGrowState, satelliteBulletPoses, satelliteReleaseDir,
   satelliteTouchesRect, satelliteContactReady, assignSatelliteTargets, SAT_BULLET_RADIUS_PX, type SatelliteOrbit, type SatelliteBulletPose,
 } from './satelliteOrbit';
 import {
@@ -97,7 +97,7 @@ let blobSeq = 0;
 const blobNumbers: BlobNumberLedger = new Map();
 let orbit: SatelliteOrbit | null = null;
 let orbitFade: { orbit: SatelliteOrbit; at: number } | null = null;
-/** 持ち替えている間に立った旗。衛星弾を持って一度動くまで、止まっても放たない(「止まった瞬間」だけ放つ)。 */
+/** 持ち替えている間に立った旗。衛星弾を持ち直して一度動くまで、指を離しても(クリックしても)放たない。増えるのは止めない(構えていれば勝手に増える)。 */
 let satNeedsMove = false;
 /** 衛星弾: 前の step で画面に指が触れていた(スマホ)。離した瞬間の検出用。 */
 let satPrevTouch = false;
@@ -445,23 +445,20 @@ const tickSatellite = (
     gunTechCurseBurstSfx(cursePoses.length); // 音は2〜3発を同時に重ねる(一気に)
   }
   noteGunTechOrbitCount(orbit.slots.length);
-  // 持ち替えている間は増えない・放たない(指を離しても/クリックしても放たない)。持ち直してから一度動き、指を離した(クリックした)瞬間に放つ。
+  // 持ち替えている間は増えない・放たない(指を離しても/クリックしても放たない)。持ち直すと動かなくても増え始め、
+  // 放つのは持ち直してから一度動き、指を離した(クリックした)瞬間(放つ挙動は旧のまま)。
   if (!holding) satNeedsMove = true;
   else if (moveInput) satNeedsMove = false;
   if (!holding || satNeedsMove || orbit.slots.length === 0) satReleasePending = false;
   const nowMs = Date.now();
-  // 押されて動いている間・近接を振っている間は「動いている」と数えない(放出の時計も進めない=保留)。
+  // 押されて動いている間・近接を振っている間は増えない(放出の時計も進めない=保留)。
   const forced = (p.knockbackUntil !== undefined && nowMs < p.knockbackUntil)
     || dashModeAt(p, nowMs) !== null
     || nowMs < (p.lungeUntil ?? 0) || nowMs < p.shijinSlideUntil;
   const swinging = (p.meleeSwingAt || 0) > 0 && nowMs - p.meleeSwingAt >= 0 && nowMs - p.meleeSwingAt < PLAYER_MELEE_SWING_MS;
-  // 呪銃の技(呪い殺す)を長押しで溜めている間も「動いている」と数える(社長指示2026-12-04「呪銃、長押しため中も弾溜まるようにして」)。
-  // 溜めの読み口は武器の技と同じ(溜めが始まって 0.15秒=オート射撃を止めるのと同じ所から・消えた溜めは数えない)。
-  const tc = getGunTechView().charge;
-  const techCharging = !!tc && tc.gunKey === SATELLITE_WEAPON_KEY && gunTechHoldsFire(tc, nowMs);
-  const grow = satelliteGrowInput(moveInput, techCharging);
-  const held = (grow && (forced || swinging)) || !holding || satNeedsMove;
-  const step = stepSatelliteOrbit(orbit, dtSec * 1000, { moving: holding && grow && !held, held, locked: holding && locked, released: satReleasePending }, gameTime, pcx, pcy);
+  // 構えている間は動かなくても勝手に増える(社長指示2026-12-05「勝手に貯まるようにして」。技=呪い殺すの溜め中も増える)。
+  const gs = satelliteGrowState(holding, forced || swinging);
+  const step = stepSatelliteOrbit(orbit, dtSec * 1000, { growing: gs.growing, held: gs.held, locked: holding && locked, released: satReleasePending }, gameTime, pcx, pcy);
   const prevAngVel = orbit.angVel;
   orbit = step.orbit;
   if (step.release) { satReleasePending = false; releaseSatellites(step.release, prevAngVel, gameTime); }

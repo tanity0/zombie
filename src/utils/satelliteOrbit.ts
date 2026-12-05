@@ -1,10 +1,11 @@
 // research/NEW_GUNS.md §3(第4版): 衛星弾(shotgun-t2-satellite)。
-// 動いている間(移動の入力がある時)、350msごとに1つ増えて自分の周り(半径64)を回る。最大8個。
+// 構えている間は(動いていなくても)勝手に、350msごとに1つ増えて自分の周り(半径64)を回る。最大8個
+// (社長指示2026-12-05「勝手に貯まるようにして」。旧: 移動の入力がある間だけ増えた)。
 // 回る速さは毎秒1周から、溜まるほど速くなり最大で毎秒1.6周。回っている弾も触れた敵に当たる
 // (5・敵ごとに400msに1回・弾は消えない)。スマホは指を離した瞬間、PC・コントローラーは主ボタンを押した瞬間に全部を放つ
 // (社長指示2026-12-04「指を離すと発射に変更」「PCはクリックで発射 コントローラーも」。旧: 移動の入力が無くなって0.15秒):
 // 外向きに飛び出し、すぐ近い敵へ散って向かう(ゆるい誘導・秒速380・射程200・1発6・銃の扱い・会心あり)。
-// 「動いている」に押されて動いている間・近接を振っている間は数えない。弾倉・リロードは無い。
+// 持ち替えている間・押されて動いている間(ノックバック/ダッシュ等)・近接を振っている間は増えない。弾倉・リロードは無い。
 //
 // このモジュールは**純関数と定数だけ**(storeを読まない)。弾の放出(Projectile生成)・ダメージの
 // 適用は呼び手(utils/newGunsTick.ts)。
@@ -57,7 +58,7 @@ export interface SatelliteOrbit {
   angle: number;
   /** 今の角速度(rad/s)。目標へ時定数で寄る。 */
   angVel: number;
-  /** 次の1つまでに溜まった「動いている」時間(ms)。 */
+  /** 次の1つまでに溜まった「増える」時間(ms)。 */
   accumMs: number;
 }
 
@@ -71,16 +72,20 @@ export const satelliteTargetRevPerSec = (count: number): number => {
 };
 
 /**
- * 「動いている」と数える入力(溜まる・押されて/振っていて保留になる、の判定の元)。
- * 移動の入力がある時に加えて、呪銃の技(呪い殺す)を長押しで溜めている間も、動いている時と同じ速さで増える(社長指示2026-12-04)。
- * 押された/ダッシュ/近接の振り/持ち替え中/locked で増えない条件は呼び手(newGunsTick)がこの値に重ねる=今のまま。
+ * 増える/保留の判定(社長指示2026-12-05「勝手に貯まるようにして」)。
+ * 構えている間は、動いていなくても(技の溜め中も)勝手に増える(速さ・上限は旧「動いている時」と同じ)。
+ * 持ち替えている間(holding=false)・押されて動いている/近接を振っている間(pushedOrSwinging)は増えない=保留(held)。
+ * held の間は放つきっかけも持ち越す(放たない)。locked は stepSatelliteOrbit の input.locked で別に止める。
  */
-export const satelliteGrowInput = (moveInput: boolean, techCharging: boolean): boolean => moveInput || techCharging;
+export const satelliteGrowState = (holding: boolean, pushedOrSwinging: boolean): { growing: boolean; held: boolean } => {
+  const held = !holding || pushedOrSwinging;
+  return { growing: !held, held };
+};
 
 export interface SatelliteInput {
-  /** 移動の入力がある(押されて動いている間・近接を振っている間は呼び手が false にする)。 */
-  moving: boolean;
-  /** 移動の入力はあるが「動いている」と数えない状態(押されている/振っている)。放出の時計も進めない。 */
+  /** 増える(構えていて、押されて/振っていて/持ち替えていない=satelliteGrowState の growing)。 */
+  growing: boolean;
+  /** 増えない保留の状態(持ち替え中/押されている/振っている)。溜めた時間は捨てず、放ちもしない。 */
   held: boolean;
   /** 撃てない状態(刀・攻撃封印等)。溜めも放出もしない(回転だけ続ける)。 */
   locked: boolean;
@@ -146,7 +151,7 @@ export const stepSatelliteOrbit = (
   let accumMs = orbit.accumMs;
   let release: SatelliteBulletPose[] | null = null;
   if (!input.locked) {
-    if (input.moving) {
+    if (input.growing) {
       if (slots.length < SAT_MAX) {
         accumMs += dt;
         while (accumMs >= SAT_ADD_MS && slots.length < SAT_MAX) {

@@ -5,7 +5,7 @@ import { spawnEnemyAt } from '../utils/enemyUtils';
 import { createWeapon } from '../utils/weaponUtils';
 import { tickNewGuns, getNewGunsView, resetNewGunsTick } from '../utils/newGunsTick';
 import { BLOB_WEAPON_KEY, BLOB_TICK_MS, BLOB_LIFE_MS } from '../utils/blobShot';
-import { SATELLITE_WEAPON_KEY, SAT_ADD_MS } from '../utils/satelliteOrbit';
+import { SATELLITE_WEAPON_KEY, SAT_ADD_MS, SAT_MAX } from '../utils/satelliteOrbit';
 import { SCAN_WEAPON_KEY, SCAN_BEAT_MS, SCAN_SWEEP_MS } from '../utils/scanSensor';
 import type { Enemy } from '../types/game';
 
@@ -89,7 +89,7 @@ describe('§7-1 塊弾', () => {
 });
 
 describe('§7-2 衛星弾', () => {
-  it('動くと溜まり、回っている弾が触れた敵に当たり、指を離すと近い敵へ誘導つきの弾を放つ', () => {
+  it('構えていると溜まり、回っている弾が触れた敵に当たり、指を離すと近い敵へ誘導つきの弾を放つ', () => {
     setupWith(SATELLITE_WEAPON_KEY);
     useGameStore.setState({ enemies: [zombieAt(64, 0, 'touch'), zombieAt(180, 0, 'far')] });
     const hp0 = hpOf('touch');
@@ -111,23 +111,31 @@ describe('§7-2 衛星弾', () => {
       tickNewGuns({ gameTime: gt, dtSec: 0.016, moveInput: inp.move, touchHeld: inp.touch, clickHeld: inp.click ?? false });
     }
   };
-  it('スマホ: 指を置いたまま止まっている間は放たず(増えもしない)、指を離した瞬間に放つ(社長指示2026-12-04)', () => {
+  it('スマホ: 指を置いたまま止まっている間は放たず(動かなくても勝手に増える)、指を離した瞬間に放つ(社長指示2026-12-04/12-05)', () => {
     setupWith(SATELLITE_WEAPON_KEY);
     tick(SAT_ADD_MS * 3 + 20, { move: true, touch: true });
     expect(getNewGunsView().orbit?.slots.length).toBe(3);
     tick(1500, { move: false, touch: true }); // 指を置いたまま止まる
     expect(satCount()).toBe(0);
-    expect(getNewGunsView().orbit?.slots.length).toBe(3);
+    expect(getNewGunsView().orbit?.slots.length).toBe(7); // 止まっていても350msごとに増える
     tick(16, { move: false, touch: false }); // 離した
-    expect(satCount()).toBe(3);
+    expect(satCount()).toBe(7);
+  });
+  it('構えていれば、一度も動かず指も触れていなくても勝手に増え、上限で止まる(社長指示2026-12-05「勝手に貯まるようにして」)', () => {
+    setupWith(SATELLITE_WEAPON_KEY);
+    tick(SAT_ADD_MS * 3 + 20, { move: false, touch: false });
+    expect(getNewGunsView().orbit?.slots.length).toBe(3);
+    expect(satCount()).toBe(0);
+    tick(SAT_ADD_MS * 20, { move: false, touch: false });
+    expect(getNewGunsView().orbit?.slots.length).toBe(SAT_MAX);
+    expect(satCount()).toBe(0);
   });
   it('PC・コントローラー: 移動キーを離しても放たず、主ボタンを短く押して離した瞬間に放つ(動きながらでも・押しただけでは放たない)', () => {
     // ★武器の技(research/WEAPON_TECHNIQUES.md §5 #6・社長裁定2026-12-04): 押した瞬間 → 離した瞬間に変えた(0.5秒押す「呪い殺す」を出せるように)。
     setupWith(SATELLITE_WEAPON_KEY);
     tick(SAT_ADD_MS * 3 + 20, { move: true, touch: false });
-    tick(1000, { move: false, touch: false }); // キーを離して止まる
+    tick(SAT_ADD_MS * 2, { move: false, touch: false }); // キーを離して止まる(止まっていても増える)
     expect(satCount()).toBe(0);
-    tick(SAT_ADD_MS * 2 + 20, { move: true, touch: false });
     expect(getNewGunsView().orbit?.slots.length).toBe(5);
     tick(16, { move: true, touch: false, click: true }); // 歩きながら押す
     expect(satCount()).toBe(0); // 押しただけでは放たない
@@ -151,7 +159,7 @@ describe('社長決定2026-10-18: 衛星弾は持ち替えても回り続ける'
     const hg = createWeapon('handgun-t1');
     useGameStore.setState(st => ({ player: { ...st.player, weapons: [...st.player.weapons, hg] } }));
   };
-  it('持ち替えている間: 消えない・増えない・触れた敵に当たり続ける・指を離しても放たない', () => {
+  it('持ち替えている間: 消えない・増えない・触れた敵に当たり続ける・指を離しても放たない/持ち直すと動かなくても増える', () => {
     setupTwo();
     advance(SAT_ADD_MS * 3 + 20, true);
     expect(getNewGunsView().orbit?.slots.length).toBe(3);
@@ -165,11 +173,12 @@ describe('社長決定2026-10-18: 衛星弾は持ち替えても回り続ける'
     expect(satShots()).toBe(0);
     expect(getNewGunsView().orbit?.slots.length).toBe(3);
     hold(SATELLITE_WEAPON_KEY);
-    advance(600, false); // 持ち直して離したまま=「離した瞬間」ではないので放たない
+    advance(600, false); // 持ち直して離したまま=「離した瞬間」ではないので放たない(止まっていても増える)
     expect(satShots()).toBe(0);
+    expect(getNewGunsView().orbit?.slots.length).toBe(4);
     advance(48, true); // 衛星弾を持って動いて
     advance(16, false); // 離した瞬間に全部放つ
-    expect(satShots()).toBe(3);
+    expect(satShots()).toBe(4);
     expect(getNewGunsView().orbit?.slots.length ?? 0).toBe(0);
   });
   it('銃を撃てない間(掴まれ・刀モード)は、構えていても持ち替えていても回る弾が当たらない(回り続ける)', () => {

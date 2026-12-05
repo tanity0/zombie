@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6134', items: ['呪銃は構えているだけで回る弾が溜まる。止まっていても増える']},
   { version: '0.25.6133', items: ['凝視はアイレーザーの照射の最中にも溜められる。離すと今の光線がそのまま太く水色に膨らむ']},
   { version: '0.25.6132', items: [
     '武器の技は画面に見えている一番近い敵を狙う。画面の外の敵へは撃たない',

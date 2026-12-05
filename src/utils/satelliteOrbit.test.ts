@@ -1,4 +1,4 @@
-// research/NEW_GUNS.md §3(衛星弾)の純関数。§7-2「動くと溜まり、回っている間も触れた敵に当たり、放つと近い敵へ散って飛ぶ」。
+// research/NEW_GUNS.md §3(衛星弾)の純関数。構えている間は動かなくても勝手に溜まり(社長指示2026-12-05)、回っている間も触れた敵に当たり、放つと近い敵へ散って飛ぶ。
 // 放つきっかけ=指を離した瞬間/PC・パッドは主ボタンを押した瞬間(社長指示2026-12-04)。released はその step の印。
 import { describe, it, expect } from 'vitest';
 import { SCAN_FAN_GROUND_Y_SCALE } from './scanSensor';
@@ -6,25 +6,34 @@ import {
   SAT_ADD_MS, SAT_MAX, SAT_CONTACT_CD_MS, SAT_ORBIT_RADIUS_PX, SAT_SHOT_RANGE_PX, SAT_SHOT_SPEED_PX_PER_SEC,
   SAT_SHOT_DURATION_MS, emptySatelliteOrbit, stepSatelliteOrbit, satelliteTargetRevPerSec, satelliteBulletPoses,
   satelliteContactReady, assignSatelliteTargets, satelliteTouchesRect, type SatelliteOrbit,
-  SAT_ORBIT_Y_SCALE, SAT_BULLET_RADIUS_PX, satelliteOrbitPoint, satelliteReleaseDir, satelliteGrowInput,
+  SAT_ORBIT_Y_SCALE, SAT_BULLET_RADIUS_PX, satelliteOrbitPoint, satelliteReleaseDir, satelliteGrowState,
 } from './satelliteOrbit';
 
-const MOVE = { moving: true, held: false, locked: false, released: false };
-const STOP = { moving: false, held: false, locked: false, released: false };
-const LIFT = { moving: false, held: false, locked: false, released: true };
-const step = (o: SatelliteOrbit, ms: number, input = MOVE, gt = 0) => stepSatelliteOrbit(o, ms, input, gt, 0, 0);
+const GROW = { growing: true, held: false, locked: false, released: false };
+const LIFT = { growing: true, held: false, locked: false, released: true };
+const step = (o: SatelliteOrbit, ms: number, input = GROW, gt = 0) => stepSatelliteOrbit(o, ms, input, gt, 0, 0);
 
 describe('溜まり方', () => {
-  it('呪い殺すの溜めの間(静止)は、動いている時と同じだけ増える/溜めていない静止は増えない', () => {
-    const run = (moveInput: boolean, techCharging: boolean) => {
-      const moving = satelliteGrowInput(moveInput, techCharging);
-      return step(emptySatelliteOrbit(), SAT_ADD_MS * 3 + 10, { moving, held: false, locked: false, released: false }).orbit.slots.length;
+  it('構えていれば動かなくても勝手に増える/持ち替え中・押されて/振っている間は増えない(社長指示2026-12-05)', () => {
+    const run = (holding: boolean, pushedOrSwinging: boolean) => {
+      const gs = satelliteGrowState(holding, pushedOrSwinging);
+      return step(emptySatelliteOrbit(), SAT_ADD_MS * 3 + 10, { ...gs, locked: false, released: false }).orbit.slots.length;
     };
-    expect(run(false, true)).toBe(run(true, false));
-    expect(run(false, true)).toBe(3);
+    expect(run(true, false)).toBe(3);
     expect(run(false, false)).toBe(0);
+    expect(run(true, true)).toBe(0);
+    expect(satelliteGrowState(false, false).held).toBe(true);
+    expect(satelliteGrowState(true, true).held).toBe(true);
+    expect(satelliteGrowState(true, false)).toEqual({ growing: true, held: false });
   });
-  it('動いている間、350msごとに1つ増え、最大8個', () => {
+  it('持ち替えている間(held)は溜めた時間を捨てず、持ち直すと続きから増える', () => {
+    let o = step(emptySatelliteOrbit(), SAT_ADD_MS - 50).orbit;
+    o = step(o, 5000, { ...satelliteGrowState(false, false), locked: false, released: false }).orbit;
+    expect(o.slots.length).toBe(0);
+    o = step(o, 50).orbit;
+    expect(o.slots.length).toBe(1);
+  });
+  it('構えている間、350msごとに1つ増え、最大8個', () => {
     let o = emptySatelliteOrbit();
     o = step(o, SAT_ADD_MS - 1).orbit;
     expect(o.slots.length).toBe(0);
@@ -37,13 +46,13 @@ describe('溜まり方', () => {
   });
   it('押されて動いている/振っている間(held)は増えず、放ちもしない', () => {
     const o = step(emptySatelliteOrbit(), SAT_ADD_MS * 2).orbit;
-    const r = step(o, 1000, { moving: false, held: true, locked: false, released: true });
+    const r = step(o, 1000, { growing: false, held: true, locked: false, released: true });
     expect(r.release).toBeNull();
     expect(r.orbit.slots.length).toBe(2);
   });
   it('撃てない状態(locked)は溜めも放出もしない', () => {
     const o = step(emptySatelliteOrbit(), SAT_ADD_MS * 2).orbit;
-    const r = step(o, 1000, { moving: false, held: false, locked: true, released: true });
+    const r = step(o, 1000, { growing: true, held: false, locked: true, released: true });
     expect(r.release).toBeNull();
     expect(r.orbit.slots.length).toBe(2);
   });
@@ -66,19 +75,19 @@ describe('回る速さ', () => {
     expect(r.angVel).toBeCloseTo(Math.PI * 2 * satelliteTargetRevPerSec(r.slots.length), 1);
   });
   it('弾は地面の楕円(横64・縦64×0.36)へ出て並ぶ', () => {
-    let o = step(emptySatelliteOrbit(), SAT_ADD_MS * 4, MOVE, 0).orbit;
-    o = step(o, 1000, MOVE, 2000).orbit;
+    let o = step(emptySatelliteOrbit(), SAT_ADD_MS * 4, GROW, 0).orbit;
+    o = step(o, 1000, GROW, 2000).orbit;
     const poses = satelliteBulletPoses(o, 0, 0, 3000);
     for (const p of poses) expect(Math.hypot(p.x, p.y / SAT_ORBIT_Y_SCALE)).toBeCloseTo(SAT_ORBIT_RADIUS_PX, 0);
   });
 });
 
 describe('指を離して放つ(社長指示2026-12-04)', () => {
-  it('止まっているだけでは放たない(指を置いたまま止まっている間・待ち時間でも放たない)', () => {
+  it('止まっているだけでは放たない(指を置いたまま止まっている間も放たず、勝手に増え続けて上限で止まる)', () => {
     const o = step(emptySatelliteOrbit(), SAT_ADD_MS * 5).orbit;
-    const r = step(o, 3000, STOP);
+    const r = step(o, 3000);
     expect(r.release).toBeNull();
-    expect(r.orbit.slots.length).toBe(5);
+    expect(r.orbit.slots.length).toBe(SAT_MAX);
   });
   it('離した step で即座に全部を放ち、軌道は空になる(待ち時間なし)', () => {
     const o = step(emptySatelliteOrbit(), SAT_ADD_MS * 5).orbit;
@@ -89,7 +98,7 @@ describe('指を離して放つ(社長指示2026-12-04)', () => {
   });
   it('PC のクリックは動きながらでも放つ', () => {
     const o = step(emptySatelliteOrbit(), SAT_ADD_MS * 3).orbit;
-    const r = step(o, 16, { ...MOVE, released: true });
+    const r = step(o, 16, { ...GROW, released: true });
     expect(r.release!.length).toBe(3);
     expect(r.orbit.slots.length).toBe(0);
   });
