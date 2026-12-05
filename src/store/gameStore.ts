@@ -272,6 +272,7 @@ import { gunMasteryKeyOfWeaponKey, isGrowingMasteryKey, MASTERY_GUN_KEYS, MASTER
 import { WEAPON_SKILL_TABLE, WS_RELOAD_KICK_KB_SCALE, WS_RELOAD_SIGNAL_FRAC } from '../data/weaponSkills'; // 武器の熟練度スキル(research/WEAPON_SKILLS.md)
 import { WEAPON_TECHNIQUE_TABLE, WT_SLASH_MELEE_MULT, WT_SLASH_REACH_MULT, WT_SLASH_HITSTOP_MS, WT_SLASH_ZOOM_MAG, WT_SLASH_ZOOM_MS, WT_SLASH_ZOOM_HOLD_MS } from '../data/weaponTechniques'; // 武器の技(research/WEAPON_TECHNIQUES.md)
 import { weaponTechniquesForRun, weaponTechniquesAllUnlocked, gunTechBlastPlan, gunTechSlashStepPatch } from '../utils/weaponTechniques';
+import { runWeaponUnlockMode } from '../utils/runWeaponUnlocks'; // 弱点実験室=武器の技・スキル全部解放
 import { weaponSkillsForRun, weaponSkillsAllUnlocked, wsDamageMult, wsBlastRadiusMult, weaponSkillOf, ownsWeaponSkill, ownedGunsWithSkill, refundOneRound, wsReadShotReady, wsRevengeMult, wsBurnMs, wsSlowMs, wsBreedingMult, rescaleSummonHp, wsQuickDrawRounds, wsQuickDrawNextReadyAt } from '../utils/weaponSkills';
 import { isBotRun } from '../utils/botFlag';
 // §6.38 B4(クリーンアップ): 実効難易度倍率の式はbountyValue.ts(依存ゼロに近い葉。詳細はファイル冒頭の
@@ -448,7 +449,7 @@ import {
   recordSlotFilled,
   type RunTelemetryEquipSnapshot, type RunTelemetryEquipSlotSnapshot,
 } from '../utils/runTelemetry';
-import { isPracticeRun, isNoProgressRun, practiceBossType, GUARDIAN_PHANTOM_LABEL } from '../utils/bossPractice';
+import { isPracticeRun, isNoProgressRun, practiceBossType, practiceActiveSlot, GUARDIAN_PHANTOM_LABEL } from '../utils/bossPractice';
 import { isDpsSimRun, dpsSimBlocks, dpsSimHooks, getDpsSimInjection, dpsSimCrit, dpsSimComboFixed } from '../utils/dpsSimFlag'; // DPSシミュレーションモード(依存ゼロの葉・research/DPS_SIM_PLAN.md)
 import { practiceDryAmmoTypes, practiceAmmoTypesToDrop, pickPracticeAmmoSpot, PRACTICE_AMMO_PICKUP_SIZE, PRACTICE_AMMO_EDGE_INSET_X_FRAC, PRACTICE_AMMO_BOTTOM_PAD_PX } from '../utils/practiceAmmoResupply';
 import { renderedViewRect } from '../utils/spawnRefill';
@@ -31558,9 +31559,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     // 収束が売りの3丁は、ボット・DPS計測では今の広がりのまま(weaponSkillsNeutral=「収束あり」扱い)。
     const wskillAll = import.meta.env.DEV && typeof window !== 'undefined'
       && new URLSearchParams(window.location.search).get('wskill') === 'all';
-    const bakedWeaponSkills = wskillAll
+    // 弱点実験室の出撃も全部解放(社長指示「弱点実験室では武器の技を常に使えるように」・熟練度の加算/記録は masteryIgnored のまま)。
+    const weaponUnlockMode = runWeaponUnlockMode({
+      wskillAll,
+      practiceSlotKey: practiceActiveSlot()?.slotKey ?? null,
+      masteryIgnored,
+      sim: !!simInj,
+    });
+    const bakedWeaponSkills = weaponUnlockMode === 'all'
       ? weaponSkillsAllUnlocked(Object.keys(WEAPON_SKILL_TABLE))
-      : (masteryIgnored || simInj)
+      : weaponUnlockMode === 'none'
         ? {}
         : (() => {
           const mxp = loadMastery(masteryMeleeKey).xp;
@@ -31569,9 +31577,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           return weaponSkillsForRun(levels);
         })();
     // ── 武器の技の焼き込み(research/WEAPON_TECHNIQUES.md §1): 熟練度10の銃。練習など熟練度を無視する出撃・DPS計測は空・?wskill=all で全部解放。
-    const bakedWeaponTechniques = wskillAll
+    const bakedWeaponTechniques = weaponUnlockMode === 'all'
       ? weaponTechniquesAllUnlocked(Object.keys(WEAPON_TECHNIQUE_TABLE))
-      : (masteryIgnored || simInj)
+      : weaponUnlockMode === 'none'
         ? {}
         : (() => {
           const mxp = loadMastery(masteryMeleeKey).xp;
