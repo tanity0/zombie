@@ -243,6 +243,55 @@ describe('高速スキャン(溜めている間だけ拍が1.5倍・待ちなし
   });
 });
 
+describe('技名の頭上表示(スキルカードの名前の帯と同じ)', () => {
+  const names = (): { text?: string; y: number; bg?: number }[] => useGameStore.getState().effects
+    .filter(e => e.kind === 'damageNumber' && e.bg === 0xf59e0b && e.serif) as unknown as { text?: string; y: number; bg?: number }[];
+  it('技が出たら技名の帯が1回積まれる(頭上)', () => {
+    const p = setup('handgun-t1-crossbow', 'headshot', 1);
+    gunTechPressDown(null); now += 600;
+    expect(gunTechReleaseHandled()).toBe(true);
+    const n = names();
+    expect(n.length).toBe(1);
+    expect(n[0].text).toBe('ヘッドショット');
+    expect(n[0].y).toBe(p.y - 14);
+  });
+  it('カウンターと同時=技名は出す・Counter! と重ならないよう 26px 上', () => {
+    const p = setup('handgun-t1-crossbow', 'headshot', 1);
+    useGameStore.setState({ player: { ...useGameStore.getState().player, counterWindowStart: now - 100, counterWindowEnd: now + 1000 } });
+    gunTechPressDown(null); now += 600;
+    expect(gunTechReleaseUp().counter).toBe(true);
+    const n = names();
+    expect(n.length).toBe(1);
+    expect(n[0].y).toBe(p.y - 14 - 26);
+  });
+  it('不発(銃が無くなった等で fireGunTech が false)は積まれない・0.5秒未満の押下も積まれない', () => {
+    setup('handgun-t1-crossbow', 'headshot', 1);
+    gunTechPressDown(null); now += 300; gunTechReleaseUp();
+    expect(names().length).toBe(0);
+    gunTechPressDown(null); now += 600;
+    const st = useGameStore.getState();
+    useGameStore.setState({ player: { ...st.player, weapons: st.player.weapons.filter(w => w.isMelee) } });
+    expect(gunTechReleaseUp().kind).toBe('none');
+    expect(names().length).toBe(0);
+  });
+  it('高速スキャン: 溜めが始まった瞬間(0.15秒)に1回だけ・溜め直すたびに出る', () => {
+    setup('handgun-t2-scan', 'fast-scan');
+    const gt0 = useGameStore.getState().gameTime;
+    gunTechPressDown(null);
+    now += 100; tickGunTech(gt0 + 100, false);
+    expect(names().length).toBe(0);
+    now += 100; tickGunTech(gt0 + 200, false);
+    now += 400; tickGunTech(gt0 + 600, false);
+    expect(names().map(e => e.text)).toEqual(['高速スキャン']);
+    gunTechReleaseUp(); // 離しは普通の離し=出さない
+    tickGunTech(gt0 + 616, false);
+    expect(names().length).toBe(1);
+    now += 50; gunTechPressDown(null);
+    now += 200; tickGunTech(gt0 + 900, false);
+    expect(names().length).toBe(2);
+  });
+});
+
 describe('解放の焼き込み', () => {
   it('疑似プレイヤー(守護霊・幻影)は空', () => {
     const p = setup('handgun-t1-crossbow', 'headshot', 1);

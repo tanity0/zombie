@@ -15,7 +15,7 @@ import {
   WT_METEOR_DROP_DELAY_MS, WT_METEOR_DROP_RADIUS_PX, WT_METEOR_DROP_DAMAGE_MULT, WT_BLACK_HOLE_FORWARD_PX, WT_BLACK_HOLE_TRAVEL_MS,
   WT_BLACK_HOLE_LIFE_MS, WT_BLACK_HOLE_PULL_RADIUS_PX, WT_BLACK_HOLE_PULL_MULT, WT_METEOR_FLIGHT_MS, WT_METEOR_HIT_RADIUS_PX,
   WT_METEOR_PUSH_MULT, WT_STEP_MS, WT_STAY_GOLD_AIR_MS, WT_STAY_GOLD_HIT_RADIUS_PX, WT_STAY_GOLD_SLOW_SCALE,
-  type WeaponTechniqueKey,
+  WEAPON_TECHNIQUES, type WeaponTechniqueKey,
 } from '../data/weaponTechniques';
 import {
   gunTechUsable, gunTechCdReady, gunTechNextReadyAt, gunTechNoCooldown, gunTechUsesAmmo, gunTechPress, gunTechTick, gunTechReleaseKind, gunTechReleaseBlocked,
@@ -59,6 +59,8 @@ interface BurstQueue { gunId: string; gunKey: string; dir: { x: number; y: numbe
 let burst: BurstQueue | null = null;
 /** 高速スキャンの拍の時計(溜めている間だけ速い・tickGunTech が溜めの有無で切り替える)。 */
 let scanClock: ScanBoostClock = SCAN_BOOST_IDLE;
+/** 高速スキャンの技名を出した溜め(押した時刻で見分ける・溜め直すたびに出す)。 */
+let scanNameShownPressAt = -Infinity;
 /** 呪い殺すの頼み(newGunsTick の衛星弾の進行が次の step で爆ぜさせる)。 */
 let curseRequested = false;
 /** 技(または何も出さない離し)を出した離しの時刻(実時間)。衛星弾の「離した瞬間に放つ」をこの離しでは出さない。 */
@@ -123,7 +125,7 @@ const clearField = (): void => { lobs = []; frosts = []; stars = []; move = null
 
 /** テスト・新しいランで片付ける。 */
 export const resetGunTechRun = (): void => {
-  charge = null; stanceEnd = null; burst = null; scanClock = SCAN_BOOST_IDLE; curseRequested = false; releaseConsumedAt = -Infinity; orbitCount = 0; lastGameTime = -1;
+  charge = null; stanceEnd = null; burst = null; scanClock = SCAN_BOOST_IDLE; scanNameShownPressAt = -Infinity; curseRequested = false; releaseConsumedAt = -Infinity; orbitCount = 0; lastGameTime = -1;
   hsClick = null; techSwingVisAt = 0; clearField(); fieldSeq = 0;
 };
 
@@ -235,7 +237,19 @@ export const gunTechReleaseUp = (): { kind: GunTechRelease; counter: boolean } =
   if (kind === 'none') return { kind, counter: false };
   const fired = fireGunTech(c, now - c.pressAt);
   if (!fired) return { kind: 'none', counter: false };
-  return { kind, counter: counterWindowOpenNow() };
+  const counter = counterWindowOpenNow();
+  showGunTechName(c.tech, counter);
+  return { kind, counter };
+};
+
+/**
+ * 技が出た瞬間、頭上に技名(スキルカードを取った時の名前の帯と同じ見せ方・社長「技出したら技名出して スキルと同じ」)。
+ * カウンターと同じ離しなら Counter! の帯と重ならないよう少し上へ。
+ */
+const showGunTechName = (tech: WeaponTechniqueKey, counter: boolean): void => {
+  const g = useGameStore.getState();
+  const p = g.player;
+  g.spawnCallout(p.x + p.width / 2, p.y - 14 - (counter ? 26 : 0), WEAPON_TECHNIQUES[tech].name, '#fffbe6', { bg: 0xf59e0b, scale: 1.2, serif: true, holdMs: 600, duration: 1500 });
 };
 
 /** 離した瞬間にカウンターが成立しうるか(カウンターの窓が開いている/近くの敵が赤い攻撃の最中)。 */
@@ -267,7 +281,10 @@ export const tickGunTech = (gameTime: number, moveInput: boolean): void => {
     headshotStageClick();
   }
   // 高速スキャン: 溜めている間だけ拍が速い(溜めが消えた・離した瞬間から通常へ寄せる)。
-  scanClock = scanBoostRetarget(scanClock, gameTime, SCAN_BEAT_MS, fastScanCharging(charge, Date.now()));
+  const scanning = fastScanCharging(charge, Date.now());
+  scanClock = scanBoostRetarget(scanClock, gameTime, SCAN_BEAT_MS, scanning);
+  // 高速スキャンは離しで何も出さない技なので、溜めが始まった瞬間(光が出る時)に技名を1回出す(溜め直すたびに出る)。
+  if (scanning && charge && charge.pressAt !== scanNameShownPressAt) { scanNameShownPressAt = charge.pressAt; showGunTechName('fast-scan', false); }
   if (burst) stepBurst(gameTime, moveInput);
   if (lobs.length > 0) stepLobs(gameTime);
   if (frosts.length > 0) stepFrosts(gameTime);
