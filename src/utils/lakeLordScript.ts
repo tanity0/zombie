@@ -625,17 +625,20 @@ export const LAKE_LORD_TENT_MELEE_SURFACE_HITS = 5;
 export const LAKE_LORD_TENT_MELEE_IMMUNE_MS = 30000;
 /** 叩いて浮上させた時の、水上に居る長さ(浮上の立ち尽くしと同じ LAKE_LORD_STAND_MS)。 */
 export const LAKE_LORD_TENT_MELEE_SURFACE_MS = 6500; // 社長指示2026-12-02「引きずり出されたら、もう少し立ち尽くして」で 5000(=LAKE_LORD_STAND_MS)→ 6500
-export interface LakeTentMelee { count: number; immuneUntil: number }
+/** 数えるのは1秒に1回まで(社長指示2026-12-05「この条件にCDを設ける。1秒に1回カウントまで」)。前に数えてからこの長さ(ゲーム時間 ms)は当たっても数えない。 */
+export const LAKE_LORD_TENT_MELEE_COUNT_CD_MS = 1000;
+export interface LakeTentMelee { count: number; immuneUntil: number; lastCountAt?: number }
 export const createLakeTentMelee = (): LakeTentMelee => ({ count: 0, immuneUntil: -Infinity });
-/** 触手への近接の当たり hits 回を数える。耐性の間は数えない。届いたら surface=true(数は0・耐性の30秒が始まる)。 */
+/** 触手への近接の当たりを数える(1秒に1回まで=同じフレームの多段・連撃も1回)。耐性の間は数えない。届いたら surface=true(数は0・耐性の30秒が始まる)。 */
 export const stepLakeTentMelee = (st: LakeTentMelee, hits: number, gt: number): { state: LakeTentMelee; surface: boolean } => {
   if (hits <= 0 || gt < st.immuneUntil) return { state: st, surface: false };
-  const count = st.count + hits;
-  if (count >= LAKE_LORD_TENT_MELEE_SURFACE_HITS) return { state: { count: 0, immuneUntil: gt + LAKE_LORD_TENT_MELEE_IMMUNE_MS }, surface: true };
-  return { state: { count, immuneUntil: st.immuneUntil }, surface: false };
+  if (st.lastCountAt !== undefined && gt - st.lastCountAt < LAKE_LORD_TENT_MELEE_COUNT_CD_MS) return { state: st, surface: false };
+  const count = st.count + 1;
+  if (count >= LAKE_LORD_TENT_MELEE_SURFACE_HITS) return { state: { count: 0, immuneUntil: gt + LAKE_LORD_TENT_MELEE_IMMUNE_MS, lastCountAt: gt }, surface: true };
+  return { state: { count, immuneUntil: st.immuneUntil, lastCountAt: gt }, surface: false };
 };
-/** 浮上のたびに数を0へ戻す(耐性の時刻は残す)。 */
-export const resetLakeTentMeleeCount = (st: LakeTentMelee): LakeTentMelee => (st.count === 0 ? st : { count: 0, immuneUntil: st.immuneUntil });
+/** 浮上のたびに数を0へ戻す(耐性の時刻・最後に数えた時刻は残す)。 */
+export const resetLakeTentMeleeCount = (st: LakeTentMelee): LakeTentMelee => (st.count === 0 ? st : { ...st, count: 0 });
 // 近接の当たりの受け口(store の近接の振り・刀・鞭が当たった敵を渡す・制御が毎フレーム取り出す)。触手(lakeLordDamageMult<1)への当たりだけ数える。
 let pendingTentMeleeHits = 0;
 export const noteLakeLordTentacleMeleeHits = (hits: readonly { enemy: { id: string } }[]): void => {

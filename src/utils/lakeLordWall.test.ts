@@ -5,7 +5,7 @@ import {
   createLakeLordFields, lakeTween, lakeLordBodyWallOn, lakeLordTentWallOn, lakeLordTentFootBox, LAKE_LORD_WALL_SURF_MIN,
   LAKE_LORD_TENT_CUT_DX, LAKE_LORD_TENT_ROOT_U, LAKE_LORD_TENT_CUT_U, LAKE_LORD_TENT_FRAME_W, LAKE_LORD_TENT_PX, LAKE_LORD_HIT_W, LAKE_LORD_HIT_H,
   LAKE_LORD_TENT_HIT_W, LAKE_LORD_TENT_HIT_H,
-  createLakeTentMelee, stepLakeTentMelee, resetLakeTentMeleeCount, LAKE_LORD_TENT_MELEE_SURFACE_HITS, LAKE_LORD_TENT_MELEE_IMMUNE_MS,
+  createLakeTentMelee, stepLakeTentMelee, resetLakeTentMeleeCount, LAKE_LORD_TENT_MELEE_SURFACE_HITS, LAKE_LORD_TENT_MELEE_IMMUNE_MS, LAKE_LORD_TENT_MELEE_COUNT_CD_MS,
   noteLakeLordTentacleMeleeHits, takeLakeLordTentacleMeleeHits, setLakeLordTentacleHitId,
   lakeLordHoldSurface, lakeSwimWaveOriginX, LAKE_LORD_POSTURE,
   type LakeLordFields, type LakeLordPhase,
@@ -104,16 +104,16 @@ describe('触手の足元の壁(社長「触手にも壁判定入れて」)', ()
 });
 
 describe('触手を近接で5回叩くと浮上(30秒は上がってこない)', () => {
-  it('5回目で浮上・数は0・耐性30秒', () => {
+  it('5回目で浮上・数は0・耐性30秒(1秒おきに叩く)', () => {
     let s = createLakeTentMelee();
     for (let i = 1; i < LAKE_LORD_TENT_MELEE_SURFACE_HITS; i++) {
-      const r = stepLakeTentMelee(s, 1, i * 100);
+      const r = stepLakeTentMelee(s, 1, i * 1000);
       expect(r.surface).toBe(false);
       s = r.state;
     }
-    const r5 = stepLakeTentMelee(s, 1, 1000);
+    const r5 = stepLakeTentMelee(s, 1, 5000);
     expect(r5.surface).toBe(true);
-    expect(r5.state).toEqual({ count: 0, immuneUntil: 1000 + LAKE_LORD_TENT_MELEE_IMMUNE_MS });
+    expect(r5.state).toEqual({ count: 0, immuneUntil: 5000 + LAKE_LORD_TENT_MELEE_IMMUNE_MS, lastCountAt: 5000 });
     expect(LAKE_LORD_TENT_MELEE_SURFACE_HITS).toBe(5);
     expect(LAKE_LORD_TENT_MELEE_IMMUNE_MS).toBe(30000);
   });
@@ -121,6 +121,20 @@ describe('触手を近接で5回叩くと浮上(30秒は上がってこない)',
     const s0 = { count: 0, immuneUntil: 31000 };
     expect(stepLakeTentMelee(s0, 5, 30999)).toEqual({ state: s0, surface: false });
     expect(stepLakeTentMelee(s0, 1, 31000).state.count).toBe(1);
+  });
+  it('数えるのは1秒に1回まで(社長指示2026-12-05)・同じ瞬間の多段も1回', () => {
+    expect(LAKE_LORD_TENT_MELEE_COUNT_CD_MS).toBe(1000);
+    let s = createLakeTentMelee();
+    s = stepLakeTentMelee(s, 3, 0).state;
+    expect(s.count).toBe(1); // 多段でも1回
+    for (const t of [100, 500, 999]) s = stepLakeTentMelee(s, 1, t).state;
+    expect(s.count).toBe(1); // 1秒以内は数えない
+    s = stepLakeTentMelee(s, 1, 1000).state;
+    expect(s.count).toBe(2);
+    // 連打しても浮上まで最短4秒(5回目は4秒後)
+    let surfaced = -1;
+    for (let t = 1050; t <= 6000 && surfaced < 0; t += 50) { const r = stepLakeTentMelee(s, 1, t); s = r.state; if (r.surface) surfaced = t; }
+    expect(surfaced).toBe(4000);
   });
   it('浮上のたびに数を0へ戻す(耐性の時刻は残す)', () => {
     expect(resetLakeTentMeleeCount({ count: 3, immuneUntil: 50 })).toEqual({ count: 0, immuneUntil: 50 });
