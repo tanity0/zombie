@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6138', items: ['弱点実験室で一時停止から銃を持ち替えると、一部の銃が撃たなくなっていたのを直した']},
   { version: '0.25.6137', items: [
     '呪い殺すは回っている弾を外へ弾き出し、止まった所で一斉に爆ぜる。溜めている間は足元に亡霊の花が咲き、放つと散る',
     '全弾発射の撃ち出しが三倍の速さ',

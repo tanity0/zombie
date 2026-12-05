@@ -11,6 +11,7 @@ import { stageBossHealthFor } from '../config/bossHealth';
 import { clampRectToPlayableArea } from '../world/playableArea';
 import { catalogCategoryTier, CATALOG_GUN_KEYS, createWeapon, weaponAmmoTypeFor } from './weaponUtils';
 import { gunWeakKindOfKey } from './weaknessLab';
+import { gunTechClear } from './gunTechRun';
 import type { EnemyType } from '../types/game';
 
 /** 雑魚の順番(体勢値なし・弱点の違う型。research/GUN_WEAKNESS.md §2)。 */
@@ -70,8 +71,20 @@ export const weaknessLabTick = (gameTime: number): void => {
         : [gun, ...s.player.weapons];
       const ammoType = weaponAmmoTypeFor(gun, s.player);
       const field = ammoType ? (`ammo${ammoType.charAt(0).toUpperCase()}${ammoType.slice(1)}` as 'ammoHandgun' | 'ammoShotgun' | 'ammoRifle' | 'ammoPhill' | 'ammoGlauncher') : null;
-      return { player: { ...s.player, weapons, ...(field && ammoType ? { [field]: AMMO_MAX[ammoType] } : {}) } };
+      // ★構えている銃の id も新しい銃へ向け直す(社長報告2026-12-05「オプションから武器を切り替えたら出ない」)。
+      //   createWeapon は毎回新しい id を作るので、activeWeaponId を古い銃のままにすると、getActiveGun(先頭の銃へ落ちる)で
+      //   読む普通の銃は撃てても、id を厳密に見る経路(グラヴィティガンの塊・アイレーザー・火炎放射器・全弾発射の撃ち出し・
+      //   スキャンの拍の表示など)は「構えていない」と読んで止まる。装填中の印も古い銃のものなので消す。
+      //   持ち替えたら装備した状態に戻す(setActiveWeapon と同じ・utils/autoFireToggle)。
+      return {
+        autoFireOff: false,
+        player: {
+          ...s.player, weapons, activeWeaponId: gun.id, reloadingWeaponId: '', reloadEndsAt: 0,
+          ...(field && ammoType ? { [field]: AMMO_MAX[ammoType] } : {}),
+        },
+      };
     });
+    gunTechClear(); // 前の銃の技の溜めを新しい銃へ持ち越さない(溜め中はオート射撃が止まるため)
   }
 
   // ---- 敵の流れ ----
