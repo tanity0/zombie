@@ -1,5 +1,9 @@
 # Development Log
 
+## v0.25.6139 — 地面撃ちのCD1秒+CD中は溜めず射撃を止めない(確認)【2026-12-05 18:11 JST】
+- 社長「地面撃ちはCD1秒」: WT_COOLDOWN_MS_BY_TECH に ground-shot 1000(溜め斬りと同じ表・HUD も同じ関数)。
+- 社長「溜めているなら止める技は止める/溜まってないなら止めない(CD中など)」: 今の作りがその規則どおり(CD中は canChargeGunTech が false=溜め・光・構え・射撃の止め無し)。押しっぱなしで待ちが明けても溜めは始まらない(押し直しが要る)。テストで固定。先の「0.5秒で指を離さなければ射撃再開」案は採らない(社長の規則に従う)。opusサブ。typecheck・lint 0・78件緑。
+
 ## v0.25.6138 — 弱点実験室の持ち替えで撃たない件を直す【2026-12-05 17:14 JST】
 - 社長「オプションから武器を切り替えたら出ない」「一度切り替えると治る」。opusサブ: 原因=weaknessLabTick の持ち替えが createWeapon で新しい id の銃を入れるのに activeWeaponId を古いまま→getActiveGun は先頭の銃へ落ちて普通の銃は撃てるが、id を厳密に見る塊弾(tryFireBlob)・アイレーザー/火炎放射器・全弾発射の撃ち出しが止まる(グラヴィティガンが止まった本当の原因)。持ち替えで activeWeaponId・reloadingWeaponId/reloadEndsAt・autoFireOff を書き、gunTechClear。本編の一時停止に持ち替えは無い=影響は弱点実験室だけ。
 - 新テスト weaknessLabGunSwap.test.ts 77件(修正を外すと74件落ちる)。typecheck・lint 0・関係327件緑。ENGINEERING_NOTES §0 に3行追加(持ち替えの id/技の後に射撃が戻らない/ヘッドレスで弾が消える)。負荷1/10。

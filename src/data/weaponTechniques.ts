@@ -104,8 +104,8 @@ export const WT_GLOW_DELAY_MS = 150;
 export const WT_CHARGE_MAX_HOLD_MS = 6000;
 /** 再使用までの待ち(ms・gameTime・銃ごと)。技ごとの例外は WT_COOLDOWN_MS_BY_TECH(引くのは utils/weaponTechniques.gunTechCooldownMs)。 */
 export const WT_COOLDOWN_MS = 10000;
-/** 技ごとの待ちの例外(社長指示2026-12-05「ため切りはCD1秒」)。載っていない技は WT_COOLDOWN_MS。 */
-export const WT_COOLDOWN_MS_BY_TECH: Readonly<Partial<Record<WeaponTechniqueKey, number>>> = { 'charge-slash': 1000 };
+/** 技ごとの待ちの例外(社長指示2026-12-05「ため切りはCD1秒」「地面撃ちはCD1秒」)。載っていない技は WT_COOLDOWN_MS。 */
+export const WT_COOLDOWN_MS_BY_TECH: Readonly<Partial<Record<WeaponTechniqueKey, number>>> = { 'charge-slash': 1000, 'ground-shot': 1000 };
 /** PC: 押している間にカーソルをこれ以上動かした押下は「狙いを付けた」=技の溜めにしない(px)。 */
 export const WT_PC_AIM_MOVE_PX = 24;
 /** HUD のポップ: 1.0 → 1.25 → 1.0 の長さ(ms)。 */

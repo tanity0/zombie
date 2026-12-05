@@ -84,11 +84,33 @@ describe('再使用(§1・受け入れ3)', () => {
     expect(gunTechCdReady(m, 'a', at)).toBe(true);
     expect(gunTechCdReady(m, 'b', 0)).toBe(true); // 別の銃は別
   });
-  it('技ごとの待ち: 溜め斬りだけ1秒・他は10秒(社長指示2026-12-05)', () => {
+  it('技ごとの待ち: 溜め斬り・地面撃ちは1秒・他は10秒(社長指示2026-12-05)', () => {
     expect(gunTechCooldownMs('charge-slash')).toBe(1000);
     expect(gunTechNextReadyAt(5000, 'charge-slash')).toBe(6000);
-    for (const k of WEAPON_TECHNIQUE_KEYS) if (k !== 'charge-slash') expect(gunTechCooldownMs(k)).toBe(WT_COOLDOWN_MS);
+    expect(gunTechCooldownMs('ground-shot')).toBe(1000);
+    expect(gunTechNextReadyAt(5000, 'ground-shot')).toBe(6000);
+    expect(WT_COOLDOWN_MS).toBe(10000);
+    for (const k of WEAPON_TECHNIQUE_KEYS) if (k !== 'charge-slash' && k !== 'ground-shot') expect(gunTechCooldownMs(k)).toBe(WT_COOLDOWN_MS);
     expect(gunTechCooldownMs(null)).toBe(WT_COOLDOWN_MS);
+  });
+  it('待ち中に押し続けても溜めに入らずオート射撃を止めない・溜めの光も出ない/待ち明けで押すと止まる(社長指示2026-12-05)', () => {
+    // 地面撃ちを出した直後(待ち1秒)に押した=待ち中
+    const readyAt = { sg: gunTechNextReadyAt(5000, 'ground-shot') };
+    const cdNow = gunTechCdReady(readyAt, 'sg', 5500);
+    expect(cdNow).toBe(false);
+    const cdPress = gunTechPress(ctx({ tech: 'ground-shot', cdReady: cdNow }), N0, { id: 'g1', key: 'shotgun-t1' }, 100, null);
+    expect(cdPress).toBeNull();
+    for (const dt of [0, WT_GLOW_DELAY_MS, WT_CHARGE_MS, WT_CHARGE_MS * 3]) {
+      expect(gunTechHoldsFire(cdPress, N0 + dt)).toBe(false);
+      expect(gunTechGlow(cdPress, N0 + dt).level).toBe(0);
+      expect(gunTechStanceDepth(cdPress, null, N0 + dt)).toBe(0);
+    }
+    // 待ち明け(6000)で押す=溜めに入り、光が出た時からオート射撃を止める
+    expect(gunTechCdReady(readyAt, 'sg', 6000)).toBe(true);
+    const okPress = gunTechPress(ctx({ tech: 'ground-shot', cdReady: gunTechCdReady(readyAt, 'sg', 6000) }), N0, { id: 'g1', key: 'shotgun-t1' }, 100, null);
+    expect(okPress).not.toBeNull();
+    expect(gunTechHoldsFire(okPress, N0 + WT_GLOW_DELAY_MS)).toBe(true);
+    expect(gunTechGlow(okPress, N0 + WT_GLOW_DELAY_MS + 1).level).toBeGreaterThan(0);
   });
   it('弾: 1発(全弾発射は呼び手が残り全部)・早替え/呪い殺す/高速スキャンは使わない', () => {
     expect(gunTechUsesAmmo('headshot')).toBe(true);
