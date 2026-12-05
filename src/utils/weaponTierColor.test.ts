@@ -22,7 +22,7 @@ describe('weaponTierColor(武器スロットの段の色)', () => {
     expect(weaponSlotClass(2, false, true)).toBe(weaponTierStyle(2).dry);
     expect(weaponSlotClass(2, false, false)).toBe(weaponTierStyle(2).base);
   });
-  it('選択中はどの段も輪郭(ring)が付く=選ばれていることが色に依らず分かる', () => {
-    for (const t of [1, 2, 3, 4, 5]) expect(weaponTierStyle(t).active).toContain('ring-1');
+  it('選択中に輪郭(ring)は付けない(社長指示2026-12-05「選択枠がそもそも要らない」=選択中は大きさで見せる)', () => {
+    for (const t of [1, 2, 3, 4, 5, null]) expect(weaponTierStyle(t).active).not.toContain('ring');
   });
 });
