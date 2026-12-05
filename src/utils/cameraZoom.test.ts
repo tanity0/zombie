@@ -604,6 +604,11 @@ describe('★湖の主は収まる所で決める(2026-12-01)', () => {
     expect(z).toBeLessThan(1);
     expect(bossZoomClassFor('lake-lord')).toBe('giant');
   });
+  it('近接の段では全体を収めに引かない=等倍以上(2026-12-05 社長「近くても全体を捉えようとしちゃってる」)', () => {
+    const fr = { dxCenter: 0, dyCenter: 300, viewport: phone, halfW: 370, artHalfW: 370, artTopUp: 670 };
+    expect(bossDistanceZoomTarget('lake-lord', 60, false, fr, undefined, true)).toBeGreaterThanOrEqual(1);
+    expect(bossDistanceZoomTarget('lake-lord', 60, false, fr, undefined, false)).toBeLessThan(1);
+  });
 });
 
 // 2026-12-01(社長「亡霊とアイドルも入れて」): 研究所はアイドルだけボス戦のカメラへ・技の範囲を被写体にする時の下端と遠い側。

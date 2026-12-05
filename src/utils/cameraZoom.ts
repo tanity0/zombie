@@ -449,7 +449,9 @@ export const bossDistanceZoomTarget = (
   near = false, // ★近接の段(bossNearTier・呼び手が履歴を持つ)。今の式(fitIn)の時だけ効く=従来の式(帰巣・射程)は読まない
 ): number => {
   if (BOSS_ZOOM_OVERRIDE != null) return BOSS_ZOOM_OVERRIDE;
-  if (near && tuning.fitIn && framing && framing.fullHalfW !== true && !FIT_ONLY_BOSS_TYPES.has(type)) {
+  // ★2026-12-05(社長「湖の主だけ、近くても全体を捉えようとしちゃってる」): 湖の主(FIT_ONLY)も近接の段はほかのボスと同じ=等倍より引かない。
+  // 近接でない間は従来どおり収まる所で決める(下の FIT_ONLY の分岐)。
+  if (near && tuning.fitIn && framing && framing.fullHalfW !== true) {
     return Math.max(1, bossDistanceZoomTarget(type, bodyDistancePx, isStoryBoss, framing, tuning, false));
   }
   const profile = BOSS_ZOOM_PROFILES[bossZoomClassFor(type, isStoryBoss)];

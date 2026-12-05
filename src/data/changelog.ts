@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6145', items: ['湖の主のそばでは、ほかのボスと同じくカメラが引かない。体が画面の端で切れても大きさのまま見せる']},
   { version: '0.25.6144', items: ['湖の主の体力の表示を足元の下へ移した。体の上だと画面の外へ出て見えなかった']},
   { version: '0.25.6143', items: [
     '全弾発射は持っている銃を全部装填し、一番近い敵へ持ち替えながら撃ち尽くす。動くと止まって元の銃に戻る',
