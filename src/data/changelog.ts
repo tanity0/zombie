@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6128', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6127', items: ['ゲーム内容の変更はありません']},
   { version: '0.25.6126', items: ['武器の技を出すと、頭上に技の名前が出る']},
   { version: '0.25.6125', items: ['スキャンセンサーの技は、溜めている間だけスキャンが速くなる。待ち時間は無く、溜めている間も撃ち続ける']},
