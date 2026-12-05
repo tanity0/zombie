@@ -2552,6 +2552,8 @@ export interface Weapon {
   eyeLaserPulseDamage?: number;  // 'firing'開始時に確定した1パルスダメージ(gunShotBaseDamage基準)
   /** ★武器の技「凝視」(research/WEAPON_TECHNIQUES.md §2): この照射は太さ・届く距離が技の倍率(威力は eyeLaserPulseDamage に掛け済み)。照射が終わったら消す。 */
   eyeLaserGaze?: boolean;
+  /** 凝視へ照射の途中から切り替えた gameTime(= その凝視の eyeLaserPhaseAt と同じ値)。描画は光線を消さず太らせる。照射が終わったら消す。 */
+  eyeLaserGazeSwitchAt?: number;
   // ★検収監査A-3是正: 'firing'中の現在の射線(毎tick追尾で更新)は player.weapons から
   // gameStore.eyeLaserBeam(専用フィールド)へ移した——ここに書くとGameHUD等の
   // `s.player.weapons` 購読者が60回/秒再描画される(CLAUDE.md「React re-render discipline」)。

@@ -17066,7 +17066,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   player: {
                     ...elPlayer,
                     weapons: elPlayer.weapons.map(w => (w.id === elGun.id
-                      ? { ...w, eyeLaserPhase: undefined, eyeLaserTargetId: undefined, eyeLaserGaze: undefined, ...(wasFiring ? { eyeLaserEndedAt: gameTime } : {}) }
+                      ? { ...w, eyeLaserPhase: undefined, eyeLaserTargetId: undefined, eyeLaserGaze: undefined, eyeLaserGazeSwitchAt: undefined, ...(wasFiring ? { eyeLaserEndedAt: gameTime } : {}) }
                       : w)),
                   },
                 });
@@ -17136,6 +17136,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                             eyeLaserPulseDamage: pulseDamage,
                             eyeLaserEndedAt: undefined,
                             eyeLaserGaze: undefined,
+                            eyeLaserGazeSwitchAt: undefined,
                           } : w)),
                         },
                       });
@@ -17151,7 +17152,8 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                   // ★武器の技「凝視」(research/WEAPON_TECHNIQUES.md §2): 技が照射を始めた回は、振りの向きとパルスの時計をここで合わせる。
                   // 凝視の照射は太さ・届く距離が技の倍率(威力は eyeLaserPulseDamage に掛け済み)。
                   const elGazeStart = consumeGunTechGazeStart();
-                  if (elGazeStart) { eyeLaserAimRef.current = { angle: elGazeStart.angle, vel: 0 }; eyeLaserNextPulseRef.current = gameTime; }
+                  // 照射の途中から切り替えた回(continued)は振りの向き・角速度をそのまま続ける(光線が跳ばない・慣性MUST)。
+                  if (elGazeStart) { if (!elGazeStart.continued) eyeLaserAimRef.current = { angle: elGazeStart.angle, vel: 0 }; eyeLaserNextPulseRef.current = gameTime; }
                   const elGazeRangeMult = elGun.eyeLaserGaze ? WT_GAZE_RANGE_MULT : 1;
                   const elHalfW = EYE_LASER_HALFWIDTH * (elGun.eyeLaserGaze ? WT_GAZE_WIDTH_MULT : 1);
                   const target = elGun.eyeLaserTargetId ? elState.enemies.find(e => e.id === elGun.eyeLaserTargetId) : undefined;
@@ -17184,7 +17186,7 @@ export const useGameLoop = (onGameOver: () => void, options: { benchmarkMode?: b
                       player: {
                         ...st.player,
                         weapons: st.player.weapons.map(w => (w.id === elGun.id
-                          ? { ...w, eyeLaserPhase: undefined, eyeLaserTargetId: undefined, eyeLaserEndedAt: gameTime, eyeLaserGaze: undefined }
+                          ? { ...w, eyeLaserPhase: undefined, eyeLaserTargetId: undefined, eyeLaserEndedAt: gameTime, eyeLaserGaze: undefined, eyeLaserGazeSwitchAt: undefined }
                           : w)),
                       },
                     }));

@@ -82,8 +82,6 @@ export interface GunTechChargeCtx {
   locked: boolean;
   /** 移動の入力がある(タッチの指が遊びの外・PC の移動キー・パッドのスティック)。 */
   moveInput: boolean;
-  /** アイレーザーが溜め・照射の途中(§1b)。 */
-  beamBusy?: boolean;
   /** 呪い殺す: 回っている弾の数(0なら出せない)。 */
   orbitBullets?: number;
 }
@@ -94,7 +92,7 @@ export interface GunTechChargeCtx {
  * 撃てるかは離した瞬間に gunTechReleaseBlocked で見る。
  */
 export const canChargeGunTech = (c: GunTechChargeCtx): boolean => {
-  if (!c.tech || !c.cdReady || c.locked || c.moveInput || c.beamBusy) return false;
+  if (!c.tech || !c.cdReady || c.locked || c.moveInput) return false;
   if (c.tech === 'curse-kill' && !((c.orbitBullets ?? 0) > 0)) return false;
   return true;
 };

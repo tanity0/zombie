@@ -121,8 +121,11 @@ let stars: GunTechStar[] = [];
 let move: GunTechMove | null = null;
 let tracers: GunTechTracer[] = [];
 let fieldSeq = 0;
-/** 凝視が照射を始めた(useGameLoop のアイレーザーの状態機械が振りの向きとパルスの時計を合わせる・1回だけ)。 */
-let gazeStart: { angle: number } | null = null;
+/**
+ * 凝視が照射を始めた(useGameLoop のアイレーザーの状態機械が振りの向きとパルスの時計を合わせる・1回だけ)。
+ * continued=照射の途中から切り替えた(振りの向き・角速度はそのまま続ける=光線が跳ばない)。
+ */
+let gazeStart: { angle: number; continued: boolean } | null = null;
 /** ブラックホールの置き口(newGunsTick が差し込む=循環 import を作らない)。 */
 type BlackHoleFn = (gameTime: number, sx: number, sy: number, dirX: number, dirY: number,
   hold: { travelPx: number; travelMs: number; lifeMs: number; pullRadius: number; pullMult: number }) => boolean;
@@ -150,7 +153,7 @@ export const gunTechStayGoldPose = (gameTime: number): { h: number; spin: number
   return u >= 0 && u <= 1 ? stayGoldPose(u) : null;
 };
 /** 凝視の照射を始めた合図を受け取る(1回だけ)。 */
-export const consumeGunTechGazeStart = (): { angle: number } | null => { const g = gazeStart; gazeStart = null; return g; };
+export const consumeGunTechGazeStart = (): { angle: number; continued: boolean } | null => { const g = gazeStart; gazeStart = null; return g; };
 /** 溜めの構えの深さ(0..1・描画が体を沈める)。 */
 export const gunTechStanceSink = (now = Date.now()): number => gunTechStanceDepth(charge, stanceEnd, now);
 /**
@@ -203,9 +206,8 @@ const chargeCtxNow = (): { ctx: GunTechChargeCtx; gun: Weapon | undefined } => {
       // 格闘・刀の間は銃が止まっている=技は出ない(スキャンセンサーも格闘の間は技なし・§5)。
       locked: isMeleeOnlyMode(p) || isBrawlerMode(p) || isLockedNow(),
       moveInput: moveInputNow(),
-      // 照射の途中(firing)だけ溜めを始めない(§1b)。アイレーザーは敵が射程に入ると自分で溜め(charging)に入り続けるので、
-      // 溜め(charging)まで塞ぐと敵が居る間はほぼ技が出なかった(2026-12-05 の検品・実ループで12回中12回出ず)。
-      beamBusy: gun?.key === EYE_LASER_WEAPON_KEY && gun.eyeLaserPhase === 'firing',
+      // アイレーザーは溜め(charging)・照射(firing)の途中でも技の溜めに入れる(社長指示2026-12-05「凝視は出てる途中から切り替えれるように」)。
+      // 照射の途中で凝視が出たら、その照射を凝視へ切り替える(fireGunTech の 'gaze')。出ている照射は溜めの間も止めない。
       orbitBullets: orbitCount,
     },
   };
@@ -594,21 +596,28 @@ const fireGunTech = (c: GunTechCharge, heldMs: number): boolean => {
     }
     case 'gaze': {
       // アイレーザーの照射を、太さ・届く距離・威力を技の倍率にして1回(照射の長さは通常と同じ)。溜めは技の溜めで済んでいるので、すぐ照射に入る。
+      // 照射の途中なら、その照射を凝視へ切り替える(社長指示2026-12-05): 今の射線の向きから続け(跳ばない)、照射の時計は凝視の分を頭から。
       const pc = playerCenter(p);
       const gz = gazeBeamParams(EYE_LASER_HALFWIDTH, gunEffectiveRangePx(gun, p), gunShotBaseDamage(gun, p, gt));
       const near = nearestAimable(p, aimable, gz.range);
-      const ang = near ? Math.atan2(near.y + near.height / 2 - pc.y, near.x + near.width / 2 - pc.x) : Math.atan2(dir.y, dir.x);
+      const liveGun = useGameStore.getState().player.weapons.find(w => w.id === gun.id);
+      const liveBeam = useGameStore.getState().eyeLaserBeam;
+      const continued = liveGun?.eyeLaserPhase === 'firing' && !!liveBeam;
+      const ang = continued && liveBeam
+        ? Math.atan2(liveBeam.by - liveBeam.ay, liveBeam.bx - liveBeam.ax)
+        : near ? Math.atan2(near.y + near.height / 2 - pc.y, near.x + near.width / 2 - pc.x) : Math.atan2(dir.y, dir.x);
       useGameStore.setState(s => ({
         player: {
           ...s.player,
           weapons: s.player.weapons.map(w => (w.id === gun.id ? {
             ...w, magazine: Math.max(0, (w.magazine ?? 0) - 1), eyeLaserPhase: 'firing' as const, eyeLaserPhaseAt: gt,
             eyeLaserTargetId: near?.id, eyeLaserPulseDamage: gz.pulseDamage, eyeLaserEndedAt: undefined, eyeLaserGaze: true,
+            eyeLaserGazeSwitchAt: continued ? gt : undefined,
           } : w)),
         },
       }));
       useGameStore.getState().setEyeLaserBeam({ ax: pc.x, ay: pc.y, bx: pc.x + Math.cos(ang) * gz.range, by: pc.y + Math.sin(ang) * gz.range });
-      gazeStart = { angle: ang };
+      gazeStart = { angle: ang, continued };
       shotFx(gun, p, { x: Math.cos(ang), y: Math.sin(ang) }, true, GLOW_R_XS);
       useGameStore.getState().triggerShake(160, undefined, -Math.cos(ang), -Math.sin(ang));
       useGameStore.getState().triggerKick(7, 220, -Math.cos(ang), -Math.sin(ang), 0.25); // 照射の出だしの小さな押し込み(描画のみ)

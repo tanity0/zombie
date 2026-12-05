@@ -1,5 +1,10 @@
 # Development Log
 
+## v0.25.6133 — 凝視を照射の途中から切り替え【2026-12-05 16:12 JST】
+- 社長「凝視は出てる途中から切り替えれるように」。opusサブ。beamBusy の門を外す(照射中も溜めに入れる・溜め中も出ている照射は続く)/離すと照射の時計を凝視の分だけ取り直し、向きと回る勢いを引き継ぐ(Weapon.eyeLaserGazeSwitchAt・continued)/描画は細い橙→太い水色へ約220msで膨らむ(行き過ぎて戻る)。照射中の凝視も弾倉を1発使う(最後の1発の照射中は不発=今の決まりどおり)。
+- 検証: typecheck・lint 0、関係テスト120件緑。画: 照射→溜め中も照射継続→切り替えの閃光→太い水色、光線は途切れない。負荷1/10。
+- 自己点検: 熟練度10の技のみ=初心者ゾーン・緩に影響なし。
+
 ## v0.25.6132 — 武器の技 全17技の検品(狙い・届く距離)+溜め斬り+技名を通信欄へ+画角の演出(段A・段B)【2026-12-05 15:53 JST】
 - 社長「技は距離が短過ぎたり、敵にオートターゲットされてなかったりする」「全部検品し直して」「ため切りはCD1秒 踏み込みさらに倍に」「技名出すの新しい仕組み作らないで！スキル名が出る既存の仕組み」。opusサブ(検品): 原因4つ=画面の外の敵へ撃っていた/STAY GOLD・流星・ブラックホール・隕石落とし・溜め斬りが敵へ向かない/凝視がアイレーザーの自前の溜め中に溜まらず実ループで0/12/STAY GOLD がボスの体で止まる。狙いの門 gunTechAimCandidates(見えている判定は heroOnScreen と同じ部品)・WT_TECH_SEEK_MIN_PX=320。STAY GOLD=敵の向こうへ(敵+80・100〜320px・techPass で敵の体を抜ける)/流星の輪=敵までの距離/ブラックホール=敵の所へ/隕石落とし=見えている一番近い敵へ/溜め斬り=CD1秒(gunTechCooldownMs)・踏み込み120px/320ms・敵の縁の手前28pxで止まって斬る/凝視=技の溜めでアイレーザーの自前の溜めを取り消す。実ループで雑魚・強個体・ボス×120/250/端/画面外を測り、当たりを持つ14技は届く距離の内側で全部当たる。技名は頭上の帯をやめ、既存のスキル発動の行(skillProcFeed・tech:gun-<技>・brawlerTechNames)へ。新テスト gunTechAim.test.ts 42件・関係611件緑。
 - opusサブ(カメラ): research/TRUE_CAMERA.md §9 段A・段B。projFlag(CAM_FX_MODE on/demo・CAM_FX_BASE_R・CAM_FX_BG_EXP)/makeProjFrame の rNow/camLensLink・camLens(ln r の臨界減衰バネ・上限2.5/秒・カウンターの寄せだけ6.5/秒=0.3秒)・camLensTick(時間停止の前で実時間)/vertFitMemo の鍵に r/湧き・回収は r の最小と最大の2枚/noteCounterCam を Counter! の16か所から/`?camfxbg`。新テスト camLens・trueCameraLens。受け入れ A-1〜A-11・B-2 通過。`?camfx` 無しは段1とビット同一。

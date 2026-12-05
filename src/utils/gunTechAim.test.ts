@@ -9,7 +9,7 @@ import { useGameStore } from '../store/gameStore';
 import { createWeapon } from './weaponUtils';
 import { spawnEnemyAt } from './enemyUtils';
 import { checkProjectileEnemyCollisions } from './collisionUtils';
-import { gunTechPressDown, gunTechReleaseUp, tickGunTech, resetGunTechRun, getGunTechView, setGunTechBlackHoleFn, gunTechAimCandidates } from './gunTechRun';
+import { gunTechPressDown, gunTechReleaseUp, tickGunTech, resetGunTechRun, getGunTechView, setGunTechBlackHoleFn, gunTechAimCandidates, consumeGunTechGazeStart } from './gunTechRun';
 import { WT_SLASH_STEP_PX, gunTechSlashSeekPx } from './weaponTechniques';
 import { MELEE_RADIUS } from '../store/gameStore';
 import { WT_SLASH_REACH_MULT, type WeaponTechniqueKey } from '../data/weaponTechniques';
@@ -176,7 +176,7 @@ describe('狙った所が敵の所(凝視・ブラックホール・隕石落と
       resetGunTechRun();
     }
   });
-  it('凝視: アイレーザーが自分で溜めている(charging)最中でも技を溜められる・溜めの光が出たら自分の溜めは取り消す/照射の途中(firing)は溜めない', () => {
+  it('凝視: アイレーザーが自分で溜めている(charging)最中でも技を溜められる・溜めの光が出たら自分の溜めは取り消す', () => {
     setup('rifle-t3-eyelaser', 'gaze', 'mob', 120, 0);
     const setPhase = (ph: 'charging' | 'firing') => useGameStore.setState(s => ({ player: { ...s.player, weapons: s.player.weapons.map(w => (w.isMelee ? w : { ...w, eyeLaserPhase: ph, eyeLaserPhaseAt: s.gameTime })) } }));
     setPhase('charging');
@@ -185,11 +185,45 @@ describe('狙った所が敵の所(凝視・ブラックホール・隕石落と
     expect(useGameStore.getState().player.weapons.find(w => !w.isMelee)!.eyeLaserPhase).toBeUndefined();
     now += 500;
     expect(gunTechReleaseUp().kind).toBe('tech');
-    resetGunTechRun();
+  });
+  it('凝視: 照射の途中(firing)でも溜められ、溜めの間も照射は続き、離すとその照射が途切れずに凝視へ切り替わる', () => {
     setup('rifle-t3-eyelaser', 'gaze', 'mob', 120, 0);
-    setPhase('firing');
-    gunTechPressDown(null); now += 700;
-    expect(gunTechReleaseUp().kind).toBe('normal');
+    const gt0 = useGameStore.getState().gameTime - 1000; // 照射の1秒目
+    const pc = (() => { const p = useGameStore.getState().player; return { x: p.x + p.width / 2, y: p.y + p.height / 2 }; })();
+    const beam0 = { ax: pc.x, ay: pc.y, bx: pc.x + 300, by: pc.y - 30 }; // 今の射線(敵から少しずれている)
+    useGameStore.setState(s => ({
+      player: { ...s.player, weapons: s.player.weapons.map(w => (w.isMelee ? w : { ...w, magazine: 5, eyeLaserPhase: 'firing' as const, eyeLaserPhaseAt: gt0, eyeLaserTargetId: 'tgt', eyeLaserPulseDamage: 10 })) },
+      eyeLaserBeam: beam0,
+    }));
+    const g = (): ReturnType<typeof useGameStore.getState>['player']['weapons'][number] => useGameStore.getState().player.weapons.find(w => !w.isMelee)!;
+    gunTechPressDown(null);
+    expect(getGunTechView().charge).not.toBeNull(); // 照射の途中でも溜めに入る
+    // 溜めの間(0.5秒超)も照射は止めない
+    for (let i = 0; i < 40; i++) {
+      now += 16; useGameStore.setState(s => ({ gameTime: s.gameTime + 16 }));
+      tickGunTech(useGameStore.getState().gameTime, false);
+      expect(g().eyeLaserPhase).toBe('firing');
+      expect(g().eyeLaserEndedAt).toBeUndefined();
+    }
+    const gtRel = useGameStore.getState().gameTime;
+    expect(gunTechReleaseUp().kind).toBe('tech');
+    const after = g();
+    expect(after.eyeLaserPhase).toBe('firing'); // 途切れない(終わりの印も付かない)
+    expect(after.eyeLaserEndedAt).toBeUndefined();
+    expect(after.eyeLaserGaze).toBe(true);
+    expect(after.eyeLaserPhaseAt).toBe(gtRel); // 凝視の照射は頭から
+    expect(after.eyeLaserGazeSwitchAt).toBe(gtRel); // 描画は出し直さず太らせる
+    expect(after.eyeLaserTargetId).toBe('tgt');
+    const gs = consumeGunTechGazeStart()!;
+    expect(gs.continued).toBe(true);
+    expect(gs.angle).toBeCloseTo(Math.atan2(-30, 300), 5); // 今の射線の向きから続ける(敵の方へ跳ばない)
+  });
+  it('凝視: 照射していない時に出した凝視は切り替えの印を持たない(今まで通り出だしから)', () => {
+    setup('rifle-t3-eyelaser', 'gaze', 'mob', 120, 0);
+    release();
+    const g = useGameStore.getState().player.weapons.find(w => !w.isMelee)!;
+    expect(g.eyeLaserGazeSwitchAt).toBeUndefined();
+    expect(consumeGunTechGazeStart()!.continued).toBe(false);
   });
   it('ブラックホール: 見えている敵の所まで出て留まる(近い時は 120px)', () => {
     const calls: { dirX: number; travel: number }[] = [];

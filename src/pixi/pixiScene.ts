@@ -25576,10 +25576,17 @@ export class PixiScene {
     const len = Math.hypot(dx, dy);
     const ang = Math.atan2(dy, dx);
     const BEAM_APPEAR_MS = 100; // §19-4と同じ中央値(80〜120msレンジ)
-    const appearT = Math.max(0, Math.min(1, (gameTime - (gun.eyeLaserPhaseAt ?? gameTime)) / BEAM_APPEAR_MS));
+    // 照射の途中から凝視へ切り替えた回は、光線を出し直さない(appearT=1)。細い橙から太い凝視へ膨らむ(慣性つき・少し行き過ぎて戻る)。
+    const gazeSwitchAt = gun.eyeLaserGaze && gun.eyeLaserGazeSwitchAt !== undefined && gun.eyeLaserGazeSwitchAt === gun.eyeLaserPhaseAt ? gun.eyeLaserGazeSwitchAt : undefined;
+    const appearT = gazeSwitchAt !== undefined ? 1 : Math.max(0, Math.min(1, (gameTime - (gun.eyeLaserPhaseAt ?? gameTime)) / BEAM_APPEAR_MS));
+    const GAZE_SWELL_MS = 220;
+    const swellU = gazeSwitchAt !== undefined ? Math.max(0, Math.min(1, (gameTime - gazeSwitchAt) / GAZE_SWELL_MS)) : 1;
+    // easeOutBack(行き過ぎ約10%)=膨らみの勢いが見える。色は膨らみの前半で橙→凝視の色へ寄る。
+    const swellE = 1 + 2.70158 * Math.pow(swellU - 1, 3) + 1.70158 * Math.pow(swellU - 1, 2);
+    const swellTint = Math.min(1, swellU * 1.6);
     const core = this.eyeLaserCore, halo = this.eyeLaserHalo!;
-    const gazeW = gun.eyeLaserGaze ? WT_GAZE_WIDTH_MULT : 1; // ★武器の技「凝視」: 判定の太さと同じ倍率で太く
-    const coreH = Math.max(0.5, 7 * gazeW * (gun.eyeLaserGaze ? 0.9 : 0.7) * appearT); // 凝視は芯を太く=白熱寄り(色はそのまま)
+    const gazeW = gun.eyeLaserGaze ? 1 + (WT_GAZE_WIDTH_MULT - 1) * swellE : 1; // ★武器の技「凝視」: 判定の太さと同じ倍率で太く
+    const coreH = Math.max(0.5, 7 * gazeW * (gun.eyeLaserGaze ? 0.7 + 0.2 * swellE : 0.7) * appearT); // 凝視は芯を太く=白熱寄り(色はそのまま)
     const haloH = Math.max(0.5, 7 * gazeW * 2.6 * appearT);
     // 先端(金環と同じ部品・プレイヤー側の光線なので細りは判定の端の内側)。追尾で終点が動くので毎フレーム今の端に付く。
     const tipIn: BeamTipInput = {
@@ -25593,14 +25600,16 @@ export class PixiScene {
     core.height = coreH;
     halo.height = haloH;
     const gz = !!gun.eyeLaserGaze;
-    core.tint = gz ? GAZE_CORE_TINT : 0xfff0e6;
-    halo.tint = gz ? GAZE_HALO_TINT : 0xff5a1f; // 橙〜赤(アイレーザー=眼の光線。金環の金/氷槍の水色と衝突しない)。★凝視の時だけ白寄りの水色(社長裁定)
+    const elCoreTint = gz ? (swellTint < 1 ? lerpColor(0xfff0e6, GAZE_CORE_TINT, swellTint) : GAZE_CORE_TINT) : 0xfff0e6;
+    const elHaloTint = gz ? (swellTint < 1 ? lerpColor(0xff5a1f, GAZE_HALO_TINT, swellTint) : GAZE_HALO_TINT) : 0xff5a1f;
+    core.tint = elCoreTint;
+    halo.tint = elHaloTint; // 橙〜赤(アイレーザー=眼の光線。金環の金/氷槍の水色と衝突しない)。★凝視の時だけ白寄りの水色(社長裁定)
     core.alpha = 0.95 * appearT * fadeMul;
     halo.alpha = 0.5 * appearT * fadeMul;
     const visible = len > 0.5 && fadeMul > 0.001;
     core.visible = visible; halo.visible = visible;
     // 芯の色の粒は帯寄りの淡い橙(帯の外で白い紙片に見せない)。
-    this.drawBeamTip(this.eyeLaserTip, visible ? { input: tipIn, layout: tip } : null, ax, ay, ang, core, gz ? GAZE_HALO_TINT : 0xff5a1f, gz ? GAZE_CORE_TINT : 0xfff0e6, gz ? 0xbff2ff : 0xffc49a);
+    this.drawBeamTip(this.eyeLaserTip, visible ? { input: tipIn, layout: tip } : null, ax, ay, ang, core, elHaloTint, elCoreTint, gz ? (swellTint < 1 ? lerpColor(0xffc49a, 0xbff2ff, swellTint) : 0xbff2ff) : 0xffc49a);
     if (this.projFrame && visible) {
       // ?proj=1(段階3・B13): 主人公の光線=両(a→b の両端を投影・分類1=k=s・太さは k 倍)。先端の段と粒は1つずつ地面の点として投影
       const ca = Math.cos(ang), sa = Math.sin(ang);

@@ -108,7 +108,6 @@ describe('出せるか(§1・受け入れ2)', () => {
     expect(canChargeGunTech(ctx({ locked: true }))).toBe(false);
     expect(canChargeGunTech(ctx({ moveInput: true }))).toBe(false);
     expect(canChargeGunTech(ctx({ tech: null }))).toBe(false);
-    expect(canChargeGunTech(ctx({ beamBusy: true }))).toBe(false);
   });
   it('弾を持たない銃は弾倉の条件なし・呪い殺すは回る弾が0なら出せない', () => {
     expect(canChargeGunTech(ctx({ tech: 'fast-scan', magazine: 0, noAmmoGun: true }))).toBe(true);
