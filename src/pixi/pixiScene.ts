@@ -2661,6 +2661,7 @@ const ENEMY_LIGHT_TINT: Partial<Record<Enemy['type'], number>> = {
 // バー/メーターの色トンマナ統一(社長指示)。デザイン理論=同一トーン(Tailwind -400 帯で彩度/明度を揃えた
 // 一族)で 緑(健全)/黄(注意・リロード)/赤(危険)/青(味方) を統一。背景は共通の半透明黒。単一の出所に集約。
 const BAR_BG_ALPHA = 0.5;       // 数値連動バー共通の半透明黒背景
+const LAKE_LORD_BAR_BELOW_FOOT_PX = 14; // 湖の主の体力メーター=足元からこれだけ下(社長指示2026-12-05「下の方にして」)
 const PLAYER_HIT_HP_BAR_MS = 1000;     // ★C6: 被弾後に頭上の体力の線を出す長さ
 const PLAYER_HIT_HP_BAR_FADE_MS = 300; // そのうち最後のフェード
 const PLAYER_HIT_HP_BAR_IN_MS = 70;    // 入りの立ち上がり(慣性)
@@ -39244,11 +39245,11 @@ export class PixiScene {
     const ov = view.overlay;
     const hx = cx;
     if (e.type === 'lake-lord' && e.lakeLord) {
-      // research/LAKE_LORD.md(クリエイティブ #19): 体の上(足元−表示の背丈−12px)。潜っている間(触手の時)は薄く。
+      // research/LAKE_LORD.md(クリエイティブ #19): 潜っている間(触手の時)は薄く。
+      // 社長指示2026-12-05「湖の主、メーター下の方にして、見えない」: 体の上(足元−表示の背丈−12px)だと
+      // 背の高い絵の上で画面の外へ出て見えなかった=足元の下へ置く(体勢ゲージはバーの4px上=足元のすぐ下)。
       const exposedL = lakeLordBodyExposed(e.lakeLord.phase);
-      const dispH = exposedL ? Math.abs(view.sprite.scale.y) * (view.sprite.texture?.height ?? 152)
-        : (this.lakeTentSp ? Math.abs(this.lakeTentSp.scale.y) * 130 : 150);
-      this.drawHealthBar(ov, e, now, gameTime, 0, e.y + e.height - dispH - 12, exposedL ? 1 : 0.4);
+      this.drawHealthBar(ov, e, now, gameTime, 0, e.y + e.height + LAKE_LORD_BAR_BELOW_FOOT_PX, exposedL ? 1 : 0.4);
     } else this.drawHealthBar(ov, e, now, gameTime, 0);
     // 社長指示v0.25.3297「トラップの効果中は敵の頭上に小さいターゲットマークを表示」:
     // 拘束(rootUntil)中、頭上に小さな照準マーク(円+十字4ティック+中心点)。トラップ本体と同じ
