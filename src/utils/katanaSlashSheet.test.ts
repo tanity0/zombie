@@ -70,8 +70,9 @@ describe('刀の切り傷', () => {
   });
 
   it('個体ごとに決まった値で散り、梯子(等差・平行)にならない', () => {
-    const a = [0, 1, 2, 3].map(i => katanaCutLayout('enemy-7', i));
-    expect(a).toEqual([0, 1, 2, 3].map(i => katanaCutLayout('enemy-7', i)));
+    const a = [0, 1, 2, 3, 4, 5].map(i => katanaCutLayout('enemy-7', i));
+    expect(a).toEqual([0, 1, 2, 3, 4, 5].map(i => katanaCutLayout('enemy-7', i)));
+    for (const c of a) { expect(c.fy).toBeGreaterThan(0.15); expect(c.fy).toBeLessThan(0.85); } // 6本とも体の上(足元へ落ちない)
     for (const c of a) { expect(c.len).toBeGreaterThanOrEqual(0.7); expect(c.len).toBeLessThanOrEqual(1.2); }
     expect(a.some(c => c.ang > 0) && a.some(c => c.ang < 0)).toBe(true); // 交差が混ざる
   });

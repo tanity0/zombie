@@ -239,7 +239,7 @@ describe('燕返し', () => {
 });
 
 describe('切り傷と殺陣', () => {
-  it('同じ敵に一閃4回→5回目で殺陣(5発・無敵・傷0に戻る・燕返しは出ない・技の行「殺陣」)', () => {
+  it('同じ敵に一閃6回→7回目で殺陣(5発・無敵・傷0に戻る・燕返しは出ない・技の行「殺陣」)', () => {
     useGameStore.setState({ enemies: [place('zombie', 90, 30, 'z'), place('zombie', 90, 200, 'other', { katanaCuts: 3 })] });
     for (let i = 0; i < KATANA_CUT_MAX; i++) {
       ready();
@@ -280,11 +280,11 @@ describe('切り傷と殺陣', () => {
     run(600);
     expect(st().satsujin).toBeNull();
   });
-  it('4本未満では殺陣にならない', () => {
-    useGameStore.setState({ enemies: [place('zombie', 90, 30, 'z', { katanaCuts: 3 })] });
+  it('6本未満では殺陣にならない', () => {
+    useGameStore.setState({ enemies: [place('zombie', 90, 30, 'z', { katanaCuts: 5 })] });
     st().triggerKatanaDash(1, 0);
     run(KATANA_DASH_MS + KATANA_DASH_HIT_HOLD_MS + 20);
     expect(st().satsujin).toBeNull();
-    expect(en('z').katanaCuts).toBe(4);
+    expect(en('z').katanaCuts).toBe(6);
   });
 });

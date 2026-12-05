@@ -140,7 +140,7 @@ import { WT_GLOW_DELAY_MS } from '../data/weaponTechniques';
 import * as BRGO from '../utils/brawlerGouge'; // 抉り打ちの溜めの光(状態から描くだけ・research/BRAWLER.md §37)
 import { BRAWLER_WEAK_GUARD_ALPHA } from '../utils/brawlerGuard'; // 弱い構え(払えずに出た構え)の光の薄さ
 import { brawlerHeldNow, brawlerJuggleHeightRel, brawlerAirSignal, brawlerAirborne, brawlerLiftVisBasePx } from '../utils/brawlerCombo';
-import { satsujinCoverAlpha, SATSUJIN_HITS, isTsubameCrouching } from '../utils/katanaTsubame';
+import { satsujinCoverAlpha, SATSUJIN_HITS, isTsubameCrouching, KATANA_CUT_MAX } from '../utils/katanaTsubame';
 import { isKatanaTapSwing, katanaIaiCrouching, katanaIaiDropLift, katanaIaiEquipped, katanaIaiSettle, katanaIaiStanceK } from '../utils/katanaIaiStance'; // 刀のタップ=居合の構え(描画だけ)
 import { iaiAfterimageAlpha, iaiStanceWindowEnd, isIaiHolding } from '../utils/katanaIaiCounter'; // 居合一閃の残像・溜めの間も構えを続ける(描画だけ)
 import { katanaDashHeld } from '../utils/katanaDashHold'; // 一閃の通り道の途中の止めの間は無敵の点滅を止める(描画だけ)
@@ -48356,11 +48356,11 @@ export class PixiScene {
    * 1本ごとの長さ・角度(交差も混ぜる)・位置は敵の id から決まった値で散らす(utils/katanaSlashSheet.katanaCutLayout)。
    * 付いた瞬間から約120ms で刃の向きへ減速しながら開き、倒れた時は加速しながら薄くなる(体の絵が見えている間だけ)。
    * 体の絵の左右反転(scale.x の符号)に合わせて、傷の横のずれと角度も反転する。
-   * 1本=プールの Sprite 1枚(最大4枚・体の絵の上/体力バーの下)=負荷1/10。シートの読み込み前は従来の線。
+   * 1本=プールの Sprite 1枚(最大 KATANA_CUT_MAX 枚・体の絵の上/体力バーの下)=負荷1/10。シートの読み込み前は従来の線。
    */
   private katanaCutState = new WeakMap<ActorView, { sprites: Sprite[]; bornAt: number[]; lastN: number; deathAt: number | null }>();
   private drawKatanaCuts(view: ActorView, e: Enemy, now: number): void {
-    const cur = Math.min(4, e.katanaCuts ?? 0);
+    const cur = Math.min(KATANA_CUT_MAX, e.katanaCuts ?? 0);
     const st = this.katanaCutState.get(view);
     const hideFrom = (k: number) => { if (st) for (let i = k; i < st.sprites.length; i++) st.sprites[i].visible = false; };
     const dead = e.health <= 0;
@@ -48419,7 +48419,7 @@ export class PixiScene {
     const g = view.overlay;
     for (let i = 0; i < n; i++) {
       const ang = (i % 2 === 0 ? -0.62 : -0.98) + (((seed >> (i * 3)) & 7) - 3.5) * 0.05; // 「/」寄りの斜め・1本ごとに角度を変える
-      const yy = top + h * (0.3 + 0.12 * i);
+      const yy = top + h * (0.3 + 0.09 * i);
       const xx = cx + (((seed >> (i * 5 + 2)) & 7) - 3.5) * (w * 0.03) + (i % 2 === 0 ? -1 : 1) * w * 0.05;
       const dx = Math.cos(ang) * len / 2, dy = Math.sin(ang) * len / 2;
       g.moveTo(xx - dx, yy - dy).lineTo(xx + dx, yy + dy).stroke({ width: 3.4, color: 0x140303, alpha: 0.85, cap: 'round' });

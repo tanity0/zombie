@@ -44,8 +44,8 @@ export const katanaStrikeTravel = (
 ): number => (tsubameDist !== null ? Math.max(0, tsubameDist) : Math.hypot(end.x - start.x, end.y - start.y));
 
 // ---- 切り傷と殺陣(§4) ----
-/** 1体に刻める切り傷の最大本数。 */
-export const KATANA_CUT_MAX = 4;
+/** 1体に刻める切り傷の最大本数(=殺陣になる本数)。2026-12-05 社長「刀の傷6本で殺陣にして」で 4→6。 */
+export const KATANA_CUT_MAX = 6;
 /** 殺陣の一閃の発数。 */
 export const SATSUJIN_HITS = 5;
 /** 殺陣の1発の間隔(ms・実時間)。 */
@@ -59,10 +59,10 @@ export const SATSUJIN_HALF_LEN_PX = 77;
 /** 最後の1発の止め(ヒットストップ・ms)。一閃の止めより大きく。 */
 export const SATSUJIN_FINAL_HITSTOP_MS = 140;
 
-/** 一閃・燕返しが当たった後の切り傷の本数(+1・最大4)。 */
+/** 一閃・燕返しが当たった後の切り傷の本数(+1・最大 KATANA_CUT_MAX)。 */
 export const nextKatanaCuts = (cuts: number | undefined): number => Math.min(KATANA_CUT_MAX, Math.max(0, cuts ?? 0) + 1);
 
-/** この当たりで殺陣になるか(当たる前に4本入っている敵)。 */
+/** この当たりで殺陣になるか(当たる前に KATANA_CUT_MAX 本入っている敵)。 */
 export const triggersSatsujin = (cuts: number | undefined): boolean => (cuts ?? 0) >= KATANA_CUT_MAX;
 
 /**

@@ -112,7 +112,7 @@ export const katanaCutLayout = (id: string, i: number): KatanaCutLayout => {
   const len = 0.7 + 0.5 * r(0);
   const cross = i === 2 || r(1) < 0.25; // 3本目は必ず交差・ほかも時々
   const base = cross ? 0.55 + 0.35 * r(2) : -(0.5 + 0.55 * r(2));
-  const fy = 0.24 + 0.14 * i + (r(3) - 0.5) * 0.12;
+  const fy = 0.24 + 0.105 * i + (r(3) - 0.5) * 0.1; // 6本(殺陣の本数・2026-12-05)で体の上〜膝(約0.77)に収まる間隔
   const fx = (r(4) - 0.5) * 0.36;
   return { len, ang: base, fy, fx };
 };

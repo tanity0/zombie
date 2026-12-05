@@ -49,14 +49,16 @@ describe('燕返しのしゃがみと通り道', () => {
 });
 
 describe('切り傷と殺陣', () => {
-  it('当たるたびに+1・最大4', () => {
+  it('当たるたびに+1・最大6(2026-12-05 社長「刀の傷6本で殺陣にして」)', () => {
+    expect(KATANA_CUT_MAX).toBe(6);
     expect(nextKatanaCuts(undefined)).toBe(1);
-    expect(nextKatanaCuts(3)).toBe(4);
-    expect(nextKatanaCuts(4)).toBe(KATANA_CUT_MAX);
+    expect(nextKatanaCuts(5)).toBe(6);
+    expect(nextKatanaCuts(6)).toBe(KATANA_CUT_MAX);
   });
-  it('4本入っている敵への当たりで殺陣・4本未満では出ない', () => {
-    expect(triggersSatsujin(4)).toBe(true);
-    expect(triggersSatsujin(3)).toBe(false);
+  it('6本入っている敵への当たりで殺陣・6本未満では出ない', () => {
+    expect(triggersSatsujin(6)).toBe(true);
+    expect(triggersSatsujin(5)).toBe(false);
+    expect(triggersSatsujin(4)).toBe(false);
     expect(triggersSatsujin(undefined)).toBe(false);
   });
   it('5発の向きは一周に散る(同じ向きが無い・隣どうし大きく離れる)', () => {
