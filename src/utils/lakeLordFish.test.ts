@@ -217,3 +217,16 @@ describe('ハリケーンの引き出し(§9-2)', () => {
     expect(lakeHurricaneCatches(true, { x: 0, y: 0 }, null, 0)).toBe(false);
   });
 });
+
+// 社長支給「水面に浮かび上がる」を編集で使い分け(2026-12-06): 突き上げ=upper / 浮上・強制浮上=surface / 一本釣りの叩きつけ(fish→stun)は鳴らさない(吊り上げは振り上げの段で別に鳴らす)。
+import { lakeLordRiseSfxOnPhase } from './lakeLordScript';
+describe('浮上の音の使い分け', () => {
+  it('突き上げ・浮上・強制浮上・一本釣りの叩きつけ', () => {
+    expect(lakeLordRiseSfxOnPhase('upper', 'uprise')).toBe('upper');
+    expect(lakeLordRiseSfxOnPhase('sub', 'rise')).toBe('surface');
+    expect(lakeLordRiseSfxOnPhase('sub', 'stun')).toBe('surface');
+    expect(lakeLordRiseSfxOnPhase('fish', 'stun')).toBeNull();
+    expect(lakeLordRiseSfxOnPhase('stand', 'stun')).toBeNull(); // 水上で崩れた=浮上しない
+    expect(lakeLordRiseSfxOnPhase('rise', 'rise')).toBeNull();
+  });
+});

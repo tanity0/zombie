@@ -163,6 +163,9 @@ export type SfxKey =
   | 'lake-mael-charge' // 同・溜めの音(社長支給2026-12-03・鳴り終わりが発動に重なる)
   | 'lake-fish-reel'   // 一本釣り: リールの糸が出る音(社長支給2026-12-06「リールの糸放出1」)
   | 'lake-fish-splash' // 一本釣り: 魚が暴れる水音(社長支給2026-12-06「魚を釣り上げる」)
+  | 'lake-rise-fish'    // 湖の主: 一本釣りで吊り上げた時(社長支給「水面に浮かび上がる」を頭を詰めて低音を足した版)
+  | 'lake-rise-surface' // 湖の主: 水面に浮上した時(同・立ち上がりを柔らかくした版)
+  | 'lake-rise-upper'   // 湖の主: 突き上げで飛び出す時(同・頭を詰め短く速く鋭くした版)
   | 'glen-nihil'    // グレン「虚無の三唱」(お墓技)SE(社長提供・壊れたラジオ加工)。長尺→フェードで止める
   // research/MUTANT_HERO.md(英雄(変異)・社長支給2026-10-03): いななき / 鼻息 / 蹄(駆け足のループ=setHeroGallop が鳴らす)。
   | 'hero-neigh' | 'hero-snort' | 'hero-gallop'
@@ -555,6 +558,9 @@ const SFX_SOURCES: Partial<Record<SfxKey, SfxConfig>> = {
   'lake-mael-charge': { src: `${import.meta.env.BASE_URL}audio/sfx/lake-mael-charge.mp3`, volume: 1.0, minIntervalMs: 1000 },
   'lake-fish-reel': { src: `${import.meta.env.BASE_URL}audio/sfx/lake-fish-reel.mp3`, volume: 0.9, minIntervalMs: 500 },
   'lake-fish-splash': { src: `${import.meta.env.BASE_URL}audio/sfx/lake-fish-splash.mp3`, volume: 1.0, minIntervalMs: 150 },
+  'lake-rise-fish': { src: `${import.meta.env.BASE_URL}audio/sfx/lake-rise-fish.mp3`, volume: 1.0, minIntervalMs: 500 },
+  'lake-rise-surface': { src: `${import.meta.env.BASE_URL}audio/sfx/lake-rise-surface.mp3`, volume: 0.9, minIntervalMs: 500 },
+  'lake-rise-upper': { src: `${import.meta.env.BASE_URL}audio/sfx/lake-rise-upper.mp3`, volume: 1.0, minIntervalMs: 500 },
   // 英雄(変異)(社長支給2026-10-03・加工なし=音量は既存のボス登場音と同程度)。
   'hero-neigh': { src: `${import.meta.env.BASE_URL}audio/sfx/hero-neigh.mp3`, volume: 1.0, minIntervalMs: 600 },
   'hero-snort': { src: `${import.meta.env.BASE_URL}audio/sfx/hero-snort.mp3`, volume: 1.0, minIntervalMs: 600 },

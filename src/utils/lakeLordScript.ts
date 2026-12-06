@@ -709,6 +709,17 @@ export const lakeLordSplashOnPhase = (prev: LakeLordPhase | null, next: LakeLord
   if (next === 'fish') return 'dive'; // 鞭の釣り上げ: 水中へ引き込まれる
   return null;
 };
+/**
+ * 段の変わり目で鳴らす浮上の音(社長支給「水面に浮かび上がる」を編集で使い分け・2026-12-06)。
+ * 突き上げで飛び出す=upper / 水面に浮上する(予定の浮上・崩しや触手5回の強制浮上)=surface。一本釣りの吊り上げは振り上げの段で別に鳴らす(fish)。
+ */
+export const lakeLordRiseSfxOnPhase = (prev: LakeLordPhase, next: LakeLordPhase): 'upper' | 'surface' | null => {
+  if (prev === next) return null;
+  if (next === 'uprise') return 'upper';
+  if (next === 'rise') return 'surface';
+  if (next === 'stun' && prev !== 'fish' && !lakeLordBodyExposed(prev)) return 'surface';
+  return null;
+};
 /** 鞭の釣り上げの段の変わり目の1回物(振り上げ=水面を割って吊り上がる)。段は lakeFishStageAt。 */
 export const lakeLordSplashOnFishStage = (prevT: number | null, t: number): LakeSplashOneShot | null => {
   if (prevT === null) return null;

@@ -48,7 +48,7 @@ import {
   lakeLordSurfaceFits, lakeLordUpperApproach, LAKE_LORD_SURFACE_SEEK_SPEED, LAKE_LORD_SURFACE_SEEK_ACCEL,
   lakeLordSurfaceSpot, LAKE_LORD_SURFACE_REPICK_PX, LAKE_LORD_STAND_ART_H,
   type LakeTentMelee, createLakeTentMelee, stepLakeTentMelee, resetLakeTentMeleeCount, takeLakeLordTentacleMeleeHits, LAKE_LORD_TENT_MELEE_SURFACE_MS,
-  lakeLordHoldSurface,
+  lakeLordHoldSurface, lakeLordRiseSfxOnPhase,
 } from './lakeLordScript';
 
 /** 制御の持ち物(store に置かない・ランを跨がない)。 */
@@ -185,6 +185,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
   const cdMult = bossLowHpCdMult(e); // HP50%以下の CD×0.7(§8-5: 自分で呼ぶ)
   const gapMs = (r: readonly [number, number]): number => (FORCE_SKILL ? 1500 : rand(r[0], r[1]) * cdMult);
   let ll: LakeLordFields = e.lakeLord ?? createLakeLordFields(lake, gt, Math.random);
+  const phase0 = ll.phase; // 浮上の音(段の変わり目・下の lakeLordRiseSfxOnPhase)
   const patch: Partial<Enemy> = {};
   const set = (p: Partial<LakeLordFields>): void => { ll = { ...ll, ...p }; };
   const engaged = !blocked && pl.health > 0 && lakeLordEngaged(lake, pcx, pcy);
@@ -777,6 +778,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
         st.triggerShake(240, 8);
         playSfx('heavy-impact', 0.5, 320, 0.8); playSfx('whip-hit', 0.5, 220, 0.7);
         playSfx('lake-fish-splash', 1, undefined, 0.8); // 水面を割る水音(低めで大きく)
+        playSfx('lake-rise-fish'); // 吊り上げた時の浮かび上がる音(社長支給・低音を足した版)
         notifyTechProc('whipfish'); // 技名は水面を割った瞬間に出す
       }
       if (k.stage === 'done') {
@@ -913,6 +915,9 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
   if (ll.phase !== 'jet' && ll.phase !== 'dash') patch.heroFaceX = pcx >= at.x ? 1 : -1;
   else if (ll.phase === 'dash' && ll.segFrom && ll.segTo) patch.heroFaceX = ll.segTo.x >= ll.segFrom.x ? 1 : -1;
   setLakeLordTentacleHitId(exposed || lakeLordHidden(ll.phase) ? null : e.id);
+  const riseSfx = lakeLordRiseSfxOnPhase(phase0, ll.phase);
+  if (riseSfx === 'upper') playSfx('lake-rise-upper');
+  else if (riseSfx === 'surface') playSfx('lake-rise-surface');
   patch.lakeLord = ll;
   useGameStore.setState(s2 => ({ enemies: s2.enemies.map(en => (en.id === e.id ? { ...en, ...patch } : en)) }));
   // 鞭の釣り上げの叩きつけ(§9-1): 主が水上('stun')へ戻った後に、既存のダメージの経路(体力・数字・死亡の処理)で入れる。体勢は削らない。
