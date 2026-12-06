@@ -369,8 +369,11 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       st.spawnBurst(b.x, hookY - 6, '#ffffff', 10, 0, -1);
       splash(b.x, hookY, true, 1.5); // 水中へ引き込まれる(派手さの絵)
       st.triggerShake(200, 6);
-      // 水の音の専用素材は無い=鞭の当たりと重い衝撃を低い音程で重ねる(主の大技の音は使わない)。
+      // 掛かった瞬間: 鞭の当たりと重い衝撃を低い音程で重ねる(主の大技の音は使わない)+水音。
       playSfx('whip-hit', 0.55, 260, 0.6); playSfx('heavy-impact', 0.35, 300, 0.78);
+      playSfx('lake-fish-splash', 0.9, undefined, 0.85);
+      // 潜る〜引っ張り合いの間はリールの糸が出続ける(社長支給の素材・振り上げで止める)。
+      playSfx('lake-fish-reel', 0.85, LAKE_FISH_DIVE_MS + LAKE_FISH_TUG_MS);
       // 潜る/引っ張り合いは水面とプレイヤーへ寄せる(既存の寄り・振り上げの瞬間に戻る=一気に引く)。
       const nearMs = LAKE_FISH_DIVE_MS + LAKE_FISH_TUG_MS;
       // 寄る量は二人の距離から(二人とも画面の内側に収まる所まで)・寄る先は線の中点。
@@ -747,7 +750,11 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
       // 引っ張り合いの音: 鞭が張った瞬間に鞭の音を低く(断続)。
       if (k.stage === 'tug') {
         const ten = lakeFishTension(t);
-        if (s.fishTenPrev < 0.85 && ten >= 0.85) playSfx('whip-swing', 0.22, 160, 0.72 + Math.random() * 0.1);
+        if (s.fishTenPrev < 0.85 && ten >= 0.85) {
+          playSfx('whip-swing', 0.22, 160, 0.72 + Math.random() * 0.1);
+          // 張った瞬間ごとに主が暴れる水音(バシャバシャ・高さと大きさを毎回少し変える=同じ音の繰り返しに聞こえない)。
+          playSfx('lake-fish-splash', 0.6 + Math.random() * 0.3, undefined, 0.88 + Math.random() * 0.24);
+        }
         if (s.fishTenPrev < 0.98 && ten >= 0.98) playSfx('whip-hit', 0.14, 120, 0.8);
         s.fishTenPrev = ten;
       }
@@ -769,6 +776,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
         st.spawnRing(from.x, foot, 30, 380, 'rgba(225,242,252,0.75)', 10, 760);
         st.triggerShake(240, 8);
         playSfx('heavy-impact', 0.5, 320, 0.8); playSfx('whip-hit', 0.5, 220, 0.7);
+        playSfx('lake-fish-splash', 1, undefined, 0.8); // 水面を割る水音(低めで大きく)
         notifyTechProc('whipfish'); // 技名は水面を割った瞬間に出す
       }
       if (k.stage === 'done') {
@@ -790,6 +798,7 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
         st.triggerZoom(LAKE_FISH_SLAM_ZOOM.mag, LAKE_FISH_SLAM_ZOOM.ms, LAKE_FISH_SLAM_ZOOM.holdMs, from.x, foot - 60);
         playSfx('heavy-impact', 1, undefined, 0.55);
         playSfx('whip-hit', 0.7, 300, 0.5);
+        playSfx('lake-fish-splash', 1, undefined, 0.65); // 叩きつけの水音(さらに低く)
         // 主は水面に出たまま、止めていた残りの気絶へ戻る(潜るのは気絶が明けてから=今の 'stun')。
         const stunLeftUntil = gt + s.fishStunLeft;
         patch.stunUntil = s.fishStunLeft > 0 ? stunLeftUntil : undefined;
