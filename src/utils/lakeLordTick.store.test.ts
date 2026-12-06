@@ -1,7 +1,7 @@
 // 湖の主の浮上・潜行・崩し・突き上げで、本体の位置(立ち絵の足元=泳ぐ姿の足元)が飛ばないことを、制御を実際に回して固める。
 // 社長指示2026-12-01「遠くにいたのに、いきなりワープして違うところから浮上してくる。ちゃんと位置関係連動して。」
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-vi.mock('../audio/audioManager', () => ({ playSfx: () => {} }));
+vi.mock('../audio/audioManager', () => ({ playSfx: () => {}, playSfxLayers: () => {} }));
 import { useGameStore } from '../store/gameStore';
 import { spawnEnemyAt } from './enemyUtils';
 import { runLakeLordTick, createLakeLordTickState } from './lakeLordTick';

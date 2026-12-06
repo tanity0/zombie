@@ -712,9 +712,11 @@ export const lakeLordSplashOnPhase = (prev: LakeLordPhase | null, next: LakeLord
 /**
  * 段の変わり目で鳴らす浮上の音(社長支給「水面に浮かび上がる」を編集で使い分け・2026-12-06)。
  * 突き上げで飛び出す=upper / 水面に浮上する(予定の浮上・崩しや触手5回の強制浮上)=surface。一本釣りの吊り上げは振り上げの段で別に鳴らす(fish)。
+ * 潜る(sink・一本釣りで引き込まれる fish の始まり)=dive(社長「水中に潜る時もさっきのseと、少しヅラしてこれ」=浮上の音+少し遅れて泡の音)。
  */
-export const lakeLordRiseSfxOnPhase = (prev: LakeLordPhase, next: LakeLordPhase): 'upper' | 'surface' | null => {
+export const lakeLordRiseSfxOnPhase = (prev: LakeLordPhase, next: LakeLordPhase): 'upper' | 'surface' | 'dive' | null => {
   if (prev === next) return null;
+  if (next === 'sink' || next === 'fish') return 'dive';
   if (next === 'uprise') return 'upper';
   if (next === 'rise') return 'surface';
   if (next === 'stun' && prev !== 'fish' && !lakeLordBodyExposed(prev)) return 'surface';

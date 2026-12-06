@@ -1,5 +1,12 @@
 # Development Log
 
+## v0.25.6159 — 湖の主が潜る時の音(浮上の音+少し遅れて泡)【2026-12-06 10:27 JST】
+- 社長支給「水中で溺れる.mp3」(3.48s)「水中に潜る時もさっきのseと、少しヅラしてこれ」→ `lake-dive-bubbles.mp3`(頭から2.0sに切り・4.5kHz より上を落としてこもらせ・終わり0.6sでフェード)。
+- 鳴らし方: `lakeLordRiseSfxOnPhase` に 'dive'(sink・一本釣りで引き込まれる fish の始まり)を足し、`runLakeLordTick` で浮上の音(lake-rise-surface を0.85倍・0.9倍速=少し低く)+250ms遅れて泡(playSfxLayers の delayMs)。
+- テスト: 使い分けに sink/fish=dive を追加。音を差し替えている2つのテスト(lakeLordTick.store/lakeLordFish.store)の vi.mock に playSfxLayers を足した。
+- 検証: typecheck/lint 0エラー、湖の主まわり12ファイル247件・音を差し替える他のテスト55件緑。assets:ledger/check OK。音は実機で確認してほしい。負荷0。
+- 自己点検: 初心者ゾーン/緩には触れない。
+
 ## v0.25.6158 — 湖の主の浮上の音を3つに使い分け【2026-12-06 10:23 JST】
 - 社長支給「水面に浮かび上がる.mp3」(2本は同一内容・1.56s)「釣り上げた時、水面に浮上した時、突き上げ時 編集で調整して使い分けて」→ ffmpeg で3本に編集: `lake-rise-fish.mp3`(頭0.06sを詰め・低音+6dB・1.49s=一本釣りの振り上げ) / `lake-rise-surface.mp3`(立ち上がり0.14sのフェードで柔らかく・1.39s=浮上と強制浮上) / `lake-rise-upper.mp3`(頭0.08sを詰め・0.97sで切り・1.12倍速で高く鋭く・高音+3dB・0.91s=突き上げ)。
 - 鳴らし方: `lakeLordScript.lakeLordRiseSfxOnPhase(前の段, 次の段)`(uprise=upper / rise・潜っていた所からの stun=surface / 一本釣りの叩きつけ fish→stun は鳴らさない)を `runLakeLordTick` の最後で段が変わった時に1回。吊り上げは振り上げの段で `lake-rise-fish`。

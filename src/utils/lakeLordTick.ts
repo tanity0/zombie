@@ -18,7 +18,7 @@ import {
   LAKE_FISH_TOTAL_MS, LAKE_FISH_TUG_FX_MS, LAKE_FISH_LIFT_PX, LAKE_FISH_SLAM_ZOOM, LAKE_FISH_SLAM_HITSTOP_MS, LAKE_FISH_SLAM_SHAKE, type LakeFishStage,
 } from './lakeLordFish'; // 鞭の釣り上げ・ハリケーンの引き出し(research/LAKE_LORD.md §9)
 import { splitBeamAtShield, beamStripsHit } from '../world/shieldBlock';
-import { playSfx } from '../audio/audioManager';
+import { playSfx, playSfxLayers } from '../audio/audioManager';
 import { bossLowHpCdMult } from './bossLowHpCd';
 import { isCorpse, createEnemyProjectile } from './enemyUtils';
 import { renderedViewRect } from './spawnRefill';
@@ -113,6 +113,8 @@ export const createLakeLordTickState = (): LakeLordTickState => ({
 
 /** カットインを出す浮上の量(1=浮上し切った)。 */
 const LAKE_LORD_CUTIN_SURF = 0.97;
+/** 潜る時、浮上の音から泡の音までのずらし(ms)。 */
+const LAKE_DIVE_BUBBLES_DELAY_MS = 250;
 /** メイルシュトロームの溜めの音の長さ(ms・lake-mael-charge.mp3 = 4.008秒)。発動のこれだけ前に鳴らし始める。 */
 const LAKE_MAEL_CHARGE_SFX_MS = 4008;
 const rand = (lo: number, hi: number): number => lo + Math.random() * (hi - lo);
@@ -918,6 +920,11 @@ export const runLakeLordTick = (e: Enemy, lake: LakeState, s: LakeLordTickState,
   const riseSfx = lakeLordRiseSfxOnPhase(phase0, ll.phase);
   if (riseSfx === 'upper') playSfx('lake-rise-upper');
   else if (riseSfx === 'surface') playSfx('lake-rise-surface');
+  else if (riseSfx === 'dive') {
+    // 潜る: 浮上の音を少し低く鳴らし、LAKE_DIVE_BUBBLES_DELAY_MS 遅れて泡の音(社長「少しヅラしてこれ」)。
+    playSfx('lake-rise-surface', 0.85, undefined, 0.9);
+    playSfxLayers('lake-dive-bubbles', [{ delayMs: LAKE_DIVE_BUBBLES_DELAY_MS, rate: 1, gain: 1 }]);
+  }
   patch.lakeLord = ll;
   useGameStore.setState(s2 => ({ enemies: s2.enemies.map(en => (en.id === e.id ? { ...en, ...patch } : en)) }));
   // 鞭の釣り上げの叩きつけ(§9-1): 主が水上('stun')へ戻った後に、既存のダメージの経路(体力・数字・死亡の処理)で入れる。体勢は削らない。

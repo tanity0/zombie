@@ -228,5 +228,7 @@ describe('浮上の音の使い分け', () => {
     expect(lakeLordRiseSfxOnPhase('fish', 'stun')).toBeNull();
     expect(lakeLordRiseSfxOnPhase('stand', 'stun')).toBeNull(); // 水上で崩れた=浮上しない
     expect(lakeLordRiseSfxOnPhase('rise', 'rise')).toBeNull();
+    expect(lakeLordRiseSfxOnPhase('stand', 'sink')).toBe('dive'); // 潜る
+    expect(lakeLordRiseSfxOnPhase('stun', 'fish')).toBe('dive'); // 一本釣りで引き込まれる
   });
 });

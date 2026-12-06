@@ -1,6 +1,6 @@
 // 湖の主の鞭の釣り上げ(research/LAKE_LORD.md §9-1)・ハリケーンの引き出し(§9-2)を、制御(lakeLordTick)と store の鞭の当たりを実際に回して固める。
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-vi.mock('../audio/audioManager', () => ({ playSfx: () => {} }));
+vi.mock('../audio/audioManager', () => ({ playSfx: () => {}, playSfxLayers: () => {} }));
 import { useGameStore } from '../store/gameStore';
 import { spawnEnemyAt } from './enemyUtils';
 import { runLakeLordTick, createLakeLordTickState } from './lakeLordTick';

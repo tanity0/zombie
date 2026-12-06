@@ -7,6 +7,7 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  { version: '0.25.6159', items: ['湖の主が水へ潜る時に、水の音と泡の音が少しずれて鳴る']},
   { version: '0.25.6158', items: ['湖の主が水面に浮かび上がる時、下から突き上げて飛び出す時、一本釣りで吊り上げた時に、それぞれ違う水の音が鳴る']},
   { version: '0.25.6157', items: ['一本釣りに音が付いた。リールの糸が出ていく音と、主が暴れる水音']},
   { version: '0.25.6156', items: ['構えている銃の枠の線をなくした。どれを構えているかは大きさで分かる']},

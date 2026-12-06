@@ -166,6 +166,7 @@ export type SfxKey =
   | 'lake-rise-fish'    // 湖の主: 一本釣りで吊り上げた時(社長支給「水面に浮かび上がる」を頭を詰めて低音を足した版)
   | 'lake-rise-surface' // 湖の主: 水面に浮上した時(同・立ち上がりを柔らかくした版)
   | 'lake-rise-upper'   // 湖の主: 突き上げで飛び出す時(同・頭を詰め短く速く鋭くした版)
+  | 'lake-dive-bubbles' // 湖の主: 潜る時の泡(社長支給2026-12-06「水中で溺れる」を2.0sに切り・こもらせた版)
   | 'glen-nihil'    // グレン「虚無の三唱」(お墓技)SE(社長提供・壊れたラジオ加工)。長尺→フェードで止める
   // research/MUTANT_HERO.md(英雄(変異)・社長支給2026-10-03): いななき / 鼻息 / 蹄(駆け足のループ=setHeroGallop が鳴らす)。
   | 'hero-neigh' | 'hero-snort' | 'hero-gallop'
@@ -561,6 +562,7 @@ const SFX_SOURCES: Partial<Record<SfxKey, SfxConfig>> = {
   'lake-rise-fish': { src: `${import.meta.env.BASE_URL}audio/sfx/lake-rise-fish.mp3`, volume: 1.0, minIntervalMs: 500 },
   'lake-rise-surface': { src: `${import.meta.env.BASE_URL}audio/sfx/lake-rise-surface.mp3`, volume: 0.9, minIntervalMs: 500 },
   'lake-rise-upper': { src: `${import.meta.env.BASE_URL}audio/sfx/lake-rise-upper.mp3`, volume: 1.0, minIntervalMs: 500 },
+  'lake-dive-bubbles': { src: `${import.meta.env.BASE_URL}audio/sfx/lake-dive-bubbles.mp3`, volume: 0.9, minIntervalMs: 500 },
   // 英雄(変異)(社長支給2026-10-03・加工なし=音量は既存のボス登場音と同程度)。
   'hero-neigh': { src: `${import.meta.env.BASE_URL}audio/sfx/hero-neigh.mp3`, volume: 1.0, minIntervalMs: 600 },
   'hero-snort': { src: `${import.meta.env.BASE_URL}audio/sfx/hero-snort.mp3`, volume: 1.0, minIntervalMs: 600 },
