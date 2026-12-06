@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Weapon } from '../types/game';
-import { gunIconCueEnabled, latestPlayerGunShot, gunIconPose, GUN_ICON_CUE_MS, gunIconOrient, GUN_ICON_MUZZLE_RAD, gunIconWidthOfPlayer } from './gunIconCue';
+import { gunIconCueEnabled, latestPlayerGunShot, gunIconPose, gunIconRapidPose, gunIconKind, GUN_ICON_DUR_MS, GUN_ICON_FADE_MS, GUN_ICON_RAPID_TAIL_MS, gunIconOrient, GUN_ICON_MUZZLE_RAD, gunIconWidthOfPlayer } from './gunIconCue';
 import { WEAPON_ICON_KEYS } from './weaponUtils';
 
 const w = (o: Partial<Weapon>): Weapon => ({ id: 'w', key: 'handgun-t1', lastFired: 0, ...o } as Weapon);
@@ -27,31 +27,96 @@ describe('latestPlayerGunShot(いちばん新しく撃った銃)', () => {
   });
 });
 
-describe('gunIconPose(動き)', () => {
-  it('窓の外は描かない', () => {
-    expect(gunIconPose(-1)).toBeNull();
-    expect(gunIconPose(GUN_ICON_CUE_MS)).toBeNull();
-    expect(gunIconPose(Number.NaN)).toBeNull();
+const DEG = Math.PI / 180;
+const series = (kind: 'handgun' | 'shotgun' | 'rifle', key: 'push' | 'rot') =>
+  Array.from({ length: GUN_ICON_DUR_MS[kind] }, (_, i) => gunIconPose(kind, i)![key]);
+/** 途中で瞬間移動しない(1msあたりの変化が小さい)。 */
+const smooth = (xs: number[], maxStep: number) => { for (let i = 1; i < xs.length; i++) expect(Math.abs(xs[i] - xs[i - 1])).toBeLessThan(maxStep); };
+
+describe('gunIconKind(動きの種類)', () => {
+  it('撃つ間隔の短い銃は種類より先に連射系', () => {
+    expect(gunIconKind('handgun', 150)).toBe('rapid'); // マシンピストル
+    expect(gunIconKind('shotgun', 150)).toBe('rapid'); // 火炎放射器
+    expect(gunIconKind('rifle', 150)).toBe('rapid');   // アイレーザー
   });
-  it('前へ出てから反動で後ろへ跳ね、行き過ぎて前へ戻る(慣性)', () => {
-    const samples = Array.from({ length: 150 }, (_, i) => gunIconPose(i)!.push);
-    const maxFwdEarly = Math.max(...samples.slice(0, 20));
-    const minBack = Math.min(...samples);
-    const minIdx = samples.indexOf(minBack);
-    expect(maxFwdEarly).toBeGreaterThan(0.4);
-    expect(minBack).toBeLessThanOrEqual(-0.99);
-    expect(Math.max(...samples.slice(minIdx))).toBeGreaterThan(0.05); // 0 を行き過ぎる
-    expect(Math.abs(samples[149])).toBeLessThan(0.1); // 終わりには落ち着いている
-    // 跳ねの途中で瞬間移動しない(1msあたりの変化が小さい)
-    for (let i = 1; i < samples.length; i++) expect(Math.abs(samples[i] - samples[i - 1])).toBeLessThan(0.2);
+  it('それ以外は種類どおり(PHILLはハンドガン扱い・グレネードはライフル扱い)', () => {
+    expect(gunIconKind('handgun', 420)).toBe('handgun');
+    expect(gunIconKind('phill', 1000)).toBe('handgun');
+    expect(gunIconKind('shotgun', 950)).toBe('shotgun');
+    expect(gunIconKind('rifle', 1100)).toBe('rifle');
+    expect(gunIconKind('glauncher', 1500)).toBe('rifle');
   });
-  it('濃さは出た直後に満ち、終わりへ向けて0へ抜ける', () => {
-    expect(gunIconPose(20)!.alpha).toBe(1);
-    expect(gunIconPose(149)!.alpha).toBeLessThan(0.05);
+});
+
+describe('gunIconPose(1発の動き)', () => {
+  it('窓の外は描かない・見えている長さは0.5〜0.75秒', () => {
+    for (const k of ['handgun', 'shotgun', 'rifle'] as const) {
+      expect(gunIconPose(k, -1)).toBeNull();
+      expect(gunIconPose(k, GUN_ICON_DUR_MS[k])).toBeNull();
+      expect(gunIconPose(k, Number.NaN)).toBeNull();
+      expect(GUN_ICON_DUR_MS[k]).toBeGreaterThanOrEqual(500);
+      expect(GUN_ICON_DUR_MS[k]).toBeLessThanOrEqual(750);
+    }
   });
-  it('跳ね上がりは後ろへ下がっている間だけ', () => {
-    expect(gunIconPose(5)!.rise).toBe(0);
-    expect(gunIconPose(52)!.rise).toBeGreaterThan(0.9);
+  it('濃さは出た直後に満ち、最後の数百ms手前までは濃いまま、終わりに0へ抜ける', () => {
+    for (const k of ['handgun', 'shotgun', 'rifle'] as const) {
+      const d = GUN_ICON_DUR_MS[k];
+      expect(gunIconPose(k, 20)!.alpha).toBe(1);
+      expect(gunIconPose(k, d - GUN_ICON_FADE_MS - 1)!.alpha).toBe(1);
+      expect(gunIconPose(k, d - 1)!.alpha).toBeLessThan(0.05);
+    }
+  });
+  it('どの種類も前へ出てから反動で後ろへ跳ね、途中で瞬間移動しない', () => {
+    for (const k of ['handgun', 'shotgun', 'rifle'] as const) {
+      const push = series(k, 'push');
+      expect(Math.max(...push.slice(0, 25))).toBeGreaterThan(0.3);
+      expect(Math.min(...push.slice(0, 120))).toBeLessThan(-0.7);
+      smooth(push, 0.1);
+      smooth(series(k, 'rot'), 1.5 * DEG);
+    }
+  });
+  it('ハンドガン: 銃口が15〜25°跳ね上がり、行き過ぎて少し戻り、上向きのまま止まってから下りる', () => {
+    const rot = series('handgun', 'rot');
+    const peak = Math.max(...rot.slice(0, 120));
+    expect(peak).toBeGreaterThanOrEqual(15 * DEG);
+    expect(peak).toBeLessThanOrEqual(25 * DEG);
+    expect(Math.min(...rot.slice(rot.indexOf(peak), 300))).toBeLessThan(peak - 3 * DEG); // 戻る
+    expect(rot[350]).toBeGreaterThan(10 * DEG); // 上向きのまま
+    expect(Math.abs(rot[rot.length - 1])).toBeLessThan(2 * DEG); // 下りて消える
+  });
+  it('ショットガン: 反動が落ち着いた後に、もう一度後ろへ引いて前へ戻す(ポンプ)', () => {
+    const push = series('shotgun', 'push');
+    expect(Math.abs(push[255])).toBeLessThan(0.25); // 一拍(落ち着いている)
+    expect(Math.min(...push.slice(270, 380))).toBeLessThan(-0.6); // 引く
+    expect(Math.max(...push.slice(330, 420))).toBeGreaterThan(0.05); // 前へ押し戻す
+    expect(Math.abs(push[500])).toBeLessThan(0.1); // 前で止まる
+  });
+  it('ライフル: 反動の後に小さな後ろ前(ボルト)', () => {
+    const push = series('rifle', 'push');
+    const bolt = Math.min(...push.slice(360, 420));
+    expect(bolt).toBeLessThan(-0.25);
+    expect(bolt).toBeGreaterThan(-0.6);
+  });
+});
+
+describe('gunIconRapidPose(連射系)', () => {
+  it('撃ち続けている間は消えない(次の弾が来るまで濃いまま)', () => {
+    for (let i = 0; i < 20; i++) expect(gunIconRapidPose(i * 150 + 100, 100, i)!.alpha).toBe(1);
+  });
+  it('1発ごとに小さく後ろへ跳ね、上下は交互に振れる', () => {
+    const a = gunIconRapidPose(1000, 25, 4)!, b = gunIconRapidPose(1150, 25, 5)!;
+    expect(a.push).toBeLessThan(-0.2);
+    expect(a.push).toBeGreaterThan(-0.5);
+    expect(Math.sign(a.rot - 2 * DEG)).toBe(-Math.sign(b.rot - 2 * DEG));
+  });
+  it('最後の1発から余韻のあとで消える', () => {
+    expect(gunIconRapidPose(2000, GUN_ICON_RAPID_TAIL_MS - GUN_ICON_FADE_MS - 1, 9)!.alpha).toBe(1);
+    expect(gunIconRapidPose(2000, GUN_ICON_RAPID_TAIL_MS - 1, 9)!.alpha).toBeLessThan(0.05);
+    expect(gunIconRapidPose(2000, GUN_ICON_RAPID_TAIL_MS, 9)).toBeNull();
+  });
+  it('震えは慣性つき(1msで飛ばない)', () => {
+    const xs = Array.from({ length: GUN_ICON_RAPID_TAIL_MS }, (_, i) => gunIconRapidPose(500, i, 3)!.push);
+    smooth(xs, 0.075); // 震えを 0.3→0.45 倍に大きくしたので1msの上限も同じ比で
   });
 });
 

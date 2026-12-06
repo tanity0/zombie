@@ -578,7 +578,7 @@ import {
 // research/GHOST_BOSS.md(守護霊ボス「幻影」): 表示名・立ち絵クラスの正本(台帳)と、技の寸法テーブル。
 // **判定(phantomTick)と同じ1箇所**を読むので「赤いのに当たらない」が起きない。
 import { GUARDIAN_PHANTOM_CLASS, isPracticeRun } from '../utils/bossPractice';
-import { gunIconCueEnabled, latestPlayerGunShot, gunIconPose, gunIconMuzzleRad, gunIconOrient, gunIconWidthOfPlayer } from '../utils/gunIconCue';
+import { gunIconCueEnabled, latestPlayerGunShot, gunIconPose, gunIconRapidPose, gunIconKind, GUN_ICON_RAPID_STREAM_GAP_MS, type GunIconKind, gunIconMuzzleRad, gunIconOrient, gunIconWidthOfPlayer } from '../utils/gunIconCue';
 import { phantomDisplayLabel } from '../utils/phantomIdentity'; // SAME_ARENA O-5
 import { GUARDIAN_PHANTOM_TUNING as GP_T } from '../utils/phantomScript';
 import { isMarkedBossVisible, bossMarkFor, type MarkBox } from '../utils/bossMarker';
@@ -2516,8 +2516,8 @@ const MUZZLE_HEIGHT_FRAC = 0.55;   // 足元から胸(銃を構える高さ)ま�
 const GUN_ICON_PARAM: string | null = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('gunicon') : null;
 const GUN_ICON_WIDTH_MULT = tsNum('guniconw', 1); // 幅の倍率(実機で詰める用・種類ごとの幅は gunIconWidthOfPlayer)
 const GUN_ICON_KICK_OF_WIDTH = tsNum('guniconkick', 0.3);
-const GUN_ICON_RISE_RAD = 0.35;   // 反動で銃口が跳ね上がる角度(最大)
-const GUN_ICON_FWD_OF_WIDTH = 0.35; // 絵の真ん中を体の中心から射撃の向きへ出す量(絵の幅に対する割合=後ろの端が体の中心あたり)
+const GUN_ICON_FWD_OF_WIDTH = 0.35; // 絵の真ん中を手元から射撃の向きへ出す量(絵の幅に対する割合)
+const GUN_ICON_HAND_OF_PLAYER = tsNum('guniconhand', 0.3); // 体の中心から手元(支点)までの量(プレイヤーの絵の幅に対する割合=体の外へ出して顔に被せない)
 // 素材の実測(画素解析v0.25.2447): 可視部 x=0..214。**根元(密で明るい塊)は左端・炎は右へ噴く**。
 // 旧コメント「左へ噴いていて根元は右端」は誤読で、実機で閃光が撃った方向と逆に付いていた
 // (社長報告「逆についてる」)。アンカーは根元=(0, 128/256)=(0.0, 0.5)、回転は狙い角そのまま。
@@ -45172,6 +45172,9 @@ export class PixiScene {
   private gunIconKey = '';
   private gunIconDirX = 1;
   private gunIconDirY = 0;
+  private gunIconKind: GunIconKind = 'rifle';
+  private gunIconStreamAt = 0;  // 連射系: 撃ち始めの時刻(撃ち続けている間は出し直さない)
+  private gunIconStreamIdx = 0; // 連射系: 撃ち始めから何発目(震えの上下を交互に)
   private hideGunIconCue(): void { if (this.gunIconSprite) this.gunIconSprite.visible = false; }
   private drawGunIconCue(p: Player, now: number): void {
     if (!gunIconCueEnabled(GUN_ICON_PARAM, isPracticeRun()) || p.health <= 0 || this.currentFarKey === 'ending') { this.hideGunIconCue(); return; }
@@ -45179,6 +45182,13 @@ export class PixiScene {
     if (!shot) { this.hideGunIconCue(); return; }
     if (shot.at !== this.gunIconShotAt) {
       // 新しい1発: 銃のキーと射線を焼き付ける(射線はこの発砲で生まれた弾から・無ければ狙いの向き=銃口フラッシュと同じ探し方)。
+      const kind = gunIconKind(shot.category, shot.cooldown);
+      // 連射系で、同じ銃が間を空けずに撃ち続けている=出し直さずに震えを1つ足す。それ以外は最初からやり直す。
+      const continuing = kind === 'rapid' && this.gunIconKind === 'rapid' && this.gunIconKey === shot.key
+        && shot.at - this.gunIconShotAt <= GUN_ICON_RAPID_STREAM_GAP_MS && shot.at > this.gunIconShotAt;
+      if (continuing) this.gunIconStreamIdx++;
+      else { this.gunIconStreamAt = shot.at; this.gunIconStreamIdx = 0; }
+      this.gunIconKind = kind;
       this.gunIconShotAt = shot.at;
       this.gunIconKey = shot.key;
       let dx = 0, dy = 0;
@@ -45199,7 +45209,9 @@ export class PixiScene {
       }
       this.gunIconDirX = dx; this.gunIconDirY = dy;
     }
-    const pose = gunIconPose(now - this.gunIconShotAt);
+    const pose = this.gunIconKind === 'rapid'
+      ? gunIconRapidPose(now - this.gunIconStreamAt, now - this.gunIconShotAt, this.gunIconStreamIdx)
+      : gunIconPose(this.gunIconKind, now - this.gunIconShotAt);
     if (!pose || !hasWeaponIcon(this.gunIconKey)) { this.hideGunIconCue(); return; }
     const tex = getTexture(weaponIconName(this.gunIconKey));
     if (!tex) { this.hideGunIconCue(); return; }
@@ -45222,12 +45234,16 @@ export class PixiScene {
     const baseW = playerW * gunIconWidthOfPlayer(this.gunIconKey) * GUN_ICON_WIDTH_MULT;
     const w = baseW * pose.scale;
     const s = w / Math.max(1, tex.width);
-    const reach = baseW * GUN_ICON_FWD_OF_WIDTH + pose.push * baseW * GUN_ICON_KICK_OF_WIDTH; // 手元+反動(前へ出て→後ろへ跳ねる)
+    const hand = playerW * GUN_ICON_HAND_OF_PLAYER; // 体の中心→手元(跳ね上がりの支点)
+    const reach = baseW * GUN_ICON_FWD_OF_WIDTH + pose.push * baseW * GUN_ICON_KICK_OF_WIDTH; // 手元→絵の真ん中+反動(前へ出て→後ろへ跳ねる)
+    // 跳ね上がりは手元を支点に回す=銃口が上がり、握りは手に残る。
+    const lift = -side * pose.rot;
+    const ang = Math.atan2(dy, dx) + lift;
     sp.scale.set(s, orient.flipY ? -s : s); // 逆さに見えない方へ上下を返す(gunIconOrient)
-    sp.rotation = orient.rotation - side * pose.rise * GUN_ICON_RISE_RAD; // 反動で銃口が画面の上へ跳ねる
+    sp.rotation = orient.rotation + lift;
     sp.position.set(
-      fb.footX + dx * reach,
-      fb.footY - fb.boxH * MUZZLE_HEIGHT_FRAC * dsc + dy * reach,
+      fb.footX + dx * hand + Math.cos(ang) * reach,
+      fb.footY - fb.boxH * MUZZLE_HEIGHT_FRAC * dsc + dy * hand + Math.sin(ang) * reach,
     );
     sp.zIndex = fb.footY + 1; // 撃った本人のすぐ手前(銃口フラッシュと同じ並び)
     sp.alpha = pose.alpha;
