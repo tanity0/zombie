@@ -10,6 +10,7 @@ import { normalizeChaffMix, type ChaffMix } from './chaffMix';
 import { projectileMoveKeyForEnemy } from './moveReaction'; // GHOST-BULLET-TECH: 弾へ載せる技キー(記録専用)
 import { GATE_BOSS_HEALTH, HIDDEN_BOSS_HEALTH, GUARDIAN_PHANTOM_PLACEHOLDER_HEALTH } from '../config/bossHealth';
 import { effectiveDifficultyArea, lerpAreaTable } from './timeDifficulty';
+import { dpsSimStrengthTime } from './dpsSimFlag';
 // 当たり判定の「帯」(視覚と分離した gameplay の矩形)。射程を測る相手の矩形として使う。
 // renderSpec は utils を逆輸入しない(types と cameraZoom だけ)ので循環しない。
 import { enemyHitStrip } from '../pixi/renderSpec';
@@ -814,6 +815,22 @@ export const AREA_BASE_DIFFICULTY = [1.0, 1.2, 1.45, 1.75, 2.1];
 export const DEEP_ZONE_STRENGTH_MULT = 4;
 export const areaStrengthBase = (realArea: number, effArea: number): number =>
   realArea >= 4 ? DEEP_ZONE_STRENGTH_MULT : lerpAreaTable(AREA_BASE_DIFFICULTY, effArea);
+/**
+ * ★区域ごとの**体力**の倍率(社長指示2026-12-06「エリア毎の敵の硬さをもっと差をつけたい」→
+ * 「エリア1 1から1.5 / エリア2 1.5から2 / エリア3 2から2.5 / エリア4 2.5から3 / エリア5 4.5から5」)。
+ * 湧いた区域(実エリア)の開始値に、時間で足す: 5:00 で +0.5(社長「5分後がそれで」)・10:00 で +1.0(「10分後はさらに上」=同じ傾きで続ける)・
+ * 10:00 以降は据え置き(時間の強さの頭打ち TIME_DIFFICULTY_PEAK_MS と同じ)。
+ * 区域の差は時間が経っても残る(旧: 実効エリア max(実,時間) で浅い区域も深い区域の値へ寄っていた)。
+ * **攻撃力は従来の areaStrengthBase のまま**(体力だけを分けた)。速さ・色の率・アイテムの段も従来どおり。
+ */
+export const AREA_HP_START = [1.0, 1.5, 2.0, 2.5, 4.5];
+export const AREA_HP_TIME_ADD = 1.0;             // 10:00 で足し切る量(5:00 で +0.5)
+export const AREA_HP_TIME_FULL_MS = 10 * 60 * 1000;
+export const areaHpBase = (realArea: number, gameTimeMs: number): number => {
+  const i = Math.max(0, Math.min(AREA_HP_START.length - 1, Math.floor(realArea)));
+  const k = Math.max(0, Math.min(1, dpsSimStrengthTime(gameTimeMs) / AREA_HP_TIME_FULL_MS)); // 強さの時刻(DPSシミュの上書きも同じ1本)
+  return AREA_HP_START[i] + AREA_HP_TIME_ADD * k;
+};
 // エリア別の「速さ」倍率(社長指定v0.25.2317)。敵の移動速度と敵弾の弾速に掛ける。
 // 研究対象区域までは等速(1.0)、デンジャー以降で 1.2 → 1.5 → 2.0 と上がる。
 // HP/攻撃力(AREA_BASE_DIFFICULTY)とは別軸=「硬さ」ではなく「捌く難しさ」で深さを表現する。
@@ -1104,7 +1121,7 @@ const buildEnemy = (
   // 両方が同時に動く(damage だけに掛けると plant 等の撃つ雑魚の弾が据え置きになる)。
   // 固定型(CONSTANT_STRENGTH_TYPES / LAB_FIXED_TYPES)は下の `fixed ? 1 : diffDmg` のガードで自動的に除外。
   const diffDmg = areaBase * colorDmgMult * stageDiffDmgMult;
-  const diffHp = areaBase * colorHpMult;
+  const diffHp = (fixed ? 1 : areaHpBase(area, gameTime)) * colorHpMult; // 体力は区域ごとの表(areaHpBase・社長指示2026-12-06)
   // Reaper は終端個体で別管理。giant/ラボ等の固定タイプは全体底上げ(ENEMY_HP_MULT)のみ維持。
   // reaper と裏ボスは health をそのまま使う(裏ボスは個別HPを直接指定=ENEMY_HP_MULT を掛けない)。
   // research/GHOST_BOSS.md(幻影): 裏ボスと同じ「HPを直接指定」枠=ENEMY_HP_MULT を掛けない

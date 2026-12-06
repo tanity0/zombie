@@ -727,17 +727,18 @@ describe('湧く辺(spawnSideFromRoll)', () => {
 
 // 社長指示2026-11-04「深層域はHP・攻撃力が4倍」。
 describe('深層域の HP・攻撃力(DEEP_ZONE_STRENGTH_MULT)', () => {
-  it('深層域で湧いた個体は軍備配置の同型の4倍(色なしで比べる)', () => {
+  it('深層域で湧いた個体の攻撃力は軍備配置の同型の4倍・体力は区域の表で4.5倍(色なしで比べる・社長指示2026-12-06)', () => {
     const shallow = spawnEnemyAtWithTier('zombie', 0, 0, 0, 'none');
     const deep = spawnEnemyAtWithTier('zombie', DEEP_X, 0, 0, 'none');
     expect(DEEP_ZONE_STRENGTH_MULT).toBe(4);
-    expect(deep.maxHealth).toBeCloseTo(shallow.maxHealth * 4, 0);
+    expect(deep.maxHealth).toBeCloseTo(shallow.maxHealth * 4.5, 0);
     expect(deep.damage).toBeCloseTo(shallow.damage * 4, 3);
   });
-  it('浅い場所で10分を過ぎても4倍にはならない(時間で迫るのは従来の表の 2.1 まで)', () => {
+  it('浅い場所で10分を過ぎても攻撃力は4倍にならない(時間で迫るのは従来の表の 2.1 まで)・体力は区域の表で+1.0(=2.0倍)', () => {
     const late = spawnEnemyAtWithTier('zombie', 0, 0, 20 * 60 * 1000, 'none');
     const shallow = spawnEnemyAtWithTier('zombie', 0, 0, 0, 'none');
-    expect(late.maxHealth).toBeCloseTo(shallow.maxHealth * 2.1, 0);
+    expect(late.maxHealth).toBeCloseTo(shallow.maxHealth * 2.0, 0);
+    expect(late.damage).toBeCloseTo(shallow.damage * 2.1, 0);
     expect(areaStrengthBase(3, 4)).toBeCloseTo(2.1, 5);
     expect(areaStrengthBase(4, 4)).toBe(4);
   });
