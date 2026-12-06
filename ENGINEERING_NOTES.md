@@ -76,6 +76,7 @@
 
 | 症状 | 最初の1手 | 過去の実例 | 節 |
 |---|---|---|---|
+| ステージ1の雨が画面の途中(主人公の頭の上あたり)で水平に境目になり、上だけ降って手前がまばら | `?proj=0` で消えるか見る。消えるなら、投影で world から一様に選んだ粒が奥(画面の上)へ詰まっている(画面の密度∝1/s²・奥は派手さの下限0.6で大きいまま)。着地点は画面の上で一様に選んで逆投影する(`projRainLandingInto`) | 2026-12-06 社長実機 v0.25.6162 stage-1。修正前の着地点の分布は手前の段が奥の1/5〜1/10(v0.25.6164 で修正) | weatherWet.ts `syncRain` / projFx.ts `projRainLandingInto` |
 | 持ち替えた後、特定の銃(グラヴィティガン・アイレーザー・火炎放射器・全弾発射)だけ撃たない。普通の銃は撃てる | **新しい id の銃を入れた時に `activeWeaponId` も書き直したか**。`getActiveGun` は id が見つからないと先頭の銃へ落ちるので普通の銃は撃てる。`activeWeaponId === gun.id` を厳密に見る経路だけ止まる | v0.25.6138(弱点実験室の一時停止の持ち替え・weaknessLabTick が createWeapon で入れ替えて id が古いまま) | utils/weaknessLabTick.ts・newGunsTick.tryFireBlob・useGameLoop の elActiveNow/flActiveNow |
 | 武器の技・溜めの後にオート射撃が戻らない | `isGunTechHoldingFire()` を見て charge / burst / move / slashPending のどれが残っているか。溜めは `WT_CHARGE_MAX_HOLD_MS` で必ず消え、新しいランでも消える。スマホで指を置いたまま止まっているなら仕様(溜め中) | v0.25.6137(VirtualJoystick の外れで溜めが残る・新しいランで溜めを消していなかった) | utils/gunTechRun.ts |
 | ヘッドレスで弾が数十px先で消える/当たらない | **約1fpsの見かけを疑う**。1フレームの進みは0.05秒が上限(useGameLoop の Math.min(0.05, rawDelta))だが寿命 duration は実時間=1〜2フレームで尽きる。撃った直後の弾を duration:60000・低速に書き換えてから見る。ユニットテストの updateProjectiles は秒で渡す | v0.25.6128(技の弾が40pxで消える→通常の弾も同じ・実ループでは命中) | gameStore.updateProjectiles |

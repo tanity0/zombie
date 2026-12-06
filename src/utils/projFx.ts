@@ -7,7 +7,8 @@
 // `?proj=1` の時だけ pixiScene が使う。既定 `?proj=0` では1ビットも使われない。ゲームの判定(当たり・時刻・威力)には一切関与しない。
 
 import {
-  projectInto, makeProjPoint, projLocalYOfWorld, projScreenRowsL, visibleWorldBands, type ProjFrame, type ProjPoint,
+  projectInto, makeProjPoint, projLocalYOfWorld, projScreenRowsL, visibleWorldBands, projUnprojectInto, type ProjFrame, type ProjPoint,
+  type ProjUnprojectOut,
 } from './perspectiveProjection';
 import { projLiftInto, projFlatCoreInto, makeProjFlatOut, type ProjFlatOut } from './projShape';
 import type { VisualEffect } from '../types/game';
@@ -339,6 +340,23 @@ export const projAmbientRegion = (f: ProjFrame, marginWorld: number, out: ProjRe
   }
   out.left = l - m; out.right = r + m; out.top = t - m; out.bottom = b + m;
   return out;
+};
+
+/**
+ * 雨粒の着地点(?proj=1): 画面の上で一様に選んだ点 (u, v ∈ [0,1)) を地面へ逆投影して out に書く。
+ * 画面の横いっぱい・縦は上端から下端+bottomPx(画面px・下端の外へ落ちる粒も描く=?proj=0 の「下は少し外まで」と同じ)。
+ * 返り値 false=その点は地面の外(地平線・描く距離の上限より上=行を lMin で切った)=呼ぶ側が引き直す。
+ * なぜ画面で選ぶか: world の外接矩形から一様に選ぶと、奥の行ほど画面の狭い所へ詰まる(画面の密度 ∝ 1/s²)うえ、
+ * 奥の雨粒は派手さの下限(PROJ_FX_MIN_S)で大きいまま描かれる=雨が画面の上半分に溜まり、手前(主人公の周り)で途切れて見えた
+ * (2026-12-06 社長実機 v0.25.6162 ステージ1「雨が途中で境目になってる」)。?proj=0 は画面の矩形から一様=同じ見え方にそろえる。
+ */
+export const projRainLandingInto = (
+  f: ProjFrame, u: number, v: number, bottomPx: number, lMin: number, out: ProjUnprojectOut,
+): boolean => {
+  const sx = u * f.screenW;
+  const sy = v * (f.screenH + Math.max(0, bottomPx));
+  projUnprojectInto(f, sx, sy, lMin, out);
+  return !out.clamped;
 };
 
 /** 漂う粒の数(★#26=B): 面積の比で増やす(減らさない)・上限 cap 倍(叩き台 2)。 */

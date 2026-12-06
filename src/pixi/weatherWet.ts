@@ -30,9 +30,9 @@
 import { ColorMatrixFilter, Container, Graphics, Matrix, Point, Rectangle, Sprite, Texture, TilingSprite, type Filter, type RenderTexture } from 'pixi.js';
 import { getTexture } from './pixiTextures';
 import { makeProjGridMesh, projMeshFromSprite, PROJ_GRID_SOFT, projEllipse } from './projDraw'; // 投影の段階4(?proj=1 の時だけ・K01)
-import { projectInto, makeProjPoint, type ProjFrame } from '../utils/perspectiveProjection';
+import { projectInto, makeProjPoint, projUnprojectLMin, makeProjUnprojectOut, type ProjFrame } from '../utils/perspectiveProjection';
 import { projShapeOutside } from '../utils/projShape';
-import { projFxScale, projFlatInto, makeProjFlatOut, PROJ_AMBIENT_CAP } from '../utils/projFx'; // 投影の段階3(?proj=1 の時だけ・G5)
+import { projFxScale, projFlatInto, makeProjFlatOut, PROJ_AMBIENT_CAP, projRainLandingInto } from '../utils/projFx'; // 投影の段階3(?proj=1 の時だけ・G5)
 import type { MeshSimple } from 'pixi.js';
 import { getSoftGlowTexture } from './lighting';
 import {
@@ -1780,10 +1780,12 @@ export class WeatherWetLayer {
   }
 
   // ---- ポツポツ雨 ----
+  /** ?proj=1 の雨粒の着地点(逆投影の作り置き)。 */
+  private rainLand = makeProjUnprojectOut();
   private syncRain(h: WetHost): void {
     const now = h.now;
     const v0 = h.rainView ?? h.view;
-    // ?proj=1(★#26=B): 着地点は見える world(台形の外接矩形)から選ぶ。降る量は旧い矩形の面積×比(上限2倍)=粒の上限も同じ倍率。
+    // ?proj=1(★#26=B): 着地点は画面の上で一様に選んで地面へ逆投影する(下の amb の枝)。降る量は旧い矩形の面積×比(上限2倍)=粒の上限も同じ倍率。
     const pf = this.projFrameNow, amb = pf ? this.projAmbNow : null, k = this.projAmbK;
     const v = amb ?? v0;
     const w = Math.max(0, v.right - v.left), hh = Math.max(0, v.bottom - v.top);
@@ -1816,13 +1818,14 @@ export class WeatherWetLayer {
       // 着地点は可視域の中(下は少し外まで=画面の下端へ落ちる粒も描く)。地平線の向こうには降らせない。
       // 地平線の向こうに落ちる点は捨てずに引き直す(最大4回)=本降りが見える地面に全数降る(社長指示2026-11-21「もっと土砂降りに」)。
       if (amb && pf) {
-        // ?proj=1: 外接矩形のうち画面に映らない所(台形の外)と地平線の向こうは引き直す(最大8回)。濃さは投影後のY(projFade)で測る。
+        // ?proj=1: 着地点は画面の上で一様に選んで地面へ逆投影する(world の外接矩形から選ぶと奥の行が画面の上へ詰まり、手前で雨が途切れて
+        // 見えた=2026-12-06 社長実機)。地平線・描く距離の上限より上と、地平線の向こう(濃さ≒0)は引き直す(最大8回)。濃さは投影後のY(projFade)で測る。
         const fade = (px: number, py: number) => (h.projFade ? h.projFade(px, py) : projectInto(pf, px, py, this.projPt).alpha);
-        let px = v.left + Math.random() * w, py = v.top + Math.random() * (hh + 60);
-        for (let j = 0; j < 8 && (projShapeOutside(pf, px, py, 0, 40) || fade(px, py) <= 0.02); j++) {
-          px = v.left + Math.random() * w; py = v.top + Math.random() * (hh + 60);
-        }
-        if (projShapeOutside(pf, px, py, 0, 40) || fade(px, py) <= 0.02) continue;
+        const lMin = projUnprojectLMin(pf), bot = 60 * (pf.wgScale > 0 ? pf.wgScale : 1), o = this.rainLand;
+        let ok = projRainLandingInto(pf, Math.random(), Math.random(), bot, lMin, o) && fade(o.x, o.y) > 0.02;
+        for (let j = 0; j < 8 && !ok; j++) ok = projRainLandingInto(pf, Math.random(), Math.random(), bot, lMin, o) && fade(o.x, o.y) > 0.02;
+        if (!ok) continue;
+        const px = o.x, py = o.y;
         d.at = now; d.x = px; d.y = py; d.spec = rainDropSpec(Math.random, gust, fallMul, lenMul); d.on = true; d.sp.tint = this.rainLook ? this.rainLook.tint : RAIN_TINT;
         continue;
       }

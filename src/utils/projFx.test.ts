@@ -8,8 +8,9 @@ import {
   PROJ_FX_MIN_S, PROJ_FX_DISC_MAX_S, PROJ_FX_SOFT_DISC_MAX_S, projBulletForm, projFxScale, projFxRingRadiusMul, projBulletScale, PROJ_BULLET_MIN_PX, projLineWidth, projDirInto, makeProjDirOut,
   projFloorAnchorInto, projNumberAnchorInto, PROJ_NUMBER_LIFT_H0, projAmbientRegion, projAmbientCount, PROJ_FX_ROWS, PROJ_FX_KINDS, projFxK,
   PROJ_FX_SIZE_MODE, PROJ_BULLET_SIZE_MODE, PROJ_NUMBER_SIZE_MODE,
-  projFlatInto, makeProjFlatOut, projSnowCounts, projSnowLeanVx, PROJ_SNOW_TOTAL_CAP, PROJ_SNOW_LAYERS,
+  projFlatInto, makeProjFlatOut, projSnowCounts, projSnowLeanVx, PROJ_SNOW_TOTAL_CAP, PROJ_SNOW_LAYERS, projRainLandingInto,
 } from './projFx';
+import { projUnprojectLMin, makeProjUnprojectOut } from './perspectiveProjection';
 
 // research/PERSPECTIVE_PROJECTION.md §3-7l 作る物10(純関数のテスト)。手前の伸びを抑える案が既定ON の表で回す(3-7i)。
 
@@ -303,5 +304,40 @@ describe('projFx: 台帳', () => {
     // 監査2巡目 A-5: 盾=判定を持つ壁(長手=ローカルの y)・罠/デコイ/タレット=丸い装置
     expect(projBulletForm({ weaponType: 'shield', rocketArt: false, arrowArt: false })).toBe('y');
     for (const w of ['trap', 'decoy', 'turret']) expect(projBulletForm({ weaponType: w, rocketArt: false, arrowArt: false })).toBe('round');
+  });
+});
+
+describe('projRainLandingInto: 雨粒の着地点は画面の上で一様(2026-12-06 ステージ1の雨が途中で途切れて見えた)', () => {
+  it('地面の内の点は投影し直すと選んだ画面の点へ戻る/地平線より上は false', () => {
+    for (const { f, z } of FRAMES) {
+      const lMin = projUnprojectLMin(f), o = makeProjUnprojectOut();
+      for (let i = 0; i < 400; i++) {
+        const u = (i * 0.618) % 1, v = (i * 0.414) % 1;
+        const ok = projRainLandingInto(f, u, v, 60 * z, lMin, o);
+        if (!ok) { expect(o.clamped).toBe(true); continue; }
+        const q = projectInto(f, o.x, o.y, sp);
+        const sx = f.wgX + f.wgScale * (q.x - f.camX + f.shakeX), sy = f.wgY + f.wgScale * (q.y - f.camY + f.shakeY);
+        expect(sx).toBeCloseTo(u * f.screenW, 3);
+        expect(sy).toBeCloseTo(v * (f.screenH + 60 * z), 3);
+      }
+    }
+  });
+  it('地面が映っている画面の行ごとの数がほぼ同じ(奥の行へ詰まらない=手前の主人公の周りにも同じ密度で降る)', () => {
+    for (const { f, z } of FRAMES) {
+      const lMin = projUnprojectLMin(f), o = makeProjUnprojectOut();
+      const rows = new Array(10).fill(0);
+      const N = 20000;
+      let seed = 1;
+      const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      for (let i = 0; i < N; i++) {
+        if (!projRainLandingInto(f, rnd(), rnd(), 0, lMin, o)) continue;
+        const q = projectInto(f, o.x, o.y, sp);
+        const sy = f.wgY + f.wgScale * (q.y - f.camY + f.shakeY);
+        rows[Math.min(9, Math.max(0, Math.floor((sy / f.screenH) * 10)))]++;
+      }
+      // 下半分(手前)の各行は、行あたりの期待値 N/10 の ±15% に入る(旧い選び方は手前の行が奥の行の 1/5〜1/10 まで痩せた)
+      for (let r = 5; r < 10; r++) expect(Math.abs(rows[r] - N / 10)).toBeLessThan(N / 10 * 0.15);
+      expect(z).toBeGreaterThan(0);
+    }
   });
 });

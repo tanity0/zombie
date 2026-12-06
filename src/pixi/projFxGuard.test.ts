@@ -68,6 +68,9 @@ const LAYER_ADD_LEDGER: Record<string, number> = {
   syncUriFlames: 3, // ウリの炎輪: 床の輪は projCircle/projectInto で頂点ごと・炎の絵は projFxAt(…'fx')
   syncMiguelSwordRain: 2, // ミゲルの剣雨十字: 円と影は projCircle/projFlatEllipse・剣と尾は projLiftPointInto(矢の雨と同じ作法)
   drawJibrilTrinityBodies: 2, drawJibrilTrinityLances: 1, syncJibrilTrinityFx: 1, // ジブリールの三位の槍: 分身・ランタン・槍は projFxAt・光線は strokeBeamLayers(projBeamFrame で投影)
+  syncCurseBloom: 1, // 武器の技「呪い殺す」の溜めの花: projPlace で投影の足元へ(亡霊の花と同じ作法)
+  syncM0Finale: 3, // 訓練(M0)の締め: 2人の立ち絵・倒れの絵・端末(actorLayer・訓練の部屋は投影の外の固定画角)
+  drawGunIconCue: 1, // 撃つ瞬間の銃の絵(練習の部屋): projAttach(…'attachedArt')=プレイヤーに付く絵
 };
 
 describe('投影の段階3: 点で出る演出(番人)', () => {
