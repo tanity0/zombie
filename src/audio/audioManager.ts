@@ -2178,11 +2178,17 @@ const HURRICANE_SCHED_AHEAD = 1.0;       // queue voices this far ahead (s)
 
 // Schedule one overlapping voice starting at startAt. Returns how far to advance
 // the next voice start (loopLen − crossfade), or null if the buffer isn't ready.
+// 社長指示2026-12-06「ハリケーン直してseタイミング」: 1本目まで継ぎ目用の0.6秒のフェードインが掛かり、竜巻が出た瞬間は無音から
+// 立ち上がって遅れて聞こえていた。1本目だけ立ち上がりを HURRICANE_FIRST_FADE_IN(素材は頭から大きい)にする。2本目以降は継ぎ目を隠すため従来どおり。
+const HURRICANE_FIRST_FADE_IN = 0.05;
+let hurricaneFirstVoice = false;
 const scheduleHurricaneVoice = (context: AudioContext, startAt: number): number | null => {
   const buffer = sfxBuffers.get('hurricane');
   if (!buffer) { loadSfxBuffer('hurricane'); return null; }
   const dur = buffer.duration;
   const xf = Math.min(HURRICANE_CROSSFADE, dur / 2);
+  const fadeIn = hurricaneFirstVoice ? Math.min(HURRICANE_FIRST_FADE_IN, xf) : xf;
+  hurricaneFirstVoice = false;
   const vol = HURRICANE_VOLUME * sfxVolume;
   const source = context.createBufferSource();
   const gain = context.createGain();
@@ -2192,7 +2198,7 @@ const scheduleHurricaneVoice = (context: AudioContext, startAt: number): number 
   // Fade in over the crossfade, hold, then fade the tail out so the next voice
   // (which starts xf before this one ends) covers the seam.
   gain.gain.setValueAtTime(0, startAt);
-  gain.gain.linearRampToValueAtTime(vol, startAt + xf);
+  gain.gain.linearRampToValueAtTime(vol, startAt + fadeIn);
   gain.gain.setValueAtTime(vol, startAt + dur - xf);
   gain.gain.linearRampToValueAtTime(0, startAt + dur);
   try { source.start(startAt); source.stop(startAt + dur + 0.05); } catch { /* ignore */ }
@@ -2239,7 +2245,7 @@ export const setHurricaneRumble = (active: boolean) => {
   const shouldPlay = active && !muted;
   if (shouldPlay === hurricaneActive) return; // idempotent: cheap per-frame no-op
   hurricaneActive = shouldPlay;
-  if (shouldPlay) { hurricaneNextStartAt = 0; pumpHurricane(); }
+  if (shouldPlay) { hurricaneNextStartAt = 0; hurricaneFirstVoice = true; pumpHurricane(); }
   else stopHurricaneNode();
 };
 
